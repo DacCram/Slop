@@ -1,9 +1,21 @@
 /**
- * Date helpers. SRS "days" roll over at DAY_START_HOUR local time (like Anki's 4am cutoff),
- * so a late-night session still counts towards the same study day.
+ * Date helpers. SRS "days" roll over at a configurable local wall-clock hour (default 04:00, like
+ * Anki's 4am cutoff), so a late-night session still counts towards the same study day.
  */
+/** Default cutoff hour. The live value is set from AppData.settings via setDayStartHour(). */
 export const DAY_START_HOUR = 4;
 const DAY_MS = 86_400_000;
+
+let dayStartHour = DAY_START_HOUR;
+
+/** Sets the app-wide day cutoff (whole hour 0-23, local time). Invalid input falls back to 4. */
+export function setDayStartHour(hour: number): void {
+  dayStartHour = Number.isFinite(hour) ? Math.min(23, Math.max(0, Math.round(hour))) : DAY_START_HOUR;
+}
+
+export function getDayStartHour(): number {
+  return dayStartHour;
+}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -16,9 +28,17 @@ function parts(dateStr: string): [number, number, number] {
   return [y, (m || 1) - 1, d || 1];
 }
 
-/** Current SRS day as YYYY-MM-DD. */
-export function srsToday(now: number = Date.now()): string {
-  return toDateStr(new Date(now - DAY_START_HOUR * 3_600_000));
+/**
+ * Current SRS day as YYYY-MM-DD. Uses the local wall-clock hour (not "now minus N hours"), so the
+ * rollover happens at exactly the cutoff on DST-change days too.
+ */
+export function srsToday(now: number = Date.now(), cutoffHour: number = dayStartHour): string {
+  const d = new Date(now);
+  if (d.getHours() < cutoffHour) {
+    // Local midnight of the previous calendar day (calendar arithmetic, so DST-safe).
+    return toDateStr(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
+  }
+  return toDateStr(d);
 }
 
 export function addDays(dateStr: string, days: number): string {
@@ -34,9 +54,9 @@ export function diffDays(a: string, b: string): number {
 }
 
 /** Timestamp when the given SRS day begins. */
-export function dayStartTimestamp(dateStr: string): number {
+export function dayStartTimestamp(dateStr: string, cutoffHour: number = dayStartHour): number {
   const [y, m, d] = parts(dateStr);
-  return new Date(y, m, d, DAY_START_HOUR).getTime();
+  return new Date(y, m, d, cutoffHour).getTime();
 }
 
 const trim1 = (n: number) => (Math.round(n * 10) / 10).toString();

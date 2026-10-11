@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import type { AppData, Deck, StudyMode } from '../types';
 import { deckCounts } from '../lib/sm2';
-import { addDays, srsToday } from '../lib/date';
+import { srsToday } from '../lib/date';
+import { calculateStreak } from '../lib/stats';
 import { CountBadges } from '../components/CountBadges';
 import { FOLDER_COLORS } from '../components/FolderModal';
 import { cx } from '../lib/util';
@@ -31,16 +32,7 @@ interface LibraryViewProps {
   onOpenStudyOptions?: (deck: Deck) => void;
 }
 
-function streak(days: Record<string, number>): number {
-  let d = srsToday();
-  if (!days[d]) d = addDays(d, -1);
-  let n = 0;
-  while (days[d] > 0) {
-    n++;
-    d = addDays(d, -1);
-  }
-  return n;
-}
+const streak = (days: Record<string, number>): number => calculateStreak(days);
 
 function greeting(): string {
   const h = new Date().getHours();

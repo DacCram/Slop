@@ -28,6 +28,7 @@ import {
 import { cx } from '../lib/util';
 import { deckCounts } from '../lib/sm2';
 import { srsToday, addDays } from '../lib/date';
+import { calculateStreak } from '../lib/stats';
 import { getFolderColor } from './FolderModal';
 
 interface SidebarProps {
@@ -43,17 +44,6 @@ interface SidebarProps {
   statsDays: Record<string, number>;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
-}
-
-function calculateStreak(days: Record<string, number>): number {
-  let d = srsToday();
-  if (!days[d]) d = addDays(d, -1);
-  let n = 0;
-  while (days[d] > 0) {
-    n++;
-    d = addDays(d, -1);
-  }
-  return n;
 }
 
 function formatLastSync(ts: string | null): string {
