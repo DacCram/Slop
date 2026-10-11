@@ -1,0 +1,358 @@
+import { describe, expect, it } from 'vitest';
+import type { Deck, Folder, SRSCard } from '../types';
+import { srsToday } from './date';
+import {
+  getDeckCounts,
+  getFolderCounts,
+  getFolderNewCap,
+  getQueueCounts,
+  findNextQueueItem,
+  calculateReviewDurationEstimate,
+  calculateReviewForecast,
+} from './counts';
+
+const NOW = new Date(2026, 9, 11, 12, 0, 0).getTime();
+const TODAY = srsToday(NOW);
+
+function makeCard(over: Partial<SRSCard> = {}): SRSCard {
+  return {
+    id: Math.random().toString(36).slice(2),
+    front: 'Question',
+    back: 'Answer',
+    reps: 0,
+    interval: 0,
+    easeFactor: 2.5,
+    dueDate: TODAY,
+    state: 'new',
+    ...over,
+  };
+}
+
+function makeDeck(cards: SRSCard[], over: Partial<Deck> = {}): Deck {
+  return {
+    id: Math.random().toString(36).slice(2),
+    name: 'Test Deck',
+    createdAt: NOW,
+    updatedAt: NOW,
+    cards,
+    settings: { newPerDay: 20, reviewsPerDay: 200 },
+    daily: { date: TODAY, newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+    matchScores: [],
+    ...over,
+  };
+}
+
+function makeFolder(over: Partial<Folder> = {}): Folder {
+  return {
+    id: Math.random().toString(36).slice(2),
+    name: 'Accounting Course',
+    deckIds: [],
+    createdAt: new Date(NOW).toISOString(),
+    ...over,
+  };
+}
+
+describe('Daily new-card cap per course', () => {
+  it('defaults to 20 when folder.settings is undefined', () => {
+    const folder = makeFolder();
+    expect(getFolderNewCap(folder)).toBe(20);
+  });
+
+  it('respects configurable newPerDay on the course', () => {
+    const f1 = makeFolder({ settings: { newPerDay: 15 } });
+    expect(getFolderNewCap(f1)).toBe(15);
+
+    const f2 = makeFolder({ settings: { newPerDay: 0 } });
+    expect(getFolderNewCap(f2)).toBe(0);
+  });
+
+  it('caps new cards across multiple decks in the same course', () => {
+    const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
+    const deck1 = makeDeck(Array.from({ length: 30 }, () => makeCard({ state: 'new' })), {
+      folderId: 'course-1',
+    });
+    const deck2 = makeDeck(Array.from({ length: 30 }, () => makeCard({ state: 'new' })), {
+      folderId: 'course-1',
+    });
+
+    const folderCounts = getFolderCounts(folder, [deck1, deck2], NOW);
+    expect(folderCounts.newTotal).toBe(60); // 60 total in backlog
+    expect(folderCounts.new).toBe(20); // capped at 20 today
+  });
+
+  it('deducts new cards already studied today from the course cap', () => {
+    const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
+    // 12 new cards already completed today in deck 1
+    const deck1 = makeDeck(Array.from({ length: 30 }, () => makeCard({ state: 'new' })), {
+      folderId: 'course-1',
+      daily: { date: TODAY, newDone: 12, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+    });
+    const deck2 = makeDeck(Array.from({ length: 30 }, () => makeCard({ state: 'new' })), {
+      folderId: 'course-1',
+    });
+
+    const folderCounts = getFolderCounts(folder, [deck1, deck2], NOW);
+    expect(folderCounts.new).toBe(8); // 20 - 12 = 8 remaining today
+  });
+
+  it('yields 0 new cards when course cap is exhausted', () => {
+    const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
+    const deck1 = makeDeck(Array.from({ length: 30 }, () => makeCard({ state: 'new' })), {
+      folderId: 'course-1',
+      daily: { date: TODAY, newDone: 20, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+    });
+
+    const folderCounts = getFolderCounts(folder, [deck1], NOW);
+    expect(folderCounts.new).toBe(0);
+  });
+});
+
+describe('One source of truth for counts across all screens', () => {
+  it('Home, Sidebar, Library and Review Queues agree on a seeded dataset', () => {
+    // Course 1: cap 20. 2 decks, total 50 new, 4 learning, 6 review.
+    const f1 = makeFolder({ id: 'f1', settings: { newPerDay: 20 } });
+    const d1 = makeDeck(
+      [
+        ...Array.from({ length: 30 }, () => makeCard({ state: 'new' })),
+        makeCard({ state: 'learning', dueAt: NOW - 1000 }),
+        makeCard({ state: 'review', dueDate: TODAY }),
+      ],
+      { folderId: 'f1' },
+    );
+    const d2 = makeDeck(
+      [
+        ...Array.from({ length: 20 }, () => makeCard({ state: 'new' })),
+        makeCard({ state: 'learning', dueAt: NOW - 1000 }),
+        makeCard({ state: 'learning', dueAt: NOW - 1000 }),
+        makeCard({ state: 'learning', dueAt: NOW - 1000 }),
+        ...Array.from({ length: 5 }, () => makeCard({ state: 'review', dueDate: TODAY })),
+      ],
+      { folderId: 'f1' },
+    );
+
+    // Course 2: cap 10. 1 deck, 25 new, 2 learning, 4 review.
+    const f2 = makeFolder({ id: 'f2', settings: { newPerDay: 10 } });
+    const d3 = makeDeck(
+      [
+        ...Array.from({ length: 25 }, () => makeCard({ state: 'new' })),
+        makeCard({ state: 'learning', dueAt: NOW - 1000 }),
+        makeCard({ state: 'learning', dueAt: NOW - 1000 }),
+        ...Array.from({ length: 4 }, () => makeCard({ state: 'review', dueDate: TODAY })),
+      ],
+      { folderId: 'f2' },
+    );
+
+    // Unassigned deck: 15 new (deck cap 20), 1 learning, 3 review.
+    const d4 = makeDeck([
+      ...Array.from({ length: 15 }, () => makeCard({ state: 'new' })),
+      makeCard({ state: 'learning', dueAt: NOW - 1000 }),
+      ...Array.from({ length: 3 }, () => makeCard({ state: 'review', dueDate: TODAY })),
+    ]);
+
+    const allDecks = [d1, d2, d3, d4];
+    const allFolders = [f1, f2];
+
+    const overall = getQueueCounts(allDecks, allFolders, NOW);
+
+    // Course 1 gives max 20 new cards; Course 2 gives max 10 new cards; Unassigned gives 15 new cards.
+    // Total new ready today: 20 + 10 + 15 = 45.
+    expect(overall.new).toBe(45);
+    // Total learning: (1 + 3) + 2 + 1 = 7.
+    expect(overall.learning).toBe(7);
+    // Total review: (1 + 5) + 4 + 3 = 13.
+    expect(overall.review).toBe(13);
+    // Total due: 45 + 7 + 13 = 65.
+    expect(overall.totalDue).toBe(65);
+
+    // Course 1 counts
+    const f1Counts = getFolderCounts(f1, [d1, d2], NOW);
+    expect(f1Counts.new).toBe(20);
+    expect(f1Counts.learning).toBe(4);
+    expect(f1Counts.review).toBe(6);
+    expect(f1Counts.totalDue).toBe(30);
+
+    // Course 2 counts
+    const f2Counts = getFolderCounts(f2, [d3], NOW);
+    expect(f2Counts.new).toBe(10);
+    expect(f2Counts.learning).toBe(2);
+    expect(f2Counts.review).toBe(4);
+    expect(f2Counts.totalDue).toBe(16);
+
+    // Filtered by course in Home or Library matches getFolderCounts:
+    const queueF1 = getQueueCounts([d1, d2], allFolders, NOW);
+    expect(queueF1.new).toBe(f1Counts.new);
+    expect(queueF1.learning).toBe(f1Counts.learning);
+    expect(queueF1.review).toBe(f1Counts.review);
+    expect(queueF1.totalDue).toBe(f1Counts.totalDue);
+
+    // Deck-level counts used by StudyOptionsModal, Library rows, and Home recent decks
+    const d4Counts = getDeckCounts(d4, { now: NOW });
+    expect(d4Counts.new).toBe(15);
+    expect(d4Counts.learning).toBe(1);
+    expect(d4Counts.review).toBe(3);
+    expect(d4Counts.totalDue).toBe(19);
+  });
+});
+
+describe('Course card status: resolves "Not started" vs learning/due contradiction', () => {
+  it('marks course as started when cards are in learning or due review even with 0 mature cards', () => {
+    const folder = makeFolder({ id: 'c1' });
+    // 12 cards in learning, 35 in young review (interval 1d to 6d, none >= 21d mature)
+    const deck = makeDeck(
+      [
+        ...Array.from({ length: 12 }, () => makeCard({ state: 'learning', reps: 0 })),
+        ...Array.from({ length: 35 }, () => makeCard({ state: 'review', reps: 1, interval: 6, dueDate: TODAY })),
+        ...Array.from({ length: 3 }, () => makeCard({ state: 'new' })),
+      ],
+      { folderId: 'c1' },
+    );
+
+    const counts = getFolderCounts(folder, [deck], NOW);
+    expect(counts.total).toBe(50);
+    expect(counts.learningTotal).toBe(12);
+    expect(counts.learned).toBe(35);
+    expect(counts.mature).toBe(0);
+    expect(counts.started).toBe(47); // 12 learning + 35 review = 47 active cards
+    expect(counts.isStarted).toBe(true);
+    // Progress percentage reflects started/learned cards, NOT 0%
+    expect(counts.progressPct).toBe(94); // 47 / 50 = 94%
+  });
+
+  it('marks course as "Not started" only when all cards are new', () => {
+    const folder = makeFolder({ id: 'c1' });
+    const deck = makeDeck(Array.from({ length: 20 }, () => makeCard({ state: 'new' })), {
+      folderId: 'c1',
+    });
+    const counts = getFolderCounts(folder, [deck], NOW);
+    expect(counts.started).toBe(0);
+    expect(counts.isStarted).toBe(false);
+    expect(counts.progressPct).toBe(0);
+  });
+});
+
+describe('findNextQueueItem enforces course daily new cap', () => {
+  it('does not yield a new card from a course when the course cap has been reached', () => {
+    const folder = makeFolder({ id: 'c1', settings: { newPerDay: 20 } });
+    const exhaustedDeck = makeDeck(
+      Array.from({ length: 10 }, () => makeCard({ state: 'new' })),
+      {
+        folderId: 'c1',
+        daily: { date: TODAY, newDone: 20, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+      },
+    );
+
+    const next = findNextQueueItem([exhaustedDeck], [folder], NOW);
+    expect(next).toBeNull();
+  });
+});
+
+describe('calculateReviewDurationEstimate', () => {
+  it('returns "0 min" when totalDue is 0', () => {
+    const counts = getQueueCounts([]);
+    expect(calculateReviewDurationEstimate([], counts).estimatedTimeStr).toBe('0 min');
+  });
+
+  it('uses default ~30s per review and weights new cards slower (~48s) when no history exists', () => {
+    const counts = {
+      new: 10,
+      learning: 0,
+      review: 10,
+      newTotal: 10,
+      learningTotal: 0,
+      reviewDueTotal: 10,
+      total: 20,
+      totalDue: 20,
+      learned: 10,
+      mature: 0,
+      started: 10,
+      isStarted: true,
+      progressPct: 50,
+    };
+    // 10 reviews @ 30s + 10 new @ 48s = 300 + 480 = 780s = 13 mins
+    const res = calculateReviewDurationEstimate([], counts);
+    expect(res.estimatedTimeStr).toBe('about 13 min');
+    expect(res.totalSecs).toBe(780);
+  });
+
+  it('adapts to real history duration when history logs exist', () => {
+    // 4 reviews separated by 20 seconds each
+    const t0 = NOW - 100_000;
+    const cardWithHistory = makeCard({
+      state: 'review',
+      history: [
+        { t: t0, r: 3, ivl: 1, ef: 2.5, s: 'new' },
+        { t: t0 + 20_000, r: 3, ivl: 1, ef: 2.5, s: 'learning' },
+        { t: t0 + 40_000, r: 3, ivl: 6, ef: 2.5, s: 'review' },
+        { t: t0 + 60_000, r: 3, ivl: 15, ef: 2.5, s: 'review' },
+      ],
+    });
+    const deck = makeDeck([cardWithHistory]);
+
+    const counts = {
+      new: 5,
+      learning: 0,
+      review: 5,
+      newTotal: 5,
+      learningTotal: 0,
+      reviewDueTotal: 5,
+      total: 10,
+      totalDue: 10,
+      learned: 5,
+      mature: 0,
+      started: 5,
+      isStarted: true,
+      progressPct: 50,
+    };
+    // Average review duration from history is 20s.
+    // 5 reviews @ 20s + 5 new @ (20 * 1.6 = 32s) = 100 + 160 = 260s = ~4 min
+    const res = calculateReviewDurationEstimate([deck], counts);
+    expect(res.totalSecs).toBe(260);
+    expect(res.estimatedTimeStr).toBe('about 4 min');
+  });
+});
+
+describe('calculateReviewForecast', () => {
+  it('Day 0 matches totalDue from getQueueCounts exactly', () => {
+    const folder = makeFolder({ id: 'c1', settings: { newPerDay: 20 } });
+    const deck = makeDeck(
+      [
+        ...Array.from({ length: 67 }, () => makeCard({ state: 'new' })),
+        ...Array.from({ length: 12 }, () => makeCard({ state: 'learning', dueAt: NOW - 1000 })),
+        ...Array.from({ length: 35 }, () => makeCard({ state: 'review', dueDate: TODAY })),
+      ],
+      { folderId: 'c1' },
+    );
+
+    const counts = getQueueCounts([deck], [folder], NOW);
+    // Capped: 20 new + 12 learning + 35 review = 67 due today (not 114 uncapped!)
+    expect(counts.totalDue).toBe(67);
+
+    const forecast = calculateReviewForecast([deck], [folder], TODAY, NOW);
+    expect(forecast.days[0].count).toBe(67);
+    expect(forecast.days[0].count).toBe(counts.totalDue);
+    expect(forecast.days[0].isToday).toBe(true);
+  });
+
+  it('distributes remaining new backlog across subsequent forecast days within the daily cap', () => {
+    const folder = makeFolder({ id: 'c1', settings: { newPerDay: 20 } });
+    const deck = makeDeck(
+      [
+        ...Array.from({ length: 67 }, () => makeCard({ state: 'new' })),
+        makeCard({ state: 'review', dueDate: '2026-10-12' }), // 1 review scheduled tomorrow
+      ],
+      { folderId: 'c1' },
+    );
+
+    const forecast = calculateReviewForecast([deck], [folder], TODAY, NOW);
+    // Day 0: 20 new cards
+    expect(forecast.days[0].count).toBe(20);
+    // Day 1 (tomorrow): 20 new cards + 1 scheduled review = 21 cards
+    expect(forecast.days[1].count).toBe(21);
+    // Day 2: 20 new cards = 20
+    expect(forecast.days[2].count).toBe(20);
+    // Day 3: 7 new cards (remaining 67 - 20 - 20 - 20 = 7) = 7
+    expect(forecast.days[3].count).toBe(7);
+    // Day 4: 0 new cards = 0
+    expect(forecast.days[4].count).toBe(0);
+  });
+});

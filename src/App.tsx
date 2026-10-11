@@ -449,12 +449,12 @@ export default function App() {
           setFolderModalOpen(false);
           setEditingFolder(null);
         }}
-        onSave={(name, color, description) => {
+        onSave={(name, color, description, settings) => {
           if (editingFolder) {
-            store.updateFolder(editingFolder.id, { name, color, description });
+            store.updateFolder(editingFolder.id, { name, color, description, settings });
             toast.push(`Updated course “${name}”`);
           } else {
-            const folder = store.addFolder(name, color, description);
+            const folder = store.addFolder(name, color, description, settings);
             toast.push(`Created course folder “${folder.name}”`);
           }
         }}

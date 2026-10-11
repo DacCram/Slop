@@ -26,7 +26,7 @@ import {
   syncWatchedDirectory,
 } from '../lib/fsSync';
 import { cx } from '../lib/util';
-import { deckCounts } from '../lib/sm2';
+import { getQueueCounts } from '../lib/counts';
 import { srsToday, addDays } from '../lib/date';
 import { calculateStreak } from '../lib/stats';
 import { getFolderColor } from './FolderModal';
@@ -164,11 +164,8 @@ export function Sidebar({
 
   const now = Date.now();
   const totalDueAcrossCourses = useMemo(() => {
-    return decks.reduce((sum, d) => {
-      const c = deckCounts(d, now);
-      return sum + c.new + c.learning + c.review;
-    }, 0);
-  }, [decks, now]);
+    return getQueueCounts(decks, folders, now).totalDue;
+  }, [decks, folders, now]);
 
   const streak = useMemo(() => calculateStreak(statsDays), [statsDays]);
 

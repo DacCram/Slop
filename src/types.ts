@@ -70,6 +70,10 @@ export interface MatchScore {
   pairs: number;
 }
 
+export interface FolderSettings {
+  newPerDay?: number;
+}
+
 export interface Folder {
   id: string;
   name: string;        // e.g., "Financial Accounting"
@@ -77,6 +81,7 @@ export interface Folder {
   color?: string;       // Accent color for folder badge (indigo, violet, emerald, amber, rose, cyan, blue)
   deckIds: string[];
   createdAt: string;
+  settings?: FolderSettings;
 }
 
 export interface Deck {

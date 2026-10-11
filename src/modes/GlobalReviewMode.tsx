@@ -22,83 +22,22 @@ import { FaceContent, FlipCard } from '../components/FlipCard';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { Confetti } from '../components/Confetti';
-import { deckCounts, isReviewDue, limitsLeft, previewLabels, LEARN_AHEAD_MS, RATING_LABELS } from '../lib/sm2';
-import { srsToday } from '../lib/date';
+import { previewLabels, RATING_LABELS } from '../lib/sm2';
+import { getFolderCounts, getQueueCounts, findNextQueueItem } from '../lib/counts';
 import { speak, ttsSupported } from '../lib/tts';
 import { cx } from '../lib/util';
 
 export type CardStateFilter = 'all' | 'learned' | 'new';
 
-// Helper to choose next card across decks following canonical SM-2 priority + card state filter
+// Helper to choose next card across decks following canonical SM-2 priority + card state filter + course caps
 function findNextGlobalItem(
   decks: Deck[],
+  folders: Folder[],
   now: number,
   avoidCardId?: string,
   filter: CardStateFilter = 'all',
 ): { card: SRSCard; deck: Deck } | null {
-  const byDueAt = (a: SRSCard, b: SRSCard) => (a.dueAt ?? 0) - (b.dueAt ?? 0);
-
-  // If filter is NOT 'new', include learned cards (learning and review)
-  if (filter !== 'new') {
-    // 1. Learning cards whose step is due now across all decks
-    for (const d of decks) {
-      const eligible = d.cards.filter((c) => !c.hidden);
-      const learning = eligible.filter((c) => c.state === 'learning').sort(byDueAt);
-      const learningNow = learning.filter((c) => (c.dueAt ?? 0) <= now);
-      if (learningNow.length) {
-        const match = learningNow.find((c) => c.id !== avoidCardId) ?? learningNow[0];
-        return { card: match, deck: d };
-      }
-    }
-
-    // 2. Due review cards across all decks
-    const today = srsToday(now);
-    for (const d of decks) {
-      const { reviewLeft } = limitsLeft(d, today);
-      if (reviewLeft > 0) {
-        const eligible = d.cards.filter((c) => !c.hidden);
-        const reviews = eligible
-          .filter((c) => isReviewDue(c, today))
-          .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0));
-        if (reviews.length) {
-          const match = reviews.find((c) => c.id !== avoidCardId) ?? reviews[0];
-          return { card: match, deck: d };
-        }
-      }
-    }
-  }
-
-  // If filter is NOT 'learned', include new cards
-  if (filter !== 'learned') {
-    // 3. New cards within daily limit across all decks
-    const today = srsToday(now);
-    for (const d of decks) {
-      const { newLeft } = limitsLeft(d, today);
-      if (newLeft > 0) {
-        const eligible = d.cards.filter((c) => !c.hidden);
-        const fresh = eligible.filter((c) => c.state === 'new');
-        if (fresh.length) {
-          const match = fresh.find((c) => c.id !== avoidCardId) ?? fresh[0];
-          return { card: match, deck: d };
-        }
-      }
-    }
-  }
-
-  // 4. Learning cards due within learn-ahead window (if filter is NOT 'new')
-  if (filter !== 'new') {
-    for (const d of decks) {
-      const eligible = d.cards.filter((c) => !c.hidden);
-      const learning = eligible.filter((c) => c.state === 'learning').sort(byDueAt);
-      const ahead = learning.filter((c) => (c.dueAt ?? 0) <= now + LEARN_AHEAD_MS);
-      if (ahead.length) {
-        const match = ahead.find((c) => c.id !== avoidCardId) ?? ahead[0];
-        return { card: match, deck: d };
-      }
-    }
-  }
-
-  return null;
+  return findNextQueueItem(decks, folders, now, avoidCardId, filter);
 }
 
 
@@ -168,34 +107,18 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit }: Glo
 
   const isAllSelected = selectedFolderIds.includes('all');
 
-  // Compute due counts per folder
+  // Compute due counts per folder using unified counts engine
   const folderCounts = useMemo(() => {
     const list = decks && decks.length ? decks : store.decks;
     const countsMap: Record<string, number> = {};
-    let totalAll = 0;
-    let unassignedTotal = 0;
 
     for (const f of folders) {
-      const fDecks = list.filter((d) => d.folderId === f.id);
-      let due = 0;
-      for (const d of fDecks) {
-        const c = deckCounts(d, now);
-        due += c.new + c.learning + c.review;
-      }
-      countsMap[f.id] = due;
+      countsMap[f.id] = getFolderCounts(f, list, now).totalDue;
     }
 
-    for (const d of list) {
-      const c = deckCounts(d, now);
-      const sum = c.new + c.learning + c.review;
-      totalAll += sum;
-      if (!d.folderId) {
-        unassignedTotal += sum;
-      }
-    }
-
-    countsMap['all'] = totalAll;
-    countsMap['__unassigned__'] = unassignedTotal;
+    const unassignedDecks = list.filter((d) => !d.folderId);
+    countsMap['all'] = getQueueCounts(list, folders, now).totalDue;
+    countsMap['__unassigned__'] = getQueueCounts(unassignedDecks, [], now).totalDue;
     return countsMap;
   }, [decks, store.decks, folders, now]);
 
@@ -247,7 +170,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit }: Glo
   const [activeItemRef, setActiveItemRef] = useState<{ cardId: string; deckId: string } | null>(() => {
     const list = decks && decks.length ? decks : store.decks;
     const filtered = activeFolderId ? list.filter((d) => d.folderId === activeFolderId) : list;
-    const initial = findNextGlobalItem(filtered, Date.now(), undefined, 'all');
+    const initial = findNextGlobalItem(filtered, folders, Date.now(), undefined, 'all');
     return initial ? { cardId: initial.card.id, deckId: initial.deck.id } : null;
   });
 
@@ -263,22 +186,14 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit }: Glo
     return { card, deck };
   }, [activeDecks, activeItemRef, cardFilter]);
 
-  // Aggregate pending counts across all relevant decks and by card type
+  // Aggregate pending counts across all relevant decks and by card type using unified counts engine
   const aggregateCounts = useMemo(() => {
-    let n = 0;
-    let l = 0;
-    let r = 0;
-    for (const d of activeDecks) {
-      const c = deckCounts(d, now);
-      n += c.new;
-      l += c.learning;
-      r += c.review;
-    }
-    const learned = l + r;
-    const allTotal = n + learned;
-    const total = cardFilter === 'new' ? n : cardFilter === 'learned' ? learned : allTotal;
-    return { new: n, learning: l, review: r, learned, total, allTotal };
-  }, [activeDecks, now, cardFilter]);
+    const c = getQueueCounts(activeDecks, folders, now);
+    const learned = c.learning + c.review;
+    const allTotal = c.totalDue;
+    const total = cardFilter === 'new' ? c.new : cardFilter === 'learned' ? learned : allTotal;
+    return { new: c.new, learning: c.learning, review: c.review, learned, total, allTotal };
+  }, [activeDecks, folders, now, cardFilter]);
 
   // Tick so learning steps become due without user interaction when waiting / idle
   useEffect(() => {
@@ -289,7 +204,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit }: Glo
   // Pick a card ONLY if nothing is currently active (e.g. idle or current card was removed / filtered out)
   useEffect(() => {
     if (currentItem || editing) return;
-    const next = findNextGlobalItem(activeDecks, now, undefined, cardFilter);
+    const next = findNextGlobalItem(activeDecks, folders, now, undefined, cardFilter);
     if (next) {
       setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
       setFlipped(false);
@@ -297,7 +212,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit }: Glo
     } else if (activeItemRef) {
       setActiveItemRef(null);
     }
-  }, [currentItem, activeItemRef, activeDecks, now, editing, cardFilter]);
+  }, [currentItem, activeItemRef, activeDecks, folders, now, editing, cardFilter]);
 
   // Flip card helper - preserves current active card
   const handleFlip = useCallback(() => {
@@ -318,7 +233,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit }: Glo
 
         // Advance to next card now that current has been categorized
         const updatedDecks = activeDecks.map((d) => (d.id === res.deck.id ? res.deck : d));
-        const next = findNextGlobalItem(updatedDecks, t, currentItem.card.id, cardFilter);
+        const next = findNextGlobalItem(updatedDecks, folders, t, currentItem.card.id, cardFilter);
         if (next) {
           setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
           setShownAt((n) => n + 1);
@@ -327,7 +242,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit }: Glo
         }
       }
     },
-    [currentItem, flipped, store, activeDecks, cardFilter],
+    [currentItem, flipped, store, activeDecks, folders, cardFilter],
   );
 
   const handleUndo = useCallback(() => {

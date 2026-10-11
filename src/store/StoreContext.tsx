@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AppData, DailyCounters, Deck, DeckSettings, Folder, MatchScore, ParsedCard, Rating, SRSCard } from '../types';
+import type { AppData, DailyCounters, Deck, DeckSettings, Folder, FolderSettings, MatchScore, ParsedCard, Rating, SRSCard } from '../types';
 import { cardsFromParsed, createCard, createDeck, createFolder, loadData, saveData } from '../lib/storage';
 import { bumpDaily, dailyFor, resetCard, schedule } from '../lib/sm2';
 import { srsToday } from '../lib/date';
@@ -31,7 +31,7 @@ interface StoreApi {
   appendCards: (deckId: string, parsed: ParsedCard[]) => void;
   updateDeckMeta: (deckId: string, patch: { name?: string; description?: string; folderId?: string; settings?: Partial<DeckSettings> }) => void;
   deleteDeck: (deckId: string) => void;
-  addFolder: (name: string, color?: string, description?: string) => Folder;
+  addFolder: (name: string, color?: string, description?: string, settings?: FolderSettings) => Folder;
   updateFolder: (id: string, patch: Partial<Omit<Folder, 'id'>>) => void;
   deleteFolder: (id: string) => void;
   assignDeckToFolder: (deckId: string, folderId?: string) => void;
@@ -156,8 +156,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           folders: (d.folders ?? []).map((f) => ({ ...f, deckIds: f.deckIds.filter((id) => id !== deckId) })),
         })),
 
-      addFolder: (name, color = 'indigo', description) => {
-        const folder = createFolder(name, color, description);
+      addFolder: (name, color = 'indigo', description, settings) => {
+        const folder = createFolder(name, color, description, settings);
         commit((d) => ({
           ...d,
           folders: [...(d.folders ?? []), folder],

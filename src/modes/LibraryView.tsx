@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppData, Deck, StudyMode } from '../types';
-import { deckCounts } from '../lib/sm2';
+import { getDeckCounts, getQueueCounts } from '../lib/counts';
 import { srsToday } from '../lib/date';
 import { calculateStreak } from '../lib/stats';
 import { CountBadges } from '../components/CountBadges';
@@ -55,12 +55,23 @@ export function LibraryView({ data, activeFolderId, onOpen, onSelectFolder, onIm
     return data.decks.filter((d) => d.folderId === activeFolderId);
   }, [data.decks, activeFolderId]);
 
-  const rows = useMemo(() => filteredDecks.map((d) => ({ deck: d, counts: deckCounts(d, now) })), [filteredDecks, now]);
+  const queueCounts = useMemo(() => {
+    return getQueueCounts(filteredDecks, folders, now);
+  }, [filteredDecks, folders, now]);
 
-  const totals = rows.reduce(
-    (a, r) => ({ due: a.due + r.counts.new + r.counts.learning + r.counts.review, cards: a.cards + r.counts.total }),
-    { due: 0, cards: 0 },
+  const rows = useMemo(
+    () =>
+      filteredDecks.map((d) => {
+        const parentFolder = folders.find((f) => f.id === d.folderId);
+        return { deck: d, counts: getDeckCounts(d, { folder: parentFolder, allDecksInFolder: data.decks, now }) };
+      }),
+    [filteredDecks, folders, data.decks, now],
   );
+
+  const totals = {
+    due: queueCounts.totalDue,
+    cards: queueCounts.total,
+  };
   const today = data.stats.days[srsToday()] ?? 0;
   const s = streak(data.stats.days);
 

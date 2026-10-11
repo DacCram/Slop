@@ -36,7 +36,7 @@ export const INITIAL_FOLDERS: Omit<Folder, 'deckIds'>[] = [
   },
 ];
 
-export function createFolder(name: string, color = 'indigo', description?: string): Folder {
+export function createFolder(name: string, color = 'indigo', description?: string, settings?: { newPerDay?: number }): Folder {
   return {
     id: uid(),
     name: name.trim() || 'Untitled Course',
@@ -44,6 +44,7 @@ export function createFolder(name: string, color = 'indigo', description?: strin
     color,
     deckIds: [],
     createdAt: new Date().toISOString(),
+    settings,
   };
 }
 
@@ -190,6 +191,10 @@ export function normalizeFolder(raw: unknown): Folder | null {
     color: str(raw.color, 'indigo'),
     deckIds,
     createdAt: str(raw.createdAt, new Date().toISOString()),
+    settings:
+      isObj(raw.settings) && typeof raw.settings.newPerDay === 'number'
+        ? { newPerDay: Math.max(0, raw.settings.newPerDay) }
+        : undefined,
   };
 }
 

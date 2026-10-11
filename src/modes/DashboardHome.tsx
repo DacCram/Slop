@@ -21,10 +21,16 @@ import {
   X,
 } from 'lucide-react';
 import type { Deck, Folder, StudyMode } from '../types';
-import { deckCounts } from '../lib/sm2';
+import {
+  getDeckCounts,
+  getFolderCounts,
+  getQueueCounts,
+  calculateReviewDurationEstimate,
+  calculateReviewForecast,
+} from '../lib/counts';
 import { getFolderColor } from '../components/FolderModal';
 import { cx } from '../lib/util';
-import { addDays, srsToday } from '../lib/date';
+import { srsToday } from '../lib/date';
 
 interface DashboardHomeProps {
   decks: Deck[];
@@ -69,89 +75,44 @@ export function DashboardHome({
     return decks.filter((d) => d.folderId === activeFolderId);
   }, [decks, activeFolderId]);
 
-  // Aggregate SM-2 review counts across displayed decks
-  const reviewStats = useMemo(() => {
-    let newCount = 0;
-    let learningCount = 0;
-    let reviewCount = 0;
-    let totalCards = 0;
-    let totalMature = 0;
-    const coursesWithDue = new Set<string>();
+  // Aggregate SM-2 review counts across displayed decks using unified counts engine
+  const queueCounts = useMemo(() => {
+    return getQueueCounts(displayedDecks, folders, now);
+  }, [displayedDecks, folders, now]);
 
+  const reviewStats = useMemo(() => {
+    const coursesWithDue = new Set<string>();
     for (const d of displayedDecks) {
-      const c = deckCounts(d, now);
-      newCount += c.new;
-      learningCount += c.learning;
-      reviewCount += c.review;
-      totalCards += c.total;
-      totalMature += c.mature;
-      if (c.new + c.learning + c.review > 0 && d.folderId) {
-        coursesWithDue.add(d.folderId);
+      if (d.folderId) {
+        const parentFolder = folders.find((f) => f.id === d.folderId);
+        const dc = getDeckCounts(d, { folder: parentFolder, allDecksInFolder: decks, now });
+        if (dc.totalDue > 0) coursesWithDue.add(d.folderId);
       }
     }
-
-    const totalDue = newCount + learningCount + reviewCount;
     const coursesCount = Math.max(1, coursesWithDue.size);
-    const retentionRate = totalCards > 0 ? Math.round((totalMature / totalCards) * 100) : 0;
+    const retentionRate = queueCounts.total > 0 ? Math.round((queueCounts.mature / queueCounts.total) * 100) : 0;
 
     return {
-      newCount,
-      learningCount,
-      reviewCount,
-      totalDue,
+      newCount: queueCounts.new,
+      learningCount: queueCounts.learning,
+      reviewCount: queueCounts.review,
+      totalDue: queueCounts.totalDue,
       coursesCount,
-      totalCards,
-      totalMature,
+      totalCards: queueCounts.total,
+      totalMature: queueCounts.mature,
       retentionRate,
     };
-  }, [displayedDecks, now]);
+  }, [displayedDecks, folders, decks, now, queueCounts]);
 
-  // Estimated time based on ~8 seconds per active card review
+  // Estimated time based on real average review duration with slower weighting for new cards
   const estimatedTimeStr = useMemo(() => {
-    if (reviewStats.totalDue === 0) return '0 min';
-    const totalSecs = reviewStats.totalDue * 8;
-    if (totalSecs < 60) return '< 1 min';
-    const mins = Math.max(1, Math.round(totalSecs / 60));
-    return `about ${mins} min`;
-  }, [reviewStats.totalDue]);
+    return calculateReviewDurationEstimate(displayedDecks, queueCounts).estimatedTimeStr;
+  }, [displayedDecks, queueCounts]);
 
-  // 7-day SRS queue forecast (pure lightweight SVG/HTML bars, zero dependencies)
+  // 7-day SRS queue forecast: cap-aware and consistent with today's queue counts
   const forecast = useMemo(() => {
-    const days: { dateStr: string; label: string; count: number; isToday: boolean }[] = [];
-
-    for (let i = 0; i < 7; i++) {
-      const dStr = addDays(todayKey, i);
-      let count = 0;
-
-      if (i === 0) {
-        count = reviewStats.totalDue;
-      } else {
-        // Sum cards due on this future date across displayed decks
-        for (const deck of displayedDecks) {
-          for (const card of deck.cards) {
-            if (card.state === 'review' && card.dueDate === dStr) {
-              count++;
-            }
-          }
-        }
-      }
-
-      const [y, m, d] = dStr.split('-').map(Number);
-      const dateObj = new Date(y, (m || 1) - 1, d || 1);
-      const label = i === 0 ? 'Today' : dateObj.toLocaleDateString('en-US', { weekday: 'short' });
-
-      days.push({
-        dateStr: dStr,
-        label,
-        count,
-        isToday: i === 0,
-      });
-    }
-
-    const maxCount = Math.max(1, ...days.map((d) => d.count));
-    const totalScheduled = days.reduce((sum, d) => sum + d.count, 0);
-    return { days, maxCount, totalScheduled };
-  }, [displayedDecks, todayKey, reviewStats.totalDue]);
+    return calculateReviewForecast(displayedDecks, folders, todayKey, now);
+  }, [displayedDecks, folders, todayKey, now]);
 
   return (
     <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] space-y-10 pb-16">
@@ -460,15 +421,10 @@ export function DashboardHome({
               const folderDecks = decks.filter((d) => d.folderId === folder.id);
               const totalCards = folderDecks.reduce((sum, d) => sum + d.cards.length, 0);
 
-              // Calculate due counts & mature retention across this folder
-              let folderDue = 0;
-              let matureCount = 0;
-              for (const d of folderDecks) {
-                const c = deckCounts(d, now);
-                folderDue += c.new + c.learning + c.review;
-                matureCount += c.mature;
-              }
-              const maturePct = totalCards ? Math.round((matureCount / totalCards) * 100) : 0;
+              const fc = getFolderCounts(folder, decks, now);
+              const folderDue = fc.totalDue;
+              const progressPct = fc.progressPct;
+              const isStarted = fc.isStarted;
 
               return (
                 <div
@@ -530,25 +486,25 @@ export function DashboardHome({
                     </p>
                   </div>
 
-                  {/* Clean Mini Progress Bar with 'Learned' label + Empty Track at 0% */}
+                  {/* Clean Mini Progress Bar with Studied label + Empty Track only at 0% */}
                   <div className="mt-4 pt-3 border-t border-slate-100 dark:border-white/[0.06]">
                     <div className="flex items-center justify-between text-xs">
                       <div
                         className="flex items-center gap-1 text-slate-600 dark:text-zinc-300 font-medium cursor-help"
-                        title="Learned cards have an interval over 21 days (SM-2 mature threshold)"
+                        title="Cards started and in progress across this course"
                       >
-                        <span>Learned</span>
+                        <span>Studied</span>
                         <Info className="h-3 w-3 opacity-60" />
                       </div>
                       <span className="font-bold font-mono text-slate-700 dark:text-zinc-200">
-                        {maturePct === 0 ? 'Not started' : `${maturePct}%`}
+                        {!isStarted ? 'Not started' : `${progressPct}%`}
                       </span>
                     </div>
                     <div className="relative mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/[0.06]">
-                      {maturePct > 0 && (
+                      {isStarted && progressPct > 0 && (
                         <div
                           className={cx('h-full rounded-full transition-all duration-500', color.bg)}
-                          style={{ width: `${maturePct}%` }}
+                          style={{ width: `${progressPct}%` }}
                         />
                       )}
                     </div>
@@ -599,9 +555,9 @@ export function DashboardHome({
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {displayedDecks.map((deck) => {
-            const counts = deckCounts(deck, now);
-            const due = counts.new + counts.learning + counts.review;
             const parentFolder = folders.find((f) => f.id === deck.folderId);
+            const counts = getDeckCounts(deck, { folder: parentFolder, allDecksInFolder: decks, now });
+            const due = counts.totalDue;
             const folderColor = parentFolder ? getFolderColor(parentFolder.color) : null;
             const maturePct = counts.total > 0 ? Math.round((counts.mature / counts.total) * 100) : 0;
 

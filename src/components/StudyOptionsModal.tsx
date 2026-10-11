@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Deck, Folder, StudyMode } from '../types';
-import { deckCounts } from '../lib/sm2';
+import { getDeckCounts } from '../lib/counts';
 import { cx } from '../lib/util';
 
 interface StudyOptionsModalProps {
@@ -32,11 +32,11 @@ export function StudyOptionsModal({
 }: StudyOptionsModalProps) {
   const totalCards = deck?.cards.length ?? 0;
 
-  // Counts for pills
+  // Counts for pills using unified counts engine
   const counts = useMemo(() => {
     if (!deck) return { new: 0, learning: 0, review: 0, total: 0 };
-    return deckCounts(deck, Date.now());
-  }, [deck]);
+    return getDeckCounts(deck, { folder: folder ?? undefined, now: Date.now() });
+  }, [deck, folder]);
 
   // Mode Selection: 'review' (SRS), 'flashcards', or 'match'
   const [selectedMode, setSelectedMode] = useState<StudyMode>('review');

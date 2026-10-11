@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Trash2 } from 'lucide-react';
-import type { Folder } from '../types';
+import type { Folder, FolderSettings } from '../types';
 import { Modal } from './Modal';
 import { cx } from '../lib/util';
 
@@ -23,7 +23,7 @@ interface FolderModalProps {
   open: boolean;
   folder?: Folder;
   onClose: () => void;
-  onSave: (name: string, color: string, description?: string) => void;
+  onSave: (name: string, color: string, description?: string, settings?: FolderSettings) => void;
   onDelete?: (id: string) => void;
 }
 
@@ -31,23 +31,28 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
   const [name, setName] = useState('');
   const [color, setColor] = useState('indigo');
   const [description, setDescription] = useState('');
+  const [newPerDay, setNewPerDay] = useState(20);
 
   useEffect(() => {
     if (folder) {
       setName(folder.name);
       setColor(folder.color || 'indigo');
       setDescription(folder.description || '');
+      setNewPerDay(folder.settings?.newPerDay ?? 20);
     } else {
       setName('');
       setColor('indigo');
       setDescription('');
+      setNewPerDay(20);
     }
   }, [folder, open]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    onSave(name.trim(), color, description.trim() || undefined);
+    onSave(name.trim(), color, description.trim() || undefined, {
+      newPerDay: Math.max(0, Math.min(9999, Math.round(newPerDay) || 0)),
+    });
     onClose();
   };
 
@@ -80,6 +85,23 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
             onChange={(e) => setDescription(e.target.value)}
             rows={2}
           />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+            Daily New Cards Limit
+          </label>
+          <input
+            type="number"
+            min={0}
+            max={9999}
+            className="input"
+            value={newPerDay}
+            onChange={(e) => setNewPerDay(Math.max(0, Number(e.target.value) || 0))}
+          />
+          <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+            Daily new cards cap across all study sets in this course (default: 20).
+          </p>
         </div>
 
         <div>
