@@ -1,0 +1,393 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ========================================================================== */
+/* DYNAMIC THEME TOKENS ARCHITECTURE                                          */
+/* ========================================================================== */
+
+:root {
+  /* Default: Dark Linear Indigo */
+  --bg-app: #09090b;
+  --bg-surface: #121215;
+  --bg-surface-hover: #18181c;
+  --bg-sidebar: #0c0c0e;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --text-primary: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --accent-primary: #6366f1;
+  --accent-hover: #4f46e5;
+  --accent-glow: rgba(99, 102, 241, 0.35);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(99, 102, 241, 0.12);
+}
+
+/* -------------------------------------------------------------------------- */
+/* DARK MODE PRESETS                                                          */
+/* -------------------------------------------------------------------------- */
+
+/* 1. Linear Indigo (Default Dark) */
+[data-mode="dark"],
+[data-mode="dark"][data-theme="indigo"] {
+  --bg-app: #09090b;
+  --bg-surface: #121215;
+  --bg-surface-hover: #18181c;
+  --bg-sidebar: #0c0c0e;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --text-primary: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --accent-primary: #6366f1;
+  --accent-hover: #4f46e5;
+  --accent-glow: rgba(99, 102, 241, 0.35);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(99, 102, 241, 0.12);
+}
+
+/* 2. Raycast Cyber (Cyan) */
+[data-mode="dark"][data-theme="cyan"] {
+  --bg-app: #06090e;
+  --bg-surface: #0c121e;
+  --bg-surface-hover: #131c2e;
+  --bg-sidebar: #080d15;
+  --border-subtle: rgba(56, 189, 248, 0.12);
+  --text-primary: #f0f9ff;
+  --text-muted: #7dd3fc;
+  --accent-primary: #0ea5e9;
+  --accent-hover: #0284c7;
+  --accent-glow: rgba(14, 165, 233, 0.4);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(14, 165, 233, 0.14);
+}
+
+/* 3. Mint Matrix (Emerald) */
+[data-mode="dark"][data-theme="emerald"] {
+  --bg-app: #060a08;
+  --bg-surface: #0e1611;
+  --bg-surface-hover: #142019;
+  --bg-sidebar: #090e0b;
+  --border-subtle: rgba(52, 211, 153, 0.12);
+  --text-primary: #ecfdf5;
+  --text-muted: #6ee7b7;
+  --accent-primary: #10b981;
+  --accent-hover: #059669;
+  --accent-glow: rgba(16, 185, 129, 0.35);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(16, 185, 129, 0.14);
+}
+
+/* 4. Solar Warmth (Amber) */
+[data-mode="dark"][data-theme="amber"] {
+  --bg-app: #0c0a08;
+  --bg-surface: #171410;
+  --bg-surface-hover: #221d17;
+  --bg-sidebar: #100d0a;
+  --border-subtle: rgba(251, 191, 36, 0.12);
+  --text-primary: #fef3c7;
+  --text-muted: #d97706;
+  --accent-primary: #f59e0b;
+  --accent-hover: #d97706;
+  --accent-glow: rgba(245, 158, 11, 0.35);
+  --accent-foreground: #1c1917;
+  --accent-subtle: rgba(245, 158, 11, 0.14);
+}
+
+/* 5. Crimson Ruby (Rose) */
+[data-mode="dark"][data-theme="rose"] {
+  --bg-app: #0f090b;
+  --bg-surface: #181013;
+  --bg-surface-hover: #24161c;
+  --bg-sidebar: #120a0d;
+  --border-subtle: rgba(251, 113, 133, 0.12);
+  --text-primary: #ffe4e6;
+  --text-muted: #fb7185;
+  --accent-primary: #f43f5e;
+  --accent-hover: #e11d48;
+  --accent-glow: rgba(244, 63, 94, 0.35);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(244, 63, 94, 0.14);
+}
+
+/* 6. Brutalist Mono (Softer Charcoal & Bone White) */
+[data-mode="dark"][data-theme="monochrome"] {
+  --bg-app: #121214;
+  --bg-surface: #18181b;
+  --bg-surface-hover: #222226;
+  --bg-sidebar: #101012;
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --text-primary: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --accent-primary: #e4e4e7;
+  --accent-hover: #d4d4d8;
+  --accent-glow: rgba(255, 255, 255, 0.08);
+  --accent-foreground: #121214;
+  --accent-subtle: rgba(255, 255, 255, 0.1);
+}
+
+/* -------------------------------------------------------------------------- */
+/* LIGHT MODE PRESETS                                                         */
+/* -------------------------------------------------------------------------- */
+
+/* 1. Linear Indigo Light */
+[data-mode="light"],
+[data-mode="light"][data-theme="indigo"] {
+  --bg-app: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #f1f5f9;
+  --bg-sidebar: #ffffff;
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --text-primary: #0f172a;
+  --text-muted: #64748b;
+  --accent-primary: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-glow: rgba(79, 70, 229, 0.2);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(79, 70, 229, 0.08);
+}
+
+/* 2. Raycast Cyber Light */
+[data-mode="light"][data-theme="cyan"] {
+  --bg-app: #f0f9ff;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #e0f2fe;
+  --bg-sidebar: #ffffff;
+  --border-subtle: rgba(14, 165, 233, 0.14);
+  --text-primary: #0c4a6e;
+  --text-muted: #0369a1;
+  --accent-primary: #0284c7;
+  --accent-hover: #0369a1;
+  --accent-glow: rgba(2, 132, 199, 0.25);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(2, 132, 199, 0.08);
+}
+
+/* 3. Mint Matrix Light */
+[data-mode="light"][data-theme="emerald"] {
+  --bg-app: #f0fdf4;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #dcfce7;
+  --bg-sidebar: #ffffff;
+  --border-subtle: rgba(16, 185, 129, 0.15);
+  --text-primary: #064e3b;
+  --text-muted: #047857;
+  --accent-primary: #059669;
+  --accent-hover: #047857;
+  --accent-glow: rgba(5, 150, 105, 0.25);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(5, 150, 105, 0.08);
+}
+
+/* 4. Solar Warmth Light */
+[data-mode="light"][data-theme="amber"] {
+  --bg-app: #faf8f5;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #f5efe6;
+  --bg-sidebar: #ffffff;
+  --border-subtle: rgba(180, 83, 9, 0.15);
+  --text-primary: #451a03;
+  --text-muted: #92400e;
+  --accent-primary: #d97706;
+  --accent-hover: #b45309;
+  --accent-glow: rgba(217, 119, 6, 0.25);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(217, 119, 6, 0.08);
+}
+
+/* 5. Crimson Ruby Light */
+[data-mode="light"][data-theme="rose"] {
+  --bg-app: #fff1f2;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #ffe4e6;
+  --bg-sidebar: #ffffff;
+  --border-subtle: rgba(244, 63, 94, 0.15);
+  --text-primary: #4c0519;
+  --text-muted: #9f1239;
+  --accent-primary: #e11d48;
+  --accent-hover: #be123c;
+  --accent-glow: rgba(225, 29, 72, 0.25);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(225, 29, 72, 0.08);
+}
+
+/* 6. Brutalist Mono Light (Softer Warm Gray & Muted Slate) */
+[data-mode="light"][data-theme="monochrome"] {
+  --bg-app: #f4f4f6;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #eaebee;
+  --bg-sidebar: #edeef1;
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --text-primary: #1c1d21;
+  --text-muted: #6b6c75;
+  --accent-primary: #27272a;
+  --accent-hover: #3f3f46;
+  --accent-glow: rgba(0, 0, 0, 0.12);
+  --accent-foreground: #ffffff;
+  --accent-subtle: rgba(0, 0, 0, 0.06);
+}
+
+/* ========================================================================== */
+/* BASE STYLES                                                                */
+/* ========================================================================== */
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    min-height: 100vh;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family: inherit;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+  ::selection {
+    background-color: var(--accent-subtle) !important;
+    color: var(--text-primary) !important;
+  }
+  input::selection,
+  textarea::selection {
+    background-color: var(--accent-subtle) !important;
+    color: var(--text-primary) !important;
+  }
+  input,
+  textarea {
+    caret-color: var(--accent-primary);
+  }
+  :focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--accent-primary);
+  }
+}
+
+/* ========================================================================== */
+/* REUSABLE COMPONENT CLASSES                                                 */
+/* ========================================================================== */
+
+@layer components {
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn border;
+    border-color: rgba(255, 255, 255, 0.2);
+    background-color: var(--accent-primary);
+    color: var(--accent-foreground);
+    box-shadow: 0 4px 16px var(--accent-glow);
+  }
+  .btn-primary:hover {
+    background-color: var(--accent-hover);
+  }
+  .btn-primary .kbd {
+    border-color: currentColor !important;
+    background-color: rgba(0, 0, 0, 0.12) !important;
+    color: inherit !important;
+    font-weight: 700;
+  }
+  [data-mode="dark"]:not([data-theme="monochrome"]) .btn-primary .kbd {
+    background-color: rgba(255, 255, 255, 0.16) !important;
+  }
+  .btn-secondary {
+    @apply btn border text-sm font-semibold transition-all;
+    background-color: var(--bg-surface);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+  }
+  .btn-secondary:hover {
+    background-color: var(--bg-surface-hover);
+  }
+  .btn-ghost {
+    @apply btn text-slate-600 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-white/10;
+  }
+  .btn-danger {
+    @apply btn bg-rose-600 text-white shadow-lg shadow-rose-600/20 hover:bg-rose-500 border border-rose-400/30;
+  }
+  .icon-btn {
+    @apply inline-flex h-10 w-10 select-none items-center justify-center rounded-xl text-slate-500 transition-all duration-150 hover:bg-slate-100 hover:text-slate-800 active:scale-90 disabled:pointer-events-none disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-zinc-100;
+  }
+  .input {
+    @apply w-full rounded-xl border px-3.5 py-2.5 font-sans text-sm shadow-xs outline-none transition placeholder:text-slate-400 dark:placeholder:text-zinc-500;
+    background-color: var(--bg-surface);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+  }
+  .input:focus {
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 2px var(--accent-subtle);
+  }
+  .panel {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 1.5rem;
+  }
+  .kbd {
+    @apply inline-flex min-w-[1.5rem] items-center justify-center rounded-md border border-b-2 border-slate-300 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-white/20 dark:bg-white/10 dark:text-zinc-200 shadow-xs;
+  }
+}
+
+@layer utilities {
+  .perspective {
+    perspective: 1000px;
+  }
+  .preserve-3d {
+    transform-style: preserve-3d;
+  }
+  .backface-hidden {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+  .rotate-y-180 {
+    transform: rotateY(180deg);
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+  .shelf-scroll {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .shelf-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  .font-anthropic {
+    font-family: 'Anthropic Serif', 'Newsreader', 'Georgia', 'Cambria', serif;
+    font-feature-settings: 'cv01', 'cv02', 'kern', 'liga';
+    font-optical-sizing: auto;
+  }
+}
+
+/* Linear-style dynamic ambient background glows */
+.app-bg::before,
+.app-bg::after {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  border-radius: 9999px;
+  filter: blur(100px);
+  pointer-events: none;
+  transition: background 0.3s ease;
+}
+.app-bg::before {
+  width: 44rem;
+  height: 44rem;
+  top: -18rem;
+  left: -12rem;
+  background: radial-gradient(circle, var(--accent-primary), transparent 70%);
+  opacity: 0.12;
+}
+.app-bg::after {
+  width: 40rem;
+  height: 40rem;
+  bottom: -20rem;
+  right: -12rem;
+  background: radial-gradient(circle, var(--accent-hover), transparent 70%);
+  opacity: 0.08;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,183 @@
+import { useState, useRef, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Check, ChevronDown, Moon, Palette, Sun } from 'lucide-react';
+import { THEME_PRESETS, type ThemeMode, type ThemePreset } from '../lib/theme';
+import { cx } from '../lib/util';
+
+interface ThemePickerProps {
+  mode: ThemeMode;
+  preset: ThemePreset;
+  onSelectMode: (mode: ThemeMode) => void;
+  onSelectPreset: (preset: ThemePreset) => void;
+}
+
+export function ThemePicker({ mode, preset, onSelectMode, onSelectPreset }: ThemePickerProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Close on outside click
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  // Close on Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
+
+  const activePreset = THEME_PRESETS.find((p) => p.id === preset) || THEME_PRESETS[0];
+
+  return (
+    <div ref={containerRef} className="relative">
+      {/* Header Trigger Button: Clear Palette dropdown */}
+      <button
+        onClick={() => setIsOpen((prev) => !prev)}
+        className={cx(
+          'group relative flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]',
+          isOpen
+            ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)] shadow-sm'
+            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]',
+        )}
+        title="Change theme & color palette"
+        aria-label="Theme & palette settings"
+        aria-expanded={isOpen}
+      >
+        <Palette className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0" />
+        <span className="hidden sm:inline font-sans font-medium text-[var(--text-primary)]">
+          {activePreset.name}
+        </span>
+        <ChevronDown className={cx('h-3 w-3 text-[var(--text-muted)] transition-transform duration-150', isOpen && 'rotate-180')} />
+      </button>
+
+      {/* Popover Menu */}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: -6, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.96 }}
+            transition={{ duration: 0.14, ease: 'easeOut' }}
+            className="absolute right-0 mt-2 w-80 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-2xl backdrop-blur-2xl z-50 select-none"
+            style={{
+              boxShadow: '0 20px 40px -15px rgba(0,0,0,0.5), 0 0 0 1px var(--border-subtle)',
+            }}
+          >
+            {/* Header: Title + Mode Switcher */}
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2">
+                <Palette className="h-4 w-4 text-[var(--accent-primary)]" />
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  Appearance
+                </span>
+              </div>
+
+              {/* Segmented Dark/Light Toggle */}
+              <div className="flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => onSelectMode('dark')}
+                  className={cx(
+                    'flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition-all',
+                    mode === 'dark'
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                  )}
+                >
+                  <Moon className="h-3 w-3" />
+                  <span>Dark</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectMode('light')}
+                  className={cx(
+                    'flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition-all',
+                    mode === 'light'
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                  )}
+                >
+                  <Sun className="h-3 w-3" />
+                  <span>Light</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Presets List */}
+            <div className="mt-3">
+              <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                Color Palette Presets
+              </p>
+
+              <div className="grid grid-cols-2 gap-2">
+                {THEME_PRESETS.map((p) => {
+                  const isSelected = p.id === preset;
+                  const canvasBg = mode === 'dark' ? p.swatchBgDark : p.swatchBgLight;
+
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => onSelectPreset(p.id)}
+                      className={cx(
+                        'group relative flex flex-col rounded-xl border p-2.5 text-left transition-all duration-150',
+                        isSelected
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] shadow-xs ring-1 ring-[var(--accent-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-app)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)]',
+                      )}
+                    >
+                      {/* Mini Swatch Preview Bar */}
+                      <div
+                        className="mb-2 flex h-5 w-full items-center justify-between rounded-md px-1.5 border border-black/10 dark:border-white/10"
+                        style={{ backgroundColor: canvasBg }}
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shadow-xs"
+                          style={{ backgroundColor: p.accentColor }}
+                        />
+                        {isSelected && (
+                          <Check className="h-3 w-3 text-[var(--accent-primary)] shrink-0" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                          {p.name}
+                        </p>
+                        <p className="text-[10px] text-[var(--text-muted)] truncate">
+                          {p.tagline}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* High-Contrast Token Readout Footer */}
+            <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between text-[10px] text-[var(--text-muted)] font-mono">
+              <span className="truncate">Active: {activePreset.name}</span>
+              <span
+                className="font-bold px-1.5 py-0.5 rounded border border-[var(--border-subtle)]"
+                style={{ color: activePreset.accentColor }}
+              >
+                {activePreset.accentColor}
+              </span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

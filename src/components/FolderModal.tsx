@@ -1,0 +1,137 @@
+import { useState, useEffect } from 'react';
+import { Trash2 } from 'lucide-react';
+import type { Folder } from '../types';
+import { Modal } from './Modal';
+import { cx } from '../lib/util';
+
+export const FOLDER_COLORS = [
+  { key: 'indigo', label: 'Indigo', bg: 'bg-indigo-500', text: 'text-indigo-400', border: 'border-indigo-500/30', bgSubtle: 'bg-indigo-500/10 dark:bg-indigo-500/15' },
+  { key: 'violet', label: 'Violet', bg: 'bg-violet-500', text: 'text-violet-400', border: 'border-violet-500/30', bgSubtle: 'bg-violet-500/10 dark:bg-violet-500/15' },
+  { key: 'emerald', label: 'Emerald', bg: 'bg-emerald-500', text: 'text-emerald-400', border: 'border-emerald-500/30', bgSubtle: 'bg-emerald-500/10 dark:bg-emerald-500/15' },
+  { key: 'amber', label: 'Amber', bg: 'bg-amber-500', text: 'text-amber-400', border: 'border-amber-500/30', bgSubtle: 'bg-amber-500/10 dark:bg-amber-500/15' },
+  { key: 'rose', label: 'Rose', bg: 'bg-rose-500', text: 'text-rose-400', border: 'border-rose-500/30', bgSubtle: 'bg-rose-500/10 dark:bg-rose-500/15' },
+  { key: 'cyan', label: 'Cyan', bg: 'bg-cyan-500', text: 'text-cyan-400', border: 'border-cyan-500/30', bgSubtle: 'bg-cyan-500/10 dark:bg-cyan-500/15' },
+  { key: 'blue', label: 'Blue', bg: 'bg-blue-500', text: 'text-blue-400', border: 'border-blue-500/30', bgSubtle: 'bg-blue-500/10 dark:bg-blue-500/15' },
+];
+
+export function getFolderColor(colorKey?: string) {
+  return FOLDER_COLORS.find((c) => c.key === colorKey) || FOLDER_COLORS[0];
+}
+
+
+interface FolderModalProps {
+  open: boolean;
+  folder?: Folder;
+  onClose: () => void;
+  onSave: (name: string, color: string, description?: string) => void;
+  onDelete?: (id: string) => void;
+}
+
+export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderModalProps) {
+  const [name, setName] = useState('');
+  const [color, setColor] = useState('indigo');
+  const [description, setDescription] = useState('');
+
+  useEffect(() => {
+    if (folder) {
+      setName(folder.name);
+      setColor(folder.color || 'indigo');
+      setDescription(folder.description || '');
+    } else {
+      setName('');
+      setColor('indigo');
+      setDescription('');
+    }
+  }, [folder, open]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    onSave(name.trim(), color, description.trim() || undefined);
+    onClose();
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title={folder ? 'Edit Course Folder' : 'New Course Folder'} size="sm">
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+            Course / Folder Name
+          </label>
+          <input
+            type="text"
+            className="input"
+            placeholder="e.g. Financial Accounting, Commercial Law..."
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+            required
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+            Description (Optional)
+          </label>
+          <textarea
+            className="input min-h-[70px] resize-none"
+            placeholder="e.g. Core principles, balance sheet equations, and exam prep..."
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={2}
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            Badge Accent Color
+          </label>
+          <div className="flex items-center gap-2">
+            {FOLDER_COLORS.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => setColor(c.key)}
+                className={cx(
+                  'h-7 w-7 rounded-full transition-transform',
+                  c.bg,
+                  color === c.key ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-[#121215]' : 'opacity-70 hover:opacity-100',
+                )}
+                title={c.label}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-4 border-t border-slate-200/60 dark:border-white/10">
+          {folder && onDelete ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`Delete folder "${folder.name}"? Decks will remain in your library.`)) {
+                  onDelete(folder.id);
+                  onClose();
+                }
+              }}
+              className="btn-ghost !text-rose-400 hover:!bg-rose-500/10 text-xs flex items-center gap-1.5"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete Folder
+            </button>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} className="btn-secondary !py-2 !px-3 text-xs">
+              Cancel
+            </button>
+            <button type="submit" disabled={!name.trim()} className="btn-primary !py-2 !px-4 text-xs">
+              {folder ? 'Save Changes' : 'Create Folder'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+}

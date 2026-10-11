@@ -1,0 +1,312 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { AppData, DailyCounters, Deck, DeckSettings, Folder, MatchScore, ParsedCard, Rating, SRSCard } from '../types';
+import { cardsFromParsed, createCard, createDeck, createFolder, loadData, saveData } from '../lib/storage';
+import { bumpDaily, dailyFor, resetCard, schedule } from '../lib/sm2';
+import { srsToday } from '../lib/date';
+import { uid } from '../lib/util';
+
+export interface UndoToken {
+  deckId: string;
+  card: SRSCard;
+  daily: DailyCounters;
+  statsDay: string;
+  statsPrev: number | undefined;
+}
+
+export interface AnswerResult {
+  token: UndoToken;
+  updated: SRSCard;
+  deck: Deck;
+}
+
+interface StoreApi {
+  data: AppData;
+  decks: Deck[];
+  folders: Folder[];
+  saveError: boolean;
+  getDeck: (id: string | null | undefined) => Deck | undefined;
+  getFolder: (id: string | null | undefined) => Folder | undefined;
+  addDeck: (name: string, parsed: ParsedCard[], source?: string, folderId?: string) => Deck;
+  addDecks: (decks: Deck[]) => void;
+  appendCards: (deckId: string, parsed: ParsedCard[]) => void;
+  updateDeckMeta: (deckId: string, patch: { name?: string; description?: string; folderId?: string; settings?: Partial<DeckSettings> }) => void;
+  deleteDeck: (deckId: string) => void;
+  addFolder: (name: string, color?: string, description?: string) => Folder;
+  updateFolder: (id: string, patch: Partial<Omit<Folder, 'id'>>) => void;
+  deleteFolder: (id: string) => void;
+  assignDeckToFolder: (deckId: string, folderId?: string) => void;
+  addCard: (deckId: string, front: string, back: string, tags?: string[]) => SRSCard;
+  updateCard: (deckId: string, cardId: string, patch: Partial<Pick<SRSCard, 'front' | 'back' | 'tags' | 'starred' | 'hidden'>>) => void;
+  updateCards: (deckId: string, ids: string[], patch: Partial<Pick<SRSCard, 'starred' | 'hidden'>>) => void;
+  deleteCards: (deckId: string, ids: string[]) => SRSCard[];
+  updateDeckCards: (deckId: string, cards: SRSCard[]) => void;
+  restoreCards: (deckId: string, cards: SRSCard[]) => void;
+  resetCards: (deckId: string, ids: string[] | 'all') => void;
+  answerCard: (deckId: string, cardId: string, rating: Rating, now?: number) => AnswerResult | null;
+  undoAnswer: (token: UndoToken) => void;
+  extendLimits: (deckId: string, kind: 'new' | 'review', amount: number) => void;
+  addMatchScore: (deckId: string, score: MatchScore) => void;
+  replaceAll: (data: AppData) => void;
+}
+
+const StoreContext = createContext<StoreApi | null>(null);
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [data, setData] = useState<AppData>(() => loadData());
+  const [saveError, setSaveError] = useState(false);
+  const ref = useRef(data);
+
+  /** Synchronous commit so rapid key presses always see the latest state. */
+  const commit = useCallback((updater: (d: AppData) => AppData) => {
+    const next = updater(ref.current);
+    if (next === ref.current) return;
+    ref.current = next;
+    setData(next);
+  }, []);
+
+  // Debounced persistence + flush on page hide.
+  useEffect(() => {
+    const t = setTimeout(() => setSaveError(!saveData(data)), 250);
+    return () => clearTimeout(t);
+  }, [data]);
+  useEffect(() => {
+    const flush = () => saveData(ref.current);
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, []);
+
+  const mapDeck = useCallback(
+    (deckId: string, fn: (d: Deck) => Deck) =>
+      commit((d) => ({
+        ...d,
+        decks: d.decks.map((deck) => (deck.id === deckId ? { ...fn(deck), updatedAt: Date.now() } : deck)),
+      })),
+    [commit],
+  );
+
+  const api = useMemo<StoreApi>(
+    () => ({
+      data,
+      decks: data.decks,
+      folders: data.folders ?? [],
+      saveError,
+      getDeck: (id) => (id ? data.decks.find((d) => d.id === id) : undefined),
+      getFolder: (id) => (id ? (data.folders ?? []).find((f) => f.id === id) : undefined),
+
+      addDeck: (name, parsed, source, folderId) => {
+        const deck = createDeck(name, cardsFromParsed(parsed), source, folderId);
+        commit((d) => {
+          const folders = (d.folders ?? []).map((f) =>
+            f.id === folderId ? { ...f, deckIds: Array.from(new Set([...f.deckIds, deck.id])) } : f,
+          );
+          return { ...d, decks: [...d.decks, deck], folders };
+        });
+        return deck;
+      },
+
+      addDecks: (decks) => {
+        commit((d) => {
+          const ids = new Set(d.decks.map((x) => x.id));
+          const incoming = decks.map((deck) => (ids.has(deck.id) ? { ...deck, id: uid() } : deck));
+          return { ...d, decks: [...d.decks, ...incoming] };
+        });
+      },
+
+      appendCards: (deckId, parsed) => mapDeck(deckId, (deck) => ({ ...deck, cards: [...deck.cards, ...cardsFromParsed(parsed)] })),
+
+      updateDeckMeta: (deckId, patch) =>
+        commit((d) => {
+          const trimmed = patch.name !== undefined ? patch.name.trim() : undefined;
+          const oldDeck = d.decks.find((x) => x.id === deckId);
+          const nextFolderId = patch.folderId !== undefined ? patch.folderId : oldDeck?.folderId;
+          const folders = (d.folders ?? []).map((f) => {
+            const has = f.deckIds.includes(deckId);
+            if (f.id === nextFolderId && !has) {
+              return { ...f, deckIds: [...f.deckIds, deckId] };
+            }
+            if (f.id !== nextFolderId && has) {
+              return { ...f, deckIds: f.deckIds.filter((id) => id !== deckId) };
+            }
+            return f;
+          });
+
+          return {
+            ...d,
+            folders,
+            decks: d.decks.map((deck) => {
+              if (deck.id !== deckId) return deck;
+              const name = trimmed ? trimmed : deck.name;
+              return {
+                ...deck,
+                name,
+                title: name,
+                folderId: nextFolderId,
+                description: patch.description !== undefined ? patch.description : deck.description,
+                settings: patch.settings ? { ...deck.settings, ...patch.settings } : deck.settings,
+                updatedAt: Date.now(),
+              };
+            }),
+          };
+        }),
+
+      deleteDeck: (deckId) =>
+        commit((d) => ({
+          ...d,
+          decks: d.decks.filter((x) => x.id !== deckId),
+          folders: (d.folders ?? []).map((f) => ({ ...f, deckIds: f.deckIds.filter((id) => id !== deckId) })),
+        })),
+
+      addFolder: (name, color = 'indigo', description) => {
+        const folder = createFolder(name, color, description);
+        commit((d) => ({
+          ...d,
+          folders: [...(d.folders ?? []), folder],
+        }));
+        return folder;
+      },
+
+      updateFolder: (id, patch) =>
+        commit((d) => ({
+          ...d,
+          folders: (d.folders ?? []).map((f) => (f.id === id ? { ...f, ...patch } : f)),
+        })),
+
+      deleteFolder: (id) =>
+        commit((d) => ({
+          ...d,
+          folders: (d.folders ?? []).filter((f) => f.id !== id),
+          decks: d.decks.map((deck) => (deck.folderId === id ? { ...deck, folderId: undefined } : deck)),
+        })),
+
+      assignDeckToFolder: (deckId, folderId) =>
+        commit((d) => {
+          const folders = (d.folders ?? []).map((f) => {
+            const has = f.deckIds.includes(deckId);
+            if (f.id === folderId && !has) return { ...f, deckIds: [...f.deckIds, deckId] };
+            if (f.id !== folderId && has) return { ...f, deckIds: f.deckIds.filter((id) => id !== deckId) };
+            return f;
+          });
+          return {
+            ...d,
+            folders,
+            decks: d.decks.map((deck) => (deck.id === deckId ? { ...deck, folderId } : deck)),
+          };
+        }),
+
+      addCard: (deckId, front, back, tags = []) => {
+        const card = createCard(front.trim(), back.trim(), tags);
+        mapDeck(deckId, (deck) => ({ ...deck, cards: [card, ...deck.cards] }));
+        return card;
+      },
+
+      updateCard: (deckId, cardId, patch) =>
+        mapDeck(deckId, (deck) => ({ ...deck, cards: deck.cards.map((c) => (c.id === cardId ? { ...c, ...patch } : c)) })),
+
+      updateCards: (deckId, ids, patch) => {
+        const set = new Set(ids);
+        mapDeck(deckId, (deck) => ({ ...deck, cards: deck.cards.map((c) => (set.has(c.id) ? { ...c, ...patch } : c)) }));
+      },
+
+      deleteCards: (deckId, ids) => {
+        const set = new Set(ids);
+        const deck = ref.current.decks.find((d) => d.id === deckId);
+        const removed = deck ? deck.cards.filter((c) => set.has(c.id)) : [];
+        mapDeck(deckId, (dk) => ({ ...dk, cards: dk.cards.filter((c) => !set.has(c.id)) }));
+        return removed;
+      },
+
+      updateDeckCards: (deckId, cards) => mapDeck(deckId, (deck) => ({ ...deck, cards })),
+
+      restoreCards: (deckId, cards) =>
+        mapDeck(deckId, (deck) => {
+          const existing = new Set(deck.cards.map((c) => c.id));
+          const merged = [...deck.cards, ...cards.filter((c) => !existing.has(c.id))];
+          merged.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+          return { ...deck, cards: merged };
+        }),
+
+      resetCards: (deckId, ids) => {
+        const today = srsToday();
+        const set = ids === 'all' ? null : new Set(ids);
+        mapDeck(deckId, (deck) => ({
+          ...deck,
+          cards: deck.cards.map((c) => (!set || set.has(c.id) ? resetCard(c, today) : c)),
+        }));
+      },
+
+      answerCard: (deckId, cardId, rating, now = Date.now()) => {
+        const cur = ref.current;
+        const deck = cur.decks.find((d) => d.id === deckId);
+        const card = deck?.cards.find((c) => c.id === cardId);
+        if (!deck || !card) return null;
+        const today = srsToday(now);
+        const updated = schedule(card, rating, now);
+        const daily = bumpDaily(deck, card.state, now);
+        const token: UndoToken = {
+          deckId,
+          card,
+          daily: dailyFor(deck, today),
+          statsDay: today,
+          statsPrev: cur.stats.days[today],
+        };
+        const nextDeck: Deck = {
+          ...deck,
+          daily,
+          updatedAt: now,
+          cards: deck.cards.map((c) => (c.id === cardId ? updated : c)),
+        };
+        commit((d) => ({
+          ...d,
+          decks: d.decks.map((x) => (x.id === deckId ? nextDeck : x)),
+          stats: { days: { ...d.stats.days, [today]: (d.stats.days[today] ?? 0) + 1 } },
+        }));
+        return { token, updated, deck: nextDeck };
+      },
+
+      undoAnswer: (token) =>
+        commit((d) => {
+          const days = { ...d.stats.days };
+          if (token.statsPrev === undefined) delete days[token.statsDay];
+          else days[token.statsDay] = token.statsPrev;
+          return {
+            ...d,
+            stats: { days },
+            decks: d.decks.map((deck) =>
+              deck.id === token.deckId
+                ? {
+                    ...deck,
+                    daily: token.daily,
+                    cards: deck.cards.map((c) => (c.id === token.card.id ? token.card : c)),
+                  }
+                : deck,
+            ),
+          };
+        }),
+
+      extendLimits: (deckId, kind, amount) =>
+        mapDeck(deckId, (deck) => {
+          const daily = { ...dailyFor(deck, srsToday()) };
+          if (kind === 'new') daily.newBonus += amount;
+          else daily.reviewBonus += amount;
+          return { ...deck, daily };
+        }),
+
+      addMatchScore: (deckId, score) =>
+        mapDeck(deckId, (deck) => ({
+          ...deck,
+          matchScores: [...deck.matchScores, score].sort((a, b) => a.ms - b.ms).slice(0, 30),
+        })),
+
+      replaceAll: (next) => commit(() => next),
+    }),
+    [data, saveError, commit, mapDeck],
+  );
+
+  return <StoreContext.Provider value={api}>{children}</StoreContext.Provider>;
+}
+
+export function useStore(): StoreApi {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore must be used within <StoreProvider>');
+  return ctx;
+}

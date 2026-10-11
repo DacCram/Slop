@@ -1,0 +1,238 @@
+import { useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  BookOpen,
+  Brain,
+  Check,
+  ChevronDown,
+  DatabaseBackup,
+  Download,
+  Keyboard,
+  Layers,
+  LayoutGrid,
+  Moon,
+  MoreHorizontal,
+  Sun,
+  Table2,
+  Upload,
+} from 'lucide-react';
+import type { Deck, StudyMode } from '../types';
+import type { Theme } from '../hooks/useTheme';
+import { cx } from '../lib/util';
+
+export const MODES: { key: StudyMode; label: string; icon: typeof Brain }[] = [
+  { key: 'review', label: 'Review', icon: Brain },
+  { key: 'flashcards', label: 'Flashcards', icon: BookOpen },
+  { key: 'match', label: 'Match', icon: LayoutGrid },
+  { key: 'browse', label: 'Browse', icon: Table2 },
+];
+
+interface TopNavProps {
+  decks: Deck[];
+  activeDeck?: Deck;
+  mode: StudyMode;
+  theme: Theme;
+  onHome: () => void;
+  onMode: (m: StudyMode) => void;
+  onSelectDeck: (id: string) => void;
+  onImport: () => void;
+  onToggleTheme: () => void;
+  onExportBackup: () => void;
+  onRestoreBackup: (file: File) => void;
+  onShortcuts: () => void;
+}
+
+export function TopNav(p: TopNavProps) {
+  const [deckMenu, setDeckMenu] = useState(false);
+  const [moreMenu, setMoreMenu] = useState(false);
+  const restoreInput = useRef<HTMLInputElement>(null);
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/75 backdrop-blur-xl dark:border-slate-800/70 dark:bg-slate-950/70">
+      <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
+        {/* Logo */}
+        <button onClick={p.onHome} className="flex shrink-0 items-center gap-2.5" aria-label="Library">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-white shadow-md shadow-[var(--accent-glow)]">
+            <Layers className="h-5 w-5" />
+          </span>
+          <span className="hidden text-lg font-extrabold tracking-tight sm:inline">Recall</span>
+        </button>
+
+        {/* Deck switcher */}
+        {p.activeDeck && (
+          <div className="relative min-w-0">
+            <button
+              onClick={() => setDeckMenu((o) => !o)}
+              className="flex min-w-0 max-w-[11rem] items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 sm:max-w-[16rem]"
+              aria-expanded={deckMenu}
+            >
+              <span className="truncate">{p.activeDeck.name}</span>
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+            </button>
+            <Dropdown open={deckMenu} onClose={() => setDeckMenu(false)} align="left">
+              <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Switch deck</p>
+              <div className="scrollbar-thin max-h-72 overflow-y-auto">
+                {p.decks.map((d) => (
+                  <button
+                    key={d.id}
+                    onClick={() => {
+                      p.onSelectDeck(d.id);
+                      setDeckMenu(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <span className="flex-1 truncate font-medium">{d.name}</span>
+                    <span className="text-xs text-slate-400">{d.cards.length}</span>
+                    {d.id === p.activeDeck?.id && <Check className="h-4 w-4 text-[var(--accent-primary)]" />}
+                  </button>
+                ))}
+              </div>
+            </Dropdown>
+          </div>
+        )}
+
+        {/* Mode tabs (desktop) */}
+        {p.activeDeck && (
+          <nav className="mx-auto hidden items-center rounded-2xl bg-slate-100/80 p-1 dark:bg-slate-800/70 md:flex" aria-label="Study modes">
+            <ModeTabs mode={p.mode} onMode={p.onMode} />
+          </nav>
+        )}
+
+        <div className="ml-auto flex items-center gap-1">
+          <button className="btn-primary !px-3 !py-2" onClick={p.onImport} title="Import deck (I)">
+            <Upload className="h-4 w-4" />
+            <span className="hidden sm:inline">Import</span>
+          </button>
+          <button className="icon-btn" onClick={p.onToggleTheme} aria-label="Toggle dark mode" title="Toggle theme">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={p.theme}
+                initial={{ rotate: -90, opacity: 0, scale: 0.6 }}
+                animate={{ rotate: 0, opacity: 1, scale: 1 }}
+                exit={{ rotate: 90, opacity: 0, scale: 0.6 }}
+                transition={{ duration: 0.18 }}
+              >
+                {p.theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+              </motion.span>
+            </AnimatePresence>
+          </button>
+          <div className="relative">
+            <button className="icon-btn" onClick={() => setMoreMenu((o) => !o)} aria-label="More options" aria-expanded={moreMenu}>
+              <MoreHorizontal className="h-5 w-5" />
+            </button>
+            <Dropdown open={moreMenu} onClose={() => setMoreMenu(false)} align="right">
+              <MenuButton
+                icon={<Download className="h-4 w-4" />}
+                label="Export backup (JSON)"
+                onClick={() => {
+                  p.onExportBackup();
+                  setMoreMenu(false);
+                }}
+              />
+              <MenuButton
+                icon={<DatabaseBackup className="h-4 w-4" />}
+                label="Restore from backup…"
+                onClick={() => {
+                  restoreInput.current?.click();
+                  setMoreMenu(false);
+                }}
+              />
+              <MenuButton
+                icon={<Keyboard className="h-4 w-4" />}
+                label="Keyboard shortcuts"
+                hint="?"
+                onClick={() => {
+                  p.onShortcuts();
+                  setMoreMenu(false);
+                }}
+              />
+            </Dropdown>
+            <input
+              ref={restoreInput}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) p.onRestoreBackup(f);
+                e.target.value = '';
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Mode tabs (mobile) */}
+      {p.activeDeck && (
+        <nav className="flex border-t border-slate-200/70 px-2 py-1.5 dark:border-slate-800/70 md:hidden" aria-label="Study modes">
+          <div className="mx-auto flex w-full max-w-md items-center rounded-2xl bg-slate-100/80 p-1 dark:bg-slate-800/70">
+            <ModeTabs mode={p.mode} onMode={p.onMode} compact />
+          </div>
+        </nav>
+      )}
+    </header>
+  );
+}
+
+function ModeTabs({ mode, onMode, compact = false }: { mode: StudyMode; onMode: (m: StudyMode) => void; compact?: boolean }) {
+  return (
+    <>
+      {MODES.map(({ key, label, icon: Icon }) => (
+        <button
+          key={key}
+          onClick={() => onMode(key)}
+          className={cx(
+            'relative flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition-colors',
+            compact && 'flex-1 !px-1 text-xs',
+            mode === key ? 'text-slate-900 dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+          )}
+          aria-current={mode === key ? 'page' : undefined}
+        >
+          {mode === key && (
+            <motion.span
+              layoutId={compact ? 'mode-pill-m' : 'mode-pill'}
+              className="absolute inset-0 rounded-xl bg-white shadow-sm dark:bg-slate-700"
+              transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+            />
+          )}
+          <Icon className="relative h-4 w-4" />
+          <span className="relative">{label}</span>
+        </button>
+      ))}
+    </>
+  );
+}
+
+function Dropdown({ open, onClose, align, children }: { open: boolean; onClose: () => void; align: 'left' | 'right'; children: React.ReactNode }) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={onClose} />
+          <motion.div
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.97 }}
+            transition={{ duration: 0.12 }}
+            className={cx(
+              'absolute z-50 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900',
+              align === 'right' ? 'right-0' : 'left-0',
+            )}
+          >
+            {children}
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function MenuButton({ icon, label, hint, onClick }: { icon: React.ReactNode; label: string; hint?: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800">
+      <span className="text-slate-400">{icon}</span>
+      <span className="flex-1">{label}</span>
+      {hint && <span className="kbd">{hint}</span>}
+    </button>
+  );
+}

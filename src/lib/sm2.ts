@@ -1,0 +1,338 @@
+import type { DailyCounters, Deck, Rating, SRSCard } from '../types';
+import { addDays, dayStartTimestamp, formatDays, formatMinutes, srsToday } from './date';
+
+/**
+ * SM-2 spaced-repetition engine with Anki-style learning steps.
+ *
+ * Review-phase intervals follow SuperMemo-2:
+ *     I(1) = 1 day, I(2) = 6 days, I(n) = round(I(n-1) * EF)   for n > 2
+ * Ease factor update (canonical SM-2):
+ *     EF' = EF + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)),  EF' >= 1.3
+ * Rating -> quality mapping: Hard = q3 (-0.14), Good = q4 (±0), Easy = q5 (+0.10).
+ * Again (lapse) resets reps to 0 and applies Anki's fixed −0.20 penalty (SM-2's q<3 formula
+ * would remove up to 0.8 per lapse, which collapses ease far too aggressively in practice).
+ *
+ * Modifiers (Anki):
+ *   Hard  -> max(I + 1, round(I * 1.2))
+ *   Easy  -> max(Good + 1, round(Good * 1.3))
+ * New cards pass through minute-level learning steps before graduating; lapsed cards go through
+ * relearning steps before returning to review.
+ */
+
+export const LEARNING_STEPS = [1, 5]; // 1m, 5m
+export const RELEARNING_STEPS = [10]; // 10m lapse relearn
+export const GRADUATING_INTERVAL = 1; // days
+export const EASY_INTERVAL = 4; // days
+export const STARTING_EASE = 2.5;
+export const MIN_EASE = 1.3;
+export const HARD_MULTIPLIER = 1.2;
+export const EASY_BONUS = 1.3;
+export const LAPSE_EASE_PENALTY = 0.2;
+export const MAX_INTERVAL = 36_500;
+export const LEARN_AHEAD_MS = 20 * 60_000;
+export const MATURE_INTERVAL = 21;
+const HISTORY_CAP = 60;
+
+export const RATING_LABELS: Record<Rating, string> = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' };
+const QUALITY: Record<Exclude<Rating, 1>, number> = { 2: 3, 3: 4, 4: 5 };
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export interface LearningIntervalItem {
+  label: string;
+  intervalMinutes: number;
+  intervalDays: number;
+  nextState: 'learning' | 'review';
+}
+
+/**
+ * Calculation for Next Intervals when card is New / Learning (reps === 0 or state === 'learning' | 'new').
+ * Strictly: Again = 1m, Hard = 5m, Good = 1d, Easy = 4d
+ */
+export function getLearningIntervals(_card?: SRSCard): {
+  again: LearningIntervalItem;
+  hard: LearningIntervalItem;
+  good: LearningIntervalItem;
+  easy: LearningIntervalItem;
+} {
+  return {
+    again: { label: '1m', intervalMinutes: 1, intervalDays: 0, nextState: 'learning' as const },
+    hard:  { label: '5m', intervalMinutes: 5, intervalDays: 0, nextState: 'learning' as const },
+    good:  { label: '1d', intervalMinutes: 0, intervalDays: 1, nextState: 'review' as const },
+    easy:  { label: '4d', intervalMinutes: 0, intervalDays: 4, nextState: 'review' as const },
+  };
+}
+
+/** Canonical SM-2 ease-factor update. */
+export function sm2Ease(ef: number, q: number): number {
+  const next = ef + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02));
+  return round2(Math.max(MIN_EASE, next));
+}
+
+/** Review-phase intervals for Hard/Good/Easy given the current card (computed with pre-update ease). */
+export function reviewIntervals(card: Pick<SRSCard, 'reps' | 'interval' | 'easeFactor'>) {
+  const ivl = Math.max(1, card.interval);
+  const nextReps = card.reps + 1;
+  const hard = Math.max(ivl + 1, Math.round(ivl * HARD_MULTIPLIER));
+  let good = nextReps <= 1 ? 1 : nextReps === 2 ? 6 : Math.round(ivl * card.easeFactor);
+  good = Math.max(good, hard + 1);
+  const easy = Math.max(good + 1, Math.round(good * EASY_BONUS));
+  const cap = (n: number) => Math.min(MAX_INTERVAL, n);
+  return { hard: cap(hard), good: cap(good), easy: cap(easy) };
+}
+
+function graduate(c: SRSCard, interval: number, today: string): SRSCard {
+  return {
+    ...c,
+    state: 'review',
+    relearning: false,
+    step: 0,
+    dueAt: undefined,
+    reps: Math.max(1, c.reps + 1),
+    interval,
+    dueDate: addDays(today, interval),
+  };
+}
+
+function toLearning(c: SRSCard, step: number, delayMin: number, now: number, today: string): SRSCard {
+  return { ...c, state: 'learning', step, dueAt: now + Math.round(delayMin * 60_000), dueDate: today };
+}
+
+/** Pure function: returns the card after answering with `rating` at time `now`. */
+export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()): SRSCard {
+  const today = srsToday(now);
+  let next: SRSCard;
+
+  // New or Learning phase (reps === 0 or state === 'new' | 'learning')
+  if (card.state === 'new' || card.state === 'learning' || card.reps === 0) {
+    const learningIvl = getLearningIntervals(card);
+
+    switch (rating) {
+      case 1: // Again: 1m
+        next = toLearning(card, 0, learningIvl.again.intervalMinutes, now, today);
+        break;
+      case 2: // Hard: 5m
+        next = toLearning(card, 0, learningIvl.hard.intervalMinutes, now, today);
+        break;
+      case 3: // Good: 1d
+        next = graduate(card, learningIvl.good.intervalDays, today);
+        break;
+      case 4: // Easy: 4d
+      default:
+        next = graduate(card, learningIvl.easy.intervalDays, today);
+        break;
+    }
+  } else {
+    // Review phase (SM-2)
+    if (rating === 1) {
+      next = {
+        ...card,
+        reps: 0,
+        lapses: (card.lapses ?? 0) + 1,
+        easeFactor: round2(Math.max(MIN_EASE, card.easeFactor - LAPSE_EASE_PENALTY)),
+        interval: 1,
+        relearning: true,
+      };
+      next =
+        RELEARNING_STEPS.length > 0
+          ? toLearning(next, 0, RELEARNING_STEPS[0], now, today)
+          : graduate(next, 1, today);
+    } else {
+      const ivls = reviewIntervals(card);
+      const interval = rating === 2 ? ivls.hard : rating === 3 ? ivls.good : ivls.easy;
+      next = {
+        ...card,
+        state: 'review',
+        reps: card.reps + 1,
+        interval,
+        easeFactor: sm2Ease(card.easeFactor, QUALITY[rating]),
+        dueDate: addDays(today, interval),
+        dueAt: undefined,
+        step: 0,
+      };
+    }
+  }
+
+  const history = [
+    ...(card.history ?? []),
+    { t: now, r: rating, ivl: next.interval, ef: next.easeFactor, s: card.state },
+  ].slice(-HISTORY_CAP);
+
+  return { ...next, lastReviewed: now, history };
+}
+
+/** Next-interval labels for the four rating buttons. */
+export function previewLabels(card: SRSCard, now: number = Date.now()): Record<Rating, string> {
+  if (card.state === 'new' || card.state === 'learning' || card.reps === 0) {
+    const ivls = getLearningIntervals(card);
+    return {
+      1: ivls.again.label,
+      2: ivls.hard.label,
+      3: ivls.good.label,
+      4: ivls.easy.label,
+    };
+  }
+  const out = {} as Record<Rating, string>;
+  ([1, 2, 3, 4] as Rating[]).forEach((r) => {
+    const c = schedule(card, r, now);
+    out[r] = c.state === 'learning' && c.dueAt ? formatMinutes((c.dueAt - now) / 60_000) : formatDays(c.interval);
+  });
+  return out;
+}
+
+export function resetCard(card: SRSCard, today: string = srsToday()): SRSCard {
+  return {
+    ...card,
+    reps: 0,
+    interval: 0,
+    easeFactor: STARTING_EASE,
+    dueDate: today,
+    state: 'new',
+    step: 0,
+    dueAt: undefined,
+    relearning: false,
+    lapses: 0,
+    lastReviewed: undefined,
+    history: [],
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Queue / scheduling helpers (deck level)
+// ---------------------------------------------------------------------------------------------
+
+export function dailyFor(deck: Deck, today: string): DailyCounters {
+  return deck.daily && deck.daily.date === today
+    ? deck.daily
+    : { date: today, newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 };
+}
+
+export function limitsLeft(deck: Deck, today: string) {
+  const d = dailyFor(deck, today);
+  return {
+    newLeft: Math.max(0, deck.settings.newPerDay + d.newBonus - d.newDone),
+    reviewLeft: Math.max(0, deck.settings.reviewsPerDay + d.reviewBonus - d.reviewDone),
+  };
+}
+
+export const isReviewDue = (c: SRSCard, today: string) => c.state === 'review' && c.dueDate <= today;
+
+export interface DeckCounts {
+  new: number;
+  learning: number;
+  review: number;
+  newTotal: number;
+  learningTotal: number;
+  reviewDueTotal: number;
+  total: number;
+  learned: number;
+  mature: number;
+}
+
+export function deckCounts(deck: Deck, now: number = Date.now()): DeckCounts {
+  const today = srsToday(now);
+  const { newLeft, reviewLeft } = limitsLeft(deck, today);
+  let newTotal = 0;
+  let learningSoon = 0;
+  let learningTotal = 0;
+  let reviewDue = 0;
+  let learned = 0;
+  let mature = 0;
+  for (const c of deck.cards) {
+    if (c.hidden) continue;
+    if (c.state === 'new') newTotal++;
+    else if (c.state === 'learning') {
+      learningTotal++;
+      if ((c.dueAt ?? 0) <= now + LEARN_AHEAD_MS) learningSoon++;
+    } else {
+      learned++;
+      if (c.interval >= MATURE_INTERVAL) mature++;
+      if (c.dueDate <= today) reviewDue++;
+    }
+  }
+  return {
+    new: Math.min(newTotal, newLeft),
+    learning: learningSoon,
+    review: Math.min(reviewDue, reviewLeft),
+    newTotal,
+    learningTotal,
+    reviewDueTotal: reviewDue,
+    total: deck.cards.filter((c) => !c.hidden).length,
+    learned,
+    mature,
+  };
+}
+
+export type CardFilter = 'all' | 'learned' | 'new';
+
+/**
+ * Chooses the next card to show:
+ *   1. learning cards whose step is due now (if filter != 'new')
+ *   2. due review cards within today's review limit (if filter != 'new')
+ *   3. new cards within today's new limit (if filter != 'learned')
+ *   4. learning cards due within learn-ahead window (if filter != 'new')
+ */
+export function pickNext(
+  deck: Deck,
+  now: number = Date.now(),
+  avoidId?: string,
+  filter: CardFilter = 'all',
+): SRSCard | null {
+  const today = srsToday(now);
+  const { newLeft, reviewLeft } = limitsLeft(deck, today);
+  const byDueAt = (a: SRSCard, b: SRSCard) => (a.dueAt ?? 0) - (b.dueAt ?? 0);
+  const eligibleCards = deck.cards.filter((c) => !c.hidden);
+
+  if (filter !== 'new') {
+    const learning = eligibleCards.filter((c) => c.state === 'learning').sort(byDueAt);
+    const learningNow = learning.filter((c) => (c.dueAt ?? 0) <= now);
+    if (learningNow.length) return learningNow.find((c) => c.id !== avoidId) ?? learningNow[0];
+
+    if (reviewLeft > 0) {
+      const reviews = eligibleCards
+        .filter((c) => isReviewDue(c, today))
+        .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0));
+      if (reviews.length) return reviews[0];
+    }
+  }
+
+  if (filter !== 'learned') {
+    if (newLeft > 0) {
+      const fresh = eligibleCards.find((c) => c.state === 'new');
+      if (fresh) return fresh;
+    }
+  }
+
+  if (filter !== 'new') {
+    const learning = eligibleCards.filter((c) => c.state === 'learning').sort(byDueAt);
+    const ahead = learning.filter((c) => (c.dueAt ?? 0) <= now + LEARN_AHEAD_MS);
+    if (ahead.length) return ahead.find((c) => c.id !== avoidId) ?? ahead[0];
+  }
+
+  return null;
+}
+
+/** When the next card in this deck becomes available, if ever. */
+export function nextDueAt(deck: Deck, now: number = Date.now()): number | null {
+  const today = srsToday(now);
+  const { newLeft } = limitsLeft(deck, today);
+  let best: number | null = null;
+  const consider = (t: number) => {
+    if (best === null || t < best) best = t;
+  };
+  const tomorrowStart = dayStartTimestamp(addDays(today, 1));
+  for (const c of deck.cards) {
+    if (c.state === 'learning') consider(c.dueAt ?? now);
+    else if (c.state === 'review') consider(c.dueDate > today ? dayStartTimestamp(c.dueDate) : tomorrowStart);
+    else if (c.state === 'new' && newLeft === 0) consider(tomorrowStart);
+  }
+  return best;
+}
+
+/** Daily counters after answering a card that was in `prevState`. */
+export function bumpDaily(deck: Deck, prevState: SRSCard['state'], now: number): DailyCounters {
+  const d = { ...dailyFor(deck, srsToday(now)) };
+  if (prevState === 'new') d.newDone++;
+  else if (prevState === 'review') d.reviewDone++;
+  return d;
+}

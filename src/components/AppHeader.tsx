@@ -1,0 +1,547 @@
+import { useState, useRef, useEffect, useMemo } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ChevronRight,
+  DatabaseBackup,
+  Download,
+  Folder,
+  FolderPlus,
+  Keyboard,
+  Layers,
+  Menu,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Upload,
+  X,
+} from 'lucide-react';
+import type { Deck, Folder as FolderType, StudyMode } from '../types';
+import type { ThemeMode, ThemePreset } from '../lib/theme';
+import { ThemePicker } from './ThemePicker';
+import { cx } from '../lib/util';
+import { MODES } from './TopNav';
+
+interface AppHeaderProps {
+  decks: Deck[];
+  folders: FolderType[];
+  activeDeck?: Deck;
+  mode?: StudyMode;
+  themeMode: ThemeMode;
+  themePreset: ThemePreset;
+  onSelectThemeMode: (mode: ThemeMode) => void;
+  onSelectThemePreset: (preset: ThemePreset) => void;
+  onHome: () => void;
+  onSelectDeck: (deckId: string, mode?: StudyMode, cardId?: string) => void;
+  onSelectFolder: (folderId: string) => void;
+  onModeChange?: (mode: StudyMode) => void;
+  onQuickImport: () => void;
+  onNewDeck: () => void;
+  onNewFolder: () => void;
+  onToggleTheme?: () => void;
+  onExportBackup: () => void;
+  onRestoreBackup: (file: File) => void;
+  onShortcuts: () => void;
+  onToggleMobileSidebar?: () => void;
+}
+
+export function AppHeader({
+  decks,
+  folders,
+  activeDeck,
+  mode,
+  themeMode,
+  themePreset,
+  onSelectThemeMode,
+  onSelectThemePreset,
+  onHome,
+  onSelectDeck,
+  onSelectFolder,
+  onModeChange,
+  onQuickImport,
+  onNewDeck,
+  onNewFolder,
+  onExportBackup,
+  onRestoreBackup,
+  onShortcuts,
+  onToggleMobileSidebar,
+}: AppHeaderProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const restoreInputRef = useRef<HTMLInputElement>(null);
+
+  // Close search dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Global Ctrl+K / Cmd+K shortcut listener to focus search
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const isMac = typeof navigator !== 'undefined' && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform || navigator.userAgent);
+  const shortcutBadge = isMac ? '⌘K' : 'Ctrl K';
+
+  // Compute live search results across Decks, Folders, and Terms
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return null;
+
+    const matchedFolders = folders.filter(
+      (f) => f.name.toLowerCase().includes(q) || (f.description && f.description.toLowerCase().includes(q)),
+    );
+
+    const matchedDecks = decks.filter(
+      (d) => d.name.toLowerCase().includes(q) || (d.description && d.description.toLowerCase().includes(q)),
+    );
+
+    const matchedCards: { deck: Deck; front: string; back: string; cardId: string; hidden?: boolean }[] = [];
+    for (const d of decks) {
+      for (const c of d.cards) {
+        if (c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q)) {
+          matchedCards.push({ deck: d, front: c.front, back: c.back, cardId: c.id, hidden: c.hidden });
+          if (matchedCards.length >= 10) break;
+        }
+      }
+      if (matchedCards.length >= 10) break;
+    }
+
+    return {
+      folders: matchedFolders.slice(0, 4),
+      decks: matchedDecks.slice(0, 6),
+      cards: matchedCards.slice(0, 8),
+      total: matchedFolders.length + matchedDecks.length + matchedCards.length,
+    };
+  }, [searchQuery, decks, folders]);
+
+  const activeDeckFolder = useMemo(() => {
+    if (!activeDeck?.folderId) return null;
+    return folders.find((f) => f.id === activeDeck.folderId);
+  }, [activeDeck, folders]);
+
+  return (
+    <header className="sticky top-0 z-40 h-16 flex items-center justify-between px-4 sm:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/90 backdrop-blur-xl transition-colors duration-200">
+      {/* Left Breadcrumbs (when deck active) OR Mobile Brand */}
+      <div className="flex items-center gap-2 min-w-0 mr-4">
+        {onToggleMobileSidebar && (
+          <button
+            onClick={onToggleMobileSidebar}
+            className="md:hidden p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] shrink-0"
+            aria-label="Toggle navigation drawer"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+        )}
+        {activeDeck ? (
+          <nav className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] truncate font-medium">
+            <button
+              onClick={onHome}
+              className="hover:text-[var(--accent-primary)] transition shrink-0"
+            >
+              Dashboard
+            </button>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-40" />
+            {activeDeckFolder && (
+              <>
+                <button
+                  onClick={() => onSelectFolder(activeDeckFolder.id)}
+                  className="hover:text-[var(--accent-primary)] transition truncate max-w-[120px]"
+                >
+                  {activeDeckFolder.name}
+                </button>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-40" />
+              </>
+            )}
+            <span className="font-semibold text-[var(--text-primary)] truncate max-w-[200px] font-serif">
+              {activeDeck.name}
+            </span>
+          </nav>
+        ) : null}
+      </div>
+
+      {/* Central Global Search Bar */}
+      <div ref={searchContainerRef} className="relative flex-1 max-w-xl mx-auto">
+        <div className="relative flex items-center">
+          <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[var(--text-muted)]" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-10 pr-16 text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--accent-subtle)]"
+            placeholder="Find decks, folders, or flashcard terms..."
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setSearchOpen(true);
+            }}
+            onFocus={() => setSearchOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                searchInputRef.current?.blur();
+                setSearchOpen(false);
+              } else if (e.key === 'Enter') {
+                if (searchResults?.cards?.length) {
+                  const top = searchResults.cards[0];
+                  searchInputRef.current?.blur();
+                  onSelectDeck(top.deck.id, 'flashcards', top.cardId);
+                  setSearchOpen(false);
+                  setSearchQuery('');
+                } else if (searchResults?.decks?.length) {
+                  const top = searchResults.decks[0];
+                  onSelectDeck(top.id, 'browse');
+                  setSearchOpen(false);
+                  setSearchQuery('');
+                  searchInputRef.current?.blur();
+                } else if (searchResults?.folders?.length) {
+                  const top = searchResults.folders[0];
+                  onSelectFolder(top.id);
+                  setSearchOpen(false);
+                  setSearchQuery('');
+                  searchInputRef.current?.blur();
+                }
+              }
+            }}
+          />
+          {searchQuery ? (
+            <button
+              onClick={() => {
+                setSearchQuery('');
+                setSearchOpen(false);
+              }}
+              className="absolute right-3 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <div className="pointer-events-none absolute right-3 hidden sm:flex items-center gap-1">
+              <kbd className="kbd text-[10px] py-0.5 px-1.5 text-slate-400 dark:text-zinc-400 border border-slate-200 dark:border-white/10 rounded">
+                {shortcutBadge}
+              </kbd>
+            </div>
+          )}
+        </div>
+
+        {/* Real-time search dropdown results */}
+        <AnimatePresence>
+          {searchOpen && searchResults && (
+            <motion.div
+              initial={{ opacity: 0, y: -4, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.98 }}
+              transition={{ duration: 0.12 }}
+              className="absolute left-0 right-0 top-full mt-2 max-h-[28rem] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl dark:border-white/[0.08] dark:bg-[var(--bg-surface)] scrollbar-thin z-50"
+            >
+              {searchResults.total === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  No matching decks, folders, or terms found for &ldquo;{searchQuery}&rdquo;
+                </div>
+              ) : (
+                <div className="space-y-3 p-1">
+                  {/* Matching Folders */}
+                  {searchResults.folders.length > 0 && (
+                    <div>
+                      <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Folders & Courses
+                      </p>
+                      <div className="space-y-1">
+                        {searchResults.folders.map((f) => (
+                          <button
+                            key={f.id}
+                            onClick={() => {
+                              onSelectFolder(f.id);
+                              setSearchOpen(false);
+                              setSearchQuery('');
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.06] transition"
+                          >
+                            <Folder className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0" />
+                            <span className="font-semibold text-slate-800 dark:text-slate-200 truncate flex-1 font-sans">
+                              {f.name}
+                            </span>
+                            <span className="text-[10px] text-slate-400">{f.deckIds.length} decks</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Matching Decks */}
+                  {searchResults.decks.length > 0 && (
+                    <div>
+                      <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Study Sets & Decks
+                      </p>
+                      <div className="space-y-1">
+                        {searchResults.decks.map((d) => (
+                          <button
+                            key={d.id}
+                            onClick={() => {
+                              onSelectDeck(d.id, 'review');
+                              setSearchOpen(false);
+                              setSearchQuery('');
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.06] transition"
+                          >
+                            <Layers className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0" />
+                            <span className="font-semibold text-slate-800 dark:text-slate-200 truncate flex-1 font-sans">
+                              {d.name}
+                            </span>
+                            <span className="text-[10px] text-slate-400">{d.cards.length} cards</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Matching Flashcard Terms */}
+                  {searchResults.cards.length > 0 && (
+                    <div>
+                      <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Flashcard Terms
+                      </p>
+                      <div className="space-y-1">
+                        {searchResults.cards.map((c) => (
+                          <button
+                            key={c.cardId}
+                            onClick={() => {
+                              searchInputRef.current?.blur();
+                              onSelectDeck(c.deck.id, 'flashcards', c.cardId);
+                              setSearchOpen(false);
+                              setSearchQuery('');
+                            }}
+                            className="flex w-full flex-col items-start rounded-xl px-2.5 py-2 text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] transition"
+                          >
+                            <div className="flex items-center gap-2 w-full">
+                              <span className="font-bold text-xs text-[var(--accent-primary)] truncate flex-1 font-sans">
+                                {c.front}
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {c.hidden && (
+                                  <span className="rounded-full bg-zinc-500/10 text-zinc-400 border border-zinc-500/20 px-1.5 py-0.2 text-[9px] font-mono">
+                                    Hidden
+                                  </span>
+                                )}
+                                <span className="text-[10px] text-slate-400">
+                                  in {c.deck.name}
+                                </span>
+                              </div>
+                            </div>
+                            <p className="line-clamp-1 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                              {c.back}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Right Action Hub */}
+      <div className="flex items-center gap-2 ml-4">
+        {/* Study Mode Tabs (if in deck) */}
+        {activeDeck && onModeChange && mode && (
+          <nav className="hidden lg:flex items-center rounded-xl bg-slate-100/90 dark:bg-white/[0.06] p-0.5 mr-2">
+            {MODES.map(({ key, label, icon: Icon }) => (
+              <button
+                key={key}
+                onClick={() => onModeChange(key)}
+                className={cx(
+                  'flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+                  mode === key
+                    ? 'shadow-xs font-bold'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                )}
+                style={
+                  mode === key
+                    ? { backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground)' }
+                    : undefined
+                }
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+
+        {/* Dropdown Quick Create Button */}
+        <div className="relative">
+          <button
+            onClick={() => setCreateMenuOpen((o) => !o)}
+            className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition active:scale-95 shadow-md"
+            style={{
+              backgroundColor: 'var(--accent-primary)',
+              color: 'var(--accent-foreground)',
+              boxShadow: '0 4px 14px var(--accent-glow)',
+            }}
+            title="Create new set, folder, or import"
+          >
+            <Plus className="h-4 w-4" />
+            <span className="hidden sm:inline">Create</span>
+          </button>
+
+          <AnimatePresence>
+            {createMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setCreateMenuOpen(false)} />
+                <motion.div
+                  initial={{ opacity: 0, y: -4, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.95 }}
+                  transition={{ duration: 0.12 }}
+                  className="absolute right-0 mt-2 w-56 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-2xl z-50 backdrop-blur-xl"
+                >
+                  <button
+                    onClick={() => {
+                      onQuickImport();
+                      setCreateMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-[var(--bg-surface-hover)] transition"
+                  >
+                    <Upload className="h-4 w-4 text-[var(--accent-primary)]" />
+                    <div>
+                      <p className="font-semibold text-[var(--text-primary)]">Import Gemini CSV</p>
+                      <p className="text-[10px] text-[var(--text-muted)]">Drag or paste flashcards</p>
+                    </div>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      onNewDeck();
+                      setCreateMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-[var(--bg-surface-hover)] transition"
+                  >
+                    <Layers className="h-4 w-4 text-[var(--accent-primary)]" />
+                    <div>
+                      <p className="font-semibold text-[var(--text-primary)]">Create Empty Deck</p>
+                      <p className="text-[10px] text-[var(--text-muted)]">Blank study set</p>
+                    </div>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      onNewFolder();
+                      setCreateMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-[var(--bg-surface-hover)] transition"
+                  >
+                    <FolderPlus className="h-4 w-4 text-[var(--accent-primary)]" />
+                    <div>
+                      <p className="font-semibold text-[var(--text-primary)]">New Course Folder</p>
+                      <p className="text-[10px] text-[var(--text-muted)]">Organize your sets</p>
+                    </div>
+                  </button>
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Theme & Palette Picker */}
+        <ThemePicker
+          mode={themeMode}
+          preset={themePreset}
+          onSelectMode={onSelectThemeMode}
+          onSelectPreset={onSelectThemePreset}
+        />
+
+        {/* Options & Backup Menu */}
+        <div className="relative">
+          <button
+            onClick={() => setMoreMenuOpen((o) => !o)}
+            className="icon-btn !h-9 !w-9"
+            title="More Options"
+            aria-label="More options"
+          >
+            <MoreHorizontal className="h-4 w-4" />
+          </button>
+
+          <AnimatePresence>
+            {moreMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setMoreMenuOpen(false)} />
+                <motion.div
+                  initial={{ opacity: 0, y: -4, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.95 }}
+                  transition={{ duration: 0.12 }}
+                  className="absolute right-0 mt-2 w-56 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-2xl z-50 backdrop-blur-xl"
+                >
+                  <button
+                    onClick={() => {
+                      onExportBackup();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-white/[0.06] transition"
+                  >
+                    <Download className="h-4 w-4 text-slate-400" />
+                    <span>Export JSON Backup</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      restoreInputRef.current?.click();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-white/[0.06] transition"
+                  >
+                    <DatabaseBackup className="h-4 w-4 text-slate-400" />
+                    <span>Restore JSON Backup</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      onShortcuts();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-white/[0.06] transition"
+                  >
+                    <Keyboard className="h-4 w-4 text-slate-400" />
+                    <span className="flex-1">Shortcuts</span>
+                    <span className="kbd text-[10px]">?</span>
+                  </button>
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onRestoreBackup(file);
+              e.target.value = '';
+            }}
+          />
+        </div>
+      </div>
+    </header>
+  );
+}

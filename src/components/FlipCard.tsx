@@ -1,0 +1,140 @@
+import { type ReactNode } from 'react';
+import { motion } from 'framer-motion';
+import { FormattedCardText } from './FormattedCardText';
+import { cx } from '../lib/util';
+
+interface FlipCardProps {
+  flipped: boolean;
+  onFlip?: () => void;
+  front: ReactNode;
+  back: ReactNode;
+  className?: string;
+  heightClass?: string;
+  ariaLabel?: string;
+}
+
+/**
+ * Centered 3D flip card with realistic perspective,
+ * subtle hover elevation, micro-border, and adaptive content layout.
+ */
+export function FlipCard({
+  flipped,
+  onFlip,
+  front,
+  back,
+  className,
+  heightClass = 'min-h-[400px] sm:min-h-[460px] h-[500px] sm:h-[540px] md:h-[580px] max-h-[calc(100vh-13.5rem)]',
+  ariaLabel,
+}: FlipCardProps) {
+  return (
+    <div
+      className={cx(
+        'perspective relative mx-auto w-full max-w-3xl',
+        heightClass,
+        className,
+      )}
+      style={{ perspective: '1000px' }}
+    >
+      {/* Soft ambient background glow */}
+      <div
+        className="pointer-events-none absolute -inset-2 rounded-2xl bg-[var(--accent-glow)]/15 blur-2xl opacity-70 transition-opacity duration-500 group-hover:opacity-100"
+        aria-hidden
+      />
+
+      <motion.div
+        role="button"
+        tabIndex={0}
+        aria-label={ariaLabel ?? (flipped ? 'Showing answer. Click to flip.' : 'Showing question. Click to flip.')}
+        aria-pressed={flipped}
+        onClick={(e) => {
+          // Prevent flipping if user is selecting/highlighting text
+          const selection = window.getSelection();
+          if (selection && selection.toString().trim().length > 0) {
+            return;
+          }
+          // Prevent flipping if clicked on an interactive element
+          const target = e.target as HTMLElement;
+          if (target.closest('button, a, input, textarea, select, [role="button"]:not([class*="preserve-3d"])')) {
+            return;
+          }
+          onFlip?.();
+        }}
+        onKeyDown={(e) => {
+          if ((e.key === ' ' || e.code === 'Space') && e.currentTarget === e.target) {
+            e.preventDefault();
+          } else if (e.key === 'Enter' && e.currentTarget === e.target) {
+            e.preventDefault();
+            onFlip?.();
+          }
+        }}
+        className="preserve-3d group relative h-full w-full cursor-pointer select-none rounded-2xl outline-none transition-[box-shadow,translate] duration-150 hover:-translate-y-0.5 hover:shadow-2xl"
+        initial={false}
+        animate={{ rotateY: flipped ? 180 : 0 }}
+        transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <Face>{front}</Face>
+        <Face back>{back}</Face>
+      </motion.div>
+    </div>
+  );
+}
+
+function Face({ children, back = false }: { children: ReactNode; back?: boolean }) {
+  return (
+    <div
+      className={cx(
+        'backface-hidden absolute inset-0 flex flex-col overflow-hidden rounded-2xl border transition-colors duration-200',
+        'border border-slate-200/90 bg-white/95 shadow-xl dark:border-white/[0.08] dark:bg-zinc-900/60 dark:backdrop-blur-md dark:shadow-2xl',
+        back && 'rotate-y-180',
+      )}
+    >
+      {/* Subtle corner light catch line */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/10 to-transparent" />
+      {children}
+    </div>
+  );
+}
+
+export interface FaceContentProps {
+  label: ReactNode;
+  text: string;
+  isAnswer?: boolean;
+  top?: ReactNode;
+  topRight?: ReactNode;
+  footer?: ReactNode;
+}
+
+export function FaceContent({
+  label,
+  text,
+  isAnswer = false,
+  top,
+  topRight,
+  footer,
+}: FaceContentProps) {
+  return (
+    <div className="flex h-full flex-col p-5 sm:p-7 justify-between overflow-hidden">
+      {/* Header bar: Utility icons cleanly spaced in card corners */}
+      <div className="flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2">
+          {label}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {topRight}
+        </div>
+      </div>
+
+      {top && <div className="shrink-0 mt-2">{top}</div>}
+
+      {/* Main card body: ALWAYS vertically and horizontally centered */}
+      <div className="scrollbar-thin flex-1 min-h-0 overflow-y-auto w-full px-2 sm:px-6 py-4 flex flex-col">
+        <div className="my-auto w-full flex flex-col items-center justify-center text-center">
+          <FormattedCardText text={text} isAnswer={isAnswer} />
+        </div>
+      </div>
+
+      {footer && <div className="mt-auto shrink-0 pt-2">{footer}</div>}
+    </div>
+  );
+}
