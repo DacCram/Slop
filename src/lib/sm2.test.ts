@@ -183,3 +183,140 @@ describe('queue', () => {
     expect(pickNext(deck([n]), NOW, undefined, 'learned')).toBeNull();
   });
 });
+
+describe('SM-2 edge cases: lapses, ease floor, interval rounding, and relearning', () => {
+  it('lapses: increments lapse count and resets reps on multiple lapses', () => {
+    let c = card({ state: 'review', reps: 5, interval: 20, easeFactor: 2.5, lapses: 0 });
+
+    // 1st lapse
+    c = schedule(c, 1, NOW);
+    expect(c.state).toBe('learning');
+    expect(c.relearning).toBe(true);
+    expect(c.reps).toBe(0);
+    expect(c.interval).toBe(1);
+    expect(c.lapses).toBe(1);
+    expect(c.easeFactor).toBe(2.3);
+
+    // Graduate from relearning back to review
+    c = schedule(c, 3, NOW);
+    expect(c.state).toBe('review');
+    expect(c.relearning).toBe(false);
+    expect(c.reps).toBe(1);
+
+    // 2nd lapse
+    c = schedule(c, 1, NOW);
+    expect(c.lapses).toBe(2);
+    expect(c.reps).toBe(0);
+    expect(c.easeFactor).toBe(2.1);
+  });
+
+  it('ease floor: never drops below MIN_EASE (1.30) regardless of repeated lapses or Hard ratings', () => {
+    // Repeated Hard ratings
+    let c = card({ state: 'review', reps: 3, interval: 10, easeFactor: 1.4 });
+    c = schedule(c, 2, NOW); // 1.40 - 0.14 = 1.26 -> floored to 1.30
+    expect(c.easeFactor).toBe(1.3);
+
+    c = schedule(c, 2, NOW); // remains 1.30
+    expect(c.easeFactor).toBe(1.3);
+
+    // Lapse from 1.35
+    let cLapse = card({ state: 'review', reps: 3, interval: 10, easeFactor: 1.35 });
+    cLapse = schedule(cLapse, 1, NOW); // 1.35 - 0.20 = 1.15 -> floored to 1.30
+    expect(cLapse.easeFactor).toBe(1.3);
+
+    // Further lapse while already at 1.30
+    cLapse = schedule(cLapse, 1, NOW);
+    expect(cLapse.easeFactor).toBe(1.3);
+
+    // sm2Ease utility directly
+    expect(sm2Ease(1.3, 2)).toBe(1.3);
+    expect(sm2Ease(1.0, 1)).toBe(1.3);
+  });
+
+  it('interval rounding: all intervals are whole integers and never exceed MAX_INTERVAL', () => {
+    // Odd intervals and ease factors that produce non-integer products
+    const testCases: Array<{ reps: number; interval: number; easeFactor: number }> = [
+      { reps: 3, interval: 3, easeFactor: 2.36 }, // 3 * 2.36 = 7.08 -> 7
+      { reps: 4, interval: 7, easeFactor: 2.15 }, // 7 * 2.15 = 15.05 -> 15
+      { reps: 5, interval: 11, easeFactor: 1.7 },  // 11 * 1.7 = 18.7 -> 19
+      { reps: 6, interval: 13, easeFactor: 1.3 },  // 13 * 1.3 = 16.9 -> 17
+    ];
+
+    for (const tc of testCases) {
+      const ivls = reviewIntervals(tc);
+      expect(Number.isInteger(ivls.hard)).toBe(true);
+      expect(Number.isInteger(ivls.good)).toBe(true);
+      expect(Number.isInteger(ivls.easy)).toBe(true);
+      expect(ivls.hard).toBeGreaterThanOrEqual(1);
+      expect(ivls.good).toBeGreaterThan(ivls.hard);
+      expect(ivls.easy).toBeGreaterThan(ivls.good);
+
+      const scheduledCard = schedule(card({ state: 'review', ...tc }), 3, NOW);
+      expect(Number.isInteger(scheduledCard.interval)).toBe(true);
+    }
+
+    // Interval capping at MAX_INTERVAL (36,500)
+    const giantCard = card({ state: 'review', reps: 20, interval: 35000, easeFactor: 2.5 });
+    const scheduledGiant = schedule(giantCard, 4, NOW);
+    expect(scheduledGiant.interval).toBe(36500);
+
+    const giantIvls = reviewIntervals({ reps: 20, interval: 35000, easeFactor: 2.5 });
+    expect(giantIvls.hard).toBeLessThanOrEqual(36500);
+    expect(giantIvls.good).toBeLessThanOrEqual(36500);
+    expect(giantIvls.easy).toBeLessThanOrEqual(36500);
+  });
+
+  it('same-day relearning: again stays in relearning, good graduates back to review', () => {
+    const reviewCard = card({ state: 'review', reps: 4, interval: 30, easeFactor: 2.5 });
+
+    // Review card lapses -> enters relearning step (10 min)
+    const lapsed = schedule(reviewCard, 1, NOW);
+    expect(lapsed.state).toBe('learning');
+    expect(lapsed.relearning).toBe(true);
+    expect(lapsed.reps).toBe(0);
+    expect(lapsed.dueAt).toBe(NOW + 10 * 60_000);
+
+    // In relearning: user fails again -> stays in learning with 1m delay
+    const lapsedAgain = schedule(lapsed, 1, NOW);
+    expect(lapsedAgain.state).toBe('learning');
+    expect(lapsedAgain.relearning).toBe(true);
+    expect(lapsedAgain.dueAt).toBe(NOW + 60_000);
+
+    // In relearning: user marks Hard -> stays in learning with 5m delay
+    const lapsedHard = schedule(lapsed, 2, NOW);
+    expect(lapsedHard.state).toBe('learning');
+    expect(lapsedHard.relearning).toBe(true);
+    expect(lapsedHard.dueAt).toBe(NOW + 5 * 60_000);
+
+    // In relearning: user marks Good -> graduates to 1-day review
+    const relearnedGood = schedule(lapsed, 3, NOW);
+    expect(relearnedGood.state).toBe('review');
+    expect(relearnedGood.relearning).toBe(false);
+    expect(relearnedGood.interval).toBe(1);
+    expect(relearnedGood.reps).toBe(1);
+    expect(relearnedGood.dueDate).toBe(addDays(TODAY, 1));
+    expect(relearnedGood.dueAt).toBeUndefined();
+
+    // In relearning: user marks Easy -> graduates to 4-day review
+    const relearnedEasy = schedule(lapsed, 4, NOW);
+    expect(relearnedEasy.state).toBe('review');
+    expect(relearnedEasy.relearning).toBe(false);
+    expect(relearnedEasy.interval).toBe(4);
+    expect(relearnedEasy.dueDate).toBe(addDays(TODAY, 4));
+    expect(relearnedEasy.dueAt).toBeUndefined();
+  });
+
+  it('queue prioritises due relearning card ahead of new cards', () => {
+    const dueRelearning = card({
+      id: 'relearn-1',
+      state: 'learning',
+      relearning: true,
+      dueAt: NOW - 1000,
+    });
+    const newCard = card({ id: 'new-1', state: 'new' });
+
+    const q = deck([newCard, dueRelearning]);
+    expect(pickNext(q, NOW)?.id).toBe('relearn-1');
+  });
+});
+
