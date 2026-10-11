@@ -20,6 +20,21 @@ interface FlashcardModeProps {
   focusNonce?: number;
 }
 
+export const SWIPE_THRESHOLD_PX = 90;
+export const FLIP_DURATION_MS = 120;
+export const TRACK_SLIDER_THRESHOLD = 60;
+
+export function getSwipeNavigation(offsetX: number, threshold = SWIPE_THRESHOLD_PX): number {
+  if (offsetX < -threshold) return 1;
+  if (offsetX > threshold) return -1;
+  return 0;
+}
+
+export function getNextCardIndex(currentIndex: number, delta: number, total: number): number {
+  if (total === 0) return 0;
+  return clamp(currentIndex + delta, 0, total);
+}
+
 export function FlashcardMode({
   deck,
   sessionLimit,
@@ -87,7 +102,7 @@ export function FlashcardMode({
       if (total === 0) return;
       setDirection(delta);
       setFlipped(false);
-      setIndex((i) => clamp(i + delta, 0, total));
+      setIndex((i) => getNextCardIndex(i, delta, total));
       stopSpeaking();
       setSpeaking(false);
     },
@@ -366,8 +381,8 @@ export function FlashcardMode({
                     }}
                     onDragEnd={(_, info) => {
                       setTimeout(() => (dragged.current = false), 80);
-                      if (info.offset.x < -90) go(1);
-                      else if (info.offset.x > 90) go(-1);
+                      const delta = getSwipeNavigation(info.offset.x, SWIPE_THRESHOLD_PX);
+                      if (delta !== 0) go(delta);
                     }}
                     className="w-full"
                   >
@@ -399,7 +414,7 @@ export function FlashcardMode({
                 </div>
 
                 <div className="w-full max-w-xl">
-                  {total <= 60 ? (
+                  {total <= TRACK_SLIDER_THRESHOLD ? (
                     <div className="flex flex-wrap justify-center gap-1.5">
                       {order.map((c, i) => (
                         <button
