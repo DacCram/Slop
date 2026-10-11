@@ -1,0 +1,33 @@
+# Recall Architecture Digest
+
+> **One-Page Reference**: Read this before exploring. Open full docs only for specific sections.
+
+## 1. Product & Architecture
+- **App**: Spaced-repetition flashcard PWA for accounting students. CSV import from NotebookLM.
+- **Stack**: React 18, TypeScript (strict), Vite, Tailwind CSS, Framer Motion. Tested with Vitest.
+- **State & Storage**: Local-first repository pattern (`src/lib/storage.ts`). Schema versioning in `STORAGE_KEY`. All data changes must be backwards-compatible and preserve user content.
+
+## 2. Key Modules & Functions
+| Domain | File | Canonical Functions / Types |
+| :--- | :--- | :--- |
+| **Counts Engine** | `src/lib/counts.ts` | `getQueueCounts(decks, folders, now)` (single source of truth for due/new/learning), `getFolderCounts`, `getDeckCounts`, `findNextQueueItem` (SRS prioritization + course caps), `calculateReviewDurationEstimate` (history-based, 1.6x new card weight), `calculateReviewForecast` (cap-aware 7d). |
+| **Date & Rollover** | `src/lib/date.ts` | `srsToday(now, cutoffHour=4)` (DST-safe local day string `YYYY-MM-DD`, 4 AM cutoff), `addDays`, `dayStartTimestamp`. |
+| **Habit Streaks** | `src/lib/stats.ts` | `calculateStreak(statsDays, now, cutoffHour)` (credit for today; keeps alive through yesterday; pluralization-safe). |
+| **SM-2 Engine** | `src/lib/sm2.ts` | `schedule(card, rating, now)` (intervals 1d -> 6d -> I*EF), `reviewIntervals`, `sm2Ease` (canonical SM-2, floor 1.30, 2 decimals), `previewLabels`. |
+| **Casual Mode** | `src/modes/FlashcardMode.tsx` | Wheel-style study container, keyboard & touch navigation, shuffle seed generator, answer-first toggle. |
+| **Card Rendering** | `src/components/FormattedCardText.tsx` | Text-only renderer with inline styling (bold, italic, code, marks), dynamic type scaling. |
+
+## 3. Casual Mode Essentials (Protected — Do Not Alter)
+- **Spec**: `docs/ux/casual-mode-spec.md`. Snappy inputs, wheel motion feel, sub-100ms response.
+- **Physics**: Card slide spring (`stiffness: 300, damping: 30`), angular tilt `rotate: ±3deg`.
+- **Flip**: Instant 3D cubic-bezier flip locked at **120ms** (`FLIP_DURATION_MS = 120`).
+- **Drag / Touch**: Horizontal drag (`0.6` elasticity). Offset < **-90px** steps next; > **+90px** steps prev; `<= 90px` springs back to center (`SWIPE_THRESHOLD_PX = 90`).
+- **Keys**: `Space`/`Up`/`Down` = flip; `Right`/`Left` = navigate; `S` = star; `T` = TTS; `R` = shuffle.
+- **Scalability**: Decks with `<= 60` cards render dot buttons; `> 60` cards switch to native `<input type="range">` slider, keeping 5,000-card decks responsive at 60fps.
+
+## 4. Session 2 Decisions & Invariants
+1. **Per-Course New-Card Cap**: Defaults to 20 (`folder.settings.newPerDay`), configurable in `FolderModal.tsx`. Deducted across all decks in the course and enforced in `findNextQueueItem`.
+2. **Unified Counts**: Home, Sidebar, Library, Global SRS, and Study Options must use `counts.ts`. Never write ad-hoc card counting loops in UI components.
+3. **Course Progress**: Defined as `started = learningTotal + learned` divided by `total`. Shows `"Not started"` only if `started === 0`.
+4. **Duration Estimate**: 30s default or historical average from `card.history.t`, with new cards weighted at 1.6x (48s).
+5. **Non-Negotiables**: Never mutate card strings on import (CSV fix deferred). Never touch casual mode physics. All data schema changes must be normalized defensively.
