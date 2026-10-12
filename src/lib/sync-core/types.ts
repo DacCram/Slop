@@ -29,6 +29,8 @@ export interface SyncRecordMeta {
   updatedAt: HLCString;
   deleted: boolean;
   deletedAt?: HLCString;
+  /** Ingestion/mutation timestamp on this replica (prevents offline sync hole) */
+  syncedAt?: HLCString;
 }
 
 /**
@@ -108,6 +110,8 @@ export interface SyncReviewLogRecord {
   easeFactor: number; // calculated ease factor
   stateBefore: CardState;
   hlc: HLCString;
+  /** Ingestion timestamp on this replica (prevents offline sync hole) */
+  syncedAt?: HLCString;
 }
 
 /**

@@ -87,16 +87,50 @@ export function mergeCard(local: SyncCardRecord, remote: SyncCardRecord): SyncCa
   }
 
   // Content domain (front, back, tags, deckId)
+  const contentCmp = compareHLCString(local.contentUpdatedAt, remote.contentUpdatedAt);
   const contentWinner =
-    compareHLCString(local.contentUpdatedAt, remote.contentUpdatedAt) >= 0 ? local : remote;
+    contentCmp > 0
+      ? local
+      : contentCmp < 0
+        ? remote
+        : local.front.localeCompare(remote.front) >= 0
+          ? local
+          : remote;
 
   // Flags domain (starred, hidden)
+  const flagsCmp = compareHLCString(local.flagsUpdatedAt, remote.flagsUpdatedAt);
   const flagsWinner =
-    compareHLCString(local.flagsUpdatedAt, remote.flagsUpdatedAt) >= 0 ? local : remote;
+    flagsCmp > 0
+      ? local
+      : flagsCmp < 0
+        ? remote
+        : (local.starred ? 1 : 0) >= (remote.starred ? 1 : 0)
+          ? local
+          : remote;
 
   // Scheduling state: keep higher lastReviewed / reps baseline (projectCardScheduling refines this)
-  const schedWinner =
-    (local.lastReviewed ?? 0) >= (remote.lastReviewed ?? 0) ? local : remote;
+  let schedWinner = local;
+  const localLast = local.lastReviewed ?? 0;
+  const remoteLast = remote.lastReviewed ?? 0;
+  if (remoteLast > localLast) {
+    schedWinner = remote;
+  } else if (remoteLast === localLast) {
+    if (remote.reps > local.reps) {
+      schedWinner = remote;
+    } else if (remote.reps === local.reps) {
+      if (remote.lapses > local.lapses) {
+        schedWinner = remote;
+      } else if (remote.lapses === local.lapses) {
+        if (remote.interval > local.interval) {
+          schedWinner = remote;
+        } else if (remote.interval === local.interval) {
+          if (remote.state.localeCompare(local.state) > 0) {
+            schedWinner = remote;
+          }
+        }
+      }
+    }
+  }
 
   // Tombstones
   const localActiveTime = maxHLC(
@@ -283,13 +317,24 @@ export function mergeFolder(local: SyncFolderRecord, remote: SyncFolderRecord): 
 export function computeChangeset(state: SyncState, sinceCursor?: SyncCursor): SyncChangeset {
   const cutoffHlc = sinceCursor?.hlc ?? '';
 
-  const isAfterCursor = (updatedAt: string) =>
-    cutoffHlc === '' || compareHLCString(updatedAt, cutoffHlc) > 0;
+  const isAfterCursor = (updatedAt: string, syncedAt?: string) => {
+    if (cutoffHlc === '') return true;
+    const mark = maxHLC(updatedAt, syncedAt ?? '');
+    return compareHLCString(mark, cutoffHlc) > 0;
+  };
 
-  const folders = Array.from(state.folders.values()).filter((f) => isAfterCursor(f.updatedAt));
-  const decks = Array.from(state.decks.values()).filter((d) => isAfterCursor(d.updatedAt));
-  const cards = Array.from(state.cards.values()).filter((c) => isAfterCursor(c.updatedAt));
-  const reviewLogs = Array.from(state.reviewLogs.values()).filter((l) => isAfterCursor(l.hlc));
+  const folders = Array.from(state.folders.values()).filter((f) =>
+    isAfterCursor(f.updatedAt, f.syncedAt),
+  );
+  const decks = Array.from(state.decks.values()).filter((d) =>
+    isAfterCursor(d.updatedAt, d.syncedAt),
+  );
+  const cards = Array.from(state.cards.values()).filter((c) =>
+    isAfterCursor(c.updatedAt, c.syncedAt),
+  );
+  const reviewLogs = Array.from(state.reviewLogs.values()).filter((l) =>
+    isAfterCursor(l.hlc, l.syncedAt),
+  );
 
   return {
     schemaVersion: 1,
@@ -306,24 +351,33 @@ export function computeChangeset(state: SyncState, sinceCursor?: SyncCursor): Sy
  */
 export function mergeChangesets(a: SyncChangeset, b: SyncChangeset): SyncChangeset {
   const foldersMap = new Map<string, SyncFolderRecord>();
-  for (const f of a.folders) foldersMap.set(f.id, f);
+  for (const f of a.folders) {
+    const existing = foldersMap.get(f.id);
+    foldersMap.set(f.id, existing ? mergeFolder(existing, f) : mergeFolder(f, f));
+  }
   for (const f of b.folders) {
     const existing = foldersMap.get(f.id);
-    foldersMap.set(f.id, existing ? mergeFolder(existing, f) : f);
+    foldersMap.set(f.id, existing ? mergeFolder(existing, f) : mergeFolder(f, f));
   }
 
   const decksMap = new Map<string, SyncDeckRecord>();
-  for (const d of a.decks) decksMap.set(d.id, d);
+  for (const d of a.decks) {
+    const existing = decksMap.get(d.id);
+    decksMap.set(d.id, existing ? mergeDeck(existing, d) : mergeDeck(d, d));
+  }
   for (const d of b.decks) {
     const existing = decksMap.get(d.id);
-    decksMap.set(d.id, existing ? mergeDeck(existing, d) : d);
+    decksMap.set(d.id, existing ? mergeDeck(existing, d) : mergeDeck(d, d));
   }
 
   const cardsMap = new Map<string, SyncCardRecord>();
-  for (const c of a.cards) cardsMap.set(c.id, c);
+  for (const c of a.cards) {
+    const existing = cardsMap.get(c.id);
+    cardsMap.set(c.id, existing ? mergeCard(existing, c) : mergeCard(c, c));
+  }
   for (const c of b.cards) {
     const existing = cardsMap.get(c.id);
-    cardsMap.set(c.id, existing ? mergeCard(existing, c) : c);
+    cardsMap.set(c.id, existing ? mergeCard(existing, c) : mergeCard(c, c));
   }
 
   const logsDeduped = sortReviewLogs([...a.reviewLogs, ...b.reviewLogs]);
@@ -360,6 +414,7 @@ export function applyChangeset(
     // If remote cursor could not be parsed as HLC, tick locally
     clock = tickHLC(clock, wallTime);
   }
+  const ingestHlc = formatHLC(clock);
 
   // Clone collections
   const folders = new Map(localState.folders);
@@ -378,12 +433,19 @@ export function applyChangeset(
   for (const incomingFolder of incoming.folders) {
     const localFolder = folders.get(incomingFolder.id);
     if (!localFolder) {
-      folders.set(incomingFolder.id, incomingFolder);
+      const normalized = mergeFolder(incomingFolder, incomingFolder);
+      folders.set(incomingFolder.id, { ...normalized, syncedAt: ingestHlc });
       appliedFolders++;
     } else {
       const merged = mergeFolder(localFolder, incomingFolder);
-      folders.set(incomingFolder.id, merged);
-      appliedFolders++;
+      if (
+        merged.updatedAt !== localFolder.updatedAt ||
+        merged.deleted !== localFolder.deleted ||
+        merged.nameUpdatedAt !== localFolder.nameUpdatedAt
+      ) {
+        folders.set(incomingFolder.id, { ...merged, syncedAt: ingestHlc });
+        appliedFolders++;
+      }
     }
   }
 
@@ -391,12 +453,22 @@ export function applyChangeset(
   for (const incomingDeck of incoming.decks) {
     const localDeck = decks.get(incomingDeck.id);
     if (!localDeck) {
-      decks.set(incomingDeck.id, incomingDeck);
+      const normalized = mergeDeck(incomingDeck, incomingDeck);
+      decks.set(incomingDeck.id, { ...normalized, syncedAt: ingestHlc });
       appliedDecks++;
     } else {
       const merged = mergeDeck(localDeck, incomingDeck);
-      decks.set(incomingDeck.id, merged);
-      appliedDecks++;
+      if (
+        merged.updatedAt !== localDeck.updatedAt ||
+        merged.deleted !== localDeck.deleted ||
+        merged.nameUpdatedAt !== localDeck.nameUpdatedAt ||
+        merged.folderIdUpdatedAt !== localDeck.folderIdUpdatedAt ||
+        merged.settings.newPerDayUpdatedAt !== localDeck.settings.newPerDayUpdatedAt ||
+        merged.settings.reviewsPerDayUpdatedAt !== localDeck.settings.reviewsPerDayUpdatedAt
+      ) {
+        decks.set(incomingDeck.id, { ...merged, syncedAt: ingestHlc });
+        appliedDecks++;
+      }
     }
   }
 
@@ -404,7 +476,7 @@ export function applyChangeset(
   const cardsWithNewLogs = new Set<string>();
   for (const log of incoming.reviewLogs) {
     if (!reviewLogs.has(log.id)) {
-      reviewLogs.set(log.id, log);
+      reviewLogs.set(log.id, { ...log, syncedAt: ingestHlc });
       cardsWithNewLogs.add(log.cardId);
       appliedLogs++;
     }
@@ -414,12 +486,21 @@ export function applyChangeset(
   for (const incomingCard of incoming.cards) {
     const localCard = cards.get(incomingCard.id);
     if (!localCard) {
-      cards.set(incomingCard.id, incomingCard);
+      const normalized = mergeCard(incomingCard, incomingCard);
+      cards.set(incomingCard.id, { ...normalized, syncedAt: ingestHlc });
       appliedCards++;
     } else {
       const merged = mergeCard(localCard, incomingCard);
-      cards.set(incomingCard.id, merged);
-      appliedCards++;
+      if (
+        merged.updatedAt !== localCard.updatedAt ||
+        merged.contentUpdatedAt !== localCard.contentUpdatedAt ||
+        merged.flagsUpdatedAt !== localCard.flagsUpdatedAt ||
+        merged.deleted !== localCard.deleted ||
+        merged.lastReplayedReviewId !== localCard.lastReplayedReviewId
+      ) {
+        cards.set(incomingCard.id, { ...merged, syncedAt: ingestHlc });
+        appliedCards++;
+      }
     }
   }
 
@@ -429,7 +510,7 @@ export function applyChangeset(
     const card = cards.get(cardId);
     if (card) {
       const projected = projectCardScheduling(card, allLogsList);
-      cards.set(cardId, projected);
+      cards.set(cardId, { ...projected, syncedAt: ingestHlc });
       cardsReplayed++;
     }
   }
@@ -450,6 +531,7 @@ export function applyChangeset(
             deleted: false,
             deletedAt: undefined,
             updatedAt: resurrectionHlc,
+            syncedAt: resurrectionHlc,
           };
           decks.set(deck.id, resurrectedDeck);
           resurrectedDecks++;
