@@ -771,4 +771,92 @@ describe('Sync Adapter Boundary Edge-Case Tests (EDGE-CASE RULE)', () => {
     const timestampsB = finalCardB.history?.map((h) => h.t);
     expect(timestampsB).toEqual([1000, 2000, 3000]);
   });
+
+  // --------------------------------------------------------------------------
+  // 11. Deleted card does not resurrect after client reload / restart (R2 P0)
+  // --------------------------------------------------------------------------
+  it('11. Deleted card does not resurrect after client reload / restart (R2 P0)', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-reload-tombstone';
+    const userId = 'usr-reload-tombstone';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    const repoA = createMemoryRepository();
+    const repoB = createMemoryRepository();
+
+    const adapterA = new CloudSyncAdapter({
+      repository: repoA,
+      authToken: token,
+      deviceId: 'device-A',
+      fetchFn: mockFetch,
+    });
+
+    const adapterB = new CloudSyncAdapter({
+      repository: repoB,
+      authToken: token,
+      deviceId: 'device-B',
+      fetchFn: mockFetch,
+    });
+
+    const cardId = 'card-delete-resurrect-1';
+    const deckId = 'deck-delete-resurrect-1';
+    repoA.commit({
+      folders: [],
+      decks: [
+        {
+          id: deckId,
+          name: 'Audit Deck',
+          cards: [
+            {
+              id: cardId,
+              front: 'Inherent Risk definition',
+              back: 'Susceptibility of an assertion to material misstatement',
+              reps: 0,
+              interval: 0,
+              easeFactor: 2.5,
+              dueDate: '2026-10-12',
+              state: 'new',
+              lapses: 0,
+            },
+          ],
+        },
+      ],
+      stats: { days: {} },
+    });
+
+    // Both devices sync and obtain Card 1
+    await adapterA.syncNow();
+    await adapterB.syncNow();
+    expect(repoB.getCards(deckId)).toHaveLength(1);
+
+    // Device B deletes Card 1 and syncs to cloud (creates tombstone on server)
+    repoB.commit({
+      folders: [],
+      decks: [{ id: deckId, name: 'Audit Deck', cards: [] }],
+      stats: { days: {} },
+    });
+    await adapterB.syncNow();
+
+    // Device A reloads: adapter instance is disposed and re-instantiated over same repository
+    adapterA.dispose();
+    const adapterAReloaded = new CloudSyncAdapter({
+      repository: repoA,
+      authToken: token,
+      deviceId: 'device-A',
+      fetchFn: mockFetch,
+    });
+
+    // Device A syncs: MUST NOT resurrect Card 1!
+    await adapterAReloaded.syncNow();
+
+    // Verification: Card 1 must be deleted on Device A
+    const cardsOnA = repoA.getCards(deckId);
+    expect(cardsOnA).toHaveLength(0);
+
+    // And Device B must not receive Card 1 resurrected from cloud
+    await adapterB.syncNow();
+    const cardsOnB = repoB.getCards(deckId);
+    expect(cardsOnB).toHaveLength(0);
+  });
 });

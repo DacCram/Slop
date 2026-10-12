@@ -475,6 +475,7 @@ export function syncStateToAppData(state: SyncState, prevData?: AppData): AppDat
   for (const f of state.folders.values()) {
     if (!f.deleted) {
       const folderDeckIds = decks.filter((d) => d.folderId === f.id).map((d) => d.id);
+      const prevFolder = prevData?.folders?.find((x) => x.id === f.id);
       folders.push({
         id: f.id,
         name: f.name,
@@ -482,7 +483,7 @@ export function syncStateToAppData(state: SyncState, prevData?: AppData): AppDat
         color: f.color,
         deckIds: folderDeckIds,
         settings: f.settings?.newPerDay !== undefined ? { newPerDay: f.settings.newPerDay } : undefined,
-        createdAt: new Date().toISOString(),
+        createdAt: prevFolder?.createdAt ?? new Date().toISOString(),
       });
     }
   }
@@ -494,6 +495,9 @@ export function syncStateToAppData(state: SyncState, prevData?: AppData): AppDat
     stats: prevData?.stats ?? { days: {} },
   };
 }
+
+export const SETTING_SYNC_CURSOR = 'recall.sync.cursor';
+export const SETTING_SYNC_STATE = 'recall.sync.state';
 
 export class CloudSyncAdapter {
   private repository: Repository;
@@ -539,6 +543,29 @@ export class CloudSyncAdapter {
       pendingCount: 0,
     };
 
+    // Rehydrate persisted syncState and cursor across reloads/restarts
+    try {
+      const savedCursor = this.repository.getSetting(SETTING_SYNC_CURSOR);
+      if (savedCursor) {
+        this.lastSyncedCursor = JSON.parse(savedCursor);
+      }
+      const savedState = this.repository.getSetting(SETTING_SYNC_STATE);
+      if (savedState) {
+        const raw = JSON.parse(savedState);
+        this.syncState = {
+          nodeId: raw.nodeId,
+          clock: raw.clock,
+          cursor: raw.cursor,
+          folders: new Map(Object.entries(raw.folders)),
+          decks: new Map(Object.entries(raw.decks)),
+          cards: new Map(Object.entries(raw.cards)),
+          reviewLogs: new Map(Object.entries(raw.reviewLogs)),
+        };
+      }
+    } catch {
+      // Ignore unparseable settings
+    }
+
     // Observe local repository commits
     this.repoUnsubscribe = this.repository.subscribe((e) => {
       if (e.type !== 'status') {
@@ -567,6 +594,14 @@ export class CloudSyncAdapter {
     } else if (!token) {
       this.status.state = 'reconnect-needed';
       this.status.reconnectReason = 'Not signed in';
+      this.syncState = null;
+      this.lastSyncedCursor = null;
+      try {
+        this.repository.setSetting(SETTING_SYNC_CURSOR, null);
+        this.repository.setSetting(SETTING_SYNC_STATE, null);
+      } catch {
+        // ignore
+      }
       this.emitStatus();
     }
   }
@@ -709,6 +744,23 @@ export class CloudSyncAdapter {
       const mergeResult = applyChangeset(this.syncState, resBody.changeset, now);
       this.syncState = mergeResult.state;
       this.lastSyncedCursor = resBody.serverCursor;
+
+      // Persist cursor and sync state across reloads
+      try {
+        this.repository.setSetting(SETTING_SYNC_CURSOR, JSON.stringify(this.lastSyncedCursor));
+        const serializedState = {
+          nodeId: this.syncState.nodeId,
+          clock: this.syncState.clock,
+          cursor: this.syncState.cursor,
+          folders: Object.fromEntries(this.syncState.folders),
+          decks: Object.fromEntries(this.syncState.decks),
+          cards: Object.fromEntries(this.syncState.cards),
+          reviewLogs: Object.fromEntries(this.syncState.reviewLogs),
+        };
+        this.repository.setSetting(SETTING_SYNC_STATE, JSON.stringify(serializedState));
+      } catch {
+        // Safe to ignore if quota reached
+      }
 
       // Map back to AppData and commit to repository
       const nextAppData = syncStateToAppData(this.syncState, currentData);
