@@ -8,9 +8,10 @@ import {
   Layers,
   Library,
   LayoutGrid,
+  Maximize2,
+  Minimize2,
   Pencil,
   Plus,
-  PartyPopper,
   RotateCcw,
   Sparkles,
   Star,
@@ -26,13 +27,13 @@ import { useHotkeys } from '../hooks/useHotkeys';
 import { FaceContent, FlipCard } from '../components/FlipCard';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
-import { Confetti } from '../components/Confetti';
 import { isReviewDue, limitsLeft, nextDueAt, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
 import { getDeckCounts, pickNextDeckCard } from '../lib/counts';
 import { formatDuration, formatUntil, srsToday } from '../lib/date';
 import { speak, ttsSupported } from '../lib/tts';
 import { cx } from '../lib/util';
 import { resolveSwipeRating } from '../lib/srsSwipe';
+import { getCompletedStudySessions, recordCompletedStudySession, shouldFadeKeyboardHints } from '../lib/studySessions';
 
 interface Session {
   start: number;
@@ -42,33 +43,34 @@ interface Session {
 
 const newSession = (): Session => ({ start: Date.now(), reviewed: 0, counts: { 1: 0, 2: 0, 3: 0, 4: 0 } });
 
-const RATING_STYLES: Record<Rating, { btn: string; badge: string; hoverRing: string }> = {
+const RATING_STYLES: Record<Rating, { btn: string; badge: string; hoverRing: string; isPrimary?: boolean }> = {
   1: {
-    btn: 'border-rose-500/25 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25',
-    badge: 'bg-rose-500/20 text-rose-700 dark:text-rose-200 border border-rose-500/35',
+    btn: 'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/15 dark:bg-rose-500/15 dark:hover:bg-rose-500/25',
+    badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30',
     hoverRing: 'focus-visible:ring-rose-500',
   },
   2: {
-    btn: 'border-amber-500/25 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25',
-    badge: 'bg-amber-500/20 text-amber-700 dark:text-amber-200 border border-amber-500/35',
-    hoverRing: 'focus-visible:ring-amber-500',
+    btn: 'border-[var(--state-learning)]/30 bg-[var(--state-learning-subtle)] text-[var(--state-learning)] hover:bg-[var(--state-learning-subtle)]/80',
+    badge: 'bg-[var(--state-learning)]/15 text-[var(--state-learning)] border border-[var(--state-learning)]/30',
+    hoverRing: 'focus-visible:ring-[var(--state-learning)]',
   },
   3: {
-    btn: 'border-blue-500/25 bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 dark:border-blue-500/40 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25',
-    badge: 'bg-blue-500/20 text-blue-700 dark:text-blue-200 border border-blue-500/35',
-    hoverRing: 'focus-visible:ring-blue-500',
+    btn: 'border-[var(--state-new)]/35 bg-[var(--state-new-subtle)] text-[var(--state-new)] hover:bg-[var(--state-new-subtle)]/80 ring-1 ring-[var(--state-new)]/20 shadow-xs font-bold',
+    badge: 'bg-[var(--state-new)]/15 text-[var(--state-new)] border border-[var(--state-new)]/30',
+    hoverRing: 'focus-visible:ring-[var(--state-new)]',
+    isPrimary: true,
   },
   4: {
-    btn: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25',
-    badge: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-200 border border-emerald-500/35',
-    hoverRing: 'focus-visible:ring-emerald-500',
+    btn: 'border-[var(--state-review)]/30 bg-[var(--state-review-subtle)] text-[var(--state-review)] hover:bg-[var(--state-review-subtle)]/80',
+    badge: 'bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30',
+    hoverRing: 'focus-visible:ring-[var(--state-review)]',
   },
 };
 
 const STATE_BADGE = {
-  new: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20',
-  learning: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20',
-  review: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20',
+  new: 'pill-new',
+  learning: 'pill-learning',
+  review: 'pill-review',
 } as const;
 
 const STATE_LABEL = { new: 'New', learning: 'Learning', review: 'Review' } as const;
@@ -125,6 +127,10 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
 
   const [cardFilter, setCardFilter] = useState<CardFilter>('all');
   const [session, setSession] = useState<Session>(newSession);
+  const [focusMode, setFocusMode] = useState(false);
+  const [sessionsCount, setSessionsCount] = useState(() => getCompletedStudySessions());
+  const fadeHints = shouldFadeKeyboardHints(sessionsCount);
+  const recordedSessionRef = useRef(false);
   const [currentId, setCurrentId] = useState<string | null>(() =>
     pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now: Date.now(), filter: 'all' })?.id ?? null,
   );
@@ -150,6 +156,15 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
     if (cardFilter === 'learned' && c.state === 'new') return null;
     return c;
   }, [currentId, deck.cards, cardFilter]);
+
+  // Record session completion once when user finishes queue
+  useEffect(() => {
+    if (!current && session.reviewed > 0 && !recordedSessionRef.current) {
+      recordedSessionRef.current = true;
+      const next = recordCompletedStudySession();
+      setSessionsCount(next);
+    }
+  }, [current, session.reviewed]);
 
   // Pick a card if current vanished or something became due, respecting session limit and card filter
   useEffect(() => {
@@ -251,10 +266,19 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
   useHotkeys((e) => {
     const k = e.key;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-    if ((k === 'u' || k === 'U') && plain) return undo();
-    if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') {
+    if (((k === 'u' || k === 'U' || k === 'z' || k === 'Z') && plain) || ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z')) {
       e.preventDefault();
       return undo();
+    }
+    if ((k === 'f' || k === 'F') && plain) {
+      e.preventDefault();
+      setFocusMode((m) => !m);
+      return;
+    }
+    if (k === 'Escape' && focusMode) {
+      e.preventDefault();
+      setFocusMode(false);
+      return;
     }
     if (!current) return;
     if (k === ' ' || e.code === 'Space') {
@@ -297,188 +321,222 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
   const currentCardNum = Math.min(session.reviewed + 1, Math.max(1, totalCards));
   const progress = totalCards > 0 ? session.reviewed / totalCards : 1;
 
+  const kbdHintClass = cx(
+    'kbd transition-opacity duration-200',
+    fadeHints ? 'opacity-25 hover:opacity-100 focus:opacity-100 group-hover:opacity-100' : 'opacity-90',
+  );
+
   return (
-    <div className="flex-1 flex flex-col h-full w-full overflow-hidden bg-[var(--bg-app)]">
-      {/* 1. Top Session Bar (Pinned to Top) */}
-      <header className="relative w-full shrink-0 border-b border-slate-200 dark:border-white/[0.06] px-6 sm:px-8 py-3 flex items-center justify-between bg-[var(--bg-surface)]/60 backdrop-blur-md z-10">
-        {/* Sleek 2px Animated Progress Line spanning top of study stage */}
-        <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-slate-200 dark:bg-white/[0.08]">
-          <motion.div
-            className="h-full bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-glow)]"
-            initial={false}
-            animate={{ width: `${Math.round(progress * 100)}%` }}
-            transition={{ type: 'spring', stiffness: 140, damping: 22 }}
-          />
-        </div>
-
-        {/* Left: Clean Breadcrumb Link */}
-        <button
-          onClick={() => onSwitchMode('library')}
-          className="group inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition duration-150 cursor-pointer"
-        >
-          <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
-          <span>Exit to {exitLabel}</span>
-        </button>
-
-        {/* Center: Interactive Segmented Session Pill alongside compact Card X of Y counter */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
-          <div className="flex items-center rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-100/80 dark:bg-zinc-900/60 p-0.5 text-xs font-mono">
-            <button
-              type="button"
-              onClick={() => setCardFilter(cardFilter === 'new' ? 'all' : 'new')}
-              className={cx(
-                'flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition cursor-pointer',
-                cardFilter === 'new'
-                  ? 'bg-sky-500 text-white shadow-xs font-bold'
-                  : 'text-sky-600 dark:text-sky-400 bg-sky-500/10 hover:bg-sky-500/20',
-              )}
-              title="Click to toggle only New cards"
-            >
-              <span className={cx('h-1.5 w-1.5 rounded-full', cardFilter === 'new' ? 'bg-white' : 'bg-sky-500')} />
-              {counts.new} New
-            </button>
-            <button
-              type="button"
-              onClick={() => setCardFilter(cardFilter === 'learned' ? 'all' : 'learned')}
-              className={cx(
-                'flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition cursor-pointer',
-                cardFilter === 'learned'
-                  ? 'bg-amber-500 text-white shadow-xs font-bold'
-                  : 'text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20',
-              )}
-              title="Click to toggle only Learned cards"
-            >
-              <span className={cx('h-1.5 w-1.5 rounded-full', cardFilter === 'learned' ? 'bg-white' : 'bg-amber-500')} />
-              {counts.learning} Learn
-            </button>
-            <button
-              type="button"
-              onClick={() => setCardFilter(cardFilter === 'learned' ? 'all' : 'learned')}
-              className={cx(
-                'flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition cursor-pointer',
-                cardFilter === 'learned'
-                  ? 'bg-emerald-500 text-white shadow-xs font-bold'
-                  : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20',
-              )}
-              title="Click to toggle only Due review cards"
-            >
-              <span className={cx('h-1.5 w-1.5 rounded-full', cardFilter === 'learned' ? 'bg-white' : 'bg-emerald-500')} />
-              {counts.review} Due
-            </button>
-          </div>
-
-          <span className="text-xs font-mono font-medium text-slate-500 dark:text-zinc-400 px-2 py-1 rounded-md bg-slate-100/60 dark:bg-zinc-900/40 border border-slate-200/80 dark:border-white/[0.06]">
-            Card {currentCardNum} of {totalCards}
-          </span>
-        </div>
-
-        {/* Right: Edit Set & Deck Name */}
-        <div className="flex items-center justify-end gap-2">
-          <button
-            onClick={() => onSwitchMode('browse')}
-            className="group inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/70 px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-xs hover:border-slate-300 dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:bg-zinc-800 transition cursor-pointer"
-            title="Open Deck Editor & Batch Sync"
-          >
-            <Pencil className="h-3 w-3 text-[var(--accent-primary)] transition-transform group-hover:scale-110" />
-            <span>Edit Set</span>
-          </button>
-          <span className="text-xs font-medium text-slate-400 dark:text-zinc-500 truncate max-w-[120px]" title={deck.name}>
-            {deck.name}
-          </span>
-        </div>
-      </header>
-
-      {/* Dedicated Cards Filter Bar */}
-      <div className="w-full shrink-0 border-b border-slate-200/80 dark:border-white/[0.08] bg-slate-100/60 dark:bg-zinc-950/40 px-4 sm:px-8 py-2 flex items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center gap-1 shrink-0">
-            <Layers className="h-3.5 w-3.5" />
-            Cards:
-          </span>
-          <div className="inline-flex items-center rounded-lg bg-slate-200/70 dark:bg-zinc-900 p-0.5 border border-slate-300/60 dark:border-white/10 shadow-2xs">
-            <button
-              type="button"
-              onClick={() => setCardFilter('all')}
-              className={cx(
-                'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
-                cardFilter === 'all'
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100',
-              )}
-              title="Study all cards (learned reviews + new cards)"
-            >
-              <span>All</span>
-              <span
-                className={cx(
-                  'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
-                  cardFilter === 'all'
-                    ? 'bg-current/15 text-current'
-                    : 'bg-slate-300/60 dark:bg-white/10 text-slate-600 dark:text-zinc-400',
-                )}
-              >
-                {allTotal}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setCardFilter('learned')}
-              className={cx(
-                'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
-                cardFilter === 'learned'
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100',
-              )}
-              title="Only recap cards that have already been learned (learning + due reviews)"
-            >
-              <span>Learned</span>
-              <span
-                className={cx(
-                  'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
-                  cardFilter === 'learned'
-                    ? 'bg-current/15 text-current'
-                    : 'bg-slate-300/60 dark:bg-white/10 text-slate-600 dark:text-zinc-400',
-                )}
-              >
-                {learnedCount}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setCardFilter('new')}
-              className={cx(
-                'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
-                cardFilter === 'new'
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100',
-              )}
-              title="Only study new unseen cards"
-            >
-              <span>New</span>
-              <span
-                className={cx(
-                  'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
-                  cardFilter === 'new'
-                    ? 'bg-current/15 text-current'
-                    : 'bg-slate-300/60 dark:bg-white/10 text-slate-600 dark:text-zinc-400',
-                )}
-              >
-                {counts.new}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {cardFilter !== 'all' && (
-          <button
-            type="button"
-            onClick={() => setCardFilter('all')}
-            className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-200 flex items-center gap-1 shrink-0 transition cursor-pointer"
-          >
-            <RotateCcw className="h-3 w-3" />
-            <span>Show All Cards</span>
-          </button>
-        )}
+    <div className="relative flex-1 flex flex-col h-full w-full overflow-hidden bg-[var(--surface-base)]">
+      {/* Sleek 2px Animated Progress Line spanning top of study stage (stays visible in focus mode) */}
+      <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-slate-200 dark:bg-white/[0.08] z-30">
+        <motion.div
+          className="h-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow)]"
+          initial={false}
+          animate={{ width: `${Math.round(progress * 100)}%` }}
+          transition={{ type: 'spring', stiffness: 140, damping: 22 }}
+        />
       </div>
+
+      {/* Focus Mode Exit Floating Pill */}
+      {focusMode && (
+        <div className="absolute top-3 right-4 z-40">
+          <button
+            onClick={() => setFocusMode(false)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)]/90 backdrop-blur-md px-3 py-1 text-xs font-medium text-[var(--text-secondary)] shadow-sm hover:text-[var(--text-primary)] hover:border-[var(--accent)]/40 transition-all opacity-40 hover:opacity-100 cursor-pointer"
+            title="Exit focus mode (F or Esc)"
+          >
+            <Minimize2 className="h-3 w-3" />
+            <span>Exit focus</span>
+            <span className={cx(kbdHintClass, 'text-[10px] !px-1')}>F</span>
+          </button>
+        </div>
+      )}
+
+      {/* 1. Top Session Bar (Hidden in Focus Mode) */}
+      {!focusMode && (
+        <>
+          <header className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-6 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/75 backdrop-blur-md z-10">
+            {/* Left: Clean Breadcrumb Link */}
+            <button
+              onClick={() => onSwitchMode('library')}
+              className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+              <span>Exit to {exitLabel}</span>
+            </button>
+
+            {/* Center: Interactive Segmented Session Pill alongside compact Card X of Y counter */}
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              <div className="flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-0.5 text-xs font-mono">
+                <button
+                  type="button"
+                  onClick={() => setCardFilter(cardFilter === 'new' ? 'all' : 'new')}
+                  className={cx(
+                    'flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition cursor-pointer',
+                    cardFilter === 'new'
+                      ? 'bg-[var(--state-new)] text-white shadow-xs font-bold'
+                      : 'text-[var(--state-new)] hover:bg-[var(--state-new-subtle)]',
+                  )}
+                  title="Click to toggle only New cards"
+                >
+                  <span className={cx('h-1.5 w-1.5 rounded-full', cardFilter === 'new' ? 'bg-white' : 'bg-[var(--state-new)]')} />
+                  {counts.new} New
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCardFilter(cardFilter === 'learned' ? 'all' : 'learned')}
+                  className={cx(
+                    'flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition cursor-pointer',
+                    cardFilter === 'learned'
+                      ? 'bg-[var(--state-learning)] text-white shadow-xs font-bold'
+                      : 'text-[var(--state-learning)] hover:bg-[var(--state-learning-subtle)]',
+                  )}
+                  title="Click to toggle only Learned cards"
+                >
+                  <span className={cx('h-1.5 w-1.5 rounded-full', cardFilter === 'learned' ? 'bg-white' : 'bg-[var(--state-learning)]')} />
+                  {counts.learning} Learn
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCardFilter(cardFilter === 'learned' ? 'all' : 'learned')}
+                  className={cx(
+                    'flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition cursor-pointer',
+                    cardFilter === 'learned'
+                      ? 'bg-[var(--state-review)] text-white shadow-xs font-bold'
+                      : 'text-[var(--state-review)] hover:bg-[var(--state-review-subtle)]',
+                  )}
+                  title="Click to toggle only Due review cards"
+                >
+                  <span className={cx('h-1.5 w-1.5 rounded-full', cardFilter === 'learned' ? 'bg-white' : 'bg-[var(--state-review)]')} />
+                  {counts.review} Due
+                </button>
+              </div>
+
+              <span className="text-xs font-mono font-medium text-[var(--text-secondary)] px-2 py-1 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-subtle)]">
+                Card {currentCardNum} of {totalCards}
+              </span>
+            </div>
+
+            {/* Right: Focus Mode, Edit Set & Deck Name */}
+            <div className="flex items-center justify-end gap-2">
+              <button
+                onClick={() => setFocusMode(true)}
+                className="group inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)] transition cursor-pointer"
+                title="Focus mode — hides chrome for distraction-free study (F)"
+              >
+                <Maximize2 className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
+                <span className="hidden sm:inline">Focus</span>
+                <span className={cx(kbdHintClass, 'text-[10px] !px-1')}>F</span>
+              </button>
+
+              <button
+                onClick={() => onSwitchMode('browse')}
+                className="group inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--border-subtle)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                title="Open Deck Editor & Batch Sync"
+              >
+                <Pencil className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
+                <span>Edit Set</span>
+              </button>
+              <span className="text-xs font-medium text-[var(--text-tertiary)] truncate max-w-[120px]" title={deck.name}>
+                {deck.name}
+              </span>
+            </div>
+          </header>
+
+          {/* Dedicated Cards Filter Bar */}
+          <div className="w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/50 px-4 sm:px-8 py-2 flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1 shrink-0">
+                <Layers className="h-3.5 w-3.5" />
+                Cards:
+              </span>
+              <div className="inline-flex items-center rounded-lg bg-[var(--surface-card)] p-0.5 border border-[var(--border-subtle)] shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => setCardFilter('all')}
+                  className={cx(
+                    'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
+                    cardFilter === 'all'
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                  )}
+                  title="Study all cards (learned reviews + new cards)"
+                >
+                  <span>All</span>
+                  <span
+                    className={cx(
+                      'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
+                      cardFilter === 'all'
+                        ? 'bg-current/15 text-current'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                    )}
+                  >
+                    {allTotal}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCardFilter('learned')}
+                  className={cx(
+                    'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
+                    cardFilter === 'learned'
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                  )}
+                  title="Only recap cards that have already been learned (learning + due reviews)"
+                >
+                  <span>Learned</span>
+                  <span
+                    className={cx(
+                      'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
+                      cardFilter === 'learned'
+                        ? 'bg-current/15 text-current'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                    )}
+                  >
+                    {learnedCount}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCardFilter('new')}
+                  className={cx(
+                    'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
+                    cardFilter === 'new'
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                  )}
+                  title="Only study new unseen cards"
+                >
+                  <span>New</span>
+                  <span
+                    className={cx(
+                      'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
+                      cardFilter === 'new'
+                        ? 'bg-current/15 text-current'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                    )}
+                  >
+                    {counts.new}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {cardFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setCardFilter('all')}
+                className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 shrink-0 transition cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Show All Cards</span>
+              </button>
+            )}
+          </div>
+        </>
+      )}
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8 overflow-y-auto scrollbar-thin">
@@ -528,7 +586,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                         initial={{ opacity: 0, scale: 0.8 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0 }}
-                        className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-rose-500/90 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5"
+                        className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-rose-600/95 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
                       >
                         <span>Again (1)</span>
                       </motion.div>
@@ -538,7 +596,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                         initial={{ opacity: 0, scale: 0.8 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0 }}
-                        className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-blue-500/90 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5"
+                        className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-[var(--state-new)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
                       >
                         <span>Good (3)</span>
                       </motion.div>
@@ -548,7 +606,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                         initial={{ opacity: 0, scale: 0.8 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0 }}
-                        className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-emerald-500/90 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5"
+                        className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-review)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
                       >
                         <span>Easy (4)</span>
                       </motion.div>
@@ -558,7 +616,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                         initial={{ opacity: 0, scale: 0.8 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0 }}
-                        className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-amber-500/90 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5"
+                        className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-learning)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
                       >
                         <span>Hard (2)</span>
                       </motion.div>
@@ -593,7 +651,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                   back={
                     <FaceContent
                       label={
-                        <span className="rounded-full bg-zinc-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-400 border border-slate-200 dark:border-white/[0.08] uppercase tracking-wider">
+                        <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
                           Answer
                         </span>
                       }
@@ -607,14 +665,14 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                         />
                       }
                       top={
-                        <p className="line-clamp-2 text-center text-xs font-medium text-slate-500 dark:text-zinc-400 border-b border-slate-200 dark:border-white/[0.06] pb-2 px-6">
+                        <p className="line-clamp-2 text-center text-xs font-medium text-[var(--text-secondary)] border-b border-[var(--border-subtle)] pb-2 px-6">
                           {current.front}
                         </p>
                       }
                       text={current.back}
                       isAnswer={true}
                       footer={
-                        <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 dark:text-zinc-500 px-2">
+                        <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
                           <span>Ease {Math.round(current.easeFactor * 100)}%</span>
                           <span>Interval: {current.interval}d</span>
                           <span>Reps: {current.reps}</span>
@@ -627,7 +685,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
             </AnimatePresence>
 
             {/* Docked Action Bar: directly below the flashcard (thumb-reachable on mobile) */}
-            <div className="w-full max-w-3xl px-2 sticky bottom-0 z-20 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 bg-[var(--bg-app)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors">
+            <div className="w-full max-w-3xl px-2 sticky bottom-0 z-20 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors">
               <AnimatePresence mode="wait">
                 {!revealed ? (
                   <motion.div
@@ -640,9 +698,9 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                   >
                     {undoStack.current.length > 0 && (
                       <button
-                        className="btn-ghost !h-12 !w-12 shrink-0 !rounded-xl !p-0 border border-slate-200 dark:border-white/15 bg-white/50 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/10 hover:border-slate-300 dark:hover:border-white/25 flex items-center justify-center text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-zinc-100 transition-colors touch-manipulation"
+                        className="btn-ghost !h-12 !w-12 shrink-0 !rounded-xl !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer"
                         onClick={undo}
-                        title="Undo last rating (U)"
+                        title="Undo last rating (U or Z)"
                         aria-label="Undo last rating"
                       >
                         <Undo2 className="h-4 w-4" />
@@ -650,12 +708,12 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                     )}
 
                     <button
-                      className="btn-primary flex-1 min-h-[48px] !h-12 text-sm sm:text-base font-semibold shadow-lg shadow-[var(--accent-glow)] flex items-center justify-center gap-2 rounded-xl transition-transform active:scale-[0.99] touch-manipulation"
+                      className="btn-primary flex-1 min-h-[48px] !h-12 text-sm sm:text-base font-semibold shadow-md flex items-center justify-center gap-2 rounded-xl transition-transform active:scale-[0.99] touch-manipulation cursor-pointer"
                       onClick={reveal}
                     >
                       <Eye className="h-4 w-4" />
                       <span>Show Answer</span>
-                      <span className="kbd !border-current/30 !bg-current/10 !text-current !ml-2 text-xs font-bold hidden sm:inline-flex">
+                      <span className={cx(kbdHintClass, '!border-current/30 !bg-current/10 !text-current !ml-2 text-xs font-bold hidden sm:inline-flex')}>
                         Space
                       </span>
                     </button>
@@ -671,9 +729,9 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                   >
                     {undoStack.current.length > 0 && (
                       <button
-                        className="btn-ghost !h-14 !w-12 shrink-0 !rounded-xl !p-0 border border-slate-200 dark:border-white/15 bg-white/50 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/10 hover:border-slate-300 dark:hover:border-white/25 flex items-center justify-center text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-zinc-100 transition-colors touch-manipulation"
+                        className="btn-ghost !h-14 !w-12 shrink-0 !rounded-xl !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer"
                         onClick={undo}
-                        title="Undo last rating (U)"
+                        title="Undo last rating (U or Z)"
                         aria-label="Undo last rating"
                       >
                         <Undo2 className="h-4 w-4" />
@@ -686,17 +744,17 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                           key={r}
                           onClick={() => rate(r)}
                           className={cx(
-                            'group flex flex-col items-center justify-center gap-1 rounded-xl border py-2 px-1 font-semibold transition-all duration-150 active:scale-95 shadow-sm min-h-[48px] touch-manipulation',
+                            'group flex flex-col items-center justify-center gap-1 rounded-xl border py-2 px-1 font-semibold transition-all duration-150 active:scale-95 shadow-2xs min-h-[48px] touch-manipulation cursor-pointer',
                             RATING_STYLES[r].btn,
                             RATING_STYLES[r].hoverRing,
                           )}
                         >
-                          <span className={cx('rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-bold tabular-nums', RATING_STYLES[r].badge)}>
+                          <span className={cx('rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-bold font-mono tabular-nums', RATING_STYLES[r].badge)}>
                             {labels?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
                           </span>
                           <div className="flex items-center gap-1">
                             <span className="text-xs sm:text-sm font-bold tracking-tight">{RATING_LABELS[r]}</span>
-                            <span className="kbd !border-current/30 !bg-current/10 !text-current !text-[10px] !px-1.5 !py-0 font-bold opacity-90 group-hover:opacity-100 hidden sm:inline-flex">
+                            <span className={cx(kbdHintClass, '!border-current/30 !bg-current/10 !text-current !text-[10px] !px-1.5 !py-0 font-bold hidden sm:inline-flex')}>
                               {r}
                             </span>
                           </div>
@@ -861,35 +919,34 @@ function CompletionScreen({
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.96 }}
+      initial={{ opacity: 0, scale: 0.98 }}
       animate={{ opacity: 1, scale: 1 }}
-      className="panel relative w-full overflow-hidden px-6 py-10 text-center sm:px-10 border border-slate-200/80 dark:border-white/10"
+      className="panel relative w-full overflow-hidden px-6 py-10 text-center sm:px-10 border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-card"
     >
-      {total > 0 && <Confetti />}
-      <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-lg shadow-emerald-500/30">
-        <PartyPopper className="h-8 w-8" />
+      <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-subtle)] text-[var(--accent)] border border-[var(--accent)]/20 shadow-2xs">
+        <Sparkles className="h-7 w-7" />
       </div>
-      <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+      <h2 className="font-serif text-2xl font-bold tracking-tight sm:text-3xl text-[var(--text-primary)]">
         {cardFilter === 'learned' && counts.new > 0
-          ? 'All learned cards recapped!'
+          ? 'All learned cards recapped'
           : cardFilter === 'new' && learnedCount > 0
-          ? 'All new cards studied!'
+          ? 'All new cards studied'
           : total > 0
-          ? 'Congratulations! Deck complete for now.'
-          : 'All caught up!'}
+          ? 'Session complete'
+          : 'All caught up'}
       </h2>
-      <p className="mt-2 text-slate-500 dark:text-slate-400">
+      <p className="mt-2 text-sm text-[var(--text-secondary)]">
         {cardFilter === 'learned' && counts.new > 0 ? (
           `You recapped all learned cards. You have ${counts.new} new cards ready to study.`
         ) : cardFilter === 'new' && learnedCount > 0 ? (
           `You completed all new cards. You have ${learnedCount} learned cards due for review.`
         ) : next ? (
           <>
-            Next card due <span className="font-semibold text-slate-700 dark:text-slate-200">{formatUntil(next, now)}</span>
-            <span className="text-slate-400"> · {new Date(next).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+            Next card due <span className="font-semibold font-mono text-[var(--text-primary)]">{formatUntil(next, now)}</span>
+            <span className="text-[var(--text-tertiary)]"> · {new Date(next).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span>
           </>
         ) : (
-          'No cards are scheduled.'
+          'No cards are currently scheduled.'
         )}
       </p>
 
@@ -923,23 +980,23 @@ function CompletionScreen({
             <Stat icon={<Timer className="h-4 w-4" />} label="Per card" value={`${(elapsed / 1000 / total).toFixed(1)}s`} />
           </div>
           <div className="mx-auto mt-6 max-w-xl">
-            <div className="flex h-3 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div className="flex h-2.5 overflow-hidden rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)]">
               {([1, 2, 3, 4] as Rating[]).map((r) =>
                 session.counts[r] ? (
                   <div
                     key={r}
                     className={cx(
-                      r === 1 && 'bg-rose-500',
-                      r === 2 && 'bg-amber-500',
-                      r === 3 && 'bg-blue-500',
-                      r === 4 && 'bg-emerald-500',
+                      r === 1 && 'bg-rose-500/80',
+                      r === 2 && 'bg-[var(--state-learning)]',
+                      r === 3 && 'bg-[var(--state-new)]',
+                      r === 4 && 'bg-[var(--state-review)]',
                     )}
                     style={{ width: `${(session.counts[r] / total) * 100}%` }}
                   />
                 ) : null,
               )}
             </div>
-            <div className="mt-2 flex justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+            <div className="mt-2 flex justify-between text-xs font-mono text-[var(--text-tertiary)]">
               {([1, 2, 3, 4] as Rating[]).map((r) => (
                 <span key={r}>
                   {RATING_LABELS[r]} · {session.counts[r]}
@@ -952,8 +1009,8 @@ function CompletionScreen({
 
       {(newWaiting > 0 || reviewsWaiting > 0) && (
         <div className="mx-auto mt-8 max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--accent-subtle)] p-4 text-sm">
-          <p className="font-semibold text-[var(--accent-primary)]">Daily limit reached</p>
-          <p className="mt-1 text-[var(--text-muted)]">
+          <p className="font-semibold text-[var(--accent)]">Daily limit reached</p>
+          <p className="mt-1 text-[var(--text-secondary)]">
             {newWaiting > 0 && `${newWaiting} new card${newWaiting === 1 ? '' : 's'} waiting. `}
             {reviewsWaiting > 0 && `${reviewsWaiting} review${reviewsWaiting === 1 ? '' : 's'} over the limit.`}
           </p>
@@ -973,17 +1030,17 @@ function CompletionScreen({
       )}
 
       <div className="mt-8 flex flex-wrap justify-center gap-2">
-        <button className="btn-secondary" onClick={() => onSwitchMode('flashcards')}>
-          <BookOpen className="h-4 w-4" /> Flashcards
-        </button>
-        <button className="btn-secondary" onClick={() => onSwitchMode('match')}>
-          <LayoutGrid className="h-4 w-4" /> Play Match
-        </button>
-        <button className="btn-secondary" onClick={() => onSwitchMode('library')}>
+        <button className="btn-primary cursor-pointer" onClick={() => onSwitchMode('library')}>
           <Library className="h-4 w-4" /> All decks
         </button>
+        <button className="btn-secondary cursor-pointer" onClick={() => onSwitchMode('flashcards')}>
+          <BookOpen className="h-4 w-4" /> Flashcards
+        </button>
+        <button className="btn-secondary cursor-pointer" onClick={() => onSwitchMode('match')}>
+          <LayoutGrid className="h-4 w-4" /> Play Match
+        </button>
         {onUndo && (
-          <button className="btn-ghost" onClick={onUndo}>
+          <button className="btn-ghost cursor-pointer" onClick={onUndo}>
             <Undo2 className="h-4 w-4" /> Undo last
           </button>
         )}
@@ -994,12 +1051,12 @@ function CompletionScreen({
 
 function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white/70 p-3 dark:border-white/10 dark:bg-white/[0.03]">
-      <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)]/70 p-3 shadow-2xs">
+      <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
         {icon}
         {label}
       </div>
-      <div className="mt-1 text-xl font-extrabold tabular-nums">{value}</div>
+      <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[var(--text-primary)]">{value}</div>
     </div>
   );
 }

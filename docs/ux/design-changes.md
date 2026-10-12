@@ -2,11 +2,11 @@
 
 ## Status
 - **Current Session**: Session 7A (Design System, Home, and SRS Study)
-- **Active Task**: Item 3 — SRS Study (centered card, dynamic type scaling, spring flip, next intervals, fading keyboard hints, progress bar, undo, focus mode, touch swipe)
+- **Active Task**: Item 4 — Focus rings, reduced motion, accessibility audit, screenshots, digest update
 - **Item 1 (Design System)**: COMPLETED
 - **Item 2 (Home)**: COMPLETED
-- **Item 3 (SRS Study)**: IN PROGRESS
-- **Item 4 (Accessibility, Focus Rings & Final Review)**: PENDING
+- **Item 3 (SRS Study)**: COMPLETED
+- **Item 4 (Accessibility, Focus Rings & Final Review)**: IN PROGRESS
 
 ---
 
@@ -33,3 +33,18 @@
   - A per-course "Study Course" button.
 - Replaced jargon (e.g. "SM-2", "short-term interval steps") with plain language ("Spaced schedule", "Active review steps"), with detailed explanations accessible behind helpful tooltips.
 - Enforced 12px minimum typography across the entire home screen.
+
+---
+
+## 3. SRS Study Redesign (Item 3)
+- Single Centered Card: Card viewport formatted with generous editorial whitespace, subtle liquid-glass depth, and responsive margins on mobile (390px) and desktop (1440px).
+- Auto-scaling typography: `FaceContent` scales dynamically based on character length so long accounting problems and journal entries remain legible without awkward clipping.
+- Spring flip animation: Quick, springy 3D card flip respecting physics and reduced-motion settings.
+- Projected Next Intervals: Grade buttons display calculated next intervals in tabular mono (`previewLabels`), with "Good" treated as the primary default action.
+- Fading Keyboard Shortcuts: Keyboard hints (`Space`, `1-4`, `U`, `F`) fade out to `opacity-25` after 3+ completed study sessions (`src/lib/studySessions.ts`), retaining clean aesthetics while remaining visible on hover/focus.
+- Thin 2px Progress Bar: Pinned to the top of the viewport, persisting even when chrome is hidden in Focus Mode.
+- Undo Scheduling Rollback: Quick undo available via button or keyboard (`U`, `Z`, `Ctrl+Z`) rolling back card reviews seamlessly.
+- Focus Mode (`F` hotkey): Hides header, breadcrumbs, and distractions, showing only the card face, top progress bar, and grading controls with a quiet floating exit button.
+- Calm End-of-Session Summary: Editorial completion view with total cards reviewed, session duration, and desaturated rating breakdown (Again, Hard, Good, Easy).
+- Touch Gesture Grading: Touch swipe to grade with accessible button fallback and semantic backdrop-blur overlays.
+- Repository integration: Tracked session counts through `readSetting`/`writeSetting`, preserving storage confinement rules and zero direct `localStorage` access.
