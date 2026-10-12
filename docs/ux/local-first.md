@@ -4,7 +4,7 @@
 - [x] Part 1: characterisation tests (`tests/characterization/*`) committed.
 - [x] Part 2: repository interface over current storage, everything routed through it.
 - [x] Part 3: IndexedDB backend, write-behind queue, Web Lock.
-- [ ] Part 4: migration + rollback.
+- [x] Part 4: migration + rollback.
 - [ ] Verify (perf compare, lab invariants, casual regression), final docs, digest.
 
 Decisions so far
