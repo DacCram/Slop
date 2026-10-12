@@ -53,3 +53,9 @@
 ## 5. Performance Harness & Benchmarking
 - **Run Baseline**: `node scripts/perf/casual-baseline.mjs` (seeds 100 & 5k decks, measures 1x/4x CPU throttle, 10k soak).
 - **Compare Runs**: `node scripts/perf/compare.mjs [run.json]` (flags regressions >10% against baseline).
+
+## 6. PWA Shell & Phone Usability (Session 4A-2)
+- **PWA & Offline Shell**: `vite-plugin-pwa` + Workbox; manifest, 192/512 placeholder PNGs, prod-only SW registration (`recall-shell-v1`), update toast with reload trigger, no caching for auth/sync.
+- **Mobile First**: Fixed 390px/320px blockers; bottom nav (<768px), 44px min touch targets, 16px input font (no iOS zoom), safe-area insets, `visualViewport` keyboard protection, 0px horizontal scroll.
+- **Touch SRS**: Swipe to grade (L:Again, D:Hard, R:Good, U:Easy; 80px threshold); thumb-reachable bottom grade buttons. Casual mode untouched.
+
