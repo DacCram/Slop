@@ -8,3 +8,4 @@ coverage
 verification-record/
 .env
 .env.*
+!.env.example
