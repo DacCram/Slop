@@ -109,25 +109,29 @@ describe('loadData: corrupted / hostile stored data', () => {
     expect(d.stats.days['constructor' as string]).toBe(3);
   });
 
-  it('KNOWN DEFECT A3-3: duplicate card ids inside a deck are kept as-is', () => {
+  it('A3-3 FIXED: duplicate ids get a fresh id on load (first keeps its id); no card is dropped or edited', () => {
     const cards = [makeCard({ id: 'dup', front: 'one', back: 'a' }), makeCard({ id: 'dup', front: 'two', back: 'b' })];
-    localStorage.setItem(STORAGE_KEY, legacyBlob({ decks: [makeDeck({ id: 'd', cards })] }));
+    const other = makeDeck({ id: 'd2', cards: [makeCard({ id: 'dup', front: 'three', back: 'c' })] });
+    localStorage.setItem(STORAGE_KEY, legacyBlob({ decks: [makeDeck({ id: 'd', cards }), other, makeDeck({ id: 'd' })] }));
     const d = loadData();
-    expect(d.decks[0].cards.map((c) => c.id)).toEqual(['dup', 'dup']);
-    expect(d.decks[0].cards.map((c) => c.front)).toEqual(['one', 'two']);
+    const all = d.decks.flatMap((x) => x.cards);
+    expect(all.map((c) => c.front)).toEqual(['one', 'two', 'three']);
+    expect(all[0].id).toBe('dup');
+    expect(new Set(all.map((c) => c.id)).size).toBe(3);
+    expect(new Set(d.decks.map((x) => x.id)).size).toBe(3);
+    expect(d.decks[0].id).toBe('d');
   });
 
-  it('KNOWN DEFECT A3-5: folder deckIds pointing at missing decks are kept', () => {
+  it('A3-5 FIXED: folder deckIds that point at missing decks (or repeat) are removed on load', () => {
     localStorage.setItem(
       STORAGE_KEY,
       legacyBlob({
         decks: [makeDeck({ id: 'd1' })],
-        folders: [{ id: 'f', name: 'F', deckIds: ['d1', 'ghost'], createdAt: 'x' }],
+        folders: [{ id: 'f', name: 'F', deckIds: ['d1', 'ghost', 'd1'], createdAt: 'x' }],
       }),
     );
-    expect(loadData().folders![0].deckIds).toEqual(['d1', 'ghost']);
+    expect(loadData().folders![0].deckIds).toEqual(['d1']);
   });
-
   it('KNOWN DEFECT A3-4: fractional reps/interval are kept unrounded', () => {
     const card = { ...makeCard({ id: 'c' }), reps: 2.5, interval: 3.7 };
     localStorage.setItem(STORAGE_KEY, legacyBlob({ decks: [makeDeck({ id: 'd', cards: [card] })] }));

@@ -209,7 +209,34 @@ export function normalizeData(raw: unknown): AppData | null {
   if (isObj(raw.stats) && isObj(raw.stats.days)) {
     for (const [k, v] of Object.entries(raw.stats.days)) if (typeof v === 'number') days[k] = v;
   }
-  return { version: 1, decks, folders, stats: { days } };
+  return enforceReferentialIntegrity({ version: 1, decks, folders, stats: { days } });
+}
+
+/**
+ * Ids must be unique across the data set (redteam A3-3): the FIRST occurrence keeps its id, later
+ * duplicates get a fresh one. Nothing is dropped and no content is changed. Folder deckIds that point at
+ * missing decks, or repeat, are removed (redteam A3-5); the decks themselves are never touched.
+ */
+export function enforceReferentialIntegrity(data: AppData): AppData {
+  const deckIds = new Set<string>();
+  for (const deck of data.decks) {
+    if (deckIds.has(deck.id)) deck.id = uid();
+    deckIds.add(deck.id);
+  }
+  const cardIds = new Set<string>();
+  for (const deck of data.decks) {
+    for (const card of deck.cards) {
+      if (cardIds.has(card.id)) card.id = uid();
+      cardIds.add(card.id);
+    }
+  }
+  const folderIds = new Set<string>();
+  for (const f of data.folders ?? []) {
+    if (folderIds.has(f.id)) f.id = uid();
+    folderIds.add(f.id);
+    f.deckIds = Array.from(new Set(f.deckIds)).filter((id) => deckIds.has(id));
+  }
+  return data;
 }
 
 /** Accepts a full backup ({decks}), a single deck, or an array of decks. */
