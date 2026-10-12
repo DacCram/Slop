@@ -18,6 +18,7 @@ import { AccountModal } from './AccountModal';
 import { useToast } from '../store/ToastContext';
 import {
   getBackupManager,
+  getDriveUserEmail,
   testRestore,
   type BackupIntervalSetting,
   type BackupStatus,
@@ -187,7 +188,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     }
   };
 
-  const syncEmail = getSyncUserEmail();
+  const activeEmail = getDriveUserEmail() || getSyncUserEmail();
 
   return (
     <>
@@ -330,7 +331,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)]">
                     Writes to &quot;Flashcard Backups&quot; folder using least-privilege drive.file scope.
-                    {syncEmail ? ` Connected as ${syncEmail}.` : ' Not connected.'}
+                    {activeEmail ? ` Connected as ${activeEmail}.` : ' Not connected.'}
                   </p>
                 </div>
                 <button
@@ -338,7 +339,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   onClick={() => setAccountModalOpen(true)}
                   className="btn-secondary text-xs min-h-[44px] px-3 shrink-0"
                 >
-                  {syncEmail ? 'Manage Account' : 'Connect Google Drive'}
+                  {activeEmail ? 'Manage Google Drive' : 'Connect Google Drive'}
                 </button>
               </div>
 

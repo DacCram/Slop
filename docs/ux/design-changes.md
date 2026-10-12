@@ -1,7 +1,7 @@
 # Design Changes Log — Session 7A
 
 ## Status
-- **Current Session**: Session 7A (Design System, Home, SRS Study, White Liquid Glass & Cloudflare Worker Backend)
+- **Current Session**: Session 7A (Design System, Home, SRS Study, White Liquid Glass & Google Drive Client Backup)
 - **Active Task**: All items completed. Session 7A finalized.
 - **Item 1 (Design System)**: COMPLETED
 - **Item 2 (Home)**: COMPLETED
@@ -9,6 +9,7 @@
 - **Item 4 (Accessibility, Focus Rings & Final Review)**: COMPLETED
 - **Item 5 (Liquid Glass White, Tinder Gestures & Attachment 5 Card Editor)**: COMPLETED
 - **Item 6 (Full Cloudflare Worker Backend & Google Drive Integration)**: COMPLETED
+- **Item 7 (Direct Browser-to-Google Drive Client Integration & 500 Fix)**: COMPLETED
 
 ---
 
@@ -103,4 +104,21 @@
 - **Vite Local Dev Forwarding**:
   - Configured Vite dev proxy in `vite.config.ts` forwarding `/api/*` to `http://127.0.0.1:8787` (`wrangler dev`).
   - Added `.dev.vars.example` template for local Wrangler development secrets.
+
+---
+
+## 7. Direct Browser-to-Google Drive Client Integration & Crash Prevention (Item 7)
+- **Eliminated HTTP 500 Crash on Sign-In**:
+  - Replaced blind `<a href="/api/auth/google/start">` navigation with an interactive client-side handler in `AccountModal.tsx`.
+  - Removed failing Vite proxy that returned 500 when local port 8787 was not running.
+- **Client-Side Google Identity Services Integration (`src/lib/backup/googleDriveAuth.ts`)**:
+  - Loaded Google Identity Services (`https://accounts.google.com/gsi/client`) with CSP whitelist in `public/_headers` and `index.html`.
+  - Implemented `connectGoogleDrive()` opening the official Google OAuth consent popup for `drive.file` and `userinfo.email`.
+  - Upon user approval, saves access token and user email in repository settings, and triggers an immediate snapshot backup to Google Drive.
+- **Interactive Google Drive Management in UI**:
+  - `AccountModal.tsx`: Displays active Google Drive connection status, user email, "Back up to Google Drive now" button, "Open Google Drive" shortcut, and disconnect button.
+  - Custom Google Cloud OAuth Client ID configuration box with straightforward guidance and persistent storage.
+  - `SettingsModal.tsx`: Displays connected Google Drive email and 1-tap management button.
+  - `DriveBackupDestination`: Directly creates/searches `"Flashcard Backups"` folder and uploads canonical JSON and CSV files to the user's personal Google Drive without requiring an external server.
+
 

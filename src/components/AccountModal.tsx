@@ -3,8 +3,9 @@ import {
   AlertCircle,
   CheckCircle2,
   Cloud,
-  CloudOff,
   Database,
+  ExternalLink,
+  FolderCheck,
   Key,
   LogOut,
   RefreshCw,
@@ -21,6 +22,15 @@ import {
   type MigrationResult,
   type SyncStatusInfo,
 } from '../lib/sync/index';
+import {
+  connectGoogleDrive,
+  disconnectGoogleDrive,
+  getDriveUserEmail,
+  getStoredDriveClientId,
+  isDriveConnected,
+  setStoredDriveClientId,
+} from '../lib/backup/googleDriveAuth';
+import { getBackupManager } from '../lib/backup';
 import { useToast } from '../store/ToastContext';
 import { cx } from '../lib/util';
 
@@ -37,6 +47,15 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
   const [email, setEmail] = useState<string | null>(() => getSyncUserEmail());
   const [isSyncing, setIsSyncing] = useState(false);
 
+  // Google Drive client state
+  const [driveEmail, setDriveEmail] = useState<string | null>(() => getDriveUserEmail());
+  const [isDriveAuth, setIsDriveAuth] = useState<boolean>(() => isDriveConnected());
+  const [driveClientId, setDriveClientId] = useState<string>(() => getStoredDriveClientId());
+  const [showClientIdInput, setShowClientIdInput] = useState(false);
+  const [isConnectingDrive, setIsConnectingDrive] = useState(false);
+  const [isBackingUpDrive, setIsBackingUpDrive] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+
   // Setup token form state
   const [setupTokenInput, setSetupTokenInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
@@ -51,7 +70,11 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
     if (!open) return;
     setStatus(adapter.getStatus());
     setEmail(getSyncUserEmail());
+    setDriveEmail(getDriveUserEmail());
+    setIsDriveAuth(isDriveConnected());
+    setDriveClientId(getStoredDriveClientId());
     setConnectError(null);
+    setDriveError(null);
     setMigrationResult(null);
 
     const unsubscribe = adapter.subscribe((newStatus: SyncStatusInfo) => {
@@ -76,6 +99,50 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
       }
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  const handleConnectGoogleDrive = async (idOverride?: string) => {
+    setIsConnectingDrive(true);
+    setDriveError(null);
+    try {
+      const res = await connectGoogleDrive(idOverride);
+      if (res.missingClientId) {
+        setShowClientIdInput(true);
+      } else if (res.success) {
+        setDriveEmail(res.email || 'Google User');
+        setIsDriveAuth(true);
+        setShowClientIdInput(false);
+        toast.push(`✓ Connected to Google Drive as ${res.email}! Backup created in "Flashcard Backups" folder.`);
+      } else if (res.error) {
+        setDriveError(res.error);
+      }
+    } finally {
+      setIsConnectingDrive(false);
+    }
+  };
+
+  const handleDisconnectGoogleDrive = () => {
+    if (confirm('Disconnect from Google Drive? Your existing backup files on Google Drive will remain safe.')) {
+      disconnectGoogleDrive();
+      setDriveEmail(null);
+      setIsDriveAuth(false);
+      toast.push('Disconnected from Google Drive');
+    }
+  };
+
+  const handleDriveBackupNow = async () => {
+    setIsBackingUpDrive(true);
+    try {
+      const manager = getBackupManager();
+      const res = await manager.runBackup();
+      if (res.success) {
+        toast.push('✓ Backup successfully saved to Google Drive ("Flashcard Backups" folder)!');
+      } else {
+        toast.push(`Backup failed: ${res.error || 'Unknown error'}`);
+      }
+    } finally {
+      setIsBackingUpDrive(false);
     }
   };
 
@@ -142,151 +209,86 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
           <span>Account & Cloud Sync</span>
         </div>
       }
-      subtitle="Local-first synchronization across phone and laptop"
+      subtitle="Local-first synchronization and off-site Google Drive backups"
       size="md"
     >
       <div className="space-y-5 text-sm">
-        {isConnected ? (
-          // --- CONNECTED STATE ---
-          <div className="space-y-4">
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
-                    <CheckCircle2 className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <div className="font-semibold text-[var(--text-primary)]">Connected Account</div>
-                    <div className="text-xs text-[var(--text-muted)] font-mono">{email ?? 'Authenticated'}</div>
-                  </div>
-                </div>
+        {/* ========================================================= */}
+        {/* SECTION 1: GOOGLE DRIVE BACKUP (PRIMARY OFF-SITE SAFETY) */}
+        {/* ========================================================= */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <FolderCheck className="h-5 w-5 text-emerald-500" />
+              <h3 className="font-bold text-[var(--text-primary)]">Google Drive Backups</h3>
+            </div>
+            {isDriveAuth && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                <CheckCircle2 className="h-3 w-3" />
+                Connected
+              </span>
+            )}
+          </div>
 
+          <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+            Saves automatic timestamped JSON snapshots and per-deck CSV spreadsheets directly to your personal Google Drive in the{' '}
+            <strong className="text-[var(--text-primary)]">Flashcard Backups</strong> folder. You can open and restore them anytime if anything goes wrong.
+          </p>
+
+          {driveError && (
+            <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-1.5">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{driveError}</span>
+            </div>
+          )}
+
+          {isDriveAuth ? (
+            /* --- CONNECTED TO DRIVE --- */
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between rounded-xl bg-[var(--surface-subtle)] p-3 border border-[var(--border-subtle)]">
+                <div>
+                  <p className="text-xs font-bold text-[var(--text-primary)]">{driveEmail}</p>
+                  <p className="text-[11px] text-[var(--text-muted)]">Target: drive.google.com / Flashcard Backups</p>
+                </div>
                 <button
                   type="button"
-                  onClick={handleDisconnect}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg transition"
+                  onClick={handleDisconnectGoogleDrive}
+                  className="text-xs text-rose-500 hover:text-rose-600 font-medium px-2 py-1 rounded-md hover:bg-rose-500/10 transition"
                 >
-                  <LogOut className="h-4 w-4" />
-                  <span>Disconnect</span>
+                  Disconnect
                 </button>
               </div>
 
-              {/* Status details */}
-              <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
-                <span className="text-[var(--text-muted)]">Current State:</span>
-                <span
-                  className={cx(
-                    'font-medium capitalize px-2 py-0.5 rounded-full text-[11px]',
-                    status.state === 'synced' && 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-                    status.state === 'syncing' && 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
-                    status.state === 'offline' && 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-                    (status.state === 'error' || status.state === 'reconnect-needed') &&
-                      'bg-rose-500/15 text-rose-600 dark:text-rose-400',
-                  )}
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleDriveBackupNow}
+                  disabled={isBackingUpDrive}
+                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] text-white font-semibold text-xs px-4 py-2 hover:opacity-90 transition disabled:opacity-50"
                 >
-                  {status.state.replace('-', ' ')}
-                </span>
+                  <RefreshCw className={cx('h-4 w-4', isBackingUpDrive && 'animate-spin')} />
+                  <span>{isBackingUpDrive ? 'Backing up to Drive...' : 'Back up to Google Drive now'}</span>
+                </button>
+
+                <a
+                  href="https://drive.google.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)] font-semibold text-xs px-3.5 py-2 hover:bg-[var(--surface-subtle)] transition"
+                >
+                  <ExternalLink className="h-4 w-4 opacity-70" />
+                  <span>Open Drive</span>
+                </a>
               </div>
-
-              {status.lastSyncedAt && (
-                <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                  <span>Last synced:</span>
-                  <span className="font-mono">{new Date(status.lastSyncedAt).toLocaleTimeString()}</span>
-                </div>
-              )}
-
-              {status.errorMessage && (
-                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs">
-                  {status.errorMessage}
-                </div>
-              )}
             </div>
-
-            {/* Sync Action */}
-            <div className="flex gap-2">
+          ) : (
+            /* --- NOT CONNECTED TO DRIVE --- */
+            <div className="space-y-3 pt-1">
               <button
                 type="button"
-                onClick={handleManualSync}
-                disabled={isSyncing || status.state === 'syncing'}
-                className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 font-semibold text-white hover:opacity-90 transition disabled:opacity-50"
-              >
-                <RefreshCw className={cx('h-4 w-4', isSyncing && 'animate-spin')} />
-                <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
-              </button>
-            </div>
-
-            {/* Cloud Migration Box */}
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-              <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
-                <Database className="h-4 w-4 text-[var(--accent-primary)]" />
-                <span>One-Time Cloud Migration</span>
-              </div>
-              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                Upload your local cards, folders, and review logs to your cloud account. An immutable backup snapshot with SHA-256 checksum is taken first. Your local copy is never deleted.
-              </p>
-
-              {migrationResult && (
-                <div
-                  className={cx(
-                    'p-3 rounded-lg text-xs space-y-1',
-                    migrationResult.success
-                      ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300',
-                  )}
-                >
-                  <div className="font-bold flex items-center gap-1.5">
-                    {migrationResult.success ? (
-                      <>
-                        <ShieldCheck className="h-4 w-4" />
-                        <span>Migration Succeeded & Verified!</span>
-                      </>
-                    ) : (
-                      <>
-                        <AlertCircle className="h-4 w-4" />
-                        <span>Migration Failed</span>
-                      </>
-                    )}
-                  </div>
-                  {migrationResult.success ? (
-                    <div>
-                      Verified: {migrationResult.counts.decks} decks, {migrationResult.counts.cards} cards,{' '}
-                      {migrationResult.counts.reviewLogs} reviews.
-                    </div>
-                  ) : (
-                    <div>{migrationResult.error}</div>
-                  )}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={handleRunMigration}
-                disabled={isMigrating}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition disabled:opacity-50"
-              >
-                <Database className="h-4 w-4" />
-                <span>{isMigrating ? 'Creating Snapshot & Migrating...' : 'Run Cloud Migration'}</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          // --- NOT CONNECTED STATE ---
-          <div className="space-y-4">
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-center space-y-3">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent-subtle)] text-[var(--accent-primary)]">
-                <CloudOff className="h-6 w-6" />
-              </div>
-              <div>
-                <h3 className="font-bold text-[var(--text-primary)]">Cloud Account Not Connected</h3>
-                <p className="text-xs text-[var(--text-muted)] mt-1">
-                  Connect your account to sync cards between your phone and laptop seamlessly.
-                </p>
-              </div>
-
-              {/* Method 1: Google OAuth (for Desktop & Web Browsers) */}
-              <a
-                href="/api/auth/google/start"
-                className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-white text-slate-900 border border-slate-300 font-semibold px-4 py-2.5 shadow-xs hover:bg-slate-50 transition"
+                onClick={() => handleConnectGoogleDrive(driveClientId)}
+                disabled={isConnectingDrive}
+                className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-white text-slate-900 border border-slate-300 font-semibold px-4 py-2.5 shadow-xs hover:bg-slate-50 transition cursor-pointer disabled:opacity-50"
               >
                 <svg className="h-4 w-4" viewBox="0 0 24 24">
                   <path
@@ -306,18 +308,193 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                     d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                   />
                 </svg>
-                <span>Sign in with Google</span>
-              </a>
+                <span>{isConnectingDrive ? 'Connecting to Google...' : 'Sign in with Google (Connect Google Drive)'}</span>
+              </button>
+
+              {/* Collapsible Client ID Config for custom Google Cloud projects */}
+              {showClientIdInput ? (
+                <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[var(--text-primary)]">Google Cloud OAuth Client ID</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowClientIdInput(false)}
+                      className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      Hide
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Paste your Web Application OAuth Client ID from Google Cloud Console (with scope <code className="text-[10px]">drive.file</code> and origin <code className="text-[10px]">http://localhost:5173</code>):
+                  </p>
+                  <input
+                    type="text"
+                    value={driveClientId}
+                    onChange={(e) => {
+                      setDriveClientId(e.target.value);
+                      setStoredDriveClientId(e.target.value);
+                    }}
+                    placeholder="xxxx-xxxx.apps.googleusercontent.com"
+                    className="w-full min-h-[40px] rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-mono text-[var(--text-primary)] focus:outline-hidden focus:border-[var(--accent)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleConnectGoogleDrive(driveClientId)}
+                    disabled={!driveClientId.trim() || isConnectingDrive}
+                    className="w-full min-h-[40px] rounded-lg bg-[var(--accent)] text-white font-semibold text-xs py-1.5 hover:opacity-90 transition disabled:opacity-50"
+                  >
+                    Save & Authorize Google Drive
+                  </button>
+                </div>
+              ) : (
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowClientIdInput(true)}
+                    className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent)] transition"
+                  >
+                    Custom Google Cloud OAuth Client ID? Click to configure
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ========================================================= */}
+        {/* SECTION 2: MULTI-DEVICE CLOUD SYNC (OPTIONAL PWA SYNC)   */}
+        {/* ========================================================= */}
+        {isConnected ? (
+          // --- CONNECTED TO CLOUD SYNC ---
+          <div className="space-y-4">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500">
+                    <CheckCircle2 className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-[var(--text-primary)]">Connected Account</h3>
+                    <p className="text-xs text-[var(--text-muted)]">{email || 'Authenticated User'}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDisconnect}
+                  className="flex items-center gap-1 text-xs text-rose-500 hover:text-rose-600 font-medium px-2 py-1 rounded-md hover:bg-rose-500/10 transition"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Disconnect</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border-subtle)] text-xs">
+                <div>
+                  <span className="text-[var(--text-muted)]">Current State:</span>
+                  <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)] mt-0.5">
+                    <span
+                      className={cx(
+                        'h-2 w-2 rounded-full',
+                        status.state === 'synced' && 'bg-emerald-500',
+                        status.state === 'syncing' && 'bg-blue-500 animate-pulse',
+                        status.state === 'offline' && 'bg-amber-500',
+                        status.state === 'error' && 'bg-rose-500'
+                      )}
+                    />
+                    <span className="capitalize">{status.state}</span>
+                  </div>
+                </div>
+                <div>
+                  <span className="text-[var(--text-muted)]">Pending Uploads:</span>
+                  <p className="font-semibold text-[var(--text-primary)] mt-0.5">
+                    {status.pendingCount} record{status.pendingCount !== 1 ? 's' : ''}
+                  </p>
+                </div>
+              </div>
+
+              {status.errorMessage && (
+                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-1.5">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{status.errorMessage}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleManualSync}
+                disabled={isSyncing}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-semibold text-xs py-2 hover:bg-[var(--surface-subtle)] transition disabled:opacity-50"
+              >
+                <RefreshCw className={cx('h-4 w-4', isSyncing && 'animate-spin')} />
+                <span>{isSyncing ? 'Synchronizing...' : 'Sync Now'}</span>
+              </button>
             </div>
 
-            {/* Method 2: Mobile PWA Setup Token (Vital for standalone home-screen PWA) */}
+            {/* Cloud Migration Box */}
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+              <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+                <Database className="h-4 w-4 text-[var(--accent-primary)]" />
+                <span>One-Time Cloud Migration</span>
+              </div>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                Upload your local cards, folders, and review logs to your cloud account. An immutable backup snapshot with SHA-256 checksum is taken first. Your local copy is never deleted.
+              </p>
+
+              {migrationResult && (
+                <div
+                  className={cx(
+                    'p-3 rounded-lg border text-xs space-y-1',
+                    migrationResult.success
+                      ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-rose-500/10 border-rose-500/20 text-rose-700 dark:text-rose-300'
+                  )}
+                >
+                  <div className="flex items-center gap-1.5 font-bold">
+                    {migrationResult.success ? (
+                      <>
+                        <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                        <span>Migration Successful</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertCircle className="h-4 w-4 text-rose-500" />
+                        <span>Migration Failed</span>
+                      </>
+                    )}
+                  </div>
+                  {migrationResult.success ? (
+                    <p>
+                      Migrated {migrationResult.counts.decks} decks, {migrationResult.counts.cards} cards, and{' '}
+                      {migrationResult.counts.reviewLogs} review entries with verified SHA-256 integrity.
+                    </p>
+                  ) : (
+                    <p>{migrationResult.error}</p>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleRunMigration}
+                disabled={isMigrating}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-semibold text-xs py-2 hover:bg-[var(--surface-subtle)] transition disabled:opacity-50"
+              >
+                <Database className={cx('h-4 w-4', isMigrating && 'animate-spin')} />
+                <span>{isMigrating ? 'Migrating Dataset...' : 'Run Cloud Migration'}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          // --- NOT CONNECTED TO CLOUD SYNC ---
+          <div className="space-y-3">
+            {/* Mobile PWA Setup Token */}
             <form onSubmit={handleConnectWithToken} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
               <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
                 <Key className="h-4 w-4 text-[var(--accent-primary)]" />
-                <span>Mobile PWA Setup Token</span>
+                <span>Cross-Device PWA Sync Token (Optional)</span>
               </div>
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                Installed on iPhone or Android home screen? Connect directly using your personal setup token to avoid browser cookie and redirect issues.
+                Installed on iPhone or Android home screen? Connect using your personal setup token to synchronize reviews across multiple devices.
               </p>
 
               {connectError && (
@@ -360,10 +537,9 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
               <button
                 type="submit"
                 disabled={isConnecting}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 text-xs font-semibold text-white hover:opacity-90 transition disabled:opacity-50"
+                className="w-full min-h-[44px] rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-semibold text-xs py-2 hover:bg-[var(--surface-subtle)] transition disabled:opacity-50"
               >
-                <Key className="h-4 w-4" />
-                <span>{isConnecting ? 'Verifying Token...' : 'Connect Device'}</span>
+                {isConnecting ? 'Connecting...' : 'Connect Setup Token'}
               </button>
             </form>
           </div>

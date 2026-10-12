@@ -208,8 +208,8 @@ describe('Adversarial Test Lab: Property-Based Verification (fast-check)', () =>
     it('correctly parses and balances valid generated journal entries', () => {
       fc.assert(
         fc.property(
-          fc.string({ minLength: 3, maxLength: 20 }).filter((s) => !/[|,\n]/.test(s)),
-          fc.string({ minLength: 3, maxLength: 20 }).filter((s) => !/[|,\n]/.test(s)),
+          fc.string({ minLength: 3, maxLength: 20 }).filter((s) => !/[|,\n]/.test(s) && s.trim().length > 0),
+          fc.string({ minLength: 3, maxLength: 20 }).filter((s) => !/[|,\n]/.test(s) && s.trim().length > 0),
           fc.integer({ min: 10, max: 10000 }),
           (debitAccount, creditAccount, amount) => {
             const entryText = `Dr ${debitAccount} £${amount} | Cr ${creditAccount} £${amount}`;

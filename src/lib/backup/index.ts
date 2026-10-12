@@ -10,6 +10,7 @@ import { DriveBackupDestination } from './destinations/driveDestination';
 import { ExportBackupDestination } from './destinations/exportDestination';
 import { IdbBackupDestination } from './destinations/idbDestination';
 import { LocalFolderBackupDestination } from './destinations/localFolderDestination';
+import { getStoredDriveToken } from './googleDriveAuth';
 
 export * from './types';
 export * from './snapshot';
@@ -20,6 +21,7 @@ export * from './scheduler';
 export * from './sandbox';
 export * from './manager';
 export * from './destinations';
+export * from './googleDriveAuth';
 
 let currentManager: BackupManager | null = null;
 
@@ -38,6 +40,11 @@ export function getBackupManager(): BackupManager {
     // 2. Google Drive primary off-site destination
     const driveDest = new DriveBackupDestination({
       getAccessToken: async () => {
+        // 1. Direct client-side Google Drive token (preferred, no backend required)
+        const directToken = getStoredDriveToken();
+        if (directToken) return directToken;
+
+        // 2. Fallback to Cloudflare Worker backend token if authenticated via session
         const sessionToken = syncAdapter.getAuthToken();
         if (!sessionToken) return null;
         try {
