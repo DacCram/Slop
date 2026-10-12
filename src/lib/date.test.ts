@@ -3,7 +3,16 @@ declare const process: { env: Record<string, string | undefined> };
 process.env.TZ = 'Europe/London';
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { addDays, dayStartTimestamp, diffDays, getDayStartHour, setDayStartHour, srsToday } from './date';
+import {
+  addDays,
+  dayStartTimestamp,
+  diffDays,
+  formatDays,
+  formatMinutes,
+  getDayStartHour,
+  setDayStartHour,
+  srsToday,
+} from './date';
 
 /** Local wall-clock timestamp in the test zone. */
 const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
@@ -85,3 +94,23 @@ describe('configurable day cutoff', () => {
     expect(getDayStartHour()).toBe(4);
   });
 });
+
+describe('formatMinutes & formatDays intervals (kills Mutant 17)', () => {
+  it('strictly distinguishes <1m from 1m at the exact 1-minute boundary', () => {
+    expect(formatMinutes(0)).toBe('<1m');
+    expect(formatMinutes(0.5)).toBe('<1m');
+    expect(formatMinutes(0.99)).toBe('<1m');
+    expect(formatMinutes(1)).toBe('1m'); // Mutant 17 changed mins < 1 to mins <= 1 which returned '<1m'
+    expect(formatMinutes(5)).toBe('5m');
+    expect(formatMinutes(60)).toBe('1h');
+    expect(formatMinutes(1440)).toBe('1d');
+  });
+
+  it('formats day intervals correctly', () => {
+    expect(formatDays(1)).toBe('1d');
+    expect(formatDays(6)).toBe('6d');
+    expect(formatDays(30)).toBe('1mo');
+    expect(formatDays(365)).toBe('1y');
+  });
+});
+

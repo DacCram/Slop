@@ -5,6 +5,7 @@ import {
   getDeckCounts,
   getFolderCounts,
   getFolderNewCap,
+  getFolderNewLeft,
   getQueueCounts,
   findNextQueueItem,
   pickNextDeckCard,
@@ -416,6 +417,74 @@ describe('Per-deck review queue respects course daily caps (pickNextDeckCard)', 
     const next = pickNextDeckCard(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
     expect(next).not.toBeNull();
     expect(next?.state).toBe('new');
+  });
+});
+
+describe('Mutation Testing Killer Suite: Behavior & Boundary Invariants', () => {
+  it('review count strictly respects reviewLeft, independent of newLeft (kills Mutant 8)', () => {
+    // Deck with 0 new cards allowed, but 10 reviews due within review limit of 50
+    const deck = makeDeck(
+      Array.from({ length: 10 }, () => makeCard({ state: 'review', dueDate: TODAY })),
+      { settings: { newPerDay: 0, reviewsPerDay: 50 } },
+    );
+    const counts = getDeckCounts(deck, { now: NOW });
+    expect(counts.new).toBe(0);
+    expect(counts.review).toBe(10);
+  });
+
+  it('learning count strictly includes cards due within learn-ahead window (kills Mutant 9)', () => {
+    // Card due in 15 minutes (within 20m window) and card due in 25 minutes (outside window)
+    const cardSoon = makeCard({ id: 'c-soon', state: 'learning', dueAt: NOW + 15 * 60_000 });
+    const cardLater = makeCard({ id: 'c-later', state: 'learning', dueAt: NOW + 25 * 60_000 });
+    const deck = makeDeck([cardSoon, cardLater]);
+
+    const counts = getDeckCounts(deck, { now: NOW });
+    expect(counts.learning).toBe(1);
+    expect(counts.learningTotal).toBe(2);
+  });
+
+  it('mature count strictly includes cards at exactly MATURE_INTERVAL (21 days) (kills Mutant 10)', () => {
+    const card20 = makeCard({ state: 'review', interval: 20 });
+    const card21 = makeCard({ state: 'review', interval: 21 });
+    const deck = makeDeck([card20, card21]);
+
+    const counts = getDeckCounts(deck, { now: NOW });
+    expect(counts.mature).toBe(1);
+  });
+
+  it('progress percentage rounds mathematically rather than truncating (kills Mutant 11)', () => {
+    // 2 started out of 3 total = 66.67% -> rounds to 67%
+    const c1 = makeCard({ state: 'review', interval: 5 });
+    const c2 = makeCard({ state: 'learning' });
+    const c3 = makeCard({ state: 'new' });
+    const deck = makeDeck([c1, c2, c3]);
+
+    const counts = getDeckCounts(deck, { now: NOW });
+    expect(counts.started).toBe(2);
+    expect(counts.progressPct).toBe(67);
+  });
+
+  it('queue counts started total strictly includes learning cards (kills Mutant 12)', () => {
+    // Deck with 4 learning cards and 0 review cards
+    const deck = makeDeck(Array.from({ length: 4 }, () => makeCard({ state: 'learning' })));
+    const counts = getQueueCounts([deck], [], NOW);
+
+    expect(counts.learningTotal).toBe(4);
+    expect(counts.learned).toBe(0);
+    expect(counts.started).toBe(4);
+    expect(counts.isStarted).toBe(true);
+  });
+
+  it('getFolderNewLeft strictly clamps to zero when newDone exceeds course cap (kills Mutant 13)', () => {
+    const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 10 } });
+    const deck = makeDeck([], {
+      folderId: 'course-1',
+      daily: { date: TODAY, newDone: 15, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+    });
+    const remaining = getFolderNewCap(folder) - 15;
+    expect(remaining).toBe(-5); // raw difference is negative
+    expect(getFolderNewLeft(folder, [deck], TODAY)).toBe(0); // must be clamped to 0
+    expect(getFolderCounts(folder, [deck], NOW).new).toBe(0);
   });
 });
 
