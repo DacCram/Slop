@@ -59,3 +59,10 @@
 - **Mobile First**: Fixed 390px/320px blockers; bottom nav (<768px), 44px min touch targets, 16px input font (no iOS zoom), safe-area insets, `visualViewport` keyboard protection, 0px horizontal scroll.
 - **Touch SRS**: Swipe to grade (L:Again, D:Hard, R:Good, U:Easy; 80px threshold); thumb-reachable bottom grade buttons. Casual mode untouched.
 
+## 7. Cloud Sync, Accounts & Deployment (Session 4B)
+- **Backend & Host**: Cloudflare Pages + Worker & D1 SQLite (`worker/`). £0 cost, never sleeps/pauses, edge isolates.
+- **Sync Engine**: `CloudSyncAdapter` behind repository interface (`src/lib/sync/`). Pure HLC CRDT merge, 2s debounced batches, chunked 100-stmt writes, exponential backoff. 99.2% free write headroom (800 vs 100k writes/day).
+- **Accounts & PWA**: Google OAuth (`/api/auth/google/*`) for desktop + setup token (`APP_MASTER_KEY`) for standalone mobile PWA. Per-user D1 isolation `(user_id, id)`. 1-tap reconnect preserves pending queue.
+- **Migration & Backup**: `migrateToCloud` takes verified SHA-256 snapshot first, verifies counts post-upload, keeps local copy, safe to retry. Autonomous edge cron `0 3 * * *` to Google Drive via refresh token.
+- **Deploy Security**: Strict CSP and security headers in `public/_headers`, sourcemap disabled in prod.
+
