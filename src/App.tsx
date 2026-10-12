@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
-import type { AppData, Deck, Folder, StudyMode } from './types';
+import type { Deck, Folder, StudyMode } from './types';
 import { useStore } from './store/StoreContext';
 import { useToast } from './store/ToastContext';
 import { useTheme } from './hooks/useTheme';
@@ -19,6 +19,7 @@ import { CreateDeckModal } from './components/CreateDeckModal';
 import { AssignFolderModal } from './components/AssignFolderModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { StudyOptionsModal } from './components/StudyOptionsModal';
+import { RestoreModal } from './components/RestoreModal';
 import { DashboardHome } from './modes/DashboardHome';
 import { LibraryView } from './modes/LibraryView';
 import { GlobalReviewMode } from './modes/GlobalReviewMode';
@@ -26,7 +27,7 @@ import { ReviewMode } from './modes/ReviewMode';
 import { FlashcardMode } from './modes/FlashcardMode';
 import { MatchMode } from './modes/MatchMode';
 import { DeckEditorView } from './modes/DeckEditorView';
-import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile, parseBackup } from './lib/storage';
+import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile } from './lib/storage';
 import { readSetting, writeSetting } from './lib/repo';
 import { getDeckCounts } from './lib/counts';
 import { toDateStr } from './lib/date';
@@ -68,6 +69,8 @@ export default function App() {
   const [focusEditorCardId, setFocusEditorCardId] = useState<string | null>(null);
   const [focusNonce, setFocusNonce] = useState(0);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
+  const [restoreModalOpen, setRestoreModalOpen] = useState(false);
+  const [restoreSnapshotText, setRestoreSnapshotText] = useState<string | undefined>(undefined);
 
   useVisualViewport();
   const { canInstall, promptInstall } = usePwa();
@@ -130,45 +133,6 @@ export default function App() {
     setCurrentNavView('home');
   }, []);
 
-  const importBackupText = useCallback(
-    (text: string) => {
-      let parsed;
-      try {
-        parsed = parseBackup(text);
-      } catch {
-        toast.push('That JSON file could not be read.', { kind: 'error' });
-        return;
-      }
-      const decks = parsed.decks;
-      if (!decks.length) {
-        toast.push('No decks found in that backup.', { kind: 'error' });
-        return;
-      }
-      const existing = new Set(store.decks.map((d) => d.id));
-      const overlapping = decks.filter((d) => existing.has(d.id));
-      if (overlapping.length) {
-        const ok = window.confirm(
-          `${overlapping.length} deck(s) in this backup already exist here.\n\nOK = replace them with the backup version (progress included)\nCancel = abort restore`,
-        );
-        if (!ok) return;
-        const byId = new Map(decks.map((d) => [d.id, d]));
-        const merged: AppData = {
-          ...store.data,
-          decks: [...store.data.decks.map((d) => byId.get(d.id) ?? d), ...decks.filter((d) => !existing.has(d.id))],
-          folders: parsed.folders && parsed.folders.length ? parsed.folders : store.folders,
-        };
-        store.replaceAll(merged);
-      } else {
-        store.addDecks(decks);
-        if (parsed.folders && parsed.folders.length) {
-          store.replaceAll({ ...store.data, folders: parsed.folders });
-        }
-      }
-      const cards = decks.reduce((n, d) => n + d.cards.length, 0);
-      toast.push(`Restored ${decks.length} deck${decks.length === 1 ? '' : 's'} (${cards} cards)`);
-    },
-    [store, toast],
-  );
 
   const handleFile = useCallback(
     async (file: File) => {
@@ -190,13 +154,14 @@ export default function App() {
         return;
       }
       if (isJson) {
-        importBackupText(text);
+        setRestoreSnapshotText(text);
+        setRestoreModalOpen(true);
         return;
       }
       setSeed({ text, fileName: file.name, size: file.size, nonce: Date.now() });
       setImportOpen(true);
     },
-    [toast, importBackupText],
+    [toast],
   );
 
   const openImport = useCallback((folderId?: string) => {
@@ -543,6 +508,12 @@ export default function App() {
         onClose={() => setStudyOptionsDeck(null)}
         onStartSession={handleStartSession}
         onOpenEditor={handleOpenEditor}
+      />
+
+      <RestoreModal
+        open={restoreModalOpen}
+        onClose={() => setRestoreModalOpen(false)}
+        initialSnapshotText={restoreSnapshotText}
       />
     </div>
   );

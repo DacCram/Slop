@@ -13,6 +13,8 @@ import {
   MoreVertical,
   Plus,
   RefreshCw,
+  Settings as SettingsIcon,
+  ShieldAlert,
   X,
 } from 'lucide-react';
 import type { Deck, Folder as FolderType } from '../types';
@@ -33,6 +35,8 @@ import { calculateStreak } from '../lib/stats';
 import { getFolderColor } from './FolderModal';
 import { getSyncAdapter, type SyncStatusInfo } from '../lib/sync/index';
 import { AccountModal } from './AccountModal';
+import { getBackupManager, type BackupStatus } from '../lib/backup';
+import { SettingsModal } from './SettingsModal';
 
 interface SidebarProps {
   decks: Deck[];
@@ -59,6 +63,17 @@ function formatLastSync(ts: string | null): string {
   return `${Math.floor(diffSec / 3600)}h ago`;
 }
 
+function formatBackupTime(ts: number | null): string {
+  if (!ts) return 'Never backed up';
+  const sec = Math.floor((Date.now() - ts) / 1000);
+  if (sec < 60) return 'Backed up just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `Backed up ${min} min ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `Backed up ${hr}h ago`;
+  return `Backed up ${Math.floor(hr / 24)}d ago`;
+}
+
 export function Sidebar({
   decks,
   folders,
@@ -82,14 +97,23 @@ export function Sidebar({
   const [isSyncing, setIsSyncing] = useState(false);
 
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const syncAdapter = useMemo(() => getSyncAdapter(), []);
   const [syncStatus, setSyncStatus] = useState<SyncStatusInfo>(() => syncAdapter.getStatus());
+  const backupManager = useMemo(() => getBackupManager(), []);
+  const [backupStatus, setBackupStatus] = useState<BackupStatus>(() => backupManager.getStatus());
 
   useEffect(() => {
     return syncAdapter.subscribe((s) => {
       setSyncStatus(s);
     });
   }, [syncAdapter]);
+
+  useEffect(() => {
+    return backupManager.subscribe((s) => {
+      setBackupStatus(s);
+    });
+  }, [backupManager]);
 
   useEffect(() => {
     let mounted = true;
@@ -615,11 +639,82 @@ export function Sidebar({
             )}
           </div>
         </div>
+
+        {/* Drive Reconnect Banner if token expired */}
+        {backupStatus.reconnectNeeded && (
+          <div className="pt-2">
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <div className="truncate text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                  Drive reconnect needed
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(true)}
+                className="min-h-[36px] px-2.5 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/20 hover:bg-amber-500/30 rounded-lg transition shrink-0"
+              >
+                Reconnect
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Backup Status Badge (SESSION 5) */}
+        <div className="pt-2">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setSettingsModalOpen(true)}
+              className="flex items-center gap-2.5 text-left flex-1 min-w-0 hover:opacity-80 transition py-0.5"
+              title="Backup status - Click to open Settings"
+            >
+              <span
+                className={cx(
+                  'h-2.5 w-2.5 rounded-full shrink-0 transition-colors',
+                  (backupStatus.isStale || backupStatus.lastBackupStatus === 'failed')
+                    ? 'bg-amber-500 shadow-xs shadow-amber-500/50'
+                    : backupStatus.lastBackupStatus === 'in-progress'
+                    ? 'bg-blue-500 animate-pulse'
+                    : 'bg-emerald-500 shadow-xs shadow-emerald-500/50'
+                )}
+              />
+              <div className="truncate">
+                <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                  {formatBackupTime(backupStatus.lastBackupAt)}
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                  {backupStatus.lastBackupStatus === 'failed'
+                    ? 'Last backup failed'
+                    : backupStatus.isStale
+                    ? 'Backup stale (>2x interval)'
+                    : 'Automatic backups'}
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsModalOpen(true)}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)] transition"
+              title="Backup Settings"
+              aria-label="Backup Settings"
+            >
+              <SettingsIcon className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
       </div>
 
       <AccountModal
         open={accountModalOpen}
         onClose={() => setAccountModalOpen(false)}
+      />
+
+      <SettingsModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
       />
     </aside>
   );

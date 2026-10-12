@@ -8,6 +8,7 @@ import type { ParsedCard } from '../types';
 import { useStore } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
 import { cx } from '../lib/util';
+import { getBackupManager } from '../lib/backup';
 
 export interface ImportSeed {
   text: string;
@@ -135,6 +136,7 @@ export function ImportModal({ open, onClose, seed, onPickFile, onImported, defau
 
   const doImport = () => {
     if (!result || !canImport) return;
+    getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
     if (target === 'existing') {
       const deck = store.getDeck(targetDeckId);
       store.appendCards(targetDeckId, activeCards);

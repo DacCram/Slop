@@ -5,6 +5,7 @@ import { getRepository, type RepoStatus, type Repository } from '../lib/repo';
 import { bumpDaily, dailyFor, resetCard, schedule } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import { uid } from '../lib/util';
+import { getBackupManager } from '../lib/backup';
 
 export interface UndoToken {
   deckId: string;
@@ -174,12 +175,14 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
           };
         }),
 
-      deleteDeck: (deckId) =>
+      deleteDeck: (deckId) => {
+        getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
         commit((d) => ({
           ...d,
           decks: d.decks.filter((x) => x.id !== deckId),
           folders: (d.folders ?? []).map((f) => ({ ...f, deckIds: f.deckIds.filter((id) => id !== deckId) })),
-        })),
+        }));
+      },
 
       addFolder: (name, color = 'indigo', description, settings) => {
         const folder = createFolder(name, color, description, settings);
@@ -196,12 +199,14 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
           folders: (d.folders ?? []).map((f) => (f.id === id ? { ...f, ...patch } : f)),
         })),
 
-      deleteFolder: (id) =>
+      deleteFolder: (id) => {
+        getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
         commit((d) => ({
           ...d,
           folders: (d.folders ?? []).filter((f) => f.id !== id),
           decks: d.decks.map((deck) => (deck.folderId === id ? { ...deck, folderId: undefined } : deck)),
-        })),
+        }));
+      },
 
       assignDeckToFolder: (deckId, folderId) =>
         commit((d) => {
@@ -233,6 +238,7 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
       },
 
       deleteCards: (deckId, ids) => {
+        getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
         const set = new Set(ids);
         const deck = repo.getData().decks.find((d) => d.id === deckId);
         const removed = deck ? deck.cards.filter((c) => set.has(c.id)) : [];
@@ -251,6 +257,7 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
         }),
 
       resetCards: (deckId, ids) => {
+        getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
         const today = srsToday();
         const set = ids === 'all' ? null : new Set(ids);
         mapDeck(deckId, (deck) => ({
@@ -322,7 +329,10 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
           matchScores: [...deck.matchScores, score].sort((a, b) => a.ms - b.ms).slice(0, 30),
         })),
 
-      replaceAll: (next) => commit(() => next),
+      replaceAll: (next) => {
+        getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
+        commit(() => next);
+      },
     }),
     [data, saveError, commit, mapDeck],
   );

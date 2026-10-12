@@ -1,0 +1,516 @@
+import { useState, useEffect, useMemo } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Cloud,
+  Database,
+  Download,
+  HardDrive,
+  RefreshCw,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
+import { Modal } from './Modal';
+import { RestoreModal } from './RestoreModal';
+import { AccountModal } from './AccountModal';
+import { useToast } from '../store/ToastContext';
+import {
+  getBackupManager,
+  testRestore,
+  type BackupIntervalSetting,
+  type BackupStatus,
+} from '../lib/backup';
+import {
+  getStoredDirectoryHandle,
+  isFileSystemAccessSupported,
+  saveDirectoryHandle,
+  clearStoredDirectoryHandle,
+} from '../lib/fsSync';
+import { getSyncUserEmail } from '../lib/sync/index';
+import { cx } from '../lib/util';
+
+interface SettingsModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+function formatBytes(bytes?: number): string {
+  if (bytes === undefined || bytes === null || isNaN(bytes)) return 'Unknown';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatTimeAgo(ts: number | null): string {
+  if (!ts) return 'Never';
+  const sec = Math.floor((Date.now() - ts) / 1000);
+  if (sec < 60) return 'Just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  return `${Math.floor(hr / 24)}d ago`;
+}
+
+export function SettingsModal({ open, onClose }: SettingsModalProps) {
+  const toast = useToast();
+  const manager = useMemo(() => getBackupManager(), []);
+
+  const [status, setStatus] = useState<BackupStatus>(() => manager.getStatus());
+  const [interval, setIntervalSetting] = useState<BackupIntervalSetting>(() => manager.getInterval());
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [restoreModalOpen, setRestoreModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+
+  // Local folder sync state
+  const [localFolderHandle, setLocalFolderHandle] = useState<FileSystemDirectoryHandle | null>(null);
+  const hasFsAccess = useMemo(() => isFileSystemAccessSupported(), []);
+
+  useEffect(() => {
+    return manager.subscribe((s) => {
+      setStatus(s);
+      setIntervalSetting(manager.getInterval());
+    });
+  }, [manager]);
+
+  useEffect(() => {
+    if (open && hasFsAccess) {
+      getStoredDirectoryHandle().then((handle) => setLocalFolderHandle(handle));
+    }
+  }, [open, hasFsAccess]);
+
+  const handleIntervalChange = (newInterval: BackupIntervalSetting) => {
+    setIntervalSetting(newInterval);
+    manager.setInterval(newInterval);
+    toast.push(`Backup schedule set to: ${newInterval === '15min' ? '15 minutes after changes' : newInterval}`);
+  };
+
+  const handleBackupNow = async () => {
+    setIsBackingUp(true);
+    try {
+      const res = await manager.runBackup();
+      if (res.success) {
+        toast.push('Backup completed successfully!');
+      } else {
+        toast.push(`Backup failed: ${res.error}`, { kind: 'error' });
+      }
+    } catch (err: unknown) {
+      toast.push(err instanceof Error ? err.message : String(err), { kind: 'error' });
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const handleExportDownloads = async () => {
+    try {
+      const exportDest = manager.getDestinations().find((d) => d.id === 'export');
+      if (exportDest) {
+        const payload = (manager as any).buildCurrentPayload();
+        await exportDest.writeBackup(payload);
+        toast.push('Downloaded JSON snapshot and per-deck CSVs');
+      } else {
+        toast.push('Export destination not found', { kind: 'error' });
+      }
+    } catch (err: unknown) {
+      toast.push(err instanceof Error ? err.message : String(err), { kind: 'error' });
+    }
+  };
+
+  const handlePickLocalFolder = async () => {
+    try {
+      // @ts-expect-error File System Access API
+      const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+      if (handle) {
+        await saveDirectoryHandle(handle);
+        setLocalFolderHandle(handle);
+        toast.push(`Local folder connected: ${handle.name}`);
+      }
+    } catch (err: unknown) {
+      if ((err as Error)?.name !== 'AbortError') {
+        toast.push('Failed to select local folder', { kind: 'error' });
+      }
+    }
+  };
+
+  const handleClearLocalFolder = async () => {
+    await clearStoredDirectoryHandle();
+    setLocalFolderHandle(null);
+    toast.push('Local folder disconnected');
+  };
+
+  const handleRequestStoragePersist = async () => {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      const granted = await navigator.storage.persist();
+      if (granted) {
+        toast.push('Persistent storage granted! Browser will preserve data.');
+      } else {
+        toast.push('Persistent storage denied by browser.', { kind: 'error' });
+      }
+      (manager as any).initStoragePersistence();
+    }
+  };
+
+  const handleTestSandboxRestore = async () => {
+    try {
+      const list = await manager.listSnapshots();
+      if (list.length === 0) {
+        toast.push('No snapshots available to test restore. Run a backup first.', { kind: 'error' });
+        return;
+      }
+      const latest = list[0];
+      let snap = null;
+      for (const dest of manager.getDestinations()) {
+        if (dest.readSnapshot) {
+          try {
+            snap = await dest.readSnapshot(latest.id);
+            if (snap) break;
+          } catch {}
+        }
+      }
+      if (!snap) {
+        toast.push('Could not read latest snapshot data', { kind: 'error' });
+        return;
+      }
+      const testRes = testRestore(snap);
+      if (testRes.valid) {
+        toast.push(
+          `Sandbox Test Passed! Verified ${testRes.decksCount} decks, ${testRes.cardsCount} cards with SHA-256.`
+        );
+      } else {
+        toast.push(`Sandbox Test Failed: ${testRes.error}`, { kind: 'error' });
+      }
+    } catch (err: unknown) {
+      toast.push(err instanceof Error ? err.message : String(err), { kind: 'error' });
+    }
+  };
+
+  const syncEmail = getSyncUserEmail();
+
+  return (
+    <>
+      <Modal
+        open={open}
+        onClose={onClose}
+        title="Settings & Storage Backups"
+        subtitle="Manage automated backup schedules, storage destinations, and data persistence"
+        icon={<Settings className="h-5 w-5 text-indigo-500" />}
+        size="lg"
+        footer={
+          <div className="flex items-center justify-between w-full">
+            <button
+              type="button"
+              onClick={handleBackupNow}
+              disabled={isBackingUp}
+              className="btn-primary text-xs min-h-[44px] px-4 flex items-center gap-1.5"
+            >
+              <RefreshCw className={cx('h-4 w-4', isBackingUp && 'animate-spin')} />
+              Back up now
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-secondary text-xs min-h-[44px] px-4"
+            >
+              Done
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-5 max-h-[72vh] overflow-y-auto px-1 py-1">
+          {/* Reconnect Banner if Drive access lapsed */}
+          {status.reconnectNeeded && (
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ShieldAlert className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-bold text-amber-800 dark:text-amber-200">
+                    Google Drive Reconnect Needed
+                  </p>
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                    Access token expired. Backups are currently queued locally.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccountModalOpen(true)}
+                className="btn-primary text-xs min-h-[44px] px-3.5 shrink-0 bg-amber-600 hover:bg-amber-700 text-white"
+              >
+                1-Tap Reconnect
+              </button>
+            </div>
+          )}
+
+          {/* Persistent Storage Warning Banner if denied */}
+          {status.storagePersisted === false && (
+            <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2.5">
+              <AlertTriangle className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p className="font-bold">Persistent Storage Denied</p>
+                <p className="text-[11px]">
+                  The browser may discard local data under storage pressure. Use Google Drive or file exports for guaranteed durability.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleRequestStoragePersist}
+                className="text-xs font-bold text-rose-600 dark:text-rose-400 underline min-h-[36px]"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {/* SECTION 1: Automatic Backup Triggers */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-[var(--accent-primary)]" />
+              <h3 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
+                Backup Schedule & Triggers
+              </h3>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Backups trigger automatically on schedule when changes occur, on app hide or close, and before risky operations.
+              Last backup: <span className="font-semibold text-[var(--text-primary)]">{formatTimeAgo(status.lastBackupAt)}</span>.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              {[
+                { id: '15min', title: 'Every 15 min', desc: 'Debounced after changes' },
+                { id: 'hourly', title: 'Hourly', desc: 'When changed (Default)' },
+                { id: 'daily', title: 'Daily', desc: 'Daily when changed' },
+              ].map((opt) => (
+                <label
+                  key={opt.id}
+                  className={cx(
+                    'flex flex-col p-3 rounded-xl border cursor-pointer transition text-xs font-medium',
+                    interval === opt.id
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-app)] text-[var(--text-primary)] hover:border-slate-400'
+                  )}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-bold">{opt.title}</span>
+                    <input
+                      type="radio"
+                      name="backupInterval"
+                      value={opt.id}
+                      checked={interval === opt.id}
+                      onChange={() => handleIntervalChange(opt.id as BackupIntervalSetting)}
+                      className="accent-[var(--accent-primary)]"
+                    />
+                  </div>
+                  <span className="text-[10px] text-[var(--text-muted)]">{opt.desc}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* SECTION 2: Storage Destinations */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <Cloud className="h-4 w-4 text-[var(--accent-primary)]" />
+              <h3 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
+                Destinations
+              </h3>
+            </div>
+
+            <div className="space-y-2.5">
+              {/* Google Drive */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-[var(--text-primary)]">Google Drive</span>
+                    <span className="rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold">
+                      Primary Off-site
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Writes to &quot;Flashcard Backups&quot; folder using least-privilege drive.file scope.
+                    {syncEmail ? ` Connected as ${syncEmail}.` : ' Not connected.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAccountModalOpen(true)}
+                  className="btn-secondary text-xs min-h-[44px] px-3 shrink-0"
+                >
+                  {syncEmail ? 'Manage Account' : 'Connect Google Drive'}
+                </button>
+              </div>
+
+              {/* IndexedDB Rolling Snapshots */}
+              <div className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-[var(--text-primary)]">On-Device Storage</span>
+                    <span className="rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold">
+                      IndexedDB
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Rolling 20 snapshots with GFS retention (daily, weekly, 4 AM study day rollover).
+                  </p>
+                </div>
+                <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+              </div>
+
+              {/* Local Folder Sync (Desktop Chromium only) */}
+              {hasFsAccess && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-[var(--text-primary)]">Local Folder Sync</span>
+                      <span className="rounded-md bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20 px-1.5 py-0.5 text-[10px] font-semibold">
+                        File System API
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {localFolderHandle
+                        ? `Syncing to: ${localFolderHandle.name}`
+                        : 'Sync snapshots and deck CSVs to a local folder.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {localFolderHandle && (
+                      <button
+                        type="button"
+                        onClick={handleClearLocalFolder}
+                        className="btn-secondary text-xs min-h-[44px] px-3"
+                      >
+                        Disconnect
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handlePickLocalFolder}
+                      className="btn-secondary text-xs min-h-[44px] px-3"
+                    >
+                      {localFolderHandle ? 'Change Folder' : 'Choose Folder'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Manual & Scheduled File Export */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+                <div className="space-y-0.5">
+                  <span className="text-xs font-bold text-[var(--text-primary)]">Download Export</span>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    One JSON file plus one Question,Answer CSV per deck (works on phone & desktop).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportDownloads}
+                  className="btn-secondary text-xs min-h-[44px] px-3 flex items-center gap-1.5 shrink-0"
+                >
+                  <Download className="h-4 w-4" />
+                  Export All Decks
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 3: Storage Quota & Persistence */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <HardDrive className="h-4 w-4 text-[var(--accent-primary)]" />
+              <h3 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
+                Storage Used & Durability
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] space-y-1">
+                <span className="text-[11px] font-semibold text-[var(--text-muted)]">Browser Storage Usage</span>
+                <p className="text-sm font-bold text-[var(--text-primary)] font-mono">
+                  {formatBytes(status.storageUsedBytes)}
+                  {status.storageTotalBytes && (
+                    <span className="text-xs text-[var(--text-muted)] font-normal">
+                      {' '}
+                      / {formatBytes(status.storageTotalBytes)}
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] space-y-1">
+                <span className="text-[11px] font-semibold text-[var(--text-muted)]">Storage Persistence</span>
+                <div className="flex items-center justify-between">
+                  <span
+                    className={cx(
+                      'text-xs font-bold',
+                      status.storagePersisted
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    )}
+                  >
+                    {status.storagePersisted ? 'Persisted' : 'Not Persisted'}
+                  </span>
+                  {!status.storagePersisted && (
+                    <button
+                      type="button"
+                      onClick={handleRequestStoragePersist}
+                      className="text-xs text-[var(--accent-primary)] font-semibold underline min-h-[36px]"
+                    >
+                      Request
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 4: Snapshot Integrity & Restore */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-500" />
+              <h3 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
+                Restore & Integrity Testing
+              </h3>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Inspect snapshot diffs, run dry-run sandbox test restores, and restore full collections or individual decks.
+            </p>
+
+            <div className="flex flex-col sm:flex-row items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRestoreModalOpen(true)}
+                className="btn-secondary text-xs min-h-[44px] px-4 w-full sm:w-auto flex items-center justify-center gap-1.5"
+              >
+                <Database className="h-4 w-4 text-indigo-500" />
+                View & Restore Snapshots
+              </button>
+              <button
+                type="button"
+                onClick={handleTestSandboxRestore}
+                className="btn-secondary text-xs min-h-[44px] px-4 w-full sm:w-auto flex items-center justify-center gap-1.5"
+              >
+                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                Test Sandbox Restore
+              </button>
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      <RestoreModal
+        open={restoreModalOpen}
+        onClose={() => setRestoreModalOpen(false)}
+      />
+
+      <AccountModal
+        open={accountModalOpen}
+        onClose={() => {
+          setAccountModalOpen(false);
+          manager.markReconnected();
+        }}
+      />
+    </>
+  );
+}

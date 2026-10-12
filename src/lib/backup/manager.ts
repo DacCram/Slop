@@ -106,6 +106,10 @@ export class BackupManager {
     this.timer = setInterval(() => this.checkScheduledBackup(), 30_000);
   }
 
+  getRepository(): Repository {
+    return this.repository;
+  }
+
   getInterval(): BackupIntervalSetting {
     return this.intervalSetting;
   }
