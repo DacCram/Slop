@@ -23,7 +23,8 @@ import { ReviewMode } from './modes/ReviewMode';
 import { FlashcardMode } from './modes/FlashcardMode';
 import { MatchMode } from './modes/MatchMode';
 import { DeckEditorView } from './modes/DeckEditorView';
-import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile, parseBackup, readPref, writePref } from './lib/storage';
+import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile, parseBackup } from './lib/storage';
+import { readSetting, writeSetting } from './lib/repo';
 import { toDateStr } from './lib/date';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -37,14 +38,14 @@ export default function App() {
   const toast = useToast();
   const [, , themeState] = useTheme();
 
-  const [activeDeckId, setActiveDeckId] = useState<string | null>(() => readPref(ACTIVE_DECK_KEY));
-  const [activeFolderId, setActiveFolderId] = useState<string | null>(() => readPref(ACTIVE_FOLDER_KEY));
+  const [activeDeckId, setActiveDeckId] = useState<string | null>(() => readSetting(ACTIVE_DECK_KEY));
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(() => readSetting(ACTIVE_FOLDER_KEY));
   const [currentNavView, setCurrentNavView] = useState<'home' | 'library' | 'global-srs'>(() => {
-    const v = readPref(VIEW_KEY);
+    const v = readSetting(VIEW_KEY);
     return v === 'library' || v === 'global-srs' ? v : 'home';
   });
   const [mode, setMode] = useState<StudyMode>(() => {
-    const m = readPref(MODE_KEY);
+    const m = readSetting(MODE_KEY);
     return isMode(m) ? m : 'review';
   });
 
@@ -66,10 +67,10 @@ export default function App() {
 
   const activeDeck = store.getDeck(activeDeckId);
 
-  useEffect(() => writePref(ACTIVE_DECK_KEY, activeDeck ? activeDeck.id : null), [activeDeck]);
-  useEffect(() => writePref(ACTIVE_FOLDER_KEY, activeFolderId), [activeFolderId]);
-  useEffect(() => writePref(VIEW_KEY, currentNavView), [currentNavView]);
-  useEffect(() => writePref(MODE_KEY, mode), [mode]);
+  useEffect(() => writeSetting(ACTIVE_DECK_KEY, activeDeck ? activeDeck.id : null), [activeDeck]);
+  useEffect(() => writeSetting(ACTIVE_FOLDER_KEY, activeFolderId), [activeFolderId]);
+  useEffect(() => writeSetting(VIEW_KEY, currentNavView), [currentNavView]);
+  useEffect(() => writeSetting(MODE_KEY, mode), [mode]);
 
   useEffect(() => {
     if (activeDeck) {

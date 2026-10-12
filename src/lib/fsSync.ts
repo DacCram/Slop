@@ -1,5 +1,6 @@
 import type { Deck, Folder, ParsedCard, SRSCard } from '../types';
 import { createCard } from './storage';
+import { writeSetting } from './repo';
 import { parseCourseAndDeckName, parseFlashcards } from './csv';
 
 const DB_NAME = 'recall_fs_sync';
@@ -62,8 +63,8 @@ export async function clearStoredDirectoryHandle(): Promise<void> {
       const store = tx.objectStore(STORE_NAME);
       const req = store.delete(HANDLE_KEY);
       req.onsuccess = () => {
-        localStorage.removeItem('recall.fs.folder_name');
-        localStorage.removeItem('recall.fs.last_sync');
+        writeSetting('recall.fs.folder_name', null);
+        writeSetting('recall.fs.last_sync', null);
         resolve();
       };
       req.onerror = () => reject(req.error);
@@ -254,8 +255,8 @@ export async function syncWatchedDirectory(
   }
 
   // Update storage meta
-  localStorage.setItem('recall.fs.folder_name', handle.name);
-  localStorage.setItem('recall.fs.last_sync', Date.now().toString());
+  writeSetting('recall.fs.folder_name', handle.name);
+  writeSetting('recall.fs.last_sync', Date.now().toString());
 
   return {
     syncedFiles: scanned.length,

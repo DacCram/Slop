@@ -26,6 +26,7 @@ import {
   syncWatchedDirectory,
 } from '../lib/fsSync';
 import { cx } from '../lib/util';
+import { readSetting } from '../lib/repo';
 import { getQueueCounts } from '../lib/counts';
 import { srsToday, addDays } from '../lib/date';
 import { calculateStreak } from '../lib/stats';
@@ -74,8 +75,8 @@ export function Sidebar({
 
   const store = useStore();
   const toast = useToast();
-  const [watchedFolder, setWatchedFolder] = useState<string | null>(() => localStorage.getItem('recall.fs.folder_name'));
-  const [lastSync, setLastSync] = useState<string | null>(() => localStorage.getItem('recall.fs.last_sync'));
+  const [watchedFolder, setWatchedFolder] = useState<string | null>(() => readSetting('recall.fs.folder_name'));
+  const [lastSync, setLastSync] = useState<string | null>(() => readSetting('recall.fs.last_sync'));
   const [isSyncing, setIsSyncing] = useState(false);
 
   useEffect(() => {
@@ -83,7 +84,7 @@ export function Sidebar({
     getStoredDirectoryHandle().then((handle) => {
       if (mounted && handle) {
         setWatchedFolder(handle.name);
-        setLastSync(localStorage.getItem('recall.fs.last_sync'));
+        setLastSync(readSetting('recall.fs.last_sync'));
       }
     });
     return () => {

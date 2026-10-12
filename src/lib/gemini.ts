@@ -1,4 +1,5 @@
 import type { Deck, SRSCard } from '../types';
+import { readSetting } from './repo';
 
 /**
  * Builds a concise, professional ICAEW-aligned context prompt for the flashcard.
@@ -99,7 +100,7 @@ export async function fetchGeminiExplanation(
 
   const userModel =
     preferredModel ||
-    (typeof window !== 'undefined' ? localStorage.getItem(GEMINI_MODEL_STORAGE) : null) ||
+    (typeof window !== 'undefined' ? readSetting(GEMINI_MODEL_STORAGE) : null) ||
     DEFAULT_GEMINI_MODEL;
 
   const candidateModels = Array.from(

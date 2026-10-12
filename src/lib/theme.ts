@@ -1,4 +1,4 @@
-import { readPref, writePref } from './storage';
+import { readSetting, writeSetting } from './repo';
 
 export type ThemeMode = 'dark' | 'light';
 export type ThemePreset = 'indigo' | 'cyan' | 'emerald' | 'amber' | 'rose' | 'monochrome';
@@ -70,7 +70,7 @@ export const LEGACY_THEME_KEY = 'recall.theme';
 export function getStoredTheme(): { mode: ThemeMode; preset: ThemePreset } {
   // Check stored mode
   let mode: ThemeMode = 'dark';
-  const savedMode = readPref(THEME_MODE_KEY) || readPref(LEGACY_THEME_KEY);
+  const savedMode = readSetting(THEME_MODE_KEY) || readSetting(LEGACY_THEME_KEY);
   if (savedMode === 'light' || savedMode === 'dark') {
     mode = savedMode;
   } else if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches) {
@@ -79,7 +79,7 @@ export function getStoredTheme(): { mode: ThemeMode; preset: ThemePreset } {
 
   // Check stored preset
   let preset: ThemePreset = 'indigo';
-  const savedPreset = readPref(THEME_PRESET_KEY) as ThemePreset;
+  const savedPreset = readSetting(THEME_PRESET_KEY) as ThemePreset;
   if (THEME_PRESETS.some((p) => p.id === savedPreset)) {
     preset = savedPreset;
   }
@@ -100,7 +100,7 @@ export function applyTheme(mode: ThemeMode, preset: ThemePreset): void {
   root.classList.toggle('dark', mode === 'dark');
 
   // Persist to storage
-  writePref(THEME_MODE_KEY, mode);
-  writePref(THEME_PRESET_KEY, preset);
-  writePref(LEGACY_THEME_KEY, mode); // Keep legacy key in sync
+  writeSetting(THEME_MODE_KEY, mode);
+  writeSetting(THEME_PRESET_KEY, preset);
+  writeSetting(LEGACY_THEME_KEY, mode); // Keep legacy key in sync
 }

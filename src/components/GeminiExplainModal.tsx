@@ -24,6 +24,7 @@ import {
   openPerplexity,
 } from '../lib/gemini';
 import { useToast } from '../store/ToastContext';
+import { readSetting, writeSetting } from '../lib/repo';
 
 interface GeminiExplainModalProps {
   open: boolean;
@@ -41,12 +42,12 @@ export function GeminiExplainModal({
   folderName,
 }: GeminiExplainModalProps) {
   const toast = useToast();
-  const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem(GEMINI_API_KEY_STORAGE) || '');
+  const [apiKey, setApiKey] = useState<string>(() => readSetting(GEMINI_API_KEY_STORAGE) || '');
   const [selectedModel, setSelectedModel] = useState<string>(
-    () => localStorage.getItem(GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL,
+    () => readSetting(GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL,
   );
   const [activeModelUsed, setActiveModelUsed] = useState<string>(
-    () => localStorage.getItem(GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL,
+    () => readSetting(GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL,
   );
   const [inputKey, setInputKey] = useState('');
   const [showSettings, setShowSettings] = useState(false);
@@ -99,7 +100,7 @@ export function GeminiExplainModal({
       toast.push('Please enter a valid API key', { kind: 'error' });
       return;
     }
-    localStorage.setItem(GEMINI_API_KEY_STORAGE, trimmed);
+    writeSetting(GEMINI_API_KEY_STORAGE, trimmed);
     setApiKey(trimmed);
     setInputKey('');
     setShowSettings(false);
@@ -107,7 +108,7 @@ export function GeminiExplainModal({
   };
 
   const handleClearKey = () => {
-    localStorage.removeItem(GEMINI_API_KEY_STORAGE);
+    writeSetting(GEMINI_API_KEY_STORAGE, null);
     setApiKey('');
     setExplanation(null);
     setShowSettings(false);
@@ -193,7 +194,7 @@ export function GeminiExplainModal({
                     onChange={(e) => {
                       const val = e.target.value;
                       setSelectedModel(val);
-                      localStorage.setItem(GEMINI_MODEL_STORAGE, val);
+                      writeSetting(GEMINI_MODEL_STORAGE, val);
                       toast.push(`Model switched to ${formatModelLabel(val)}`, { kind: 'info' });
                     }}
                     className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-zinc-800 text-slate-800 dark:text-zinc-200 px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-sky-500"
@@ -308,7 +309,7 @@ export function GeminiExplainModal({
                   onChange={(e) => {
                     const val = e.target.value;
                     setSelectedModel(val);
-                    localStorage.setItem(GEMINI_MODEL_STORAGE, val);
+                    writeSetting(GEMINI_MODEL_STORAGE, val);
                   }}
                   className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-zinc-800 text-xs text-slate-800 dark:text-zinc-200 px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-sky-500 shrink-0"
                 >

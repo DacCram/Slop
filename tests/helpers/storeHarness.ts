@@ -6,6 +6,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { StoreProvider, useStore } from '../../src/store/StoreContext';
+import { setRepository } from '../../src/lib/repo';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,6 +21,7 @@ export interface StoreHarness {
 }
 
 export function mountStore(): StoreHarness {
+  setRepository(null); // every mount starts from a fresh repository (re-reads storage)
   let latest: StoreApiLike | null = null;
   const Probe = () => {
     latest = useStore();

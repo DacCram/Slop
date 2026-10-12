@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AppData, DailyCounters, Deck, DeckSettings, Folder, FolderSettings, MatchScore, ParsedCard, Rating, SRSCard } from '../types';
-import { cardsFromParsed, createCard, createDeck, createFolder, loadData, saveData } from '../lib/storage';
+import { cardsFromParsed, createCard, createDeck, createFolder } from '../lib/storage';
+import { getRepository, type RepoStatus, type Repository } from '../lib/repo';
 import { bumpDaily, dailyFor, resetCard, schedule } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import { uid } from '../lib/util';
@@ -51,29 +52,33 @@ interface StoreApi {
 
 const StoreContext = createContext<StoreApi | null>(null);
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState<AppData>(() => loadData());
-  const [saveError, setSaveError] = useState(false);
-  const ref = useRef(data);
+export function StoreProvider({ children, repository }: { children: ReactNode; repository?: Repository }) {
+  const repo = useMemo(() => repository ?? getRepository(), [repository]);
+  const [data, setData] = useState<AppData>(() => repo.getData());
+  const [status, setStatus] = useState<RepoStatus>(() => repo.getStatus());
+  const saveError = status.saveError;
 
   /** Synchronous commit so rapid key presses always see the latest state. */
-  const commit = useCallback((updater: (d: AppData) => AppData) => {
-    const next = updater(ref.current);
-    if (next === ref.current) return;
-    ref.current = next;
-    setData(next);
-  }, []);
+  const commit = useCallback(
+    (updater: (d: AppData) => AppData) => {
+      const current = repo.getData();
+      const next = updater(current);
+      if (next === current) return;
+      if (!repo.commit(next)) return; // read-only (e.g. second tab): refuse rather than diverge
+      setData(next);
+    },
+    [repo],
+  );
 
-  // Debounced persistence + flush on page hide.
-  useEffect(() => {
-    const t = setTimeout(() => setSaveError(!saveData(data)), 250);
-    return () => clearTimeout(t);
-  }, [data]);
-  useEffect(() => {
-    const flush = () => saveData(ref.current);
-    window.addEventListener('pagehide', flush);
-    return () => window.removeEventListener('pagehide', flush);
-  }, []);
+  // Persistence (debounce / flush on page hide / retry) lives inside the repository.
+  useEffect(
+    () =>
+      repo.subscribe((e) => {
+        if (e.type === 'status') setStatus(repo.getStatus());
+        else setData(repo.getData());
+      }),
+    [repo],
+  );
 
   const mapDeck = useCallback(
     (deckId: string, fn: (d: Deck) => Deck) =>
@@ -209,7 +214,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       deleteCards: (deckId, ids) => {
         const set = new Set(ids);
-        const deck = ref.current.decks.find((d) => d.id === deckId);
+        const deck = repo.getData().decks.find((d) => d.id === deckId);
         const removed = deck ? deck.cards.filter((c) => set.has(c.id)) : [];
         mapDeck(deckId, (dk) => ({ ...dk, cards: dk.cards.filter((c) => !set.has(c.id)) }));
         return removed;
@@ -235,7 +240,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       answerCard: (deckId, cardId, rating, now = Date.now()) => {
-        const cur = ref.current;
+        const cur = repo.getData();
         const deck = cur.decks.find((d) => d.id === deckId);
         const card = deck?.cards.find((c) => c.id === cardId);
         if (!deck || !card) return null;
