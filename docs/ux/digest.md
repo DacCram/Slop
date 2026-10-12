@@ -22,6 +22,7 @@
 | **Exam Planner** | `src/lib/features/exam.ts` | `calculateExamPlan(params)` (required new/day, finish projection, readiness % [reps>=2 & ivl>=7], DST-safe). |
 | **Weak Spots** | `src/lib/features/weak.ts` | `isLeech(card, threshold=4)`, `rankHardestCards(cards, limit)` (lapses -> lowest ease -> failure recency). |
 | **Study History** | `src/lib/features/history.ts` | `getReviewsPerDay(items, weeks)`, `getWeeklyRetentionSeries(items, weeks)` (1am/4am rollover, Good/Easy share). |
+| **Backup Core** | `src/lib/backup/` | `buildSnapshot(data)` (canonical JSON, FIPS 180-4 SHA-256), `verifySnapshot`, `evaluateRetention(snaps, policy)` (GFS, 4am rollover), `diffSnapshot(snap, cur)` (per-deck diff, moved/deleted/empty decks), `exportDeckToCsv`, `nextBackupDue` (hourly/daily/on-change, 2x staleness). |
 
 ## 3. Casual Mode Essentials (Protected — Do Not Alter)
 - **Spec**: `docs/ux/casual-mode-spec.md`. Snappy inputs, wheel motion feel, sub-100ms response.
