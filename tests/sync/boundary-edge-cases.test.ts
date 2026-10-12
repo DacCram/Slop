@@ -15,7 +15,7 @@ import type {
 import { CloudSyncAdapter } from '../../src/lib/sync/syncAdapter';
 import type { AppData, Deck, SRSCard } from '../../src/types';
 
-function createTestWorkerEnv(): WorkerEnv {
+export function createTestWorkerEnv(): WorkerEnv {
   return {
     DB: new FakeD1Database(),
     STUDENT_EMAIL: 'student@recall.test',
@@ -23,7 +23,7 @@ function createTestWorkerEnv(): WorkerEnv {
   };
 }
 
-async function setupUserSession(env: WorkerEnv, token: string, userId: string): Promise<void> {
+export async function setupUserSession(env: WorkerEnv, token: string, userId: string): Promise<void> {
   await env.DB.prepare(
     'INSERT INTO user_sessions (token, user_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
   )
@@ -31,7 +31,7 @@ async function setupUserSession(env: WorkerEnv, token: string, userId: string): 
     .run();
 }
 
-function createMockFetch(env: WorkerEnv): typeof fetch {
+export function createMockFetch(env: WorkerEnv): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = new Request(input, init);
     return handleWorkerRequest(req, env);
