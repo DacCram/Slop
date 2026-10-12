@@ -32,6 +32,7 @@ import { getDeckCounts, pickNextDeckCard } from '../lib/counts';
 import { formatDuration, formatUntil, srsToday } from '../lib/date';
 import { speak, ttsSupported } from '../lib/tts';
 import { cx } from '../lib/util';
+import { resolveSwipeRating } from '../lib/srsSwipe';
 
 interface Session {
   start: number;
@@ -132,6 +133,8 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
   const [geminiModalOpen, setGeminiModalOpen] = useState(false);
   const undoStack = useRef<{ token: UndoToken; rating: Rating }[]>([]);
   const [shownAt, setShownAt] = useState(0);
+  const isDragging = useRef(false);
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
 
   // Tick so learning steps become due without user interaction.
   useEffect(() => {
@@ -485,15 +488,89 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
             <AnimatePresence mode="wait">
               <motion.div
                 key={`${current.id}-${shownAt}`}
-                className="w-full flex justify-center"
+                className="relative w-full flex justify-center cursor-grab active:cursor-grabbing touch-pan-y"
                 initial={{ opacity: 0, y: 16, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -12, scale: 0.98, transition: { duration: 0.12 } }}
                 transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+                drag
+                dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+                dragElastic={0.65}
+                onDragStart={() => {
+                  isDragging.current = true;
+                }}
+                onDrag={(_, info) => {
+                  setDragOffset({ x: info.offset.x, y: info.offset.y });
+                }}
+                onDragEnd={(_, info) => {
+                  setDragOffset({ x: 0, y: 0 });
+                  setTimeout(() => {
+                    isDragging.current = false;
+                  }, 100);
+
+                  if (!revealed) {
+                    if (info.offset.y < -50 || Math.abs(info.offset.x) > 60) {
+                      reveal();
+                    }
+                  } else {
+                    const rating = resolveSwipeRating(info.offset.x, info.offset.y);
+                    if (rating) {
+                      rate(rating);
+                    }
+                  }
+                }}
               >
+                {/* Visual gesture feedback overlay when swiping a revealed card */}
+                {revealed && (
+                  <AnimatePresence>
+                    {dragOffset.x < -40 && (
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.8 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-rose-500/90 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5"
+                      >
+                        <span>Again (1)</span>
+                      </motion.div>
+                    )}
+                    {dragOffset.x > 40 && (
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.8 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-blue-500/90 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5"
+                      >
+                        <span>Good (3)</span>
+                      </motion.div>
+                    )}
+                    {dragOffset.y < -40 && Math.abs(dragOffset.x) <= 40 && (
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.8 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-emerald-500/90 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5"
+                      >
+                        <span>Easy (4)</span>
+                      </motion.div>
+                    )}
+                    {dragOffset.y > 40 && Math.abs(dragOffset.x) <= 40 && (
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.8 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-amber-500/90 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5"
+                      >
+                        <span>Hard (2)</span>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                )}
+
                 <FlipCard
                   flipped={revealed}
-                  onFlip={() => setRevealed((r) => !r)}
+                  onFlip={() => {
+                    if (!isDragging.current) setRevealed((r) => !r);
+                  }}
                   front={
                     <FaceContent
                       label={
@@ -549,8 +626,8 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
               </motion.div>
             </AnimatePresence>
 
-            {/* Docked Action Bar: directly below the flashcard (w-full max-w-3xl) */}
-            <div className="w-full max-w-3xl px-1">
+            {/* Docked Action Bar: directly below the flashcard (thumb-reachable on mobile) */}
+            <div className="w-full max-w-3xl px-2 sticky bottom-0 z-20 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 bg-[var(--bg-app)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors">
               <AnimatePresence mode="wait">
                 {!revealed ? (
                   <motion.div
@@ -563,7 +640,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                   >
                     {undoStack.current.length > 0 && (
                       <button
-                        className="btn-ghost !h-12 !w-12 shrink-0 !rounded-xl !p-0 border border-slate-200 dark:border-white/15 bg-white/50 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/10 hover:border-slate-300 dark:hover:border-white/25 flex items-center justify-center text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-zinc-100 transition-colors"
+                        className="btn-ghost !h-12 !w-12 shrink-0 !rounded-xl !p-0 border border-slate-200 dark:border-white/15 bg-white/50 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/10 hover:border-slate-300 dark:hover:border-white/25 flex items-center justify-center text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-zinc-100 transition-colors touch-manipulation"
                         onClick={undo}
                         title="Undo last rating (U)"
                         aria-label="Undo last rating"
@@ -573,12 +650,12 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                     )}
 
                     <button
-                      className="btn-primary flex-1 !h-12 text-sm sm:text-base font-semibold shadow-lg shadow-[var(--accent-glow)] flex items-center justify-center gap-2 rounded-xl transition-transform active:scale-[0.99]"
+                      className="btn-primary flex-1 min-h-[48px] !h-12 text-sm sm:text-base font-semibold shadow-lg shadow-[var(--accent-glow)] flex items-center justify-center gap-2 rounded-xl transition-transform active:scale-[0.99] touch-manipulation"
                       onClick={reveal}
                     >
                       <Eye className="h-4 w-4" />
                       <span>Show Answer</span>
-                      <span className="kbd !border-current/30 !bg-current/10 !text-current !ml-2 text-xs font-bold">
+                      <span className="kbd !border-current/30 !bg-current/10 !text-current !ml-2 text-xs font-bold hidden sm:inline-flex">
                         Space
                       </span>
                     </button>
@@ -594,7 +671,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                   >
                     {undoStack.current.length > 0 && (
                       <button
-                        className="btn-ghost !h-14 !w-12 shrink-0 !rounded-xl !p-0 border border-slate-200 dark:border-white/15 bg-white/50 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/10 hover:border-slate-300 dark:hover:border-white/25 flex items-center justify-center text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-zinc-100 transition-colors"
+                        className="btn-ghost !h-14 !w-12 shrink-0 !rounded-xl !p-0 border border-slate-200 dark:border-white/15 bg-white/50 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/10 hover:border-slate-300 dark:hover:border-white/25 flex items-center justify-center text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-zinc-100 transition-colors touch-manipulation"
                         onClick={undo}
                         title="Undo last rating (U)"
                         aria-label="Undo last rating"
@@ -609,7 +686,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                           key={r}
                           onClick={() => rate(r)}
                           className={cx(
-                            'group flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-1 font-semibold transition-all duration-150 active:scale-95 shadow-sm',
+                            'group flex flex-col items-center justify-center gap-1 rounded-xl border py-2 px-1 font-semibold transition-all duration-150 active:scale-95 shadow-sm min-h-[48px] touch-manipulation',
                             RATING_STYLES[r].btn,
                             RATING_STYLES[r].hoverRing,
                           )}
@@ -619,7 +696,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                           </span>
                           <div className="flex items-center gap-1">
                             <span className="text-xs sm:text-sm font-bold tracking-tight">{RATING_LABELS[r]}</span>
-                            <span className="kbd !border-current/30 !bg-current/10 !text-current !text-[10px] !px-1.5 !py-0 font-bold opacity-90 group-hover:opacity-100">
+                            <span className="kbd !border-current/30 !bg-current/10 !text-current !text-[10px] !px-1.5 !py-0 font-bold opacity-90 group-hover:opacity-100 hidden sm:inline-flex">
                               {r}
                             </span>
                           </div>
@@ -719,15 +796,15 @@ function CardTools({
       )}
 
       {ttsSupported() && (
-        <button className="icon-btn !h-8 !w-8" onClick={stop(onSpeak)} aria-label="Read aloud (T)" title="Read aloud (T)">
+        <button className="icon-btn" onClick={stop(onSpeak)} aria-label="Read aloud (T)" title="Read aloud (T)">
           <Volume2 className="h-4 w-4" />
         </button>
       )}
-      <button className="icon-btn !h-8 !w-8" onClick={stop(onEdit)} aria-label="Edit card (E)" title="Edit card (E)">
+      <button className="icon-btn" onClick={stop(onEdit)} aria-label="Edit card (E)" title="Edit card (E)">
         <Pencil className="h-4 w-4" />
       </button>
       <button
-        className={cx('icon-btn !h-8 !w-8', starred && '!text-amber-400')}
+        className={cx('icon-btn', starred && '!text-amber-400')}
         onClick={stop(onStar)}
         aria-label={starred ? 'Unstar (S)' : 'Star (S)'}
         title={starred ? 'Unstar (S)' : 'Star (S)'}
