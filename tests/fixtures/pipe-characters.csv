@@ -1,0 +1,4 @@
+Question,Answer
+"What is the journal entry for salary?","Dr Salary expense £1,000 | Cr PAYE liability £200 | Cr Bank £800"
+"Journal entry for sales return","Dr Sales returns £50 | Cr Receivables £50"
+"Compound entry with multiple pipes","Dr Asset A £100 | Dr Asset B £200 | Cr Cash £300"

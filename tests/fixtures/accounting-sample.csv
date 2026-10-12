@@ -1,0 +1,50 @@
+Question,Answer
+What is the primary function of a computerised accounting system in a business?,"It allows a business to record, process, and store financial information."
+Which source document is issued by a seller to notify a credit buyer that an amount previously billed has been reduced or cancelled?,Credit note
+What is the distinction between gross pay and net pay in payroll accounting?,"Gross pay is the total pay earned by an employee before deductions, whereas net pay is the actual amount received after tax and payroll deductions."
+Which ledger contains all the individual T-accounts used to compile an entity's financial statements?,The nominal ledger
+"In double-entry bookkeeping, what is the fundamental rule regarding debits and credits for every transaction?",Total debit entries must always equal total credit entries.
+"According to standard double-entry rules, which three types of accounts are increased by debit entries?","Expenses, assets, and drawings"
+"According to standard double-entry rules, which three types of accounts are increased by credit entries?","Liabilities, income, and capital"
+How is a trade discount accounted for in the double-entry records at the time of purchase or sale?,It is deducted directly from the invoice price and is not recorded in separate ledger accounts.
+How is a prompt payment discount accounted for at the point of sale when a customer is expected to take advantage of it?,Revenue is recorded net of the expected discount.
+What is the primary purpose of writing a narrative in a journal entry?,To explain the nature and purpose of the entry along with supporting transaction details.
+Why are individual accounts maintained in the receivables and payables ledgers described as memorandum accounts?,They provide detailed individual customer and supplier tracking but do not form part of the double-entry system.
+What type of account is used in the nominal ledger to record the aggregate balance owed by all credit customers?,The receivables control account
+What type of account is used in the nominal ledger to record the aggregate balance owed to all credit suppliers?,The payables control account
+What is the term for the sales tax charged by a business on its taxable supply of goods and services?,Output VAT
+What is the term for the sales tax incurred by a business on its purchases and business expenses?,Input VAT
+"When output VAT exceeds input VAT in a reporting period, how is the resulting balance classified on the statement of financial position?",As a current liability owed to the tax authorities.
+"If a VAT-registered business purchases goods on credit for £1,000 plus 20% VAT, what total amount is credited to trade payables?","£1,200"
+"If a VAT-registered business sells goods on credit for £500 plus 20% VAT, what total amount is debited to trade receivables?",£600
+An initial written record created when a financial transaction takes place is known as a _____ document.,source
+The primary record used to capture all receipts and payments made through a business bank account is the _____.,cash book
+What double-entry journal is required to record the payment of wages expense directly from the bank account?,"Debit Wages expense, Credit Bank"
+What double-entry journal is required to record the purchase of non-current asset equipment on credit?,"Debit Equipment asset account, Credit Payables account"
+What double-entry journal is required to record a cash sale of inventory?,"Debit Cash/Bank account, Credit Revenue account"
+Term: Nominal ledger,"Definition: The core ledger of an accounting system containing T-accounts for assets, liabilities, equity, income, and expenses."
+How is input VAT treated on purchases if the buying entity is NOT registered for VAT?,It cannot be reclaimed from the tax authority and is added to the total cost of the expense or asset.
+What three parties constitute the three-party relationship in an assurance engagement?,"The practitioner, the responsible party, and the intended user."
+"In an assurance engagement, what is the role of the responsible party?",The responsible party determines the criteria and prepares the subject matter.
+What form of conclusion/opinion is provided in a reasonable assurance engagement?,A positively worded opinion.
+What form of conclusion/opinion is provided in a limited assurance engagement?,A negatively worded conclusion.
+"In the context of a statutory audit, what does the term 'true' signify regarding financial statements?","Information is factual, conforms with reality and required standards or laws, and is correctly extracted from books and records."
+"In the context of a statutory audit, what does the term 'fair' signify regarding financial statements?","Information is free from discrimination and bias, complying with expected standards and reflecting commercial substance."
+"Under the UK Companies Act 2006, what requirement preserves auditor independence regarding company roles?",An officer of the company is prohibited from acting as its auditor.
+"According to ISA 315, what is the primary objective of understanding the entity and its environment?","To identify and assess the risks of material misstatement, whether due to fraud or error, at financial statement and assertion levels."
+What is 'professional scepticism' as defined in audit guidance?,"An attitude that includes a questioning mind, alertness to conditions indicating possible misstatement, and a critical assessment of audit evidence."
+"When calculating preliminary materiality by size, what standard benchmark range is applied to profit before tax?",$5\% \text{ to } 10\%$
+"When calculating preliminary materiality by size, what standard benchmark range is applied to revenue?",$\frac{1}{2}\% \text{ to } 1\%$
+"When calculating preliminary materiality by size, what standard benchmark range is applied to total assets?",$1\% \text{ to } 2\%$
+What is 'performance materiality'?,An amount set by the auditor at less than materiality for the financial statements as a whole to audit specific risky assertions.
+How does the assessed risk level of an audit area affect its performance materiality threshold?,"Higher risk results in lower performance materiality, requiring more extensive testing."
+Which two risks combine to form the Risk of Material Misstatement?,Inherent risk and control risk.
+Which three risk components combine to form overall Audit Risk?,"Inherent risk, control risk, and detection risk."
+Define 'inherent risk' in an audit context.,The susceptibility of an assertion to a material misstatement before consideration of any related internal controls.
+Define 'control risk' in an audit context.,"The risk that a misstatement will not be prevented, or detected and corrected, on a timely basis by the entity's internal control."
+Define 'detection risk' in an audit context.,The risk that auditor procedures will fail to detect a misstatement that exists and could be material.
+"Regarding audit evidence reliability, how does auditor-generated evidence compare to client-generated evidence?",Auditor-generated evidence is considered more reliable than client-generated evidence.
+What are the four primary inherent limitations of internal controls?,"Expense (cost-benefit considerations), human element/error, collusion, and unusual transactions."
+"In internal control systems, what is 'segregation of duties'?","Assigning different individuals to authorise transactions, process them, and maintain custody of related assets."
+What are the five components of internal control?,"Control environment, risk assessment process, information system and communication, control activities, and monitoring of controls."
+Which operational activities must the internal audit function strictly avoid getting involved in?,"Identifying operational risks, developing/designing/implementing controls, and authorising transactions."
