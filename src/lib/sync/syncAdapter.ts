@@ -552,6 +552,10 @@ export class CloudSyncAdapter {
       this.status.state = 'synced';
       this.emitStatus();
       this.syncNow();
+    } else if (!token) {
+      this.status.state = 'reconnect-needed';
+      this.status.reconnectReason = 'Not signed in';
+      this.emitStatus();
     }
   }
 

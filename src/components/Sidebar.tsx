@@ -31,6 +31,8 @@ import { getQueueCounts } from '../lib/counts';
 import { srsToday, addDays } from '../lib/date';
 import { calculateStreak } from '../lib/stats';
 import { getFolderColor } from './FolderModal';
+import { getSyncAdapter, type SyncStatusInfo } from '../lib/sync/index';
+import { AccountModal } from './AccountModal';
 
 interface SidebarProps {
   decks: Deck[];
@@ -78,6 +80,16 @@ export function Sidebar({
   const [watchedFolder, setWatchedFolder] = useState<string | null>(() => readSetting('recall.fs.folder_name'));
   const [lastSync, setLastSync] = useState<string | null>(() => readSetting('recall.fs.last_sync'));
   const [isSyncing, setIsSyncing] = useState(false);
+
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const syncAdapter = useMemo(() => getSyncAdapter(), []);
+  const [syncStatus, setSyncStatus] = useState<SyncStatusInfo>(() => syncAdapter.getStatus());
+
+  useEffect(() => {
+    return syncAdapter.subscribe((s) => {
+      setSyncStatus(s);
+    });
+  }, [syncAdapter]);
 
   useEffect(() => {
     let mounted = true;
@@ -549,7 +561,66 @@ export function Sidebar({
             ))}
           </div>
         </div>
+
+        {/* Sync Status Badge (BUILD Item 5) */}
+        <div className="pt-2">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(true)}
+              className="flex items-center gap-2.5 text-left flex-1 min-w-0 hover:opacity-80 transition py-0.5"
+              title="Cloud Sync Status - Click to manage account"
+            >
+              <span
+                className={cx(
+                  'h-2.5 w-2.5 rounded-full shrink-0 transition-colors',
+                  syncStatus.state === 'synced' && 'bg-emerald-500 shadow-xs shadow-emerald-500/50',
+                  syncStatus.state === 'syncing' && 'bg-blue-500 animate-pulse',
+                  syncStatus.state === 'offline' && 'bg-amber-500',
+                  (syncStatus.state === 'error' || syncStatus.state === 'reconnect-needed') && 'bg-rose-500',
+                )}
+              />
+              <div className="truncate">
+                <div className="text-xs font-semibold text-[var(--text-primary)] capitalize truncate">
+                  {syncStatus.state === 'reconnect-needed' ? 'Reconnect needed' : syncStatus.state}
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                  {syncStatus.lastSyncedAt
+                    ? `Synced ${formatLastSync(syncStatus.lastSyncedAt.toString())}`
+                    : syncStatus.state === 'reconnect-needed'
+                    ? '1-tap reconnect'
+                    : 'Cloud sync'}
+                </div>
+              </div>
+            </button>
+
+            {syncStatus.state === 'reconnect-needed' ? (
+              <button
+                type="button"
+                onClick={() => setAccountModalOpen(true)}
+                className="min-h-[44px] px-2.5 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 rounded-lg transition"
+              >
+                Reconnect
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => syncAdapter.syncNow()}
+                disabled={syncStatus.state === 'syncing'}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)] transition disabled:opacity-40"
+                title="Sync now"
+              >
+                <RefreshCw className={cx('h-4 w-4', syncStatus.state === 'syncing' && 'animate-spin')} />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
+
+      <AccountModal
+        open={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+      />
     </aside>
   );
 }
