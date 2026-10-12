@@ -24,6 +24,9 @@
 | **Study History** | `src/lib/features/history.ts` | `getReviewsPerDay(items, weeks)`, `getWeeklyRetentionSeries(items, weeks)` (1am/4am rollover, Good/Easy share). |
 | **Backup Core** | `src/lib/backup/` | `buildSnapshot(data)` (canonical JSON, FIPS 180-4 SHA-256), `verifySnapshot`, `evaluateRetention(snaps, policy)` (GFS, 4am rollover), `diffSnapshot(snap, cur)` (per-deck diff, moved/deleted/empty decks), `exportDeckToCsv`, `nextBackupDue` (hourly/daily/on-change, 2x staleness). |
 | **Sync Core** | `src/lib/sync-core/` | `applyChangeset(state, cs)`, `computeChangeset`, `mergeChangesets`, `tickHLC`, `receiveHLC`, `projectCardScheduling`. Pure CRDT-like HLC sync, zero review/content loss. |
+| **Repository Layer** | `src/lib/repo/` | `getRepository()`, `Repository` (sync read cache, zero await on render), `legacyRepository.ts`, `WriteQueue` (write-behind, retry, visibility flush), `acquireWriterLock` (Web Locks 2-tab safety). |
+| **IndexedDB Backend** | `src/lib/repo/idb/` | `openIdbRepository`, `openIdbBackend`, versioned `recall-db`, soft-delete tombstones, append-only `reviewLog` with unique IDs. |
+| **Safe Migration** | `src/lib/repo/migration.ts` | `createMigrationPlan`, `migrateToIndexedDB`, `confirmMigration`, `rollbackMigration` (pre-migration SHA-256 snapshot, verified counts & history, idempotent). |
 | **Test Lab** | `tests/lab/` | `runMultiYearSimulation` (730d, 8 invariants, DST/skews), `oracleSchedule`, `oracleQueueCounts` (reference model), `scripts/mutation-test.mjs` (20/20 mutants killed). |
 | **Red Team Audit** | `docs/ux/redteam.md` | 8-area security & robustness audit: zero XSS/innerHTML, 2 P0 data-loss traps cataloged for storage rewrite, test-verified hostile text resilience. |
 
