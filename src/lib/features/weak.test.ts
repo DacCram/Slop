@@ -1,0 +1,183 @@
+import { describe, it, expect } from 'vitest';
+import { isLeech, rankHardestCards, getHardestCards } from './weak';
+import type { SRSCard } from '../../types';
+
+function createCard(partial: Partial<SRSCard>): SRSCard {
+  return {
+    id: partial.id ?? 'test-card',
+    front: partial.front ?? 'Question',
+    back: partial.back ?? 'Answer',
+    reps: partial.reps ?? 0,
+    interval: partial.interval ?? 0,
+    easeFactor: partial.easeFactor ?? 2.5,
+    dueDate: partial.dueDate ?? '2026-10-12',
+    state: partial.state ?? 'review',
+    lapses: partial.lapses ?? 0,
+    history: partial.history ?? [],
+    ...partial,
+  };
+}
+
+describe('Weak Spots & Leech Analysis (weak.ts)', () => {
+  describe('isLeech(card, threshold = 4)', () => {
+    it('returns true when lapses equal or exceed default threshold of 4', () => {
+      const card4 = createCard({ lapses: 4 });
+      const card5 = createCard({ lapses: 5 });
+
+      expect(isLeech(card4)).toBe(true);
+      expect(isLeech(card5)).toBe(true);
+    });
+
+    it('returns false when lapses are strictly below default threshold of 4', () => {
+      const card3 = createCard({ lapses: 3 });
+      const card0 = createCard({ lapses: 0 });
+      const cardUndefined = createCard({ lapses: undefined });
+
+      expect(isLeech(card3)).toBe(false);
+      expect(isLeech(card0)).toBe(false);
+      expect(isLeech(cardUndefined)).toBe(false);
+    });
+
+    it('respects a custom threshold', () => {
+      const card2 = createCard({ lapses: 2 });
+      expect(isLeech(card2, 2)).toBe(true);
+      expect(isLeech(card2, 3)).toBe(false);
+    });
+
+    it('respects legitimate zero threshold without rejecting 0 as falsy', () => {
+      const card0 = createCard({ lapses: 0 });
+      expect(isLeech(card0, 0)).toBe(true);
+    });
+  });
+
+  describe('rankHardestCards(cards) / getHardestCards(cards)', () => {
+    it('ranks primarily by lapses descending', () => {
+      const cardA = createCard({ id: 'a', lapses: 1, easeFactor: 2.5 });
+      const cardB = createCard({ id: 'b', lapses: 5, easeFactor: 2.5 });
+      const cardC = createCard({ id: 'c', lapses: 3, easeFactor: 2.5 });
+
+      const ranked = rankHardestCards([cardA, cardB, cardC]);
+      expect(ranked.map((c) => c.id)).toEqual(['b', 'c', 'a']);
+    });
+
+    it('breaks ties in lapses by lowest ease factor (ascending)', () => {
+      const cardA = createCard({ id: 'a', lapses: 3, easeFactor: 2.5 });
+      const cardB = createCard({ id: 'b', lapses: 3, easeFactor: 1.4 }); // harder
+      const cardC = createCard({ id: 'c', lapses: 3, easeFactor: 1.8 });
+
+      const ranked = rankHardestCards([cardA, cardB, cardC]);
+      expect(ranked.map((c) => c.id)).toEqual(['b', 'c', 'a']);
+    });
+
+    it('breaks ties in lapses and ease by most recent failure timestamp (descending)', () => {
+      // Both have 2 lapses and 2.0 ease
+      // Card A failed at t = 1000
+      // Card B failed at t = 2000 (more recent failure -> harder/fresher issue)
+      const cardA = createCard({
+        id: 'a',
+        lapses: 2,
+        easeFactor: 2.0,
+        history: [{ t: 1000, r: 1, ivl: 0, ef: 2.0, s: 'review' }],
+      });
+      const cardB = createCard({
+        id: 'b',
+        lapses: 2,
+        easeFactor: 2.0,
+        history: [{ t: 2000, r: 1, ivl: 0, ef: 2.0, s: 'review' }],
+      });
+
+      const ranked = rankHardestCards([cardA, cardB]);
+      expect(ranked.map((c) => c.id)).toEqual(['b', 'a']);
+    });
+
+    it('prioritizes card with failure over card without failure when lapses and ease tie', () => {
+      const cardA = createCard({
+        id: 'a',
+        lapses: 1,
+        easeFactor: 2.0,
+        history: [], // no recorded failure timestamp
+      });
+      const cardB = createCard({
+        id: 'b',
+        lapses: 1,
+        easeFactor: 2.0,
+        history: [{ t: 500, r: 1, ivl: 0, ef: 2.0, s: 'review' }],
+      });
+
+      const ranked = rankHardestCards([cardA, cardB]);
+      expect(ranked.map((c) => c.id)).toEqual(['b', 'a']);
+    });
+
+    it('guarantees stable ordering for complete ties', () => {
+      const card1 = createCard({ id: 'card-1', lapses: 2, easeFactor: 2.0 });
+      const card2 = createCard({ id: 'card-2', lapses: 2, easeFactor: 2.0 });
+      const card3 = createCard({ id: 'card-3', lapses: 2, easeFactor: 2.0 });
+
+      const ranked = rankHardestCards([card1, card2, card3]);
+      expect(ranked.map((c) => c.id)).toEqual(['card-1', 'card-2', 'card-3']);
+    });
+
+    it('correctly identifies most recent failure even when followed by subsequent successful reviews', () => {
+      // Card A failed at t = 2000, then passed at t = 3000
+      // Card B failed at t = 1000, then passed at t = 3000
+      // A's failure is more recent (2000 > 1000)
+      const cardA = createCard({
+        id: 'a',
+        lapses: 2,
+        easeFactor: 2.0,
+        history: [
+          { t: 2000, r: 1, ivl: 0, ef: 2.0, s: 'review' },
+          { t: 3000, r: 3, ivl: 1, ef: 2.0, s: 'learning' },
+        ],
+      });
+      const cardB = createCard({
+        id: 'b',
+        lapses: 2,
+        easeFactor: 2.0,
+        history: [
+          { t: 1000, r: 1, ivl: 0, ef: 2.0, s: 'review' },
+          { t: 3000, r: 3, ivl: 1, ef: 2.0, s: 'learning' },
+        ],
+      });
+
+      const ranked = rankHardestCards([cardB, cardA]);
+      expect(ranked.map((c) => c.id)).toEqual(['a', 'b']);
+    });
+
+    it('supports limiting the result size', () => {
+      const cards = [
+        createCard({ id: '1', lapses: 5 }),
+        createCard({ id: '2', lapses: 4 }),
+        createCard({ id: '3', lapses: 3 }),
+        createCard({ id: '4', lapses: 2 }),
+      ];
+
+      const top2 = rankHardestCards(cards, 2);
+      expect(top2.map((c) => c.id)).toEqual(['1', '2']);
+    });
+
+    it('does not mutate the input array', () => {
+      const cards = [
+        createCard({ id: '1', lapses: 1 }),
+        createCard({ id: '2', lapses: 5 }),
+      ];
+      const originalCopy = [...cards];
+
+      rankHardestCards(cards);
+      expect(cards).toEqual(originalCopy);
+    });
+
+    it('aliases getHardestCards to rankHardestCards', () => {
+      const cards = [
+        createCard({ id: '1', lapses: 1 }),
+        createCard({ id: '2', lapses: 5 }),
+      ];
+
+      expect(getHardestCards(cards)).toEqual(rankHardestCards(cards));
+    });
+
+    it('handles empty cards array without error', () => {
+      expect(rankHardestCards([])).toEqual([]);
+    });
+  });
+});
