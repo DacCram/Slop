@@ -220,11 +220,16 @@ export function appDataToSyncState(
       liveCardIds.add(c.id);
       const existing = cards.get(c.id);
 
-      // Ingest reviews from card history
+      // Ingest reviews from card history (idempotent, index-independent)
       if (c.history) {
-        c.history.forEach((rev, idx) => {
-          const logId = `${c.id}-${rev.t}-${idx}`;
-          if (!reviewLogs.has(logId)) {
+        c.history.forEach((rev) => {
+          const logId = `${c.id}-${rev.t}`;
+          const alreadyLogged =
+            reviewLogs.has(logId) ||
+            Array.from(reviewLogs.values()).some(
+              (l) => l.cardId === c.id && l.reviewedAt === rev.t,
+            );
+          if (!alreadyLogged) {
             clock = tickHLC(clock, wallTime);
             const logHlc = formatHLC(clock);
             reviewLogs.set(logId, {
@@ -389,9 +394,16 @@ export function syncStateToAppData(state: SyncState, prevData?: AppData): AppDat
   const cardsByDeck = new Map<string, SRSCard[]>();
   for (const c of state.cards.values()) {
     if (!c.deleted) {
-      const cardLogs = Array.from(state.reviewLogs.values())
+      const rawLogs = Array.from(state.reviewLogs.values())
         .filter((l) => l.cardId === c.id)
         .sort((a, b) => a.reviewedAt - b.reviewedAt);
+
+      const seenReviewTimes = new Set<number>();
+      const cardLogs = rawLogs.filter((l) => {
+        if (seenReviewTimes.has(l.reviewedAt)) return false;
+        seenReviewTimes.add(l.reviewedAt);
+        return true;
+      });
 
       const history: ReviewLogEntry[] = cardLogs.map((l) => ({
         t: l.reviewedAt,

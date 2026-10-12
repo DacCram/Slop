@@ -649,4 +649,126 @@ describe('Sync Adapter Boundary Edge-Case Tests (EDGE-CASE RULE)', () => {
       { numRuns: 20 },
     );
   });
+
+  // --------------------------------------------------------------------------
+  // 10. Interleaved reviews across devices never duplicate review logs (R2 P0)
+  // --------------------------------------------------------------------------
+  it('10. Interleaved reviews across devices never duplicate review logs or alter scheduling (R2 P0)', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-interleave';
+    const userId = 'usr-interleave';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    const repoA = createMemoryRepository();
+    const repoB = createMemoryRepository();
+
+    const adapterA = new CloudSyncAdapter({
+      repository: repoA,
+      authToken: token,
+      deviceId: 'device-A',
+      fetchFn: mockFetch,
+    });
+
+    const adapterB = new CloudSyncAdapter({
+      repository: repoB,
+      authToken: token,
+      deviceId: 'device-B',
+      fetchFn: mockFetch,
+    });
+
+    const cardId = 'card-interleave-1';
+    const deckId = 'deck-interleave-1';
+    repoA.commit({
+      folders: [],
+      decks: [
+        {
+          id: deckId,
+          name: 'Accounting Deck',
+          cards: [
+            {
+              id: cardId,
+              front: 'IAS 37 Provisions Question',
+              back: 'Present obligation, probable outflow, reliable estimate',
+              reps: 0,
+              interval: 0,
+              easeFactor: 2.5,
+              dueDate: '2026-10-12',
+              state: 'new',
+              lapses: 0,
+            },
+          ],
+        },
+      ],
+      stats: { days: {} },
+    });
+    await adapterA.syncNow();
+    await adapterB.syncNow();
+
+    // Device A reviews at t=1000 and t=3000
+    const cardA = repoA.getCards(deckId)[0];
+    repoA.commit({
+      folders: [],
+      decks: [
+        {
+          id: deckId,
+          name: 'Accounting Deck',
+          cards: [
+            {
+              ...cardA,
+              reps: 2,
+              interval: 6,
+              history: [
+                { t: 1000, r: 3, ivl: 1, ef: 2.5, s: 'new' },
+                { t: 3000, r: 3, ivl: 6, ef: 2.5, s: 'learning' },
+              ],
+            },
+          ],
+        },
+      ],
+      stats: { days: {} },
+    });
+    await adapterA.syncNow();
+
+    // Device B (offline) reviews at t=2000
+    const cardB = repoB.getCards(deckId)[0];
+    repoB.commit({
+      folders: [],
+      decks: [
+        {
+          id: deckId,
+          name: 'Accounting Deck',
+          cards: [
+            {
+              ...cardB,
+              reps: 1,
+              interval: 1,
+              history: [
+                { t: 1000, r: 3, ivl: 1, ef: 2.5, s: 'new' },
+                { t: 2000, r: 3, ivl: 1, ef: 2.5, s: 'new' },
+              ],
+            },
+          ],
+        },
+      ],
+      stats: { days: {} },
+    });
+
+    // Device B syncs
+    await adapterB.syncNow();
+
+    // Perform subsequent sync passes where shifting array indices previously generated duplicate logs
+    await adapterB.syncNow();
+    await adapterA.syncNow();
+    await adapterB.syncNow();
+
+    const finalCardB = repoB.getCards(deckId)[0];
+    const finalCardA = repoA.getCards(deckId)[0];
+
+    // Assert that the exact 3 distinct review events exist without duplication
+    expect(finalCardB.history).toHaveLength(3);
+    expect(finalCardA.history).toHaveLength(3);
+    const timestampsB = finalCardB.history?.map((h) => h.t);
+    expect(timestampsB).toEqual([1000, 2000, 3000]);
+  });
 });
