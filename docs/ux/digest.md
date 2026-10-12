@@ -66,3 +66,10 @@
 - **Migration & Backup**: `migrateToCloud` takes verified SHA-256 snapshot first, verifies counts post-upload, keeps local copy, safe to retry. Autonomous edge cron `0 3 * * *` to Google Drive via refresh token.
 - **Deploy Security**: Strict CSP and security headers in `public/_headers`, sourcemap disabled in prod.
 
+## 8. Backup Subsystem (Session 5)
+- **Architecture**: `BackupManager` orchestrator, GFS retention (24h/7d/4w/12m), secret-free (`assertNoSecrets`).
+- **Triggers**: Schedule (15m change, 1h default, 24h), `pagehide`/visibility flush, risky operation hooks.
+- **Destinations**: Google Drive (`drive.file`, "Flashcard Backups", 1-tap reconnect), IDB (`recall_backups_db`), export (JSON+CSV), local folder.
+- **Integrity & Restore**: FIPS 180-4 SHA-256 on read, `testRestore` sandbox dry-run, core diff, pre-restore safety snapshot, empty-device restore.
+- **Storage & Status**: `navigator.storage.persist` guard, quota display, sidebar status ("Backed up 12 min ago", >2x warn).
+
