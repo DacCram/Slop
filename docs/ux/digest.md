@@ -18,6 +18,10 @@
 | **SM-2 Engine** | `src/lib/sm2.ts` | `schedule(card, rating, now)` (intervals 1d -> 6d -> I*EF), `reviewIntervals`, `sm2Ease` (canonical SM-2, floor 1.30, 2 decimals), `previewLabels`. |
 | **Casual Mode** | `src/modes/FlashcardMode.tsx` | Wheel-style study container, keyboard & touch navigation, shuffle seed generator, answer-first toggle. |
 | **Card Rendering** | `src/components/FormattedCardText.tsx` | Text-only renderer with inline styling (bold, italic, code, marks), dynamic type scaling. |
+| **Journal Parser** | `src/lib/features/journal.ts` | `parseJournalEntry(text)` (balanced Dr/Cr lines, parenthetical commas, £ amounts, conservative null guard). |
+| **Exam Planner** | `src/lib/features/exam.ts` | `calculateExamPlan(params)` (required new/day, finish projection, readiness % [reps>=2 & ivl>=7], DST-safe). |
+| **Weak Spots** | `src/lib/features/weak.ts` | `isLeech(card, threshold=4)`, `rankHardestCards(cards, limit)` (lapses -> lowest ease -> failure recency). |
+| **Study History** | `src/lib/features/history.ts` | `getReviewsPerDay(items, weeks)`, `getWeeklyRetentionSeries(items, weeks)` (1am/4am rollover, Good/Easy share). |
 
 ## 3. Casual Mode Essentials (Protected — Do Not Alter)
 - **Spec**: `docs/ux/casual-mode-spec.md`. Snappy inputs, wheel motion feel, sub-100ms response.
