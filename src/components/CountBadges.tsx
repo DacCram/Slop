@@ -32,41 +32,41 @@ export function CountBadges({
       {/* New */}
       <div
         className={cx(
-          'flex items-center gap-1.5 text-slate-700 dark:text-zinc-300 transition-opacity',
+          'flex items-center gap-1.5 transition-opacity',
           active && active !== 'new' && 'opacity-40',
         )}
       >
-        <span className="w-2 h-2 rounded-full bg-sky-500 dark:bg-sky-400 shrink-0" />
-        <span className="text-sky-600 dark:text-sky-300 font-semibold font-mono">{newCount}</span>
-        <span className="text-slate-500 dark:text-zinc-400">New</span>
+        <span className="w-2 h-2 rounded-full bg-[var(--state-new)] shrink-0" />
+        <span className="text-[var(--state-new)] font-semibold font-mono text-xs tabular-nums">{newCount}</span>
+        <span className="text-[var(--text-secondary)] text-xs">New</span>
       </div>
 
-      <span className="text-slate-300 dark:text-zinc-700 select-none">•</span>
+      <span className="text-[var(--border-subtle)] select-none">•</span>
 
       {/* Learn */}
       <div
         className={cx(
-          'flex items-center gap-1.5 text-slate-700 dark:text-zinc-300 transition-opacity',
+          'flex items-center gap-1.5 transition-opacity',
           active && active !== 'learning' && 'opacity-40',
         )}
       >
-        <span className="w-2 h-2 rounded-full bg-amber-500 dark:bg-amber-400 shrink-0" />
-        <span className="text-amber-600 dark:text-amber-300 font-semibold font-mono">{learning}</span>
-        <span className="text-slate-500 dark:text-zinc-400">Learn</span>
+        <span className="w-2 h-2 rounded-full bg-[var(--state-learning)] shrink-0" />
+        <span className="text-[var(--state-learning)] font-semibold font-mono text-xs tabular-nums">{learning}</span>
+        <span className="text-[var(--text-secondary)] text-xs">Learn</span>
       </div>
 
-      <span className="text-slate-300 dark:text-zinc-700 select-none">•</span>
+      <span className="text-[var(--border-subtle)] select-none">•</span>
 
       {/* Review */}
       <div
         className={cx(
-          'flex items-center gap-1.5 text-slate-700 dark:text-zinc-300 transition-opacity',
+          'flex items-center gap-1.5 transition-opacity',
           active && active !== 'review' && 'opacity-40',
         )}
       >
-        <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0" />
-        <span className="text-emerald-600 dark:text-emerald-300 font-semibold font-mono">{review}</span>
-        <span className="text-slate-500 dark:text-zinc-400">Due</span>
+        <span className="w-2 h-2 rounded-full bg-[var(--state-review)] shrink-0" />
+        <span className="text-[var(--state-review)] font-semibold font-mono text-xs tabular-nums">{review}</span>
+        <span className="text-[var(--text-secondary)] text-xs">Due</span>
       </div>
     </div>
   );

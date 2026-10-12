@@ -4,10 +4,21 @@
 - **Current Session**: Session 7B (Remaining Screens, Library, Statuses, Command Palette & Polish)
 - **Active Task**: Item 1 Completed. Proceeding to Item 2.
 - **Item 1 (Casual Mode Surroundings Restyling)**: COMPLETED
-- **Item 2 (Library Restyling & Gradient Covers)**: IN PROGRESS
-- **Item 3 (Import, Backup, Sync Status & Settings)**: PENDING
+- **Item 2 (Library Restyling & Gradient Covers)**: COMPLETED
+- **Item 3 (Import, Backup, Sync Status & Settings)**: IN PROGRESS
 - **Item 4 (Command Palette, Skeletons, Empty States, Toasts, Nomenclature)**: PENDING
 - **Item 5 (Accessibility & Contrast Pass)**: PENDING
+
+---
+
+## Session 7B — Item 2: Library Redesign & Gradient Covers
+- Implemented subtle, deterministic gradient covers for deck cards using the non-state course accent palette (`COURSE_COLORS`: terracotta, plum, rose, violet, walnut, teal, graphite), strictly avoiding Spaced Repetition state colours (sapphire blue, amber, sage green).
+- Added instant search filtering across study set names, descriptions, and card content with instant clear button (`X`).
+- Added multi-criteria sorting: "Most Due", "Name (A–Z)", "Total Cards", and "Most Learned".
+- Implemented HTML5 Drag and Drop into folder pills (`onDragOver`, `onDragEnter`, `onDrop`) with live visual cues and pulse prompts ("Drop card onto a folder to organize"), persisting via `store.assignDeckToFolder` with toast confirmation.
+- Unified card counts without mixed units: standardized to card counts across all stats, headers, deck badges, and progress meters (`${counts.total} cards total`, `${due} cards ready`, `${counts.learned} of ${counts.total} cards learned`, `${today} cards reviewed today`).
+- Updated `CountBadges` to consume official design system tokens (`--state-new`, `--state-learning`, `--state-review`, `--text-secondary`) and enforced 12px minimum typography.
+- Verified with `npm run typecheck` and full Vitest suite (637/637 tests passing).
 
 ---
 
