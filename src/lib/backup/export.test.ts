@@ -144,6 +144,19 @@ describe('Deck CSV Export (export.ts)', () => {
       expect(getDeckCsvFilename('   ')).toBe('deck.csv');
     });
 
+    it('guards against Windows reserved device names and dot names (A1-1)', () => {
+      expect(getDeckCsvFilename('CON')).toBe('deck_CON.csv');
+      expect(getDeckCsvFilename('prn')).toBe('deck_prn.csv');
+      expect(getDeckCsvFilename('AUX')).toBe('deck_AUX.csv');
+      expect(getDeckCsvFilename('NUL')).toBe('deck_NUL.csv');
+      expect(getDeckCsvFilename('COM1')).toBe('deck_COM1.csv');
+      expect(getDeckCsvFilename('LPT9')).toBe('deck_LPT9.csv');
+      expect(getDeckCsvFilename('con.csv')).toBe('deck_con.csv');
+      expect(getDeckCsvFilename('.')).toBe('deck.csv');
+      expect(getDeckCsvFilename('..')).toBe('deck.csv');
+      expect(getDeckCsvFilename('...')).toBe('deck.csv');
+    });
+
     it('exports tags column when includeTags option is enabled', () => {
       const cards = [
         makeCard('c1', 'Cash Book', 'Book of prime entry', { tags: ['accounting', 'books'] }),
@@ -162,6 +175,31 @@ describe('Deck CSV Export (export.ts)', () => {
         'Cash Book,Book of prime entry\n'
       );
     });
+
+    it('preserves formula characters losslessly by default and escapes them when safeForSpreadsheets is enabled (A6-1)', () => {
+      const cards = [
+        makeCard('c1', '=SUM(A1:B1)', '-£500'),
+        makeCard('c2', '+44 7000', '@tax_rate'),
+      ];
+      const deck = makeDeck('d1', 'Formula Deck', cards);
+
+      // Default: 100% lossless, never prefixes or alters
+      const losslessCsv = exportDeckToCsv(deck);
+      expect(losslessCsv).toBe(
+        'Question,Answer\n' +
+        '=SUM(A1:B1),-£500\n' +
+        '+44 7000,@tax_rate\n'
+      );
+
+      // Safe for spreadsheets: prefixes leading =, +, -, @ with single quote
+      const safeCsv = exportDeckToCsv(deck, { safeForSpreadsheets: true });
+      expect(safeCsv).toBe(
+        'Question,Answer\n' +
+        "'=SUM(A1:B1),'-£500\n" +
+        "'+44 7000,'@tax_rate\n"
+      );
+    });
   });
 });
+
 

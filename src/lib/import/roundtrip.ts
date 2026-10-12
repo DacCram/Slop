@@ -1,19 +1,24 @@
 import type { ImportResult, RoundTripResult } from './types';
 
-function escapeCsvField(val: string | undefined): string {
+function escapeCsvField(val: string | undefined, safeForSpreadsheets?: boolean): string {
   if (val === undefined || val === null) return '';
-  // Check if quoting is required
-  if (val.includes(',') || val.includes('"') || val.includes('\n') || val.includes('\r')) {
-    return `"${val.replace(/"/g, '""')}"`;
+  let clean = val;
+  if (safeForSpreadsheets && /^[=+\-@\t\r]/.test(clean)) {
+    clean = `'${clean}`;
   }
-  return val;
+  // Check if quoting is required
+  if (clean.includes(',') || clean.includes('"') || clean.includes('\n') || clean.includes('\r')) {
+    return `"${clean.replace(/"/g, '""')}"`;
+  }
+  return clean;
 }
 
 export function exportToCsv(
   cards: Array<{ question: string; answer: string; tags?: string; hint?: string; notes?: string }>,
-  options?: { delimiter?: string }
+  options?: { delimiter?: string; safeForSpreadsheets?: boolean }
 ): string {
   const delimiter = options?.delimiter || ',';
+  const safe = options?.safeForSpreadsheets ?? false;
   const hasExtra = cards.some((c) => c.tags !== undefined || c.hint !== undefined || c.notes !== undefined);
 
   const lines: string[] = [];
@@ -24,12 +29,12 @@ export function exportToCsv(
   }
 
   for (const card of cards) {
-    const q = escapeCsvField(card.question);
-    const a = escapeCsvField(card.answer);
+    const q = escapeCsvField(card.question, safe);
+    const a = escapeCsvField(card.answer, safe);
     if (hasExtra) {
-      const t = escapeCsvField(card.tags);
-      const h = escapeCsvField(card.hint);
-      const n = escapeCsvField(card.notes);
+      const t = escapeCsvField(card.tags, safe);
+      const h = escapeCsvField(card.hint, safe);
+      const n = escapeCsvField(card.notes, safe);
       lines.push(`${q}${delimiter}${a}${delimiter}${t}${delimiter}${h}${delimiter}${n}`);
     } else {
       lines.push(`${q}${delimiter}${a}`);

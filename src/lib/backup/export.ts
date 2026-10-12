@@ -10,6 +10,7 @@ import { exportToCsv } from '../import/roundtrip';
 export interface DeckCsvExportOptions {
   includeTags?: boolean;
   delimiter?: string;
+  safeForSpreadsheets?: boolean;
 }
 
 export interface DeckCsvExportResult {
@@ -22,6 +23,7 @@ export interface DeckCsvExportResult {
 /**
  * Sanitizes a deck name for use as a file system-safe CSV filename.
  * Replaces illegal characters (/ \ : * ? " < > |) with ' - '.
+ * Guards against Windows reserved device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9) and dot paths.
  */
 export function getDeckCsvFilename(deckName: string): string {
   const trimmed = deckName.trim();
@@ -33,7 +35,17 @@ export function getDeckCsvFilename(deckName: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 
-  return `${sanitized || 'deck'}.csv`;
+  const base = sanitized.replace(/\.csv$/i, '');
+  if (!base || /^\.+$/.test(base)) {
+    return 'deck.csv';
+  }
+
+  const WINDOWS_RESERVED = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+  if (WINDOWS_RESERVED.test(base)) {
+    return `deck_${base}.csv`;
+  }
+
+  return `${base}.csv`;
 }
 
 /**
@@ -56,7 +68,7 @@ export function exportDeckToCsv(
     return row;
   });
 
-  return exportToCsv(rows, { delimiter: options?.delimiter });
+  return exportToCsv(rows, { delimiter: options?.delimiter, safeForSpreadsheets: options?.safeForSpreadsheets });
 }
 
 /**

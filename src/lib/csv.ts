@@ -605,23 +605,27 @@ export function deckNameFromFile(filename: string): string {
 // Export
 // ---------------------------------------------------------------------------------------------
 
-function quoteField(value: string, delimiter: string): string {
+function quoteField(value: string, delimiter: string, safeForSpreadsheets?: boolean): string {
+  let val = value;
+  if (safeForSpreadsheets && /^[=+\-@\t\r]/.test(val)) {
+    val = `'${val}`;
+  }
   const needs =
-    value.includes('"') ||
-    value.includes(delimiter) ||
-    value.includes('\n') ||
-    value.includes('\r') ||
-    /^\s|\s$/.test(value);
-  return needs ? `"${value.replace(/"/g, '""')}"` : value;
+    val.includes('"') ||
+    val.includes(delimiter) ||
+    val.includes('\n') ||
+    val.includes('\r') ||
+    /^\s|\s$/.test(val);
+  return needs ? `"${val.replace(/"/g, '""')}"` : val;
 }
 
-export function toCSV(rows: string[][], delimiter: string = ','): string {
-  return rows.map((r) => r.map((f) => quoteField(f, delimiter)).join(delimiter)).join('\r\n');
+export function toCSV(rows: string[][], delimiter: string = ',', options?: { safeForSpreadsheets?: boolean }): string {
+  return rows.map((r) => r.map((f) => quoteField(f, delimiter, options?.safeForSpreadsheets)).join(delimiter)).join('\r\n');
 }
 
 /** Gemini-compatible 2-column CSV (no header) so files round-trip through this importer. */
-export function cardsToCSV(cards: Pick<SRSCard, 'front' | 'back'>[]): string {
-  return toCSV(cards.map((c) => [c.front, c.back]));
+export function cardsToCSV(cards: Pick<SRSCard, 'front' | 'back'>[], options?: { safeForSpreadsheets?: boolean }): string {
+  return toCSV(cards.map((c) => [c.front, c.back]), ',', options);
 }
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
