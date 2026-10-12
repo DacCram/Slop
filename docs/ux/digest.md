@@ -72,4 +72,6 @@
 - **Destinations**: Google Drive (`drive.file`, "Flashcard Backups", 1-tap reconnect), IDB (`recall_backups_db`), export (JSON+CSV), local folder.
 - **Integrity & Restore**: FIPS 180-4 SHA-256 on read, `testRestore` sandbox dry-run, core diff, pre-restore safety snapshot, empty-device restore.
 - **Storage & Status**: `navigator.storage.persist` guard, quota display, sidebar status ("Backed up 12 min ago", >2x warn).
-
+## 9. Lossless Import UI (Session 6)
+- **UI & Worker**: Web Worker parser (`workerClient`), line reconciliation audit, ignored prose review, "Needs Attention" inline fixer, virtualised preview windowing (<20 DOM nodes for 5k cards).
+- **History & Safety**: 30-day 1-click undo via repo (`readSetting`), auto-snapshot hook before commit, spreadsheet formula escape toggle (`A6-1`), Windows filename sanitizer (`A1-1`).
