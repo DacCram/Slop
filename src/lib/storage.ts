@@ -226,32 +226,79 @@ export function parseBackup(text: string): { decks: Deck[]; folders?: Folder[] }
 // localStorage
 // ---------------------------------------------------------------------------------------------
 
-export function loadData(): AppData {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const data = normalizeData(JSON.parse(raw));
-      if (data) {
-        // If user already had decks but no folders existed in an earlier version, seed folders
-        if (!data.folders || data.folders.length === 0) {
-          const firstDeckId = data.decks[0]?.id;
-          data.folders = [
-            { ...INITIAL_FOLDERS[0], deckIds: firstDeckId ? [firstDeckId] : [] },
-            { ...INITIAL_FOLDERS[1], deckIds: [] },
-            { ...INITIAL_FOLDERS[2], deckIds: [] },
-          ];
-          if (firstDeckId && data.decks[0] && !data.decks[0].folderId) {
-            data.decks[0].folderId = INITIAL_FOLDERS[0].id;
-          }
-        }
-        return data;
-      }
-    }
-  } catch (err) {
-    console.warn('[recall] Could not read saved data, starting fresh.', err);
-  }
+export const QUARANTINE_PREFIX = 'recall.data.corrupted.';
+
+export type LegacyLoadOutcome = 'ok' | 'fresh' | 'recovered' | 'failed';
+export interface LegacyLoadResult {
+  data: AppData;
+  outcome: LegacyLoadOutcome;
+  /** Key under which an unreadable payload was preserved (outcome 'recovered'). */
+  quarantineKey?: string;
+}
+
+function demoData(): AppData {
   const demo = createDemoDeck();
   return { version: 1, decks: [demo.deck], folders: demo.folders, stats: { days: {} } };
+}
+
+/** Copy an unreadable payload aside. Reuses an identical earlier copy. Returns the key, or null on failure. */
+function quarantine(raw: string, now: number): string | null {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(QUARANTINE_PREFIX) && localStorage.getItem(k) === raw) return k;
+    }
+    const key = QUARANTINE_PREFIX + now;
+    localStorage.setItem(key, raw);
+    return localStorage.getItem(key) === raw ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Load the stored data and say how it went. An unreadable payload is NEVER discarded: it is copied to a
+ * quarantine key first. If that is impossible the outcome is 'failed' and callers must not write.
+ */
+export function loadDataResult(now: number = Date.now()): LegacyLoadResult {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch (err) {
+    console.warn('[recall] Storage unavailable, data will not be saved.', err);
+    return { data: demoData(), outcome: 'failed' };
+  }
+  if (!raw) return { data: demoData(), outcome: 'fresh' };
+
+  let data: AppData | null = null;
+  try {
+    data = normalizeData(JSON.parse(raw));
+  } catch (err) {
+    console.warn('[recall] Could not parse saved data.', err);
+  }
+  if (data) {
+    // If user already had decks but no folders existed in an earlier version, seed folders
+    if (!data.folders || data.folders.length === 0) {
+      const firstDeckId = data.decks[0]?.id;
+      data.folders = [
+        { ...INITIAL_FOLDERS[0], deckIds: firstDeckId ? [firstDeckId] : [] },
+        { ...INITIAL_FOLDERS[1], deckIds: [] },
+        { ...INITIAL_FOLDERS[2], deckIds: [] },
+      ];
+      if (firstDeckId && data.decks[0] && !data.decks[0].folderId) {
+        data.decks[0].folderId = INITIAL_FOLDERS[0].id;
+      }
+    }
+    return { data, outcome: 'ok' };
+  }
+
+  const quarantineKey = quarantine(raw, now);
+  if (quarantineKey) return { data: demoData(), outcome: 'recovered', quarantineKey };
+  return { data: demoData(), outcome: 'failed' };
+}
+
+export function loadData(): AppData {
+  return loadDataResult().data;
 }
 
 export function saveData(data: AppData): boolean {

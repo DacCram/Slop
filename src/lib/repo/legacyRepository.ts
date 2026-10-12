@@ -5,9 +5,11 @@
  *  - load once (lazily, on first data access),
  *  - persist 250ms after the latest change (debounced), and immediately on `pagehide`,
  *  - a failed save sets `saveError` and keeps the in-memory state.
+ * Added safety (redteam A3-1): an unreadable stored payload is quarantined and never overwritten; if it
+ * cannot be quarantined the repository is read-only and never writes.
  */
 import type { AppData } from '../../types';
-import { loadData, readPref, saveData, writePref } from '../storage';
+import { loadDataResult, readPref, saveData, writePref, type LegacyLoadResult } from '../storage';
 import { readersFor } from './readers';
 import type { RepoEvent, RepoStatus, Repository } from './types';
 
@@ -15,6 +17,7 @@ export const LEGACY_DEBOUNCE_MS = 250;
 
 export function createLegacyRepository(): Repository {
   let data: AppData | null = null;
+  let loaded: LegacyLoadResult | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let dirty = false;
   let saveError = false;
@@ -22,16 +25,22 @@ export function createLegacyRepository(): Repository {
   const listeners = new Set<(e: RepoEvent) => void>();
 
   const emit = (e: RepoEvent) => listeners.forEach((l) => l(e));
+  const isFailed = () => loaded?.outcome === 'failed';
+
   const ensure = (): AppData => {
     if (data === null) {
-      data = loadData();
-      schedule(); // first-run / initial persistence, as the previous effect-on-mount did
+      loaded = loadDataResult();
+      data = loaded.data;
+      // First-run / initial persistence, as the previous effect-on-mount did. Never persist over an
+      // unreadable payload (recovered: wait for a real user change; failed: never).
+      if (loaded.outcome === 'ok' || loaded.outcome === 'fresh') schedule();
     }
     return data;
   };
 
   function persist(): boolean {
     if (data === null) return true;
+    if (isFailed()) return false;
     const ok = saveData(data);
     dirty = !ok;
     if (saveError === ok) {
@@ -51,7 +60,7 @@ export function createLegacyRepository(): Repository {
   }
 
   const onPageHide = () => {
-    if (data !== null) persist();
+    if (data !== null && dirty) persist();
   };
   if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
 
@@ -59,7 +68,16 @@ export function createLegacyRepository(): Repository {
 
   return {
     getStatus(): RepoStatus {
-      return { backend: 'legacy', load: 'ok', readOnly: false, saveError, pending: dirty ? 1 : 0 };
+      const failed = isFailed();
+      return {
+        backend: 'legacy',
+        load: loaded?.outcome ?? 'ok',
+        readOnly: failed,
+        readOnlyReason: failed ? 'load-failed' : undefined,
+        saveError,
+        pending: dirty ? 1 : 0,
+        quarantineKey: loaded?.quarantineKey,
+      };
     },
     subscribe(l) {
       listeners.add(l);
@@ -70,6 +88,7 @@ export function createLegacyRepository(): Repository {
     getSetting: readPref,
     commit(next) {
       ensure();
+      if (isFailed()) return false; // never overwrite what we could not read
       if (next === data) return true;
       data = next;
       schedule();
@@ -81,7 +100,8 @@ export function createLegacyRepository(): Repository {
         clearTimeout(timer);
         timer = null;
       }
-      return data === null ? true : persist();
+      if (data === null || !dirty) return true;
+      return persist();
     },
     dispose() {
       disposed = true;

@@ -357,13 +357,17 @@ describe('persistence', () => {
 });
 
 describe('unreadable stored data', () => {
-  it('KNOWN DEFECT A3-1: corrupted JSON is replaced by the demo deck and then overwritten on the next save', () => {
-    localStorage.setItem(STORAGE_KEY, '{"decks":[{"id":"precious"');
+  it('A3-1 FIXED: corrupted JSON is quarantined, the demo deck is shown, and the payload is not overwritten by the app merely running', () => {
+    const raw = '{"decks":[{"id":"precious"';
+    localStorage.setItem(STORAGE_KEY, raw);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     h = mountStore();
     expect(h.store.decks).toHaveLength(1);
     expect(h.store.decks[0].id).not.toBe('precious');
     advance(300, vi);
-    expect(stored().decks).toHaveLength(1); // original corrupted payload is gone
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(raw);
+    const q = Object.keys(localStorage).filter((k) => k.startsWith('recall.data.corrupted.'));
+    expect(q).toHaveLength(1);
+    expect(localStorage.getItem(q[0])).toBe(raw);
   });
 });
