@@ -5,7 +5,7 @@
  * Coordinates triggers, interval scheduling, storage destinations,
  * cryptographic verification, dry-run sandbox test restores, and safe recoveries.
  */
-import type { AppData, Deck } from '../../types';
+import type { AppData, Deck, Folder } from '../../types';
 import type { Repository } from '../repo/types';
 import { exportDeckToCsv, getDeckCsvFilename } from './export';
 import { isBackupStale, nextBackupDue } from './scheduler';
@@ -46,6 +46,63 @@ export interface BackupManagerOptions {
   destinations?: BackupDestination[];
   now?: () => number;
   interval?: BackupIntervalSetting;
+}
+
+/**
+ * Pure helper to guarantee bidirectional consistency between folders and decks:
+ * 1. Clears deck.folderId if the target folder does not exist.
+ * 2. Prunes any ghost deck IDs from folder.deckIds that do not exist in decks.
+ * 3. Removes a deck ID from folder.deckIds if deck.folderId points to a different folder.
+ * 4. Ensures folder.deckIds includes every deck whose deck.folderId === folder.id.
+ */
+export function reconcileReferences(folders: Folder[], decks: Deck[]): { folders: Folder[]; decks: Deck[] } {
+  const folderMap = new Map<string, Folder>();
+  for (const f of folders) {
+    folderMap.set(f.id, f);
+  }
+
+  // 1. Sanitize decks: clear folderId if referenced folder does not exist
+  const reconciledDecks = decks.map((deck) => {
+    if (deck.folderId && !folderMap.has(deck.folderId)) {
+      const copy = { ...deck };
+      delete copy.folderId;
+      return copy;
+    }
+    return deck;
+  });
+
+  const validDeckFolder = new Map<string, string | undefined>();
+  for (const d of reconciledDecks) {
+    validDeckFolder.set(d.id, d.folderId);
+  }
+
+  // 2. Sanitize folders:
+  // - Drop any deckId that does not exist in reconciledDecks or whose folderId !== folder.id
+  // - Add any deckId where deck.folderId === folder.id
+  const reconciledFolders = folders.map((folder) => {
+    const assignedDeckIds = new Set<string>();
+    for (const d of reconciledDecks) {
+      if (d.folderId === folder.id) {
+        assignedDeckIds.add(d.id);
+      }
+    }
+
+    const filteredIds = folder.deckIds.filter(
+      (id) => validDeckFolder.get(id) === folder.id
+    );
+    for (const id of assignedDeckIds) {
+      if (!filteredIds.includes(id)) {
+        filteredIds.push(id);
+      }
+    }
+
+    return {
+      ...folder,
+      deckIds: filteredIds,
+    };
+  });
+
+  return { folders: reconciledFolders, decks: reconciledDecks };
 }
 
 export class BackupManager {
@@ -332,6 +389,7 @@ export class BackupManager {
     return allMetas;
   }
 
+
   /**
    * Restores data from a candidate snapshot or JSON string.
    * Invariants:
@@ -379,7 +437,7 @@ export class BackupManager {
         if (!hasFolder) {
           const snapFolder = candidate.data.folders?.find((f) => f.id === targetDeck.folderId);
           if (snapFolder) {
-            folders.push(snapFolder);
+            folders.push({ ...snapFolder });
           }
         }
       }
@@ -388,15 +446,17 @@ export class BackupManager {
       const deckIndex = existingDecks.findIndex((d) => d.id === targetDeck.id);
       let updatedDecks: Deck[];
       if (deckIndex >= 0) {
-        updatedDecks = existingDecks.map((d, i) => (i === deckIndex ? targetDeck : d));
+        updatedDecks = existingDecks.map((d, i) => (i === deckIndex ? { ...targetDeck } : d));
       } else {
-        updatedDecks = [...existingDecks, targetDeck];
+        updatedDecks = [...existingDecks, { ...targetDeck }];
       }
+
+      const reconciled = reconcileReferences(folders, updatedDecks);
 
       const nextData: AppData = {
         ...currentData,
-        folders,
-        decks: updatedDecks,
+        folders: reconciled.folders,
+        decks: reconciled.decks,
       };
 
       const committed = this.repository.commit(nextData);
@@ -412,10 +472,15 @@ export class BackupManager {
       };
     } else {
       // Full restore (works on brand new empty device or replacement)
+      const reconciled = reconcileReferences(
+        (candidate.data.folders ?? []).map((f) => ({ ...f })),
+        (candidate.data.decks ?? []).map((d) => ({ ...d }))
+      );
+
       const nextData: AppData = {
         version: 1,
-        folders: candidate.data.folders ?? [],
-        decks: candidate.data.decks ?? [],
+        folders: reconciled.folders,
+        decks: reconciled.decks,
         stats: candidate.data.stats ?? { days: {} },
       };
 
