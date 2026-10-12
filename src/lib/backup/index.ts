@@ -1,0 +1,92 @@
+/**
+ * src/lib/backup/index.ts
+ *
+ * Unified entry point for the Backup Subsystem.
+ */
+import { getRepository } from '../repo';
+import { getSyncAdapter } from '../sync/index';
+import { BackupManager } from './manager';
+import { DriveBackupDestination } from './destinations/driveDestination';
+import { ExportBackupDestination } from './destinations/exportDestination';
+import { IdbBackupDestination } from './destinations/idbDestination';
+import { LocalFolderBackupDestination } from './destinations/localFolderDestination';
+
+export * from './types';
+export * from './snapshot';
+export * from './retention';
+export * from './diff';
+export * from './export';
+export * from './scheduler';
+export * from './sandbox';
+export * from './manager';
+export * from './destinations';
+
+let currentManager: BackupManager | null = null;
+
+/**
+ * Returns the process-wide BackupManager instance.
+ * Lazily initialized with repository and all configured destinations.
+ */
+export function getBackupManager(): BackupManager {
+  if (!currentManager) {
+    const repo = getRepository();
+    const syncAdapter = getSyncAdapter();
+
+    // 1. On-device IndexedDB rolling snapshots
+    const idbDest = new IdbBackupDestination();
+
+    // 2. Google Drive primary off-site destination
+    const driveDest = new DriveBackupDestination({
+      getAccessToken: () => syncAdapter.getAuthToken(),
+      onReconnectNeeded: () => {
+        if (currentManager) {
+          (currentManager as any).reconnectNeeded = true;
+          (currentManager as any).emitStatus?.();
+        }
+      },
+    });
+
+    // 3. Local folder sync (desktop Chromium)
+    const localFolderDest = new LocalFolderBackupDestination();
+
+    // 4. File export download
+    const exportDest = new ExportBackupDestination();
+
+    currentManager = new BackupManager({
+      repository: repo,
+      destinations: [idbDest, driveDest, localFolderDest, exportDest],
+    });
+
+    // Wire up sync adapter risky operation hook
+    syncAdapter.onBeforeRiskyOperation(async () => {
+      await currentManager?.notifyBeforeRiskyOperation();
+    });
+
+    // Wire lifecycle event listeners for page hide / close when changed
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          currentManager?.notifyVisibilityHidden().catch(() => {});
+        }
+      });
+      window.addEventListener('pagehide', () => {
+        currentManager?.notifyVisibilityHidden().catch(() => {});
+      });
+      window.addEventListener('beforeunload', () => {
+        currentManager?.notifyVisibilityHidden().catch(() => {});
+      });
+    }
+  }
+
+  return currentManager;
+}
+
+/**
+ * Replaces the process-wide BackupManager instance (e.g. for testing).
+ */
+export function setBackupManager(manager: BackupManager | null): void {
+  if (currentManager && currentManager !== manager) {
+    currentManager.dispose();
+  }
+  currentManager = manager;
+}
