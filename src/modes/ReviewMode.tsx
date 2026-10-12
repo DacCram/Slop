@@ -27,7 +27,8 @@ import { FaceContent, FlipCard } from '../components/FlipCard';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { Confetti } from '../components/Confetti';
-import { deckCounts, isReviewDue, limitsLeft, nextDueAt, pickNext, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
+import { isReviewDue, limitsLeft, nextDueAt, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
+import { getDeckCounts, pickNextDeckCard } from '../lib/counts';
 import { formatDuration, formatUntil, srsToday } from '../lib/date';
 import { speak, ttsSupported } from '../lib/tts';
 import { cx } from '../lib/util';
@@ -83,6 +84,9 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
   const toast = useToast();
   const [now, setNow] = useState(() => Date.now());
 
+  const parentFolder = deck.folderId ? store.folders.find((f) => f.id === deck.folderId) : undefined;
+  const allDecksInFolder = parentFolder ? store.decks.filter((d) => d.folderId === parentFolder.id) : undefined;
+
   // Construct allowed session cards slice if limit is specified
   const sessionCardIds = useMemo(() => {
     if (!sessionLimit) return null;
@@ -120,7 +124,9 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
 
   const [cardFilter, setCardFilter] = useState<CardFilter>('all');
   const [session, setSession] = useState<Session>(newSession);
-  const [currentId, setCurrentId] = useState<string | null>(() => pickNext(activeDeckSlice, Date.now(), undefined, 'all')?.id ?? null);
+  const [currentId, setCurrentId] = useState<string | null>(() =>
+    pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now: Date.now(), filter: 'all' })?.id ?? null,
+  );
   const [revealed, setRevealed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [geminiModalOpen, setGeminiModalOpen] = useState(false);
@@ -149,7 +155,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
       return;
     }
     if (current || editing) return;
-    const next = pickNext(activeDeckSlice, now, undefined, cardFilter);
+    const next = pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now, filter: cardFilter });
     if (next) {
       setCurrentId(next.id);
       setRevealed(false);
@@ -157,9 +163,12 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
     } else if (currentId) {
       setCurrentId(null);
     }
-  }, [current, currentId, activeDeckSlice, now, editing, sessionLimit, session.reviewed, cardFilter]);
+  }, [current, currentId, activeDeckSlice, parentFolder, allDecksInFolder, now, editing, sessionLimit, session.reviewed, cardFilter]);
 
-  const counts = useMemo(() => deckCounts(activeDeckSlice, now), [activeDeckSlice, now]);
+  const counts = useMemo(
+    () => getDeckCounts(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now }),
+    [activeDeckSlice, parentFolder, allDecksInFolder, now],
+  );
   const learnedCount = counts.learning + counts.review;
   const allTotal = counts.new + learnedCount;
   const labels = useMemo(() => (current && revealed ? previewLabels(current, Date.now()) : null), [current, revealed]);
@@ -187,13 +196,19 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
         ? { ...res.deck, cards: res.deck.cards.filter((c) => sessionCardIds.has(c.id)) }
         : res.deck;
 
-      const next = pickNext(nextDeckSlice, t, current.id, cardFilter);
+      const next = pickNextDeckCard(nextDeckSlice, {
+        folder: parentFolder,
+        allDecksInFolder,
+        now: t,
+        avoidCardId: current.id,
+        filter: cardFilter,
+      });
       setCurrentId(next?.id ?? null);
       setRevealed(false);
       setShownAt((n) => n + 1);
       setNow(t);
     },
-    [current, revealed, store, deck.id, sessionLimit, session.reviewed, sessionCardIds, cardFilter],
+    [current, revealed, store, deck.id, parentFolder, allDecksInFolder, sessionLimit, session.reviewed, sessionCardIds, cardFilter],
   );
 
   const undo = useCallback(() => {
@@ -223,7 +238,6 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
     if (current) speak(revealed ? current.back : current.front);
   }, [current, revealed]);
 
-  const parentFolder = deck.folderId ? store.folders.find((f) => f.id === deck.folderId) : null;
   const exitLabel = parentFolder ? parentFolder.name : 'Library';
 
   const explainWithGemini = useCallback(() => {
@@ -742,15 +756,17 @@ function CompletionScreen({
   onUndo?: () => void;
 }) {
   const store = useStore();
-  const counts = deckCounts(deck, now);
+  const parentFolder = deck.folderId ? store.folders.find((f) => f.id === deck.folderId) : undefined;
+  const allDecksInFolder = parentFolder ? store.decks.filter((d) => d.folderId === parentFolder.id) : undefined;
+  const counts = getDeckCounts(deck, { folder: parentFolder, allDecksInFolder, now });
   const learnedCount = counts.learning + counts.review;
-  const { newLeft, reviewLeft } = limitsLeft(deck, srsToday(now));
+  const { reviewLeft } = limitsLeft(deck, srsToday(now));
   const next = nextDueAt(deck, now);
   const total = session.reviewed;
   const correct = total - session.counts[1];
   const accuracy = total ? Math.round((correct / total) * 100) : 0;
   const elapsed = now - session.start;
-  const newWaiting = newLeft === 0 ? counts.newTotal : 0;
+  const newWaiting = counts.new === 0 && counts.newTotal > 0 ? counts.newTotal : 0;
   const reviewsWaiting = reviewLeft === 0 ? counts.reviewDueTotal : 0;
 
   if (deck.cards.length === 0) {

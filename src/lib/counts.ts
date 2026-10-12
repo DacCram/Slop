@@ -287,6 +287,7 @@ export function findNextQueueItem(
   now: number = Date.now(),
   avoidCardId?: string,
   filter: 'all' | 'learned' | 'new' = 'all',
+  allDecksInFolder?: Deck[],
 ): { card: SRSCard; deck: Deck } | null {
   const today = srsToday(now);
   const byDueAt = (a: SRSCard, b: SRSCard) => (a.dueAt ?? 0) - (b.dueAt ?? 0);
@@ -329,7 +330,8 @@ export function findNextQueueItem(
       // Check course limit if assigned to a folder
       if (d.folderId && folderMap.has(d.folderId)) {
         const folder = folderMap.get(d.folderId)!;
-        const folderNewLeft = getFolderNewLeft(folder, decks, today);
+        const courseDecks = allDecksInFolder ?? decks;
+        const folderNewLeft = getFolderNewLeft(folder, courseDecks, today);
         if (folderNewLeft <= 0) continue;
       }
 
@@ -355,6 +357,31 @@ export function findNextQueueItem(
   }
 
   return null;
+}
+
+/**
+ * Next-card selector for single-deck study sessions (ReviewMode).
+ * Enforces deck limits AND course-level limits if the deck belongs to a course folder.
+ */
+export function pickNextDeckCard(
+  deck: Deck,
+  options?: {
+    folder?: Folder;
+    allDecksInFolder?: Deck[];
+    now?: number;
+    avoidCardId?: string;
+    filter?: 'all' | 'learned' | 'new';
+  },
+): SRSCard | null {
+  const result = findNextQueueItem(
+    [deck],
+    options?.folder ? [options.folder] : [],
+    options?.now ?? Date.now(),
+    options?.avoidCardId,
+    options?.filter ?? 'all',
+    options?.allDecksInFolder,
+  );
+  return result?.card ?? null;
 }
 
 export const DEFAULT_AVG_REVIEW_SECS = 30;

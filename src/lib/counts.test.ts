@@ -7,6 +7,7 @@ import {
   getFolderNewCap,
   getQueueCounts,
   findNextQueueItem,
+  pickNextDeckCard,
   calculateReviewDurationEstimate,
   calculateReviewForecast,
 } from './counts';
@@ -356,3 +357,65 @@ describe('calculateReviewForecast', () => {
     expect(forecast.days[4].count).toBe(0);
   });
 });
+
+describe('Per-deck review queue respects course daily caps (pickNextDeckCard)', () => {
+  it('blocks new cards in a deck when course daily cap is exhausted by other decks in the course', () => {
+    const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
+    // Deck 1 has already completed 20 new cards today
+    const deck1 = makeDeck(
+      Array.from({ length: 30 }, () => makeCard({ state: 'new' })),
+      {
+        folderId: 'course-1',
+        daily: { date: TODAY, newDone: 20, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+      },
+    );
+    // Deck 2 has 25 new cards and 1 review due
+    const revCard = makeCard({ id: 'rev-due', state: 'review', dueDate: TODAY });
+    const deck2 = makeDeck(
+      [
+        ...Array.from({ length: 25 }, () => makeCard({ state: 'new' })),
+        revCard,
+      ],
+      { folderId: 'course-1' },
+    );
+
+    const counts = getDeckCounts(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
+    // Course cap is 20, 20 already done in deck1 -> 0 new left for deck2
+    expect(counts.new).toBe(0);
+    expect(counts.review).toBe(1);
+
+    // When picking next card for deck2, review card must be served
+    const first = pickNextDeckCard(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
+    expect(first?.id).toBe('rev-due');
+
+    // When review cards are finished (only new cards remain in deck), next card must be null (new cards blocked by course cap)
+    const deck2NoReviews = makeDeck(
+      Array.from({ length: 25 }, () => makeCard({ state: 'new' })),
+      { folderId: 'course-1' },
+    );
+    const second = pickNextDeckCard(deck2NoReviews, { folder, allDecksInFolder: [deck1, deck2NoReviews], now: NOW });
+    expect(second).toBeNull();
+  });
+
+  it('allows new cards up to the remaining course cap when partially exhausted', () => {
+    const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
+    // 15 new cards done in deck 1
+    const deck1 = makeDeck([], {
+      folderId: 'course-1',
+      daily: { date: TODAY, newDone: 15, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+    });
+    // Deck 2 has 30 new cards
+    const deck2 = makeDeck(
+      Array.from({ length: 30 }, (_, i) => makeCard({ id: `new-${i}`, state: 'new' })),
+      { folderId: 'course-1' },
+    );
+
+    const counts = getDeckCounts(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
+    expect(counts.new).toBe(5); // 20 - 15 = 5 remaining
+
+    const next = pickNextDeckCard(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
+    expect(next).not.toBeNull();
+    expect(next?.state).toBe('new');
+  });
+});
+

@@ -6,6 +6,7 @@
 - **App**: Spaced-repetition flashcard PWA for accounting students. CSV import from NotebookLM.
 - **Stack**: React 18, TypeScript (strict), Vite, Tailwind CSS, Framer Motion. Tested with Vitest.
 - **State & Storage**: Local-first repository pattern (`src/lib/storage.ts`). Schema versioning in `STORAGE_KEY`. All data changes must be backwards-compatible and preserve user content.
+- **Data Model**: `Deck` (cards, settings, daily counters), `Folder` (deckIds, optional `settings: { newPerDay?: number }` defaulting to 20 on read without migration), `SRSCard` (front, back, state, reps, interval, easeFactor, dueDate, lapses, history). Day cutoff hour is a 4 AM runtime default.
 
 ## 2. Key Modules & Functions
 | Domain | File | Canonical Functions / Types |

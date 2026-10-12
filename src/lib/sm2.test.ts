@@ -281,12 +281,17 @@ describe('SM-2 edge cases: lapses, ease floor, interval rounding, and relearning
     expect(lapsedAgain.state).toBe('learning');
     expect(lapsedAgain.relearning).toBe(true);
     expect(lapsedAgain.dueAt).toBe(NOW + 60_000);
+    // Intraday relearning failure must NOT penalize ease again or increment lapse count
+    expect(lapsedAgain.lapses).toBe(1);
+    expect(lapsedAgain.easeFactor).toBe(2.3);
 
     // In relearning: user marks Hard -> stays in learning with 5m delay
     const lapsedHard = schedule(lapsed, 2, NOW);
     expect(lapsedHard.state).toBe('learning');
     expect(lapsedHard.relearning).toBe(true);
     expect(lapsedHard.dueAt).toBe(NOW + 5 * 60_000);
+    expect(lapsedHard.lapses).toBe(1);
+    expect(lapsedHard.easeFactor).toBe(2.3);
 
     // In relearning: user marks Good -> graduates to 1-day review
     const relearnedGood = schedule(lapsed, 3, NOW);
@@ -304,6 +309,14 @@ describe('SM-2 edge cases: lapses, ease floor, interval rounding, and relearning
     expect(relearnedEasy.interval).toBe(4);
     expect(relearnedEasy.dueDate).toBe(addDays(TODAY, 4));
     expect(relearnedEasy.dueAt).toBeUndefined();
+  });
+
+  it('caps review history at 60 entries to prevent memory leaks', () => {
+    let c = card({ state: 'review', reps: 1, interval: 1 });
+    for (let i = 0; i < 75; i++) {
+      c = schedule(c, 3, NOW + i * 86_400_000);
+    }
+    expect(c.history?.length).toBe(60);
   });
 
   it('queue prioritises due relearning card ahead of new cards', () => {
