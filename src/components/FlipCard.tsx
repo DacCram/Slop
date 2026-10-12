@@ -67,7 +67,7 @@ export function FlipCard({
             onFlip?.();
           }
         }}
-        className="preserve-3d group relative h-full w-full cursor-pointer select-none rounded-2xl outline-none transition-[box-shadow,translate] duration-150 hover:-translate-y-0.5 hover:shadow-2xl"
+        className="preserve-3d group relative h-full w-full cursor-pointer rounded-2xl outline-none transition-[box-shadow,translate] duration-150 hover:-translate-y-0.5 hover:shadow-2xl"
         initial={false}
         animate={{ rotateY: flipped ? 180 : 0 }}
         transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
@@ -130,8 +130,17 @@ export function FaceContent({
       {top && <div className="shrink-0 mt-2">{top}</div>}
 
       {/* Main card body: ALWAYS vertically and horizontally centered */}
-      <div className="scrollbar-thin flex-1 min-h-0 overflow-y-auto w-full px-2 sm:px-6 py-4 flex flex-col">
-        <div className="my-auto w-full flex flex-col items-center justify-center text-center">
+      <div
+        className="scrollbar-thin flex-1 min-h-0 overflow-y-auto w-full px-2 sm:px-6 py-4 flex flex-col"
+        onPointerDown={(e) => {
+          // If using a mouse, allow text selection inside the content area
+          // instead of initiating parent card drag
+          if (e.pointerType === 'mouse') {
+            e.stopPropagation();
+          }
+        }}
+      >
+        <div className="my-auto w-full flex flex-col items-center justify-center text-center select-text cursor-text">
           <FormattedCardText text={text} isAnswer={isAnswer} />
           {imageUrl && (
             <div className="mt-4 w-full max-w-sm sm:max-w-md overflow-hidden rounded-2xl border border-white/10 dark:border-white/10 bg-black/30 shadow-lg">

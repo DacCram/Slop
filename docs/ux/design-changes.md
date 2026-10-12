@@ -1,13 +1,36 @@
 # Design Changes Log — Session 7B
 
 ## Status
-- **Current Session**: Session 7B (Remaining Screens, Library, Statuses, Command Palette & Polish)
-- **Active Task**: All Session 7B items completed.
+- **Current Session**: Session 7B Extension (Arrow Keys, Selection Bridge, Modal Tokenization & Tooltip Overflow Fix)
+- **Active Task**: All items completed and verified.
 - **Item 1 (Casual Mode Surroundings Restyling)**: COMPLETED
 - **Item 2 (Library Restyling & Gradient Covers)**: COMPLETED
 - **Item 3 (Import, Backup, Sync Status & Settings)**: COMPLETED
 - **Item 4 (Command Palette, Skeletons, Empty States, Toasts, Nomenclature)**: COMPLETED
 - **Item 5 (Accessibility & Contrast Pass)**: COMPLETED
+- **Item 6 (Arrow Keys, Text Highlighting Bridge, Study Options Modal Tokenization, Spaced Schedule Tooltip)**: COMPLETED
+
+---
+
+## Session 7B — Item 6: Study Flow Keyboard, Text Selection Bridge & Modal Theme Unification
+- **Study Mode Arrow Keys Navigation**:
+  - In `ReviewMode.tsx` and `GlobalReviewMode.tsx`, implemented keyboard shortcuts:
+    - `ArrowUp` / `ArrowDown`: Toggles card flip between front question and back answer.
+    - `ArrowLeft`: Flips card if unrevealed; grades "Again" (1) if revealed.
+    - `ArrowRight`: Flips card if unrevealed; grades "Good" (3) if revealed.
+- **Card Text Highlighting & Drag Bridge**:
+  - In `FlipCard.tsx`, resolved conflict between Tinder mouse drag and text selection:
+    - Removed `select-none` on the card container and added `select-text cursor-text` to card content.
+    - Stopped propagation on mouse `pointerdown` within the text body so mouse drags natively highlight text, while non-text areas (padding, edges, header, footer) preserve card drag.
+    - Touch pointer events are preserved across the entire card so mobile Tinder swiping remains 100% responsive.
+- **Study Options Modal Liquid Glass White Tokenization**:
+  - In `StudyOptionsModal.tsx`, completely replaced legacy hardcoded palette with Session 7A liquid glass white tokens:
+    - Replaced hardcoded cyan/amber/emerald badges with `--state-new`, `--state-learning`, `--state-review` semantic tokens.
+    - Replaced zinc and slate container borders with `--border-subtle`, `--surface-card`, `--surface-subtle`, `--surface-elevated`.
+    - Modal backdrop and panel updated with `backdrop-blur-xl`, `border-[var(--border-subtle)]`, and `data-modal="study-options"`.
+- **Dashboard Home Spaced Schedule Tooltip Overflow Fix**:
+  - In `DashboardHome.tsx`, re-anchored the "Spaced schedule" tooltip from `bottom-full mb-2` to `top-full mt-2`.
+  - Prevents the tooltip from being clipped by the Today container's `overflow-hidden` boundary, ensuring the complete explanation text is legible on both mobile and desktop.
 
 ---
 

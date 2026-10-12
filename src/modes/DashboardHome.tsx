@@ -243,7 +243,7 @@ export function DashboardHome({
                     <HelpCircle className="h-3 w-3" />
                   </button>
                   {tooltipOpen && (
-                    <div className="absolute left-0 bottom-full mb-2 w-72 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3.5 text-xs text-[var(--text-secondary)] shadow-elevated z-30 leading-relaxed select-none">
+                    <div className="absolute left-0 top-full mt-2 w-72 sm:w-80 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3.5 text-xs text-[var(--text-secondary)] shadow-elevated z-30 leading-relaxed select-none">
                       <strong className="text-[var(--text-primary)] block mb-1">
                         How Spaced Study Works
                       </strong>

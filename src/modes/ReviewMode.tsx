@@ -293,6 +293,23 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
       setRevealed((r) => !r);
       return;
     }
+    if (k === 'ArrowUp' || k === 'ArrowDown') {
+      e.preventDefault();
+      setRevealed((r) => !r);
+      return;
+    }
+    if (k === 'ArrowLeft') {
+      e.preventDefault();
+      if (!revealed) setRevealed(true);
+      else rate(1);
+      return;
+    }
+    if (k === 'ArrowRight') {
+      e.preventDefault();
+      if (!revealed) setRevealed(true);
+      else rate(3);
+      return;
+    }
     if (k === 'Enter') {
       e.preventDefault();
       if (!revealed) setRevealed(true);

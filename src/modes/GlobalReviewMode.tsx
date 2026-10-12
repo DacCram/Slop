@@ -334,6 +334,26 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
       return;
     }
 
+    if (k === 'ArrowUp' || k === 'ArrowDown') {
+      e.preventDefault();
+      handleFlip();
+      return;
+    }
+
+    if (k === 'ArrowLeft') {
+      e.preventDefault();
+      if (!flipped) setFlipped(true);
+      else handleAnswer(1);
+      return;
+    }
+
+    if (k === 'ArrowRight') {
+      e.preventDefault();
+      if (!flipped) setFlipped(true);
+      else handleAnswer(3);
+      return;
+    }
+
     if (k === 'Enter') {
       e.preventDefault();
       if (!flipped) setFlipped(true);
