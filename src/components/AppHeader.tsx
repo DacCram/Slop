@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Deck, Folder as FolderType, StudyMode } from '../types';
-import type { ThemeMode, ThemePreset } from '../lib/theme';
+import type { FontMode, ThemeMode, ThemePreset } from '../lib/theme';
 import { ThemePicker } from './ThemePicker';
 import { cx } from '../lib/util';
 import { MODES } from './TopNav';
@@ -29,10 +29,12 @@ interface AppHeaderProps {
   mode?: StudyMode;
   themeMode: ThemeMode;
   themePreset: ThemePreset;
+  fontMode?: FontMode;
   canInstall?: boolean;
   onInstallApp?: () => void;
   onSelectThemeMode: (mode: ThemeMode) => void;
   onSelectThemePreset: (preset: ThemePreset) => void;
+  onSelectFontMode?: (fontMode: FontMode) => void;
   onHome: () => void;
   onSelectDeck: (deckId: string, mode?: StudyMode, cardId?: string) => void;
   onSelectFolder: (folderId: string) => void;
@@ -54,10 +56,12 @@ export function AppHeader({
   mode,
   themeMode,
   themePreset,
+  fontMode,
   canInstall,
   onInstallApp,
   onSelectThemeMode,
   onSelectThemePreset,
+  onSelectFontMode,
   onHome,
   onSelectDeck,
   onSelectFolder,
@@ -470,8 +474,10 @@ export function AppHeader({
         <ThemePicker
           mode={themeMode}
           preset={themePreset}
+          fontMode={fontMode}
           onSelectMode={onSelectThemeMode}
           onSelectPreset={onSelectThemePreset}
+          onSelectFontMode={onSelectFontMode}
         />
 
         {/* Options & Backup Menu */}

@@ -1,7 +1,8 @@
 import { readSetting, writeSetting } from './repo';
 
-export type ThemeMode = 'dark' | 'light';
-export type ThemePreset = 'indigo' | 'cyan' | 'emerald' | 'amber' | 'rose' | 'monochrome';
+export type ThemeMode = 'system' | 'dark' | 'light';
+export type ThemePreset = 'editorial' | 'indigo' | 'cyan' | 'emerald' | 'amber' | 'rose' | 'monochrome';
+export type FontMode = 'default' | 'brutalist-mono';
 
 export interface ThemePresetInfo {
   id: ThemePreset;
@@ -13,6 +14,14 @@ export interface ThemePresetInfo {
 }
 
 export const THEME_PRESETS: ThemePresetInfo[] = [
+  {
+    id: 'editorial',
+    name: 'Warm Editorial',
+    tagline: 'Terracotta & warm paper (Recommended)',
+    accentColor: '#9c3f23',
+    swatchBgDark: '#14161b',
+    swatchBgLight: '#f6f4ef',
+  },
   {
     id: 'indigo',
     name: 'Linear Indigo',
@@ -65,42 +74,83 @@ export const THEME_PRESETS: ThemePresetInfo[] = [
 
 export const THEME_MODE_KEY = 'recall.theme.mode';
 export const THEME_PRESET_KEY = 'recall.theme.preset';
+export const FONT_MODE_KEY = 'recall.theme.fontMode';
 export const LEGACY_THEME_KEY = 'recall.theme';
 
-export function getStoredTheme(): { mode: ThemeMode; preset: ThemePreset } {
-  // Check stored mode
-  let mode: ThemeMode = 'dark';
+export function getStoredTheme(): { mode: ThemeMode; preset: ThemePreset; fontMode: FontMode } {
+  let mode: ThemeMode = 'system';
   const savedMode = readSetting(THEME_MODE_KEY) || readSetting(LEGACY_THEME_KEY);
-  if (savedMode === 'light' || savedMode === 'dark') {
-    mode = savedMode;
-  } else if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches) {
-    mode = 'light';
+  if (savedMode === 'light' || savedMode === 'dark' || savedMode === 'system') {
+    mode = savedMode as ThemeMode;
   }
 
-  // Check stored preset
-  let preset: ThemePreset = 'indigo';
+  let preset: ThemePreset = 'editorial';
   const savedPreset = readSetting(THEME_PRESET_KEY) as ThemePreset;
   if (THEME_PRESETS.some((p) => p.id === savedPreset)) {
     preset = savedPreset;
   }
 
-  return { mode, preset };
+  let fontMode: FontMode = 'default';
+  const savedFontMode = readSetting(FONT_MODE_KEY) as FontMode;
+  if (savedFontMode === 'brutalist-mono' || savedFontMode === 'default') {
+    fontMode = savedFontMode;
+  }
+
+  return { mode, preset, fontMode };
 }
 
-export function applyTheme(mode: ThemeMode, preset: ThemePreset): void {
+let systemMediaListener: ((e: MediaQueryListEvent) => void) | null = null;
+
+export function resolveEffectiveDark(mode: ThemeMode): boolean {
+  if (mode === 'dark') return true;
+  if (mode === 'light') return false;
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  return true;
+}
+
+export function applyTheme(mode: ThemeMode, preset: ThemePreset, fontMode: FontMode = 'default'): void {
   if (typeof document === 'undefined') return;
 
   const root = document.documentElement;
+  const isDark = resolveEffectiveDark(mode);
 
-  // Set data-mode and data-theme attributes as requested
-  root.setAttribute('data-mode', mode);
+  // Set data-mode ('dark' or 'light' for CSS selectors and test assertions)
+  root.setAttribute('data-mode', isDark ? 'dark' : 'light');
   root.setAttribute('data-theme', preset);
+  root.setAttribute('data-theme-setting', mode);
 
   // Toggle standard Tailwind dark class
-  root.classList.toggle('dark', mode === 'dark');
+  root.classList.toggle('dark', isDark);
+
+  // Font mode attribute
+  if (fontMode === 'brutalist-mono') {
+    root.setAttribute('data-font-mode', 'brutalist-mono');
+  } else {
+    root.removeAttribute('data-font-mode');
+  }
 
   // Persist to storage
   writeSetting(THEME_MODE_KEY, mode);
   writeSetting(THEME_PRESET_KEY, preset);
-  writeSetting(LEGACY_THEME_KEY, mode); // Keep legacy key in sync
+  writeSetting(FONT_MODE_KEY, fontMode);
+  writeSetting(LEGACY_THEME_KEY, isDark ? 'dark' : 'light');
+
+  // React to OS changes when mode is 'system'
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    if (systemMediaListener) {
+      mq.removeEventListener('change', systemMediaListener);
+      systemMediaListener = null;
+    }
+    if (mode === 'system') {
+      systemMediaListener = (e: MediaQueryListEvent) => {
+        const darkNow = e.matches;
+        root.setAttribute('data-mode', darkNow ? 'dark' : 'light');
+        root.classList.toggle('dark', darkNow);
+      };
+      mq.addEventListener('change', systemMediaListener);
+    }
+  }
 }

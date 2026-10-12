@@ -11,25 +11,31 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
     <title>Recall · Flashcards & Spaced Repetition</title>
     <script>
       // Apply theme before first paint to avoid flash of unstyled content
       (function () {
         try {
           var mode = localStorage.getItem('recall.theme.mode');
-          var preset = localStorage.getItem('recall.theme.preset');
-          if (!mode) {
-            var legacy = localStorage.getItem('recall.theme');
-            mode = legacy ? legacy : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+          var preset = localStorage.getItem('recall.theme.preset') || 'editorial';
+          var fontMode = localStorage.getItem('recall.theme.fontMode');
+          var isDark = true;
+          if (mode === 'light') {
+            isDark = false;
+          } else if (mode === 'dark') {
+            isDark = true;
+          } else {
+            // 'system' or not set: follow OS prefers-color-scheme
+            var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+            isDark = mq ? mq.matches : true;
           }
-          if (!preset) preset = 'indigo';
-          var isDark = mode === 'dark';
           document.documentElement.classList.toggle('dark', isDark);
-          document.documentElement.setAttribute('data-mode', mode);
+          document.documentElement.setAttribute('data-mode', isDark ? 'dark' : 'light');
           document.documentElement.setAttribute('data-theme', preset);
+          document.documentElement.setAttribute('data-theme-setting', mode || 'system');
+          if (fontMode === 'brutalist-mono') {
+            document.documentElement.setAttribute('data-font-mode', 'brutalist-mono');
+          }
         } catch (e) {}
       })();
     </script>

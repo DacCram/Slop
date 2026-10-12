@@ -255,10 +255,12 @@ export default function App() {
           mode={mode}
           themeMode={themeState.mode}
           themePreset={themeState.preset}
+          fontMode={themeState.fontMode}
           canInstall={canInstall}
           onInstallApp={promptInstall}
           onSelectThemeMode={themeState.setMode}
           onSelectThemePreset={themeState.setPreset}
+          onSelectFontMode={themeState.setFontMode}
           onHome={goHome}
           onSelectDeck={(id, m, cardId) => openDeck(id, m, cardId)}
           onSelectFolder={(folderId) => {

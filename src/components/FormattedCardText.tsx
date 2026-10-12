@@ -309,7 +309,7 @@ export function FormattedCardText({
     return (
       <div
         className={cx(
-          'font-sans break-words [overflow-wrap:anywhere] select-text w-full max-w-3xl px-2 sm:px-4 text-zinc-900 dark:text-zinc-100 text-center',
+          'font-card break-words [overflow-wrap:anywhere] select-text w-full max-w-3xl px-2 sm:px-4 text-[var(--text-primary)] text-center',
           typographyClass,
           className,
         )}
@@ -322,7 +322,7 @@ export function FormattedCardText({
   return (
     <div
       className={cx(
-        'font-sans break-words [overflow-wrap:anywhere] select-text w-full max-w-3xl px-2 sm:px-4 text-zinc-800 dark:text-zinc-100 space-y-3 flex flex-col items-center justify-center text-center',
+        'font-card break-words [overflow-wrap:anywhere] select-text w-full max-w-3xl px-2 sm:px-4 text-[var(--text-primary)] space-y-3 flex flex-col items-center justify-center text-center',
         typographyClass,
         className,
       )}

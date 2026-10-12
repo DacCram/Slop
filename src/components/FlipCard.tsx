@@ -84,12 +84,12 @@ function Face({ children, back = false }: { children: ReactNode; back?: boolean 
     <div
       className={cx(
         'backface-hidden absolute inset-0 flex flex-col overflow-hidden rounded-2xl border transition-colors duration-200',
-        'border border-slate-200/90 bg-white/95 shadow-xl dark:border-white/[0.08] dark:bg-zinc-900/60 dark:backdrop-blur-md dark:shadow-2xl',
+        'border-[var(--border-subtle)] bg-[var(--surface-card)] backdrop-blur-md shadow-card',
         back && 'rotate-y-180',
       )}
     >
-      {/* Subtle corner light catch line */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/10 to-transparent" />
+      {/* Subtle liquid glass top light catch line */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
       {children}
     </div>
   );
