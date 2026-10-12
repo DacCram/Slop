@@ -408,12 +408,28 @@ export function applyChangeset(
   // Advance logical clock
   let clock = localState.clock;
   try {
-    const remoteHLC = parseHLC(incoming.clientCursor.hlc);
+    let highestRemoteHlc = incoming.serverCursor?.hlc ?? incoming.clientCursor.hlc;
+    for (const f of incoming.folders) {
+      if (f.updatedAt) highestRemoteHlc = maxHLC(highestRemoteHlc, f.updatedAt);
+    }
+    for (const d of incoming.decks) {
+      if (d.updatedAt) highestRemoteHlc = maxHLC(highestRemoteHlc, d.updatedAt);
+      if (d.nameUpdatedAt) highestRemoteHlc = maxHLC(highestRemoteHlc, d.nameUpdatedAt);
+    }
+    for (const c of incoming.cards) {
+      if (c.updatedAt) highestRemoteHlc = maxHLC(highestRemoteHlc, c.updatedAt);
+      if (c.contentUpdatedAt) highestRemoteHlc = maxHLC(highestRemoteHlc, c.contentUpdatedAt);
+    }
+    for (const l of incoming.reviewLogs) {
+      if (l.hlc) highestRemoteHlc = maxHLC(highestRemoteHlc, l.hlc);
+    }
+    const remoteHLC = parseHLC(highestRemoteHlc);
     clock = receiveHLC(clock, remoteHLC, wallTime);
   } catch {
     // If remote cursor could not be parsed as HLC, tick locally
     clock = tickHLC(clock, wallTime);
   }
+
   const ingestHlc = formatHLC(clock);
 
   // Clone collections

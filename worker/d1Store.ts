@@ -7,7 +7,7 @@ import type {
   SyncReviewLogRecord,
 } from '../src/lib/sync-core/types';
 import { compareHLCString, formatHLC, parseHLC, receiveHLC, tickHLC } from '../src/lib/sync-core/hlc';
-import { mergeCard, mergeDeck, mergeFolder } from '../src/lib/sync-core/merge';
+import { maxHLC, mergeCard, mergeDeck, mergeFolder } from '../src/lib/sync-core/merge';
 import type { D1Database, D1PreparedStatement, UserSession } from './types';
 
 export async function getUserSession(db: D1Database, token: string): Promise<UserSession | null> {
@@ -85,7 +85,22 @@ export async function syncUserWithD1(
   // Advance server logical clock
   let clock = parseHLC(serverClockHlc);
   try {
-    const clientHlc = parseHLC(incoming.clientCursor.hlc);
+    let highestClientHlc = incoming.clientCursor.hlc;
+    for (const f of incoming.folders) {
+      if (f.updatedAt) highestClientHlc = maxHLC(highestClientHlc, f.updatedAt);
+    }
+    for (const d of incoming.decks) {
+      if (d.updatedAt) highestClientHlc = maxHLC(highestClientHlc, d.updatedAt);
+      if (d.nameUpdatedAt) highestClientHlc = maxHLC(highestClientHlc, d.nameUpdatedAt);
+    }
+    for (const c of incoming.cards) {
+      if (c.updatedAt) highestClientHlc = maxHLC(highestClientHlc, c.updatedAt);
+      if (c.contentUpdatedAt) highestClientHlc = maxHLC(highestClientHlc, c.contentUpdatedAt);
+    }
+    for (const l of incoming.reviewLogs) {
+      if (l.hlc) highestClientHlc = maxHLC(highestClientHlc, l.hlc);
+    }
+    const clientHlc = parseHLC(highestClientHlc);
     clock = receiveHLC(clock, clientHlc, wallTime);
   } catch {
     clock = tickHLC(clock, wallTime);
@@ -213,7 +228,7 @@ export async function syncUserWithD1(
     statements.push(
       db
         .prepare(
-          'INSERT INTO decks (id, user_id, folder_id, folder_id_updated_at, name, name_updated_at, title, description, settings_json, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO decks (id, user_id, folder_id, folder_id_updated_at, name, name_updated_at, title, description, settings_json, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .bind(
           merged.id,
@@ -332,9 +347,11 @@ export async function syncUserWithD1(
     );
   }
 
-  // Execute batch writes atomically
-  if (statements.length > 0) {
-    await db.batch(statements);
+  // Execute batch writes atomically in chunks of 100 to respect D1 limits
+  const BATCH_CHUNK = 100;
+  for (let i = 0; i < statements.length; i += BATCH_CHUNK) {
+    const chunk = statements.slice(i, i + BATCH_CHUNK);
+    await db.batch(chunk);
   }
 
   // 5. Query Delta Changeset for this user (strictly rows where updated_at > clientCursor.hlc OR synced_at > clientCursor.hlc)

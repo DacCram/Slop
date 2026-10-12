@@ -40,3 +40,42 @@ export function createReadOnlyRepository(reason: ReadOnlyReason = 'storage-unava
     dispose: () => {},
   };
 }
+
+export function createMemoryRepository(initialData: AppData = EMPTY_DATA): Repository {
+  let data: AppData = initialData;
+  const settings = new Map<string, string>();
+  const listeners = new Set<(e: RepoEvent) => void>();
+  const readers = readersFor(() => data);
+
+  return {
+    getStatus(): RepoStatus {
+      return {
+        backend: 'memory',
+        load: 'ok',
+        readOnly: false,
+        saveError: false,
+        pending: 0,
+      };
+    },
+    subscribe(listener: (e: RepoEvent) => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getData: () => data,
+    ...readers,
+    getSetting: (key: string) => settings.get(key) ?? null,
+    setSetting: (key: string, value: string | null) => {
+      if (value === null) settings.delete(key);
+      else settings.set(key, value);
+    },
+    commit: (next: AppData) => {
+      data = next;
+      listeners.forEach((l) => l({ type: 'external-data' }));
+      return true;
+    },
+    flush: async () => true,
+    dispose: () => {
+      listeners.clear();
+    },
+  };
+}
