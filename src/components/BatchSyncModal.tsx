@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Deck, ParsedCard } from '../types';
-import { parseFlashcards } from '../lib/csv';
+import { parseImport } from '../lib/import';
 import { computeSmartMergeDiff, type SmartMergeDiff } from '../lib/sync';
 import { cx } from '../lib/util';
 
@@ -66,7 +66,30 @@ export function BatchSyncModal({ open, deck, onClose, onApply }: BatchSyncModalP
   // Parse cards from current text
   const parseResult = useMemo(() => {
     if (!text.trim()) return null;
-    return parseFlashcards(text, { header: headerMode });
+    const res = parseImport(text);
+    let cards: ParsedCard[] = res.cards.map((c) => ({
+      front: c.question,
+      back: c.answer,
+      tags: c.tags ? c.tags.split(/\s+/).filter(Boolean) : [],
+    }));
+
+    if (headerMode === 'no' && res.hasHeader && res.headerColumns && res.headerColumns.length >= 2) {
+      cards = [{ front: res.headerColumns[0], back: res.headerColumns[1], tags: [] }, ...cards];
+    }
+
+    return {
+      cards,
+      headerDetected: res.hasHeader,
+      headerRow: res.headerColumns,
+      skipped: res.reconciliation.counts.blank + res.reconciliation.counts.ignored + res.reconciliation.counts.attention,
+      totalCardRows: res.cards.length + res.needsAttention.length,
+      malformedRows: res.needsAttention.map((m) => ({
+        rowNumber: m.lineNumber,
+        rawText: m.raw,
+        reason: m.message,
+      })),
+      delimiter: res.delimiter,
+    };
   }, [text, headerMode]);
 
   const parsedCards = parseResult?.cards ?? [];

@@ -26,8 +26,9 @@ import { FormattedCardText } from '../components/FormattedCardText';
 import { AutoResizeTextarea } from '../components/AutoResizeTextarea';
 import { BatchSyncModal, type SyncMode } from '../components/BatchSyncModal';
 import { applySmartMerge } from '../lib/sync';
-import { cardsToAnkiTSV, cardsToCSV } from '../lib/csv';
-import { downloadFile, safeFileName } from '../lib/storage';
+import { cardsToAnkiTSV } from '../lib/csv';
+import { exportDeckToCsv, getDeckCsvFilename } from '../lib/backup/export';
+import { downloadFile } from '../lib/storage';
 import { deckCounts, MATURE_INTERVAL } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import { findDuplicateGroups, normalizeText, resolveDuplicates, type DuplicateGroup } from '../lib/duplicates';
@@ -51,6 +52,7 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
   const [filter, setFilter] = useState<FilterKey>('all');
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [safeForSpreadsheets, setSafeForSpreadsheets] = useState(false);
   const [focusNewCardId, setFocusNewCardId] = useState<string | null>(initialFocusCardId ?? null);
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(initialFocusCardId ?? null);
 
@@ -358,10 +360,11 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
 
   // Export functions
   const handleExport = (kind: 'csv' | 'tsv' | 'json') => {
-    const base = safeFileName(deck.name);
-    if (kind === 'csv') downloadFile(`${base}.csv`, cardsToCSV(deck.cards), 'text/csv;charset=utf-8');
-    else if (kind === 'tsv') downloadFile(`${base}_anki.txt`, cardsToAnkiTSV(deck.cards), 'text/tab-separated-values;charset=utf-8');
-    else downloadFile(`${base}.recall.json`, JSON.stringify(deck, null, 2), 'application/json');
+    const filename = getDeckCsvFilename(deck.name);
+    const baseName = filename.replace(/\.csv$/i, '');
+    if (kind === 'csv') downloadFile(filename, exportDeckToCsv(deck, { safeForSpreadsheets }), 'text/csv;charset=utf-8');
+    else if (kind === 'tsv') downloadFile(`${baseName}_anki.txt`, cardsToAnkiTSV(deck.cards), 'text/tab-separated-values;charset=utf-8');
+    else downloadFile(`${baseName}.recall.json`, JSON.stringify(deck, null, 2), 'application/json');
     setExportOpen(false);
     toast.push(`Exported ${deck.cards.length} cards`);
   };
@@ -545,6 +548,15 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
                       exit={{ opacity: 0, y: -6, scale: 0.97 }}
                       className="absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
                     >
+                      <label className="flex items-center gap-2 px-3 py-2 text-[11px] font-medium text-slate-600 dark:text-zinc-400 border-b border-slate-100 dark:border-white/5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={safeForSpreadsheets}
+                          onChange={(e) => setSafeForSpreadsheets(e.target.checked)}
+                          className="rounded border-slate-300 text-[var(--accent-primary)] focus:ring-0"
+                        />
+                        <span>Safe for Spreadsheets</span>
+                      </label>
                       <button
                         onClick={() => handleExport('csv')}
                         className="w-full text-left rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800 transition"

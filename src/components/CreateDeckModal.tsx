@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { Folder as FolderType, ParsedCard } from '../types';
 import { Modal } from './Modal';
-import { parsePastedText, type PasteParseResult } from '../lib/csv';
+import { parseImport } from '../lib/import';
 import { findDuplicateGroups, resolveDuplicates, type DuplicateGroup } from '../lib/duplicates';
 import { cx } from '../lib/util';
 
@@ -71,14 +71,32 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
   }, [open, defaultFolderId]);
 
   // Real-time parsing of pasted text
-  const parseResult: PasteParseResult = useMemo(() => {
+  const parseResult = useMemo(() => {
     const delim = delimiterMode === 'custom' ? customDelimiter : delimiterMode === 'auto' ? undefined : delimiterMode;
-    return parsePastedText(pastedText, {
-      delimiter: delim,
-      header: headerOption,
-      swapFrontBack,
-    });
-  }, [pastedText, delimiterMode, customDelimiter, headerOption, swapFrontBack]);
+    const res = parseImport(pastedText, { delimiter: delim });
+    const cards: ParsedCard[] = res.cards.map((c) => ({
+      front: swapFrontBack ? c.answer : c.question,
+      back: swapFrontBack ? c.question : c.answer,
+      tags: c.tags ? c.tags.split(/\s+/).filter(Boolean) : [],
+    }));
+
+    return {
+      cards,
+      hasHeader: res.hasHeader,
+      detectedDelimiter: res.delimiter,
+      headerRow: res.headerColumns,
+      skipped: res.reconciliation.counts.blank + res.reconciliation.counts.ignored + res.reconciliation.counts.attention,
+      totalRecords: res.reconciliation.totalPhysicalLines,
+      totalCardRows: res.cards.length + res.needsAttention.length,
+      malformedRows: res.needsAttention.map((m) => ({
+        rowNumber: m.lineNumber,
+        rawText: m.raw,
+        reason: m.message,
+      })),
+      warnings: res.delimiterWarning ? [res.delimiterWarning.message] : [],
+      unclosedQuote: res.needsAttention.some((m) => m.reason === 'unbalanced_quotes'),
+    };
+  }, [pastedText, delimiterMode, customDelimiter, swapFrontBack]);
 
   // Reset custom overrides when parsing options change
   useEffect(() => {
