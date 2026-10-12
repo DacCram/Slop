@@ -317,6 +317,29 @@ describe('boundary: 5,000 cards with long review history', () => {
     expect(snap.reviewLog).toHaveLength(expectedReviews);
     backend.close();
   }, 120_000);
+
+  it('migrates cards with deep review history (> 60 entries) with full checksum verification', async () => {
+    const factory = newFactory();
+    const backend = await openIdbBackend(factory);
+
+    const cardWith70Reviews = reviewedCard('c-deep', 70, NOW - 100_000);
+    expect(cardWith70Reviews.history).toHaveLength(70);
+
+    const sourceData = makeData({
+      decks: [makeDeck({ id: 'deep-history-deck', cards: [cardWith70Reviews] })],
+    });
+
+    const result = await migrateToIndexedDB({ sourceData, backend, deviceId: 'deep-migrator' });
+    expect(result.success).toBe(true);
+    expect(result.verified).toBe(true);
+    expect(result.counts.cards).toBe(1);
+    expect(result.counts.reviews).toBe(70);
+
+    const snap = await backend.loadAll();
+    expect(snap.cards).toHaveLength(1);
+    expect(snap.reviewLog).toHaveLength(70);
+    backend.close();
+  });
 });
 
 describe('boundary: storage full during migration', () => {

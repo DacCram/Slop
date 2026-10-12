@@ -119,7 +119,7 @@ export function reconstructAppDataFromDb(snap: DbSnapshot): AppData {
     const reviews = cardReviewsMap.get(c.id) ?? [];
     const card: SRSCard = {
       ...c.data,
-      history: reviews.slice(-60).map((r) => r.entry),
+      history: reviews.map((r) => r.entry),
     };
     let list = liveCardsByDeck.get(c.deckId);
     if (!list) {
