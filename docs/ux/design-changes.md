@@ -1,13 +1,14 @@
 # Design Changes Log — Session 7A
 
 ## Status
-- **Current Session**: Session 7A (Design System, Home, SRS Study, White Liquid Glass & Attachment 4/5 Refinements)
+- **Current Session**: Session 7A (Design System, Home, SRS Study, White Liquid Glass & Cloudflare Worker Backend)
 - **Active Task**: All items completed. Session 7A finalized.
 - **Item 1 (Design System)**: COMPLETED
 - **Item 2 (Home)**: COMPLETED
 - **Item 3 (SRS Study)**: COMPLETED
 - **Item 4 (Accessibility, Focus Rings & Final Review)**: COMPLETED
 - **Item 5 (Liquid Glass White, Tinder Gestures & Attachment 5 Card Editor)**: COMPLETED
+- **Item 6 (Full Cloudflare Worker Backend & Google Drive Integration)**: COMPLETED
 
 ---
 
@@ -84,3 +85,22 @@
   - Thumbnail preview with circular `X` delete button.
   - Non-media cards render unaltered without blank placeholders.
   - Footer with Delete, Cancel, and white pill "Save changes" / "Create" with `⌘↵` keycap.
+
+---
+
+## 6. Full Cloudflare Worker Backend & Google Drive Pipeline Integration (Item 6)
+- **Automated Backup Runner (`worker/backupRunner.ts`)**:
+  - Implemented token renewal using stored `google_refresh_token` in D1 to fetch ephemeral Google Drive access tokens.
+  - Generates canonical JSON snapshots with ISO SHA-256 integrity checksums and per-deck RFC 4180 CSV exports.
+  - Uploads snapshots and CSVs directly to the student's `"Flashcard Backups"` folder on Google Drive via multipart upload.
+  - Autonomous Edge Cron Trigger (`0 3 * * *`) wired into Worker's `scheduled` export in `worker/index.ts`.
+- **On-Demand Drive Access Token (`/api/auth/drive-token`)**:
+  - Added authenticated endpoint in `worker/index.ts` allowing `DriveBackupDestination` on the client to obtain valid Google Drive access tokens for instant manual and on-change backups.
+  - Fixed `Illegal invocation` browser fetch bug across all sync adapters and destinations by binding calls to `globalThis`.
+- **Client OAuth Interception & Persistence**:
+  - Added OAuth return listener in `src/App.tsx` intercepting `?auth_success=1&token=...&email=...`, storing credentials via `setSyncSession`, triggering immediate sync, and stripping query parameters cleanly.
+  - Aligned `/api/auth/google/start` and `/api/auth/google` routes in `worker/index.ts`.
+- **Vite Local Dev Forwarding**:
+  - Configured Vite dev proxy in `vite.config.ts` forwarding `/api/*` to `http://127.0.0.1:8787` (`wrangler dev`).
+  - Added `.dev.vars.example` template for local Wrangler development secrets.
+

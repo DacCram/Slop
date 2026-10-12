@@ -37,7 +37,7 @@
 ## 5. PWA, Cloud & Backup (Sessions 4–5)
 - **PWA Shell**: `vite-plugin-pwa` + Workbox; 390px/320px mobile-first; 44px touch targets; 16px input fonts.
 - **Cloud Sync**: Cloudflare Worker + D1 SQLite (`worker/`). HLC CRDT merge, debounced 2s batches, Google OAuth.
-- **Backup Subsystem**: GFS retention (24h/7d/4w/12m), Google Drive / IDB / file export, SHA-256 validation.
+- **Backup Subsystem**: GFS retention (24h/7d/4w/12m), Google Drive / IDB / file export, SHA-256 validation. Automated Edge cron (`0 3 * * *`) via `worker/backupRunner.ts` + `/api/auth/drive-token` for client backups.
 
 ## 6. Lossless Import UI (Session 6)
 - **Parser & Audit**: Web Worker parser (`workerClient`), line reconciliation, "Needs Attention" fixer.

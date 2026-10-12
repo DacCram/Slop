@@ -37,7 +37,20 @@ export function getBackupManager(): BackupManager {
 
     // 2. Google Drive primary off-site destination
     const driveDest = new DriveBackupDestination({
-      getAccessToken: () => syncAdapter.getAuthToken(),
+      getAccessToken: async () => {
+        const sessionToken = syncAdapter.getAuthToken();
+        if (!sessionToken) return null;
+        try {
+          const res = await fetch('/api/auth/drive-token', {
+            headers: { Authorization: `Bearer ${sessionToken}` },
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { accessToken?: string };
+            return data.accessToken ?? null;
+          }
+        } catch {}
+        return null;
+      },
       onReconnectNeeded: () => {
         if (currentManager) {
           (currentManager as any).reconnectNeeded = true;

@@ -231,7 +231,7 @@ export async function handleGoogleAuthCallback(
   }
 
   // Set cookie and redirect back to app
-  const redirectTarget = `${url.origin}/?auth_success=1&token=${sessionToken}`;
+  const redirectTarget = `${url.origin}/?auth_success=1&token=${sessionToken}&email=${encodeURIComponent(userinfo.email)}`;
   return new Response(null, {
     status: 302,
     headers: {

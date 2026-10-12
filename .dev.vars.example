@@ -1,0 +1,13 @@
+# .dev.vars.example
+# Copy this file to .dev.vars for local Cloudflare Worker development with Wrangler
+# (wrangler dev automatically reads .dev.vars)
+
+# Google Cloud OAuth Credentials (with https://www.googleapis.com/auth/drive.file scope)
+GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=GOCSPX-your-google-client-secret
+
+# Authorized single-student email
+STUDENT_EMAIL=your-email@gmail.com
+
+# 64-character random secret key for mobile PWA setup tokens
+APP_MASTER_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

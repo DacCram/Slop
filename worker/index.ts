@@ -8,6 +8,7 @@ import {
   handleMasterSetupToken,
 } from './auth';
 import { deleteUserSession, getUserMeta, setUserMeta, syncUserWithD1 } from './d1Store';
+import { getFreshDriveAccessToken, runScheduledGoogleDriveBackups } from './backupRunner';
 
 function jsonResponse(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -44,8 +45,24 @@ export async function handleWorkerRequest(
   }
 
   // 1. Auth endpoints
-  if (path === '/api/auth/google') {
+  if (path === '/api/auth/google' || path === '/api/auth/google/start') {
     return handleGoogleAuthRedirect(request, env);
+  }
+
+  if (path === '/api/auth/drive-token' && request.method === 'GET') {
+    const session = await authenticateRequest(request, env);
+    if (!session) {
+      return jsonResponse({ error: 'Unauthorized: Session missing or expired' }, 401, cors);
+    }
+    const tokenInfo = await getFreshDriveAccessToken(env, session.userId, fetchFn);
+    if (!tokenInfo) {
+      return jsonResponse(
+        { error: 'Google Drive not connected or refresh token expired' },
+        404,
+        cors,
+      );
+    }
+    return jsonResponse(tokenInfo, 200, cors);
   }
 
   if (path === '/api/auth/google/callback') {
@@ -148,5 +165,17 @@ export async function handleWorkerRequest(
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     return handleWorkerRequest(request, env);
+  },
+  async scheduled(
+    _event: unknown,
+    env: WorkerEnv,
+    ctx?: { waitUntil: (p: Promise<unknown>) => void },
+  ): Promise<void> {
+    const backupPromise = runScheduledGoogleDriveBackups(env);
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(backupPromise);
+    } else {
+      await backupPromise;
+    }
   },
 };
