@@ -18,6 +18,7 @@ export { parseTabularData } from './parser';
 export { detectDuplicates } from './duplicates';
 export { exportToCsv, verifyRoundTrip } from './roundtrip';
 export * from './history';
+export * from './workerClient';
 
 export function parseImport(rawInput: string, options?: ImportOptions): ImportResult {
   let cleanInput = rawInput;
