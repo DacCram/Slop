@@ -31,7 +31,6 @@ import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile } from './lib/storage'
 import { readSetting, writeSetting } from './lib/repo';
 import { getDeckCounts } from './lib/counts';
 import { toDateStr } from './lib/date';
-import { setSyncSession, getSyncAdapter } from './lib/sync/index';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const TEXT_EXT = /\.(csv|tsv|txt|tab)$/i;
@@ -100,27 +99,6 @@ export default function App() {
       document.title = 'Recall · Spaced Repetition & Study Sets';
     }
   }, [activeDeck, activeFolderId, store]);
-
-  // Handle return from Google Cloud OAuth redirect
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('auth_success') === '1') {
-      const token = params.get('token');
-      const email = params.get('email') || 'student@recall.local';
-      if (token) {
-        setSyncSession(token, email);
-        toast.push(`Connected to cloud account as ${email}`);
-        const adapter = getSyncAdapter();
-        adapter.syncNow().catch(() => {});
-      }
-      const url = new URL(window.location.href);
-      url.searchParams.delete('auth_success');
-      url.searchParams.delete('token');
-      url.searchParams.delete('email');
-      window.history.replaceState({}, document.title, url.pathname + (url.search || '') + url.hash);
-    }
-  }, [toast]);
 
   const openDeck = useCallback((id: string, m?: StudyMode, cardId?: string) => {
     setActiveDeckId(id);

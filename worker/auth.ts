@@ -1,5 +1,5 @@
-import type { UserSession, WorkerEnv } from './types';
-import { getUserSession, saveUserSession, setUserMeta } from './d1Store';
+import type { D1Database, UserSession, WorkerEnv } from './types';
+import { deleteUserSession, getUserSession, saveUserSession, setUserMeta } from './d1Store';
 
 const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -111,36 +111,15 @@ export async function handleMasterSetupToken(
   }
 }
 
-export async function handleGoogleAuthRedirect(request: Request, env: WorkerEnv): Promise<Response> {
-  const url = new URL(request.url);
-
+export function handleGoogleAuthRedirect(request: Request, env: WorkerEnv): Response {
   if (!env.GOOGLE_CLIENT_ID) {
-    // Graceful development session fallback when Google OAuth credentials are not configured in local environment
-    const email = env.STUDENT_EMAIL || 'student@recall.local';
-    const userId = deriveUserId(email);
-    const sessionToken = generateToken(32);
-    const now = Date.now();
-
-    const session: UserSession = {
-      token: sessionToken,
-      userId,
-      email,
-      createdAt: now,
-      expiresAt: now + SESSION_LIFETIME_MS,
-    };
-
-    await saveUserSession(env.DB, session);
-
-    const redirectTarget = `${url.origin}/?auth_success=1&token=${sessionToken}&email=${encodeURIComponent(email)}`;
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: redirectTarget,
-        'Set-Cookie': `recall_session=${sessionToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_LIFETIME_MS / 1000}`,
-      },
+    return new Response(JSON.stringify({ error: 'GOOGLE_CLIENT_ID not configured' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
     });
   }
 
+  const url = new URL(request.url);
   const redirectUri = `${url.origin}/api/auth/google/callback`;
 
   const googleUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');

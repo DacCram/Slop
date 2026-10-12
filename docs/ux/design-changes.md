@@ -1,14 +1,13 @@
 # Design Changes Log — Session 7A
 
 ## Status
-- **Current Session**: Session 7A (Design System, Home, SRS Study, White Liquid Glass & Attachment Refinements)
+- **Current Session**: Session 7A (Design System, Home, SRS Study, White Liquid Glass & Attachment 4/5 Refinements)
 - **Active Task**: All items completed. Session 7A finalized.
 - **Item 1 (Design System)**: COMPLETED
 - **Item 2 (Home)**: COMPLETED
 - **Item 3 (SRS Study)**: COMPLETED
 - **Item 4 (Accessibility, Focus Rings & Final Review)**: COMPLETED
 - **Item 5 (Liquid Glass White, Tinder Gestures & Attachment 5 Card Editor)**: COMPLETED
-- **Item 6 (Arrow Keys, Text Selection Bridge, Google Sync & 3D Glass Widgets)**: COMPLETED
 
 ---
 
@@ -85,26 +84,3 @@
   - Thumbnail preview with circular `X` delete button.
   - Non-media cards render unaltered without blank placeholders.
   - Footer with Delete, Cancel, and white pill "Save changes" / "Create" with `⌘↵` keycap.
-
----
-
-## 6. Arrow Keys, Text Selection Bridge, Google Sync & 3D Glass Widgets (Item 6)
-- **Arrow Keys Functionality**:
-  - `ArrowUp` / `ArrowDown`: Toggles card flip between front and back in both deck-level Review and Global Multi-Deck Review modes.
-  - `ArrowLeft`: When card is revealed, grades "Again" (`1`); when card is not revealed, flips card.
-  - `ArrowRight`: When card is revealed, grades "Good" (`3`); when card is not revealed, flips card.
-- **Desktop Text Selection vs Drag Bridge**:
-  - Bridged mouse text selection and card movement in `src/components/FlipCard.tsx`.
-  - Added pointer event isolation on mouse drag (`e.pointerType === 'mouse'` stops drag event capture inside text blocks), allowing users to highlight text freely.
-  - Added an intuitive tactile drag handle pill (`cursor-grab`) at the card bottom for mouse card dragging, while keeping swipe gestures active on margins and touch devices.
-- **Google Sign-In & Dev Sync Proxy**:
-  - Resolved Vite dev server issue where clicking "Sign in with Google" reloaded the SPA into an unhandled path.
-  - Added in-process `devApiPlugin` middleware to `vite.config.ts` running `FakeD1Database` and `worker/index.ts` to process `/api/*` endpoints during local development.
-  - Configured `worker/auth.ts` dev fallback creating a local session (`student@recall.local`) when OAuth credentials are absent, redirecting with token & email.
-  - Added URL parameter handler in `src/App.tsx` saving session token via `setSyncSession` and triggering immediate sync.
-- **3D Liquid Glass Analytics Grid (Attachment)**:
-  - Redesigned Section 2 of `src/modes/DashboardHome.tsx` into a 3-column liquid glass row matching attachment aesthetics:
-    1. **History & Forecast**: 3D glass bar chart with "7 Days ∨" dropdown pill, floating "Today · X cards" indicator above the today bar, and capped scale.
-    2. **Retention & Rate**: 3D SVG Donut ring showing % Mastered, breakdown legend with status dots (Learned, In progress, Ready to learn), and "All decks ∨" pill.
-    3. **Combo & Streak**: Glowing liquid glass dot matrix, "{streakDays}d Combo" badge, and counters for Total Cards and Repetitions.
-

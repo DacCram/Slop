@@ -288,21 +288,9 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
       return;
     }
     if (!current) return;
-    if (k === ' ' || e.code === 'Space' || k === 'ArrowUp' || k === 'ArrowDown') {
+    if (k === ' ' || e.code === 'Space') {
       e.preventDefault();
       setRevealed((r) => !r);
-      return;
-    }
-    if (k === 'ArrowLeft') {
-      e.preventDefault();
-      if (revealed) rate(1);
-      else setRevealed(true);
-      return;
-    }
-    if (k === 'ArrowRight') {
-      e.preventDefault();
-      if (revealed) rate(3);
-      else setRevealed(true);
       return;
     }
     if (k === 'Enter') {

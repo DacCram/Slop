@@ -4,14 +4,12 @@ import {
   BookOpen,
   Brain,
   CalendarCheck,
-  ChevronDown,
   FileUp,
   Flame,
   Folder as FolderIcon,
   FolderPlus,
   HelpCircle,
   LayoutGrid,
-  PieChart,
   Plus,
   Settings2,
   Sparkles,
@@ -350,34 +348,25 @@ export function DashboardHome({
       </section>
 
       {/* -------------------------------------------------------------------------------------- */}
-      {/* 2. LIQUID GLASS ANALYTICS ROW (Follows Attachment: History, Retention Donut, Combo)     */}
+      {/* 2. COMPACT FORECAST (Capped Scale) + 12-WEEK ACTIVITY HEATMAP                           */}
       {/* -------------------------------------------------------------------------------------- */}
-      <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-        {/* Card 1: History & 7-Day Forecast (Matching Attachment Card 1) */}
-        <div className="relative overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4 flex flex-col justify-between">
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
-          
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Compact Forecast Chart with Capped Scale */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
           <div className="flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <CalendarCheck className="h-4 w-4 text-[var(--accent)]" />
-                <h3 className="font-sans text-base font-bold text-[var(--text-primary)]">
-                  History & Forecast
-                </h3>
-              </div>
-              <p className="text-xs font-mono text-[var(--text-secondary)] mt-0.5">
-                Highest day: {forecastCap} cards · {forecast.totalScheduled} scheduled
-              </p>
+            <div className="flex items-center gap-2">
+              <CalendarCheck className="h-4 w-4 text-[var(--accent)]" />
+              <h3 className="font-sans text-sm font-bold text-[var(--text-primary)]">
+                7-Day Forecast
+              </h3>
             </div>
-
-            <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 px-2.5 py-1 text-xs font-mono text-[var(--text-secondary)]">
-              <span>7 Days</span>
-              <ChevronDown className="h-3 w-3 opacity-60" />
-            </div>
+            <span className="text-xs font-mono text-[var(--text-secondary)]">
+              Capped scale · {forecast.totalScheduled} scheduled
+            </span>
           </div>
 
-          {/* 3D Glass Bar Chart */}
-          <div className="relative grid grid-cols-7 gap-2 items-end h-32 pt-8 border-b border-[var(--border-subtle)] pb-2">
+          {/* Capped Bar Chart */}
+          <div className="grid grid-cols-7 gap-2 items-end h-24 pt-2 border-b border-[var(--border-subtle)] pb-2">
             {forecast.days.map((d) => {
               const isOverCap = d.count > forecastCap;
               const heightPct = d.count === 0 ? 8 : Math.min(100, Math.max(14, Math.round((d.count / forecastCap) * 100)));
@@ -385,27 +374,19 @@ export function DashboardHome({
               return (
                 <div
                   key={d.dateStr}
-                  className="relative flex flex-col items-center justify-end h-full gap-1.5 group/bar"
+                  className="flex flex-col items-center justify-end h-full gap-1.5 group/bar"
                   title={`${d.label} (${d.dateStr}): ${d.count} cards scheduled${isOverCap ? ` (capped scale: >${forecastCap})` : ''}`}
                 >
-                  {/* Floating Tooltip Pill for Today (Matching Attachment "13 september · 19 cards") */}
-                  {d.isToday && (
-                    <div className="absolute top-0 rounded-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[10px] font-mono font-bold px-2 py-0.5 whitespace-nowrap shadow-md z-20 pointer-events-none">
-                      Today · {d.count} cards
-                    </div>
-                  )}
-
                   <span className="text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
                     {d.count}{isOverCap ? '+' : ''}
                   </span>
-                  
                   <div className="w-full max-w-[28px] h-14 flex items-end">
                     <div
                       style={{ height: `${heightPct}%` }}
                       className={cx(
-                        'w-full rounded-t-lg rounded-b-sm transition-all duration-300',
+                        'w-full rounded-md transition-all duration-300',
                         d.isToday
-                          ? 'bg-[var(--state-review)] shadow-md shadow-emerald-500/20 ring-1 ring-white/30'
+                          ? 'bg-[var(--accent)] shadow-xs'
                           : d.count > 0
                           ? 'bg-[var(--surface-subtle)] group-hover/bar:bg-[var(--accent)]/70'
                           : 'bg-[var(--surface-subtle)]/40',
@@ -415,7 +396,7 @@ export function DashboardHome({
                   <span
                     className={cx(
                       'text-xs font-mono font-semibold',
-                      d.isToday ? 'text-[var(--state-review)] font-bold' : 'text-[var(--text-secondary)]',
+                      d.isToday ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-secondary)]',
                     )}
                   >
                     {d.label}
@@ -426,162 +407,24 @@ export function DashboardHome({
           </div>
         </div>
 
-        {/* Card 2: Memory Retention & Rate Donut (Matching Attachment Cards 2 & 4) */}
-        <div className="relative overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4 flex flex-col justify-between">
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
-
+        {/* 12-Week Activity Heatmap */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
           <div className="flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <PieChart className="h-4 w-4 text-[var(--accent)]" />
-                <h3 className="font-sans text-base font-bold text-[var(--text-primary)]">
-                  Retention & Rate
-                </h3>
-              </div>
-              <p className="text-xs font-mono text-[var(--text-secondary)] mt-0.5">
-                Total: {reviewStats.totalCards} cards
-              </p>
+            <div className="flex items-center gap-2">
+              <Flame className="h-4 w-4 text-[var(--accent)]" />
+              <h3 className="font-sans text-sm font-bold text-[var(--text-primary)]">
+                12-Week Activity
+              </h3>
             </div>
-
-            <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 px-2.5 py-1 text-xs font-mono text-[var(--text-secondary)]">
-              <span>All decks</span>
-              <ChevronDown className="h-3 w-3 opacity-60" />
-            </div>
+            <span className="text-xs font-mono text-[var(--text-secondary)]">
+              {totalReviews12w} reviews · {streakDays}d streak
+            </span>
           </div>
 
-          {/* Donut Chart with Breakdown Legend */}
-          <div className="flex items-center justify-around gap-4 py-2">
-            {/* SVG 3D-Style Donut Ring */}
-            <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
-              <svg className="h-24 w-24 -rotate-90" viewBox="0 0 80 80">
-                <circle
-                  cx="40"
-                  cy="40"
-                  r="32"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="8"
-                  className="text-[var(--surface-subtle)]/40"
-                />
-                {(() => {
-                  const C = 2 * Math.PI * 32; // ~201.06
-                  const T = Math.max(1, reviewStats.totalCards);
-                  const lLen = (queueCounts.mature / T) * C;
-                  const lrLen = (queueCounts.learning / T) * C;
-                  const nLen = (queueCounts.new / T) * C;
-
-                  return (
-                    <>
-                      {/* Learned Arc (Sage Green) */}
-                      {lLen > 0 && (
-                        <circle
-                          cx="40"
-                          cy="40"
-                          r="32"
-                          fill="none"
-                          stroke="var(--state-review)"
-                          strokeWidth="8"
-                          strokeDasharray={`${lLen} ${C}`}
-                          strokeDashoffset={0}
-                          className="transition-all duration-500"
-                        />
-                      )}
-                      {/* Learning Arc (Russet Amber) */}
-                      {lrLen > 0 && (
-                        <circle
-                          cx="40"
-                          cy="40"
-                          r="32"
-                          fill="none"
-                          stroke="var(--state-learning)"
-                          strokeWidth="8"
-                          strokeDasharray={`${lrLen} ${C}`}
-                          strokeDashoffset={-lLen}
-                          className="transition-all duration-500"
-                        />
-                      )}
-                      {/* New Arc (Slate Blue) */}
-                      {nLen > 0 && (
-                        <circle
-                          cx="40"
-                          cy="40"
-                          r="32"
-                          fill="none"
-                          stroke="var(--state-new)"
-                          strokeWidth="8"
-                          strokeDasharray={`${nLen} ${C}`}
-                          strokeDashoffset={-(lLen + lrLen)}
-                          className="transition-all duration-500"
-                        />
-                      )}
-                    </>
-                  );
-                })()}
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="font-mono text-base font-bold text-[var(--text-primary)]">
-                  {reviewStats.retentionRate}%
-                </span>
-                <span className="text-[9px] uppercase font-mono text-[var(--text-secondary)]">
-                  Mastered
-                </span>
-              </div>
-            </div>
-
-            {/* Metrics Breakdown List (Matching Attachment Cards 2 & 4) */}
-            <div className="space-y-2 text-xs font-mono">
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-[var(--state-review)] shrink-0" />
-                <span className="text-[var(--text-primary)] font-bold">{reviewStats.retentionRate}%</span>
-                <span className="text-[var(--text-secondary)]">Learned cards</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-[var(--state-learning)] shrink-0" />
-                <span className="text-[var(--text-primary)] font-bold">{reviewStats.learningCount}</span>
-                <span className="text-[var(--text-secondary)]">In progress</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-[var(--state-new)] shrink-0" />
-                <span className="text-[var(--text-primary)] font-bold">{reviewStats.newCount}</span>
-                <span className="text-[var(--text-secondary)]">Ready to learn</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Combo & 12-Week Activity (Matching Attachment Card 3) */}
-        <div className="relative overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4 flex flex-col justify-between">
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
-
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <Flame className="h-4 w-4 text-[var(--accent)]" />
-                <h3 className="font-sans text-base font-bold text-[var(--text-primary)]">
-                  Combo & Streak
-                </h3>
-              </div>
-              <p className="text-xs font-mono text-[var(--text-secondary)] mt-0.5">
-                Best combo: {streakDays} days
-              </p>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="rounded-full bg-[var(--accent-subtle)] border border-[var(--accent)]/20 px-2.5 py-0.5 text-xs font-mono font-bold text-[var(--accent)]">
-                {streakDays}d Combo
-              </span>
-              <div className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 px-2 py-0.5 text-xs font-mono text-[var(--text-secondary)]">
-                <span>{new Date().getFullYear()}</span>
-                <ChevronDown className="h-3 w-3 opacity-60" />
-              </div>
-            </div>
-          </div>
-
-          {/* 12-Week Dot Matrix Grid */}
+          {/* 12-Week Grid */}
           <div className="flex items-center justify-center overflow-x-auto py-1">
             <div className="flex items-start gap-1.5">
+              {/* Day Labels on Left */}
               <div className="flex flex-col justify-between h-[106px] text-xs font-mono text-[var(--text-secondary)] pr-1 select-none">
                 <span>Mon</span>
                 <span>Wed</span>
@@ -589,12 +432,14 @@ export function DashboardHome({
                 <span>Sun</span>
               </div>
 
+              {/* 12 Weeks Columns */}
               <div className="grid grid-flow-col grid-cols-12 gap-1.5">
                 {heatmapData.map((week) => (
                   <div key={week.weekIndex} className="flex flex-col gap-1.5">
                     {week.days.map((day) => {
+                      // Intensity levels
                       const count = day.count;
-                      let dotClass = 'bg-[var(--surface-subtle)]/70';
+                      let dotClass = 'bg-[var(--surface-subtle)]';
                       if (count > 0 && count <= 5) dotClass = 'bg-[var(--accent)] opacity-45';
                       else if (count > 5 && count <= 15) dotClass = 'bg-[var(--accent)] opacity-75';
                       else if (count > 15) dotClass = 'bg-[var(--accent)] opacity-100 shadow-xs';
@@ -615,12 +460,6 @@ export function DashboardHome({
                 ))}
               </div>
             </div>
-          </div>
-
-          {/* Footer Metrics matching Attachment */}
-          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
-            <span>{reviewStats.totalCards} Total cards</span>
-            <span>{totalReviews12w} Repetitions</span>
           </div>
         </div>
       </section>
