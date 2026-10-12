@@ -331,10 +331,11 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
 
       replaceAll: (next) => {
         getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
-        commit(() => next);
+        repo.commit(next);
+        setData({ ...next });
       },
     }),
-    [data, saveError, commit, mapDeck],
+    [data, saveError, commit, mapDeck, repo],
   );
 
   return <StoreContext.Provider value={api}>{children}</StoreContext.Provider>;
