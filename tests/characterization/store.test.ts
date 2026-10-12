@@ -273,14 +273,18 @@ describe('grading and the review log', () => {
     expect(h.store.data.stats.days[srsToday(NOW)]).toBe(1);
   });
 
-  it('KNOWN DEFECT A4-1: undoAnswer overwrites content edits made after the review', () => {
+  it('A4-1 FIXED: undoAnswer restores scheduling only and keeps content edits made after the review', () => {
+    const card0 = h.store.getDeck('d')!.cards[0];
     const { token } = h.run((s) => s.answerCard('d', 'a', 3, NOW))!;
-    h.run((s) => s.updateCard('d', 'a', { front: 'EDITED DURING REVIEW', tags: ['kept?'] }));
+    h.run((s) => s.updateCard('d', 'a', { front: 'EDITED DURING REVIEW', back: 'new back', tags: ['kept'], starred: true, hidden: true }));
     h.run((s) => s.undoAnswer(token));
-    expect(h.store.getDeck('d')!.cards[0].front).toBe('Question a');
-    expect(h.store.getDeck('d')!.cards[0].tags).toEqual([]);
+    const c = h.store.getDeck('d')!.cards[0];
+    expect(c).toMatchObject({ front: 'EDITED DURING REVIEW', back: 'new back', tags: ['kept'], starred: true, hidden: true });
+    expect(c).toMatchObject({
+      reps: card0.reps, interval: card0.interval, easeFactor: card0.easeFactor, dueDate: card0.dueDate,
+      state: card0.state, lapses: card0.lapses, history: card0.history,
+    });
   });
-
   it('extendLimits bumps only the requested bonus for today', () => {
     h.run((s) => s.extendLimits('d', 'new', 5));
     h.run((s) => s.extendLimits('d', 'review', 7));

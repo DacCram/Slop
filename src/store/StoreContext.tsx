@@ -50,6 +50,26 @@ interface StoreApi {
   replaceAll: (data: AppData) => void;
 }
 
+/**
+ * Undo must roll back SCHEDULING only. Content the user edited after grading (front, back, tags, flags)
+ * is never touched (redteam A4-1).
+ */
+function withSchedulingFrom(current: SRSCard, before: SRSCard): SRSCard {
+  return {
+    ...current,
+    reps: before.reps,
+    interval: before.interval,
+    easeFactor: before.easeFactor,
+    dueDate: before.dueDate,
+    state: before.state,
+    step: before.step,
+    dueAt: before.dueAt,
+    relearning: before.relearning,
+    lapses: before.lapses,
+    lastReviewed: before.lastReviewed,
+    history: before.history,
+  };
+}
 const StoreContext = createContext<StoreApi | null>(null);
 
 export function StoreProvider({ children, repository }: { children: ReactNode; repository?: Repository }) {
@@ -281,7 +301,7 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
                 ? {
                     ...deck,
                     daily: token.daily,
-                    cards: deck.cards.map((c) => (c.id === token.card.id ? token.card : c)),
+                    cards: deck.cards.map((c) => (c.id === token.card.id ? withSchedulingFrom(c, token.card) : c)),
                   }
                 : deck,
             ),
