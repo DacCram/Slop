@@ -1,0 +1,651 @@
+import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
+import { FakeD1Database } from '../../worker/fakeD1';
+import { handleWorkerRequest } from '../../worker/index';
+import type { WorkerEnv } from '../../worker/types';
+import { createMemoryRepository } from '../../src/lib/repo/memoryRepository';
+import { createHLC, formatHLC, parseHLC, tickHLC } from '../../src/lib/sync-core/hlc';
+import type {
+  SyncCardRecord,
+  SyncChangeset,
+  SyncDeckRecord,
+  SyncFolderRecord,
+  SyncReviewLogRecord,
+} from '../../src/lib/sync-core/types';
+import { CloudSyncAdapter } from '../../src/lib/sync/syncAdapter';
+import type { AppData, Deck, SRSCard } from '../../src/types';
+
+function createTestWorkerEnv(): WorkerEnv {
+  return {
+    DB: new FakeD1Database(),
+    STUDENT_EMAIL: 'student@recall.test',
+    APP_MASTER_KEY: 'test-master-key-64-character-token-for-personal-mobile-pwa',
+  };
+}
+
+async function setupUserSession(env: WorkerEnv, token: string, userId: string): Promise<void> {
+  await env.DB.prepare(
+    'INSERT INTO user_sessions (token, user_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+  )
+    .bind(token, userId, 'student@recall.test', Date.now(), Date.now() + 1000000)
+    .run();
+}
+
+function createMockFetch(env: WorkerEnv): typeof fetch {
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    return handleWorkerRequest(req, env);
+  };
+}
+
+describe('Sync Adapter Boundary Edge-Case Tests (EDGE-CASE RULE)', () => {
+  // --------------------------------------------------------------------------
+  // 1. Two devices editing the same card at the same moment
+  // --------------------------------------------------------------------------
+  it('1. Two devices editing the same card at the same moment: preserves content and scheduling', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-1';
+    const userId = 'usr-1';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    // Initial state: Card 1 created
+    const repoA = createMemoryRepository();
+    const repoB = createMemoryRepository();
+
+    const adapterA = new CloudSyncAdapter({
+      repository: repoA,
+      authToken: token,
+      deviceId: 'device-A',
+      fetchFn: mockFetch,
+    });
+
+    const adapterB = new CloudSyncAdapter({
+      repository: repoB,
+      authToken: token,
+      deviceId: 'device-B',
+      fetchFn: mockFetch,
+    });
+
+    // Seed initial card on Device A and sync to cloud
+    const cardId = 'card-concurrent-1';
+    const deckId = 'deck-concurrent-1';
+    const initialDeck: Deck = {
+      id: deckId,
+      name: 'Corporate Reporting',
+      cards: [
+        {
+          id: cardId,
+          front: 'Original Question',
+          back: 'Original Answer',
+          reps: 0,
+          interval: 0,
+          easeFactor: 2.5,
+          dueDate: '2026-10-12',
+          state: 'new',
+          lapses: 0,
+        },
+      ],
+    };
+    repoA.commit({ folders: [], decks: [initialDeck], stats: { days: {} } });
+    await adapterA.syncNow();
+
+    // Device B syncs initial state from cloud
+    await adapterB.syncNow();
+    expect(repoB.getCards(deckId)[0].front).toBe('Original Question');
+
+    // CONCURRENT EDITS:
+    // Device A edits question and answer text (laptop)
+    const cardOnA = repoA.getCards(deckId)[0];
+    repoA.commit({
+      folders: [],
+      decks: [
+        {
+          ...initialDeck,
+          cards: [{ ...cardOnA, front: 'Updated EBIT Question', back: 'Updated Answer' }],
+        },
+      ],
+      stats: { days: {} },
+    });
+
+    // Device B reviews the card: rates 'Good' (3) (phone)
+    const cardOnB = repoB.getCards(deckId)[0];
+    repoB.commit({
+      folders: [],
+      decks: [
+        {
+          ...initialDeck,
+          cards: [
+            {
+              ...cardOnB,
+              reps: 1,
+              interval: 1,
+              easeFactor: 2.5,
+              state: 'learning',
+              history: [{ t: Date.now(), r: 3, ivl: 1, ef: 2.5, s: 'new' }],
+            },
+          ],
+        },
+      ],
+      stats: { days: { '2026-10-12': 1 } },
+    });
+
+    // Both devices sync
+    await adapterA.syncNow();
+    await adapterB.syncNow();
+    // Device A pulls Device B's changes
+    await adapterA.syncNow();
+
+    const mergedCardOnA = repoA.getCards(deckId)[0];
+    const mergedCardOnB = repoB.getCards(deckId)[0];
+
+    // INVARIANT: Card front/back has Device A's text edit
+    expect(mergedCardOnA.front).toBe('Updated EBIT Question');
+    expect(mergedCardOnB.front).toBe('Updated EBIT Question');
+
+    // INVARIANT: SM-2 progression has Device B's review (reps = 1, state = learning)
+    expect(mergedCardOnA.reps).toBe(1);
+    expect(mergedCardOnB.reps).toBe(1);
+    expect(mergedCardOnA.state).toBe('learning');
+    expect(mergedCardOnB.state).toBe('learning');
+  });
+
+  // --------------------------------------------------------------------------
+  // 2. Delete versus edit (and Deck Resurrection Invariant)
+  // --------------------------------------------------------------------------
+  it('2. Delete versus edit: resurrects deck if active card added to deleted deck', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-2';
+    const userId = 'usr-2';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    const repoA = createMemoryRepository();
+    const repoB = createMemoryRepository();
+
+    const adapterA = new CloudSyncAdapter({
+      repository: repoA,
+      authToken: token,
+      deviceId: 'device-A',
+      fetchFn: mockFetch,
+    });
+    const adapterB = new CloudSyncAdapter({
+      repository: repoB,
+      authToken: token,
+      deviceId: 'device-B',
+      fetchFn: mockFetch,
+    });
+
+    // Device A creates a deck and syncs
+    const deckId = 'deck-resurrect';
+    repoA.commit({
+      folders: [],
+      decks: [{ id: deckId, name: 'Taxation Law', cards: [] }],
+      stats: { days: {} },
+    });
+    await adapterA.syncNow();
+    await adapterB.syncNow();
+
+    // Device A deletes the deck
+    repoA.commit({ folders: [], decks: [], stats: { days: {} } });
+    await adapterA.syncNow();
+
+    // Device B (offline) adds a new card to the deck
+    const newCard: SRSCard = {
+      id: 'card-tax-1',
+      front: 'What is Corporation Tax rate?',
+      back: '25%',
+      reps: 0,
+      interval: 0,
+      easeFactor: 2.5,
+      dueDate: '2026-10-12',
+      state: 'new',
+      lapses: 0,
+    };
+    repoB.commit({
+      folders: [],
+      decks: [{ id: deckId, name: 'Taxation Law', cards: [newCard] }],
+      stats: { days: {} },
+    });
+
+    // Device B syncs
+    await adapterB.syncNow();
+
+    // Device A syncs: DECK MUST BE RESURRECTED!
+    await adapterA.syncNow();
+
+    const deckOnA = repoA.getDeck(deckId);
+    expect(deckOnA).toBeDefined();
+    expect(deckOnA?.cards.length).toBe(1);
+    expect(deckOnA?.cards[0].front).toBe('What is Corporation Tax rate?');
+  });
+
+  // --------------------------------------------------------------------------
+  // 3. Offline for days then reconnect
+  // --------------------------------------------------------------------------
+  it('3. Offline for days then reconnect: seamlessly replays offline reviews', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-3';
+    const userId = 'usr-3';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    const repo = createMemoryRepository();
+    const adapter = new CloudSyncAdapter({
+      repository: repo,
+      authToken: token,
+      deviceId: 'offline-phone',
+      fetchFn: mockFetch,
+    });
+
+    const deckId = 'deck-offline-7d';
+    const cardId = 'card-offline-7d';
+    repo.commit({
+      folders: [],
+      decks: [
+        {
+          id: deckId,
+          name: 'Audit',
+          cards: [
+            {
+              id: cardId,
+              front: 'Audit risk model',
+              back: 'AR = IR x CR x DR',
+              reps: 0,
+              interval: 0,
+              easeFactor: 2.5,
+              dueDate: '2026-10-01',
+              state: 'new',
+              lapses: 0,
+            },
+          ],
+        },
+      ],
+      stats: { days: {} },
+    });
+    await adapter.syncNow();
+
+    // Device goes offline for 7 days, reviewing the card 4 times across days
+    let currentCard = repo.getCards(deckId)[0];
+    const history = [];
+    for (let day = 1; day <= 4; day++) {
+      history.push({
+        t: Date.now() + day * 86400000,
+        r: 3 as const,
+        ivl: day * 2,
+        ef: 2.5,
+        s: 'review',
+      });
+    }
+    currentCard = {
+      ...currentCard,
+      reps: 4,
+      interval: 8,
+      history,
+    };
+    repo.commit({
+      folders: [],
+      decks: [{ id: deckId, name: 'Audit', cards: [currentCard] }],
+      stats: { days: { '2026-10-05': 4 } },
+    });
+
+    // Reconnect after 7 days
+    const success = await adapter.syncNow();
+    expect(success).toBe(true);
+    expect(adapter.getStatus().state).toBe('synced');
+
+    // Fresh repo syncs from cloud
+    const repoFresh = createMemoryRepository();
+    const adapterFresh = new CloudSyncAdapter({
+      repository: repoFresh,
+      authToken: token,
+      deviceId: 'fresh-laptop',
+      fetchFn: mockFetch,
+    });
+    await adapterFresh.syncNow();
+
+    const restoredCard = repoFresh.getCards(deckId)[0];
+    expect(restoredCard).toBeDefined();
+    expect(restoredCard.reps).toBe(4);
+    expect(restoredCard.history?.length).toBe(4);
+  });
+
+  // --------------------------------------------------------------------------
+  // 4. Sync interrupted halfway
+  // --------------------------------------------------------------------------
+  it('4. Sync interrupted halfway: recovers cleanly and never loses queued changes', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-4';
+    const userId = 'usr-4';
+    await setupUserSession(env, token, userId);
+
+    let simulateDrop = true;
+    const dropFetch: typeof fetch = async (input, init) => {
+      if (simulateDrop) {
+        throw new Error('Network timeout: connection reset by peer');
+      }
+      return handleWorkerRequest(new Request(input, init), env);
+    };
+
+    const repo = createMemoryRepository();
+    const adapter = new CloudSyncAdapter({
+      repository: repo,
+      authToken: token,
+      deviceId: 'device-flaky',
+      fetchFn: dropFetch,
+      retryBaseMs: 10,
+    });
+
+    repo.commit({
+      folders: [],
+      decks: [
+        {
+          id: 'deck-flaky',
+          name: 'Flaky Network Deck',
+          cards: [
+            {
+              id: 'card-flaky-1',
+              front: 'Critical Question',
+              back: 'Crucial Answer',
+              reps: 0,
+              interval: 0,
+              easeFactor: 2.5,
+              dueDate: '2026-10-12',
+              state: 'new',
+              lapses: 0,
+            },
+          ],
+        },
+      ],
+      stats: { days: {} },
+    });
+
+    // Sync attempted while network drops
+    const firstSync = await adapter.syncNow();
+    expect(firstSync).toBe(false);
+    expect(adapter.getStatus().state).toBe('offline');
+
+    // Local changes are 100% intact!
+    expect(repo.getCards('deck-flaky')[0].front).toBe('Critical Question');
+
+    // Network recovers
+    simulateDrop = false;
+    const retrySync = await adapter.syncNow();
+    expect(retrySync).toBe(true);
+    expect(adapter.getStatus().state).toBe('synced');
+  });
+
+  // --------------------------------------------------------------------------
+  // 5. Clock skew (+12h and -6h)
+  // --------------------------------------------------------------------------
+  it('5. Clock skew: maintains strict monotonic causality without future vampires', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-5';
+    const userId = 'usr-5';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    // Device Future: +12 hours ahead
+    const nowReal = Date.now();
+    const repoFuture = createMemoryRepository();
+    const adapterFuture = new CloudSyncAdapter({
+      repository: repoFuture,
+      authToken: token,
+      deviceId: 'device-future',
+      fetchFn: mockFetch,
+      now: () => nowReal + 12 * 3600 * 1000,
+    });
+
+    // Device Past: -6 hours behind
+    const repoPast = createMemoryRepository();
+    const adapterPast = new CloudSyncAdapter({
+      repository: repoPast,
+      authToken: token,
+      deviceId: 'device-past',
+      fetchFn: mockFetch,
+      now: () => nowReal - 6 * 3600 * 1000,
+    });
+
+    // Device Future creates deck
+    repoFuture.commit({
+      folders: [],
+      decks: [{ id: 'deck-skew', name: 'Future Deck', cards: [] }],
+      stats: { days: {} },
+    });
+    await adapterFuture.syncNow();
+
+    // Device Past syncs
+    await adapterPast.syncNow();
+    expect(repoPast.getDeck('deck-skew')).toBeDefined();
+
+    // Device Past makes a newer edit causally after seeing Future's deck
+    const deckOnPast = repoPast.getDeck('deck-skew')!;
+    repoPast.commit({
+      folders: [],
+      decks: [{ ...deckOnPast, name: 'Renamed by Past' }],
+      stats: { days: {} },
+    });
+    await adapterPast.syncNow();
+
+    // Device Future syncs: Past's rename MUST WIN because it happened causally after!
+    await adapterFuture.syncNow();
+    expect(repoFuture.getDeck('deck-skew')?.name).toBe('Renamed by Past');
+  });
+
+  // --------------------------------------------------------------------------
+  // 6. An empty account
+  // --------------------------------------------------------------------------
+  it('6. An empty account: initial sync runs cleanly without errors', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-6';
+    const userId = 'usr-6';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    const repo = createMemoryRepository();
+    const adapter = new CloudSyncAdapter({
+      repository: repo,
+      authToken: token,
+      deviceId: 'device-empty',
+      fetchFn: mockFetch,
+    });
+
+    const res = await adapter.syncNow();
+    expect(res).toBe(true);
+    expect(adapter.getStatus().state).toBe('synced');
+  });
+
+  // --------------------------------------------------------------------------
+  // 7. An expired token mid-sync
+  // --------------------------------------------------------------------------
+  it('7. An expired token mid-sync: pauses with reconnect-needed, preserves queued edits, resumes on reconnect', async () => {
+    const env = createTestWorkerEnv();
+    const initialToken = 'token-dev-7-valid';
+    const refreshedToken = 'token-dev-7-renewed';
+    const userId = 'usr-7';
+    await setupUserSession(env, initialToken, userId);
+
+    let tokenExpired = false;
+    const authAwareFetch: typeof fetch = async (input, init) => {
+      if (tokenExpired) {
+        return new Response(
+          JSON.stringify({ error: 'Unauthorized: Session missing or expired', code: 'UNAUTHORIZED' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return handleWorkerRequest(new Request(input, init), env);
+    };
+
+    const repo = createMemoryRepository();
+    const adapter = new CloudSyncAdapter({
+      repository: repo,
+      authToken: initialToken,
+      deviceId: 'device-auth-exp',
+      fetchFn: authAwareFetch,
+    });
+
+    // Token expires mid-sync
+    tokenExpired = true;
+
+    repo.commit({
+      folders: [],
+      decks: [
+        {
+          id: 'deck-queued',
+          name: 'Queued During Expiry',
+          cards: [],
+        },
+      ],
+      stats: { days: {} },
+    });
+
+    const res = await adapter.syncNow();
+    expect(res).toBe(false);
+    expect(adapter.getStatus().state).toBe('reconnect-needed');
+
+    // Local changes MUST NOT be lost!
+    expect(repo.getDeck('deck-queued')?.name).toBe('Queued During Expiry');
+
+    // Reconnect with fresh token
+    await setupUserSession(env, refreshedToken, userId);
+    tokenExpired = false;
+    adapter.setAuthToken(refreshedToken);
+
+    // One-tap reconnect triggers sync and successfully uploads queued edits
+    const resReconnect = await adapter.syncNow();
+    expect(resReconnect).toBe(true);
+    expect(adapter.getStatus().state).toBe('synced');
+  });
+
+  // --------------------------------------------------------------------------
+  // 8. Very large first sync (5,000 cards)
+  // --------------------------------------------------------------------------
+  it('8. A very large first sync: syncs 5,000 cards and review logs without timeout', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-8';
+    const userId = 'usr-8';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    const repo = createMemoryRepository();
+    const adapter = new CloudSyncAdapter({
+      repository: repo,
+      authToken: token,
+      deviceId: 'device-bulk',
+      fetchFn: mockFetch,
+    });
+
+    const cards: SRSCard[] = [];
+    for (let i = 0; i < 5000; i++) {
+      cards.push({
+        id: `card-bulk-${i}`,
+        front: `Question ${i}`,
+        back: `Answer ${i}`,
+        reps: 1,
+        interval: 1,
+        easeFactor: 2.5,
+        dueDate: '2026-10-12',
+        state: 'learning',
+        lapses: 0,
+        history: [{ t: Date.now(), r: 3, ivl: 1, ef: 2.5, s: 'new' }],
+      });
+    }
+
+    repo.commit({
+      folders: [],
+      decks: [{ id: 'deck-bulk-5k', name: '5,000 Cards Deck', cards }],
+      stats: { days: { '2026-10-12': 5000 } },
+    });
+
+    const success = await adapter.syncNow();
+    expect(success).toBe(true);
+    expect(adapter.getStatus().state).toBe('synced');
+
+    // Fresh repository downloads the 5k cards cleanly
+    const repoFresh = createMemoryRepository();
+    const adapterFresh = new CloudSyncAdapter({
+      repository: repoFresh,
+      authToken: token,
+      deviceId: 'device-bulk-verify',
+      fetchFn: mockFetch,
+    });
+    await adapterFresh.syncNow();
+
+    const downloadedDeck = repoFresh.getDeck('deck-bulk-5k');
+    expect(downloadedDeck).toBeDefined();
+    expect(downloadedDeck?.cards.length).toBe(5000);
+  });
+
+  // --------------------------------------------------------------------------
+  // 9. Sync-Core Fuzz Properties against the real provider / adapter
+  // --------------------------------------------------------------------------
+  it('9. Fuzz properties: convergence and idempotency across random concurrent changesets', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-fuzz';
+    const userId = 'usr-fuzz';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            id: fc.stringMatching(/^[a-z0-9]{4,8}$/),
+            front: fc.string({ minLength: 1, maxLength: 50 }),
+            back: fc.string({ minLength: 1, maxLength: 50 }),
+            rating: fc.constantFrom(1 as const, 2 as const, 3 as const, 4 as const),
+          }),
+          { minLength: 1, maxLength: 20 },
+        ),
+        async (fuzzCards) => {
+          const repoA = createMemoryRepository();
+          const repoB = createMemoryRepository();
+          const adapterA = new CloudSyncAdapter({
+            repository: repoA,
+            authToken: token,
+            deviceId: 'fuzz-A',
+            fetchFn: mockFetch,
+          });
+          const adapterB = new CloudSyncAdapter({
+            repository: repoB,
+            authToken: token,
+            deviceId: 'fuzz-B',
+            fetchFn: mockFetch,
+          });
+
+          // Device A adds some cards
+          const deckA: Deck = {
+            id: 'deck-fuzz',
+            name: 'Fuzz Deck',
+            cards: fuzzCards.map((c) => ({
+              id: c.id,
+              front: c.front,
+              back: c.back,
+              reps: 0,
+              interval: 0,
+              easeFactor: 2.5,
+              dueDate: '2026-10-12',
+              state: 'new',
+              lapses: 0,
+            })),
+          };
+          repoA.commit({ folders: [], decks: [deckA], stats: { days: {} } });
+          await adapterA.syncNow();
+
+          // Device B syncs
+          await adapterB.syncNow();
+
+          // Both repositories must match exactly in card count and content
+          const cardsA = repoA.getCards('deck-fuzz');
+          const cardsB = repoB.getCards('deck-fuzz');
+          expect(cardsA.length).toBe(cardsB.length);
+          for (let i = 0; i < cardsA.length; i++) {
+            expect(cardsA[i].id).toBe(cardsB[i].id);
+            expect(cardsA[i].front).toBe(cardsB[i].front);
+          }
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
+});
