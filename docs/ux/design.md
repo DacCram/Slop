@@ -241,7 +241,118 @@ Flat architectural surface stacking with subtle 1px surface boundary distinction
 
 ---
 
-## 4. Recommendation
+## 4. WCAG Contrast Audit & Verification (`scripts/contrast.mjs`)
+
+Every color token pair is mathematically verified using [`scripts/contrast.mjs`](file:///c:/Users/pande/Documents/antigravity/zealous-hubble/scripts/contrast.mjs) using the W3C WCAG 2.2 Relative Luminance Formula:
+$$\text{Ratio} = \frac{L_1 + 0.05}{L_2 + 0.05}$$
+
+### Contrast Thresholds Required:
+- **Primary Text**: Minimum **7.0:1** (WCAG AAA standard for enhanced legibility).
+- **Secondary Text**: Minimum **4.5:1** (WCAG AA standard for normal text).
+- **State Colours (New, Learning, Review)**: Minimum **4.5:1** on their host surfaces and subtle badge backgrounds.
+- **Accent Text**: Minimum **4.5:1** on its host surfaces.
+
+### 4.1 Option A: "Warm Editorial" Contrast Results
+
+#### Light Theme (`#f6f4ef` base)
+| Text Token | Text Hex | Surface | Surface Hex | Contrast Ratio | WCAG Target | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `text-primary` | `#1c1f24` | `surface-base` (Canvas) | `#f6f4ef` | **15.03:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-primary` | `#1c1f24` | `surface-card` (Card Face) | `#fcfbfa` | **15.99:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-primary` | `#1c1f24` | `surface-elevated` (Modal) | `#ede9e0` | **13.64:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-secondary` | `#525760` | `surface-base` (Canvas) | `#f6f4ef` | **6.61:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#525760` | `surface-card` (Card Face) | `#fcfbfa` | **7.03:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#525760` | `surface-elevated` (Modal) | `#ede9e0` | **6.00:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#525760` | `surface-subtle` (Track) | `#e7e2d7` | **5.62:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#9c3f23` | `surface-base` (Canvas) | `#f6f4ef` | **6.07:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#9c3f23` | `surface-card` (Card Face) | `#fcfbfa` | **6.45:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#9c3f23` | `surface-elevated` (Modal) | `#ede9e0` | **5.50:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#245a82` | `surface-base` (Canvas) | `#f6f4ef` | **6.68:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#245a82` | `surface-card` (Card Face) | `#fcfbfa` | **7.10:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#245a82` | `surface-state-new-subtle` | `#e5eef7` | **6.26:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#875104` | `surface-base` (Canvas) | `#f6f4ef` | **5.95:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#875104` | `surface-card` (Card Face) | `#fcfbfa` | **6.33:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#875104` | `surface-state-learning-subtle` | `#f7eee0` | **5.69:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#21633d` | `surface-base` (Canvas) | `#f6f4ef` | **6.55:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#21633d` | `surface-card` (Card Face) | `#fcfbfa` | **6.97:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#21633d` | `surface-state-review-subtle` | `#e6f2eb` | **6.26:1** | $\ge 4.5:1$ | **PASS (AA)** |
+
+#### Dark Theme (`#14161b` base)
+| Text Token | Text Hex | Surface | Surface Hex | Contrast Ratio | WCAG Target | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `text-primary` | `#ede9e1` | `surface-base` (Canvas) | `#14161b` | **14.95:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-primary` | `#ede9e1` | `surface-card` (Card Face) | `#1b1e25` | **13.78:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-primary` | `#ede9e1` | `surface-elevated` (Modal) | `#232731` | **12.34:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-secondary` | `#a1a6b0` | `surface-base` (Canvas) | `#14161b` | **7.41:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#a1a6b0` | `surface-card` (Card Face) | `#1b1e25` | **6.83:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#a1a6b0` | `surface-elevated` (Modal) | `#232731` | **6.11:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#a1a6b0` | `surface-subtle` (Track) | `#2b303c` | **5.40:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#e8876c` | `surface-base` (Canvas) | `#14161b` | **6.99:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#e8876c` | `surface-card` (Card Face) | `#1b1e25` | **6.44:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#e8876c` | `surface-elevated` (Modal) | `#232731` | **5.77:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#7fb5de` | `surface-base` (Canvas) | `#14161b` | **8.24:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#7fb5de` | `surface-card` (Card Face) | `#1b1e25` | **7.60:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#7fb5de` | `surface-state-new-subtle` | `#182533` | **7.08:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#e2a952` | `surface-base` (Canvas) | `#14161b` | **8.64:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#e2a952` | `surface-card` (Card Face) | `#1b1e25` | **7.97:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#e2a952` | `surface-state-learning-subtle` | `#2d2417` | **7.29:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#76c292` | `surface-base` (Canvas) | `#14161b` | **8.53:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#76c292` | `surface-card` (Card Face) | `#1b1e25` | **7.86:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#76c292` | `surface-state-review-subtle` | `#16271e` | **7.37:1** | $\ge 4.5:1$ | **PASS (AA)** |
+
+---
+
+### 4.2 Option B: "Crisp Modern" Contrast Results
+
+#### Light Theme (`#f4f5f7` base)
+| Text Token | Text Hex | Surface | Surface Hex | Contrast Ratio | WCAG Target | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `text-primary` | `#16191f` | `surface-base` (Canvas) | `#f4f5f7` | **16.14:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-primary` | `#16191f` | `surface-card` (Card Face) | `#fcfdfe` | **17.29:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-primary` | `#16191f` | `surface-elevated` (Modal) | `#eaedf1` | **14.99:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-secondary` | `#505662` | `surface-base` (Canvas) | `#f4f5f7` | **6.76:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#505662` | `surface-card` (Card Face) | `#fcfdfe` | **7.24:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#505662` | `surface-elevated` (Modal) | `#eaedf1` | **6.28:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#505662` | `surface-subtle` (Track) | `#e2e6eb` | **5.88:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#1d54c4` | `surface-base` (Canvas) | `#f4f5f7` | **6.18:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#1d54c4` | `surface-card` (Card Face) | `#fcfdfe` | **6.61:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#1d54c4` | `surface-elevated` (Modal) | `#eaedf1` | **5.74:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#215c96` | `surface-base` (Canvas) | `#f4f5f7` | **6.34:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#215c96` | `surface-card` (Card Face) | `#fcfdfe` | **6.79:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#215c96` | `surface-state-new-subtle` | `#e6f0fa` | **6.00:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#875104` | `surface-base` (Canvas) | `#f4f5f7` | **6.00:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#875104` | `surface-card` (Card Face) | `#fcfdfe` | **6.43:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#875104` | `surface-state-learning-subtle` | `#f9ede1` | **5.68:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#1f663f` | `surface-base` (Canvas) | `#f4f5f7` | **6.35:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#1f663f` | `surface-card` (Card Face) | `#fcfdfe` | **6.80:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#1f663f` | `surface-state-review-subtle` | `#e6f4ed` | **6.11:1** | $\ge 4.5:1$ | **PASS (AA)** |
+
+#### Dark Theme (`#121418` base)
+| Text Token | Text Hex | Surface | Surface Hex | Contrast Ratio | WCAG Target | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `text-primary` | `#eaedf2` | `surface-base` (Canvas) | `#121418` | **15.71:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-primary` | `#eaedf2` | `surface-card` (Card Face) | `#191c22` | **14.54:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-primary` | `#eaedf2` | `surface-elevated` (Modal) | `#21252d` | **13.09:1** | $\ge 7.0:1$ | **PASS (AAA)** |
+| `text-secondary` | `#9da3ae` | `surface-base` (Canvas) | `#121418` | **7.27:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#9da3ae` | `surface-card` (Card Face) | `#191c22` | **6.73:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#9da3ae` | `surface-elevated` (Modal) | `#21252d` | **6.06:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-secondary` | `#9da3ae` | `surface-subtle` (Track) | `#292f39` | **5.31:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#6398f7` | `surface-base` (Canvas) | `#121418` | **6.47:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#6398f7` | `surface-card` (Card Face) | `#191c22` | **5.99:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `text-accent` | `#6398f7` | `surface-elevated` (Modal) | `#21252d` | **5.39:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#79b2e6` | `surface-base` (Canvas) | `#121418` | **8.19:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#79b2e6` | `surface-card` (Card Face) | `#191c22` | **7.58:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-new` | `#79b2e6` | `surface-state-new-subtle` | `#162436` | **6.96:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#e2a84e` | `surface-base` (Canvas) | `#121418` | **8.73:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#e2a84e` | `surface-card` (Card Face) | `#191c22` | **8.08:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-learning` | `#e2a84e` | `surface-state-learning-subtle` | `#2c2317` | **7.31:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#70c290` | `surface-base` (Canvas) | `#121418` | **8.61:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#70c290` | `surface-card` (Card Face) | `#191c22` | **7.97:1** | $\ge 4.5:1$ | **PASS (AA)** |
+| `state-review` | `#70c290` | `surface-state-review-subtle` | `#15271e` | **7.32:1** | $\ge 4.5:1$ | **PASS (AA)** |
+
+---
+
+## 5. Recommendation
 
 **Strong Recommendation: OPTION A ("Warm Editorial")**.
 
