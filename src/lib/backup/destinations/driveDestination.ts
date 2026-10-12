@@ -36,7 +36,7 @@ export class DriveBackupDestination implements BackupDestination {
 
   constructor(opts?: DriveDestinationOptions) {
     this.getAccessToken = opts?.getAccessToken ?? (() => null);
-    this.fetchFn = opts?.fetchFn ?? fetch;
+    this.fetchFn = opts?.fetchFn ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
     this.endpointPrefix = opts?.endpointPrefix ?? 'https://www.googleapis.com';
     this.onReconnectNeeded = opts?.onReconnectNeeded;
   }

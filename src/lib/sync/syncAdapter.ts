@@ -532,7 +532,7 @@ export class CloudSyncAdapter {
     this.authToken = opts.authToken ?? null;
     this.deviceId = opts.deviceId ?? `dev-${uid().slice(0, 8)}`;
     this.getNow = opts.now ?? (() => Date.now());
-    this.fetchFn = opts.fetchFn ?? fetch;
+    this.fetchFn = opts.fetchFn ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
     this.retryBaseMs = opts.retryBaseMs ?? 1000;
     this.retryMaxMs = opts.retryMaxMs ?? 30000;
     this.debounceMs = opts.debounceMs ?? 2000;
