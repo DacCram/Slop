@@ -460,7 +460,7 @@ export function ImportModal({
       }
     >
       {/* Navigation Tabs */}
-      <div className="relative mb-4 grid grid-cols-3 rounded-2xl bg-slate-100 p-1 dark:bg-slate-800/80">
+      <div className="relative mb-4 grid grid-cols-3 rounded-2xl bg-[var(--surface-subtle)] p-1">
         {(
           [
             ['paste', 'Paste Text', ClipboardPaste],
@@ -473,14 +473,14 @@ export function ImportModal({
             type="button"
             onClick={() => setTab(key)}
             className={cx(
-              'relative z-10 flex items-center justify-center gap-2 rounded-xl py-2 text-xs sm:text-sm font-semibold transition-colors',
-              tab === key ? 'text-slate-900 dark:text-white' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
+              'relative z-10 flex min-h-[38px] items-center justify-center gap-2 rounded-xl py-2 text-xs sm:text-sm font-semibold transition-colors',
+              tab === key ? 'text-[var(--text-primary)] font-bold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             )}
           >
             {tab === key && (
               <motion.span
                 layoutId="import-modal-tab"
-                className="absolute inset-0 -z-10 rounded-xl bg-white shadow-sm dark:bg-slate-700"
+                className="absolute inset-0 -z-10 rounded-xl bg-[var(--surface-card)] shadow-xs border border-[var(--border-subtle)]"
                 transition={{ type: 'spring', stiffness: 500, damping: 35 }}
               />
             )}
@@ -494,14 +494,14 @@ export function ImportModal({
       {tab === 'history' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
               Past Imports (Retained for 30 Days)
             </span>
-            <span className="text-xs text-slate-400">{historyList.length} past record(s)</span>
+            <span className="text-xs text-[var(--text-tertiary)]">{historyList.length} past record(s)</span>
           </div>
 
           {historyList.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 dark:border-white/10 p-8 text-center text-slate-400 text-sm">
+            <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-8 text-center text-[var(--text-tertiary)] text-sm">
               <History className="h-8 w-8 mx-auto mb-2 opacity-40" />
               <p>No recent import history.</p>
               <p className="text-xs mt-1">Raw pasted text is saved with each import for 30 days of 1-click undo.</p>
@@ -511,28 +511,28 @@ export function ImportModal({
               {historyList.map((entry) => (
                 <div
                   key={entry.id}
-                  className="rounded-xl border border-slate-200 bg-white/70 p-3 text-xs dark:border-white/10 dark:bg-zinc-900/60 flex items-center justify-between gap-3"
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 text-xs flex items-center justify-between gap-3 shadow-card"
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-800 dark:text-zinc-100 truncate">{entry.deckName}</span>
+                      <span className="font-bold text-[var(--text-primary)] truncate">{entry.deckName}</span>
                       <span
                         className={cx(
-                          'rounded-md px-1.5 py-0.5 text-[10px] font-mono font-semibold',
+                          'rounded-md px-1.5 py-0.5 text-xs font-mono font-semibold',
                           entry.isNewDeck
-                            ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                            : 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
+                            ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
+                            : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]'
                         )}
                       >
                         {entry.isNewDeck ? 'New Set' : 'Appended'}
                       </span>
                       {entry.undone && (
-                        <span className="rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 px-1.5 py-0.5 text-[10px] font-semibold">
+                        <span className="rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 px-1.5 py-0.5 text-xs font-semibold">
                           Undone
                         </span>
                       )}
                     </div>
-                    <div className="text-slate-500 dark:text-zinc-400 text-[11px] flex items-center gap-2">
+                    <div className="text-[var(--text-secondary)] text-xs flex items-center gap-2">
                       <Clock className="h-3 w-3" />
                       <span>{new Date(entry.timestamp).toLocaleString()}</span>
                       <span>·</span>
@@ -546,7 +546,7 @@ export function ImportModal({
                     <button
                       type="button"
                       onClick={() => handleReopenHistoryEntry(entry)}
-                      className="btn-secondary !py-1 !px-2.5 text-xs"
+                      className="btn-secondary !py-1 !px-2.5 text-xs min-h-[36px]"
                       title="Reopen raw text in paste tab"
                     >
                       Reopen
@@ -555,7 +555,7 @@ export function ImportModal({
                       <button
                         type="button"
                         onClick={() => handleUndoHistoryEntry(entry)}
-                        className="rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 px-2.5 py-1 text-xs font-semibold transition"
+                        className="rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 px-2.5 py-1 text-xs font-semibold transition min-h-[36px]"
                         title="Restore exact previous state"
                       >
                         Undo
@@ -573,12 +573,12 @@ export function ImportModal({
       {tab !== 'history' && (
         <div className="space-y-4">
           {/* Destination & Title */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-white/[0.08] dark:bg-zinc-900/60 space-y-3">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-base)] p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                 Import Destination
               </span>
-              <div className="flex rounded-xl bg-slate-200/80 p-0.5 text-xs font-semibold dark:bg-zinc-800">
+              <div className="flex rounded-xl bg-[var(--surface-subtle)] p-0.5 text-xs font-semibold">
                 {(['new', 'existing'] as const).map((t) => (
                   <button
                     key={t}
@@ -586,10 +586,10 @@ export function ImportModal({
                     disabled={t === 'existing' && store.decks.length === 0}
                     onClick={() => setTarget(t)}
                     className={cx(
-                      'rounded-lg px-3 py-1 transition disabled:opacity-40 text-xs font-semibold',
+                      'rounded-lg px-3 py-1 transition disabled:opacity-40 text-xs font-semibold min-h-[32px]',
                       target === t
-                        ? 'bg-white text-slate-900 shadow-xs dark:bg-zinc-700 dark:text-white font-bold'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+                        ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs font-bold border border-[var(--border-subtle)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     )}
                   >
                     {t === 'new' ? 'New Set' : 'Append to Existing'}
@@ -601,7 +601,7 @@ export function ImportModal({
             {target === 'new' ? (
               <div className="grid gap-3 sm:grid-cols-[1fr,auto]">
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300">
+                  <label className="block text-xs font-bold text-[var(--text-primary)]">
                     Study Set Name <span className="text-rose-500">*</span>
                   </label>
                   <input

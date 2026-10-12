@@ -5,9 +5,24 @@
 - **Active Task**: Item 1 Completed. Proceeding to Item 2.
 - **Item 1 (Casual Mode Surroundings Restyling)**: COMPLETED
 - **Item 2 (Library Restyling & Gradient Covers)**: COMPLETED
-- **Item 3 (Import, Backup, Sync Status & Settings)**: IN PROGRESS
-- **Item 4 (Command Palette, Skeletons, Empty States, Toasts, Nomenclature)**: PENDING
+- **Item 3 (Import, Backup, Sync Status & Settings)**: COMPLETED
+- **Item 4 (Command Palette, Skeletons, Empty States, Toasts, Nomenclature)**: IN PROGRESS
 - **Item 5 (Accessibility & Contrast Pass)**: PENDING
+
+---
+
+## Session 7B — Item 3: Import, Backup, Sync Status & Settings
+- Restyled Sync and Backup status indicators across `Sidebar.tsx` and `SettingsModal.tsx` into calm, unmistakable states:
+  - `synced`: Calm sage indicator (`--state-review`), "Synced", timestamped subtext.
+  - `syncing`: Pulsing blue indicator (`--accent`), "Syncing...", "Uploading changes".
+  - `offline`: Calm amber indicator (`--state-learning`), "Offline mode", "Working locally".
+  - `error`: Muted terracotta indicator (`#9c3f23`), "Sync error", "Tap to retry".
+  - `reconnect-needed`: Calm amber border and badge with high-contrast "Reconnect" button.
+  - `backup warning`: Clear amber pill for stale (>24h) or failed backups with direct action links.
+- Restyled `SettingsModal.tsx` storage destinations, schedule pickers, and quota cards with warm editorial / soft charcoal tokens and 12px minimum typography.
+- Restyled `ImportModal.tsx` navigation tabs, import destination selector, and 30-day history cards with design tokens and high-contrast labels.
+- Preserved 100% of functional behavior, Web Worker async parsing, Google Drive sync, and GFS backup retention.
+- Verified with `npm run typecheck` and full Vitest suite (637/637 tests passing).
 
 ---
 

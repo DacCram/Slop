@@ -586,9 +586,16 @@ export function Sidebar({
           </div>
         </div>
 
-        {/* Sync Status Badge (BUILD Item 5) */}
+        {/* Sync Status Badge */}
         <div className="pt-2">
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 flex items-center justify-between gap-2">
+          <div className={cx(
+            'rounded-xl border p-2.5 flex items-center justify-between gap-2 transition-colors',
+            syncStatus.state === 'reconnect-needed'
+              ? 'border-amber-500/40 bg-amber-500/10'
+              : syncStatus.state === 'error'
+              ? 'border-[#9c3f23]/30 bg-[#9c3f23]/10'
+              : 'border-[var(--border-subtle)] bg-[var(--surface-card)]'
+          )}>
             <button
               type="button"
               onClick={() => setAccountModalOpen(true)}
@@ -598,21 +605,26 @@ export function Sidebar({
               <span
                 className={cx(
                   'h-2.5 w-2.5 rounded-full shrink-0 transition-colors',
-                  syncStatus.state === 'synced' && 'bg-emerald-500 shadow-xs shadow-emerald-500/50',
-                  syncStatus.state === 'syncing' && 'bg-blue-500 animate-pulse',
-                  syncStatus.state === 'offline' && 'bg-amber-500',
-                  (syncStatus.state === 'error' || syncStatus.state === 'reconnect-needed') && 'bg-rose-500',
+                  syncStatus.state === 'synced' && 'bg-[var(--state-review)] shadow-xs',
+                  syncStatus.state === 'syncing' && 'bg-[var(--accent)] animate-pulse',
+                  syncStatus.state === 'offline' && 'bg-[var(--state-learning)]',
+                  syncStatus.state === 'error' && 'bg-[#9c3f23]',
+                  syncStatus.state === 'reconnect-needed' && 'bg-amber-500 animate-pulse',
                 )}
               />
               <div className="truncate">
                 <div className="text-xs font-semibold text-[var(--text-primary)] capitalize truncate">
-                  {syncStatus.state === 'reconnect-needed' ? 'Reconnect needed' : syncStatus.state}
+                  {syncStatus.state === 'reconnect-needed' ? 'Reconnect needed' : syncStatus.state === 'error' ? 'Sync error' : syncStatus.state}
                 </div>
-                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                <div className="text-xs text-[var(--text-tertiary)] font-mono truncate">
                   {syncStatus.lastSyncedAt
                     ? `Synced ${formatLastSync(syncStatus.lastSyncedAt.toString())}`
                     : syncStatus.state === 'reconnect-needed'
                     ? '1-tap reconnect'
+                    : syncStatus.state === 'offline'
+                    ? 'Working locally'
+                    : syncStatus.state === 'error'
+                    ? 'Tap to retry'
                     : 'Cloud sync'}
                 </div>
               </div>
@@ -622,7 +634,7 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={() => setAccountModalOpen(true)}
-                className="min-h-[44px] px-2.5 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 rounded-lg transition"
+                className="min-h-[36px] px-2.5 py-1 text-xs font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 rounded-lg transition"
               >
                 Reconnect
               </button>
@@ -631,7 +643,7 @@ export function Sidebar({
                 type="button"
                 onClick={() => syncAdapter.syncNow()}
                 disabled={syncStatus.state === 'syncing'}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)] transition disabled:opacity-40"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition disabled:opacity-40"
                 title="Sync now"
               >
                 <RefreshCw className={cx('h-4 w-4', syncStatus.state === 'syncing' && 'animate-spin')} />
@@ -646,14 +658,14 @@ export function Sidebar({
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <div className="truncate text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                <div className="truncate text-xs font-semibold text-amber-800 dark:text-amber-200">
                   Drive reconnect needed
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSettingsModalOpen(true)}
-                className="min-h-[36px] px-2.5 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/20 hover:bg-amber-500/30 rounded-lg transition shrink-0"
+                className="min-h-[36px] px-2.5 py-1 text-xs font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 rounded-lg transition shrink-0"
               >
                 Reconnect
               </button>
@@ -661,9 +673,14 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Backup Status Badge (SESSION 5) */}
+        {/* Backup Status Badge */}
         <div className="pt-2">
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 flex items-center justify-between gap-2">
+          <div className={cx(
+            'rounded-xl border p-2.5 flex items-center justify-between gap-2 transition-colors',
+            (backupStatus.isStale || backupStatus.lastBackupStatus === 'failed')
+              ? 'border-amber-500/40 bg-amber-500/10'
+              : 'border-[var(--border-subtle)] bg-[var(--surface-card)]'
+          )}>
             <button
               type="button"
               onClick={() => setSettingsModalOpen(true)}
@@ -676,20 +693,22 @@ export function Sidebar({
                   (backupStatus.isStale || backupStatus.lastBackupStatus === 'failed')
                     ? 'bg-amber-500 shadow-xs shadow-amber-500/50'
                     : backupStatus.lastBackupStatus === 'in-progress'
-                    ? 'bg-blue-500 animate-pulse'
-                    : 'bg-emerald-500 shadow-xs shadow-emerald-500/50'
+                    ? 'bg-[var(--accent)] animate-pulse'
+                    : 'bg-[var(--state-review)] shadow-xs'
                 )}
               />
               <div className="truncate">
                 <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                  {formatBackupTime(backupStatus.lastBackupAt)}
+                  {backupStatus.lastBackupStatus === 'failed' || backupStatus.isStale
+                    ? 'Backup warning'
+                    : 'Protected'}
                 </div>
-                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                <div className="text-xs text-[var(--text-tertiary)] font-mono truncate">
                   {backupStatus.lastBackupStatus === 'failed'
                     ? 'Last backup failed'
                     : backupStatus.isStale
                     ? 'Backup stale (>2x interval)'
-                    : 'Automatic backups'}
+                    : formatBackupTime(backupStatus.lastBackupAt)}
                 </div>
               </div>
             </button>
@@ -697,7 +716,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setSettingsModalOpen(true)}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)] transition"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition"
               title="Backup Settings"
               aria-label="Backup Settings"
             >

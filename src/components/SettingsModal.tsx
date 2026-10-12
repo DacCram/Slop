@@ -197,7 +197,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         onClose={onClose}
         title="Settings & Storage Backups"
         subtitle="Manage automated backup schedules, storage destinations, and data persistence"
-        icon={<Settings className="h-5 w-5 text-indigo-500" />}
+        icon={<Settings className="h-5 w-5 text-[var(--accent)]" />}
         size="lg"
         footer={
           <div className="flex items-center justify-between w-full">
@@ -230,7 +230,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   <p className="text-xs font-bold text-amber-800 dark:text-amber-200">
                     Google Drive Reconnect Needed
                   </p>
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  <p className="text-xs text-amber-700 dark:text-amber-300">
                     Access token expired. Backups are currently queued locally.
                   </p>
                 </div>
@@ -238,7 +238,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               <button
                 type="button"
                 onClick={() => setAccountModalOpen(true)}
-                className="btn-primary text-xs min-h-[44px] px-3.5 shrink-0 bg-amber-600 hover:bg-amber-700 text-white"
+                className="btn-primary text-xs min-h-[44px] px-3.5 shrink-0"
               >
                 1-Tap Reconnect
               </button>
@@ -247,18 +247,18 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
           {/* Persistent Storage Warning Banner if denied */}
           {status.storagePersisted === false && (
-            <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2.5">
-              <AlertTriangle className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <div className="flex-1">
                 <p className="font-bold">Persistent Storage Denied</p>
-                <p className="text-[11px]">
+                <p className="text-xs text-amber-700 dark:text-amber-300">
                   The browser may discard local data under storage pressure. Use Google Drive or file exports for guaranteed durability.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleRequestStoragePersist}
-                className="text-xs font-bold text-rose-600 dark:text-rose-400 underline min-h-[36px]"
+                className="text-xs font-bold text-amber-900 dark:text-amber-100 underline min-h-[36px]"
               >
                 Retry
               </button>
@@ -313,7 +313,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           {/* SECTION 2: Storage Destinations */}
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
             <div className="flex items-center gap-2">
-              <Cloud className="h-4 w-4 text-[var(--accent-primary)]" />
+              <Cloud className="h-4 w-4 text-[var(--accent)]" />
               <h3 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
                 Destinations
               </h3>
@@ -321,15 +321,15 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
             <div className="space-y-2.5">
               {/* Google Drive */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)]">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-[var(--text-primary)]">Google Drive</span>
-                    <span className="rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold">
+                    <span className="rounded-md bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] px-2 py-0.5 text-xs font-semibold">
                       Primary Off-site
                     </span>
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="text-xs text-[var(--text-secondary)]">
                     Writes to &quot;Flashcard Backups&quot; folder using least-privilege drive.file scope.
                     {activeEmail ? ` Connected as ${activeEmail}.` : ' Not connected.'}
                   </p>
@@ -344,32 +344,32 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               </div>
 
               {/* IndexedDB Rolling Snapshots */}
-              <div className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+              <div className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)]">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-[var(--text-primary)]">On-Device Storage</span>
-                    <span className="rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold">
+                    <span className="rounded-md bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] px-2 py-0.5 text-xs font-semibold">
                       IndexedDB
                     </span>
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="text-xs text-[var(--text-secondary)]">
                     Rolling 20 snapshots with GFS retention (daily, weekly, 4 AM study day rollover).
                   </p>
                 </div>
-                <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                <CheckCircle2 className="h-4 w-4 text-[var(--state-review)] shrink-0" />
               </div>
 
               {/* Local Folder Sync (Desktop Chromium only) */}
               {hasFsAccess && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)]">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-[var(--text-primary)]">Local Folder Sync</span>
-                      <span className="rounded-md bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20 px-1.5 py-0.5 text-[10px] font-semibold">
+                      <span className="rounded-md bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] px-2 py-0.5 text-xs font-semibold">
                         File System API
                       </span>
                     </div>
-                    <p className="text-[11px] text-[var(--text-muted)]">
+                    <p className="text-xs text-[var(--text-secondary)]">
                       {localFolderHandle
                         ? `Syncing to: ${localFolderHandle.name}`
                         : 'Sync snapshots and deck CSVs to a local folder.'}
@@ -397,10 +397,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               )}
 
               {/* Manual & Scheduled File Export */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)]">
                 <div className="space-y-0.5">
                   <span className="text-xs font-bold text-[var(--text-primary)]">Download Export</span>
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="text-xs text-[var(--text-secondary)]">
                     One JSON file plus one Question,Answer CSV per deck (works on phone & desktop).
                   </p>
                 </div>
@@ -417,21 +417,21 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           </div>
 
           {/* SECTION 3: Storage Quota & Persistence */}
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3">
             <div className="flex items-center gap-2">
-              <HardDrive className="h-4 w-4 text-[var(--accent-primary)]" />
+              <HardDrive className="h-4 w-4 text-[var(--accent)]" />
               <h3 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
                 Storage Used & Durability
               </h3>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] space-y-1">
-                <span className="text-[11px] font-semibold text-[var(--text-muted)]">Browser Storage Usage</span>
+              <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)] space-y-1">
+                <span className="text-xs font-semibold text-[var(--text-tertiary)]">Browser Storage Usage</span>
                 <p className="text-sm font-bold text-[var(--text-primary)] font-mono">
                   {formatBytes(status.storageUsedBytes)}
                   {status.storageTotalBytes && (
-                    <span className="text-xs text-[var(--text-muted)] font-normal">
+                    <span className="text-xs text-[var(--text-secondary)] font-normal">
                       {' '}
                       / {formatBytes(status.storageTotalBytes)}
                     </span>
@@ -439,14 +439,14 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 </p>
               </div>
 
-              <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] space-y-1">
-                <span className="text-[11px] font-semibold text-[var(--text-muted)]">Storage Persistence</span>
+              <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)] space-y-1">
+                <span className="text-xs font-semibold text-[var(--text-tertiary)]">Storage Persistence</span>
                 <div className="flex items-center justify-between">
                   <span
                     className={cx(
                       'text-xs font-bold',
                       status.storagePersisted
-                        ? 'text-emerald-600 dark:text-emerald-400'
+                        ? 'text-[var(--state-review)]'
                         : 'text-amber-600 dark:text-amber-400'
                     )}
                   >
@@ -456,7 +456,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     <button
                       type="button"
                       onClick={handleRequestStoragePersist}
-                      className="text-xs text-[var(--accent-primary)] font-semibold underline min-h-[36px]"
+                      className="text-xs text-[var(--accent)] font-semibold underline min-h-[36px]"
                     >
                       Request
                     </button>
@@ -467,14 +467,14 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           </div>
 
           {/* SECTION 4: Snapshot Integrity & Restore */}
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-500" />
+              <ShieldCheck className="h-4 w-4 text-[var(--state-review)]" />
               <h3 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
                 Restore & Integrity Testing
               </h3>
             </div>
-            <p className="text-xs text-[var(--text-muted)]">
+            <p className="text-xs text-[var(--text-secondary)]">
               Inspect snapshot diffs, run dry-run sandbox test restores, and restore full collections or individual decks.
             </p>
 
@@ -484,7 +484,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 onClick={() => setRestoreModalOpen(true)}
                 className="btn-secondary text-xs min-h-[44px] px-4 w-full sm:w-auto flex items-center justify-center gap-1.5"
               >
-                <Database className="h-4 w-4 text-indigo-500" />
+                <Database className="h-4 w-4 text-[var(--accent)]" />
                 View & Restore Snapshots
               </button>
               <button
@@ -492,7 +492,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 onClick={handleTestSandboxRestore}
                 className="btn-secondary text-xs min-h-[44px] px-4 w-full sm:w-auto flex items-center justify-center gap-1.5"
               >
-                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                <ShieldCheck className="h-4 w-4 text-[var(--state-review)]" />
                 Test Sandbox Restore
               </button>
             </div>
