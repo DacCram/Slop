@@ -1,15 +1,25 @@
-# Design Changes Log — Session 7A
+# Design Changes Log — Session 7B
 
 ## Status
-- **Current Session**: Session 7A (Design System, Home, SRS Study, White Liquid Glass & Google Drive Client Backup)
-- **Active Task**: All items completed. Session 7A finalized.
-- **Item 1 (Design System)**: COMPLETED
-- **Item 2 (Home)**: COMPLETED
-- **Item 3 (SRS Study)**: COMPLETED
-- **Item 4 (Accessibility, Focus Rings & Final Review)**: COMPLETED
-- **Item 5 (Liquid Glass White, Tinder Gestures & Attachment 5 Card Editor)**: COMPLETED
-- **Item 6 (Full Cloudflare Worker Backend & Google Drive Integration)**: COMPLETED
-- **Item 7 (Direct Browser-to-Google Drive Client Integration & 500 Fix)**: COMPLETED
+- **Current Session**: Session 7B (Remaining Screens, Library, Statuses, Command Palette & Polish)
+- **Active Task**: Item 1 Completed. Proceeding to Item 2.
+- **Item 1 (Casual Mode Surroundings Restyling)**: COMPLETED
+- **Item 2 (Library Restyling & Gradient Covers)**: IN PROGRESS
+- **Item 3 (Import, Backup, Sync Status & Settings)**: PENDING
+- **Item 4 (Command Palette, Skeletons, Empty States, Toasts, Nomenclature)**: PENDING
+- **Item 5 (Accessibility & Contrast Pass)**: PENDING
+
+---
+
+## Session 7B — Item 1: Casual Mode Surroundings Restyle
+- Restyled Casual Flashcard Mode (`src/modes/FlashcardMode.tsx`) chrome, header, toolbar chips, card-face tags, and bottom controls using the warm editorial / soft charcoal tokens.
+- Card face labels now display clean monospaced uppercase badges (`font-mono text-xs uppercase tracking-wider`).
+- Toolbar chips (`Shuffle`, `Starred`, `Answer first`) use token-based interactive pill styling with 36px minimum touch targets and clear active states.
+- The 2px top session progress bar, exit breadcrumb, and "Edit Set" button styled cleanly with `--accent` and `--border-subtle`.
+- Card navigation buttons and card count indicators restyled with circular tactile buttons and tabular figures (`font-mono`).
+- Completion screen styled with cohesive typography, `--accent` badge, and design system action buttons (`btn-primary`, `btn-secondary`).
+- Zero alterations to wheel mechanics, physics, spring curves, or event handlers.
+- Verified with `npm test -- src/modes/FlashcardMode.test.ts`, `node scripts/verify-casual-mode-browser.mjs`, and `node scripts/perf/compare.mjs scripts/perf/baseline.json`: all passed with 0 regressions.
 
 ---
 

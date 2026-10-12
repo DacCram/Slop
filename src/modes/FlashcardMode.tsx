@@ -192,7 +192,7 @@ export function FlashcardMode({
       <>
         {isAnswerSide && (
           <button
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all active:scale-95 shadow-xs text-sky-600 hover:text-sky-700 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 dark:text-sky-300 dark:hover:text-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-400/30"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all active:scale-95 text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] border border-[var(--border-subtle)]"
             onClick={(e) => {
               e.stopPropagation();
               explainWithGemini();
@@ -200,10 +200,10 @@ export function FlashcardMode({
             aria-label="Explain with Gemini (G)"
             title="Explain with Gemini (G)"
           >
-            <Sparkles className="h-3.5 w-3.5 text-sky-500 dark:text-sky-300" />
+            <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
             <span className="hidden sm:inline">Explain with Gemini</span>
             <span className="sm:hidden">Explain</span>
-            <span className="kbd !border-current/30 !bg-current/10 !text-current !text-[10px] !px-1 !py-0 font-bold ml-0.5">
+            <span className="kbd !border-[var(--border-subtle)] !bg-[var(--surface-card)] !text-[var(--text-secondary)] !text-[10px] !px-1 !py-0 font-bold ml-0.5">
               G
             </span>
           </button>
@@ -211,7 +211,7 @@ export function FlashcardMode({
 
         {ttsSupported() && (
           <button
-            className={cx('icon-btn !h-9 !w-9', speaking && '!text-[var(--accent-primary)]')}
+            className={cx('icon-btn !h-9 !w-9', speaking && '!text-[var(--accent)]')}
             onClick={(e) => {
               e.stopPropagation();
               readAloud();
@@ -234,7 +234,7 @@ export function FlashcardMode({
           <Pencil className="h-[18px] w-[18px]" />
         </button>
         <button
-          className={cx('icon-btn !h-9 !w-9', card.starred && '!text-amber-400')}
+          className={cx('icon-btn !h-9 !w-9', card.starred && '!text-amber-500 dark:!text-amber-400')}
           onClick={(e) => {
             e.stopPropagation();
             toggleStar();
@@ -251,13 +251,13 @@ export function FlashcardMode({
   const pct = total ? ((finished ? total : index + 1) / total) * 100 : 0;
 
   return (
-    <div className="flex-1 flex flex-col h-full w-full overflow-hidden bg-[var(--bg-app)]">
+    <div className="flex-1 flex flex-col h-full w-full overflow-hidden bg-[var(--surface-base)]">
       {/* 1. Top Session Bar (Pinned to Top) */}
-      <header className="relative w-full shrink-0 border-b border-slate-200 dark:border-white/[0.06] px-6 sm:px-8 py-3 flex items-center justify-between bg-[var(--bg-surface)]/60 backdrop-blur-md z-10">
+      <header className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/80 backdrop-blur-md z-10">
         {/* Sleek 2px Animated Progress Line */}
-        <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-slate-200 dark:bg-white/[0.08]">
+        <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-[var(--surface-subtle)]">
           <motion.div
-            className="h-full bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-glow)]"
+            className="h-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow)]"
             initial={false}
             animate={{ width: `${pct}%` }}
             transition={{ type: 'spring', stiffness: 140, damping: 22 }}
@@ -268,10 +268,11 @@ export function FlashcardMode({
         {onSwitchMode && (
           <button
             onClick={() => onSwitchMode('library')}
-            className="group inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition duration-150"
+            className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150"
           >
             <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
-            <span>Exit to Library</span>
+            <span className="hidden sm:inline">Exit to Library</span>
+            <span className="sm:hidden">Library</span>
           </button>
         )}
 
@@ -308,14 +309,14 @@ export function FlashcardMode({
           {onSwitchMode && (
             <button
               onClick={() => onSwitchMode('browse')}
-              className="group inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/70 px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-xs hover:border-slate-300 dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:bg-zinc-800 transition"
+              className="group inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] shadow-xs hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] transition"
               title="Open Deck Editor & Batch Sync"
             >
-              <Pencil className="h-3 w-3 text-[var(--accent-primary)] transition-transform group-hover:scale-110" />
-              <span>Edit Set</span>
+              <Pencil className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
+              <span className="hidden sm:inline">Edit Set</span>
             </button>
           )}
-          <span className="text-xs font-medium text-slate-400 dark:text-zinc-500 truncate max-w-[120px]" title={deck.name}>
+          <span className="text-xs font-medium text-[var(--text-tertiary)] truncate max-w-[120px] sm:max-w-[160px]" title={deck.name}>
             {deck.name}
           </span>
         </div>
@@ -324,14 +325,14 @@ export function FlashcardMode({
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8 overflow-y-auto scrollbar-thin">
         {total === 0 ? (
-          <div className="panel w-full max-w-xl px-6 py-16 text-center text-slate-500 dark:text-slate-400">No cards to show.</div>
+          <div className="panel w-full max-w-xl px-6 py-16 text-center text-sm font-medium text-[var(--text-secondary)]">No cards to show.</div>
         ) : finished ? (
           <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="panel w-full max-w-xl px-6 py-14 text-center">
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--accent-primary)] text-white shadow-md shadow-[var(--accent-glow)]">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--accent)] text-[var(--accent-foreground)] shadow-md shadow-[var(--accent-glow)]">
               <PartyPopper className="h-8 w-8" />
             </div>
-            <h2 className="text-2xl font-extrabold tracking-tight">Nice work! You went through all {total} cards.</h2>
-            <p className="mt-2 text-slate-500 dark:text-slate-400">Keep the momentum going.</p>
+            <h2 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Nice work! You went through all {total} cards.</h2>
+            <p className="mt-2 text-sm text-[var(--text-secondary)]">Keep the momentum going.</p>
             <div className="mt-6 flex flex-wrap justify-center gap-2">
               <button className="btn-primary" onClick={() => restart(false)}>
                 <RotateCcw className="h-4 w-4" /> Restart
@@ -392,8 +393,30 @@ export function FlashcardMode({
                         if (!dragged.current) setFlipped((f) => !f);
                       }}
                       heightClass="min-h-[400px] sm:min-h-[460px] h-[500px] sm:h-[540px] md:h-[580px] max-h-[calc(100vh-13.5rem)]"
-                      front={<FaceContent label={backFirst ? 'Definition' : 'Term'} text={frontText} isAnswer={backFirst} topRight={renderTools(backFirst && showingBack)} />}
-                      back={<FaceContent label={backFirst ? 'Term' : 'Definition'} text={backText} isAnswer={!backFirst} topRight={renderTools(!backFirst && showingBack)} />}
+                      front={
+                        <FaceContent
+                          label={
+                            <span className="font-mono text-xs uppercase tracking-wider font-semibold text-[var(--text-tertiary)] bg-[var(--surface-subtle)] px-2.5 py-1 rounded-md border border-[var(--border-subtle)]">
+                              {backFirst ? 'Definition' : 'Term'}
+                            </span>
+                          }
+                          text={frontText}
+                          isAnswer={backFirst}
+                          topRight={renderTools(backFirst && showingBack)}
+                        />
+                      }
+                      back={
+                        <FaceContent
+                          label={
+                            <span className="font-mono text-xs uppercase tracking-wider font-semibold text-[var(--text-tertiary)] bg-[var(--surface-subtle)] px-2.5 py-1 rounded-md border border-[var(--border-subtle)]">
+                              {backFirst ? 'Term' : 'Definition'}
+                            </span>
+                          }
+                          text={backText}
+                          isAnswer={!backFirst}
+                          topRight={renderTools(!backFirst && showingBack)}
+                        />
+                      }
                     />
                   </motion.div>
                 </AnimatePresence>
@@ -402,13 +425,23 @@ export function FlashcardMode({
               {/* Navigation + progress directly below card */}
               <div className="flex w-full flex-col items-center gap-4">
                 <div className="flex items-center gap-6">
-                  <button className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-slate-200 dark:border-white/15 hover:border-slate-300 dark:hover:border-white/25 shadow-xs" onClick={() => go(-1)} disabled={index === 0} aria-label="Previous card">
+                  <button
+                    className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none"
+                    onClick={() => go(-1)}
+                    disabled={index === 0}
+                    aria-label="Previous card"
+                  >
                     <ChevronLeft className="h-5 w-5" />
                   </button>
-                  <span className="min-w-[8rem] text-center text-sm font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                  <span className="min-w-[8rem] text-center font-mono text-xs sm:text-sm font-semibold tabular-nums text-[var(--text-secondary)]">
                     {finished ? `${total} of ${total}` : `Card ${shownIndex + 1} of ${total}`}
                   </span>
-                  <button className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-slate-200 dark:border-white/15 hover:border-slate-300 dark:hover:border-white/25 shadow-xs" onClick={() => go(1)} disabled={finished} aria-label="Next card">
+                  <button
+                    className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none"
+                    onClick={() => go(1)}
+                    disabled={finished}
+                    aria-label="Next card"
+                  >
                     <ChevronRight className="h-5 w-5" />
                   </button>
                 </div>
@@ -427,9 +460,9 @@ export function FlashcardMode({
                           aria-label={`Go to card ${i + 1}`}
                           className={cx(
                             'h-2 rounded-full transition-all',
-                            i === index ? 'w-6 bg-[var(--accent-primary)]' : 'w-2',
-                            i !== index && (i < index ? 'bg-[var(--accent-primary)]/40' : 'bg-slate-300 dark:bg-slate-700'),
-                            i !== index && c.starred && '!bg-amber-400',
+                            i === index ? 'w-6 bg-[var(--accent)]' : 'w-2',
+                            i !== index && (i < index ? 'bg-[var(--accent)]/40' : 'bg-[var(--surface-subtle)]'),
+                            i !== index && c.starred && '!bg-amber-500 dark:!bg-amber-400',
                           )}
                         />
                       ))}
@@ -444,12 +477,12 @@ export function FlashcardMode({
                         setIndex(Number(e.target.value) - 1);
                         setFlipped(false);
                       }}
-                      className="w-full accent-[var(--accent-primary)]"
+                      className="w-full accent-[var(--accent)]"
                       aria-label="Jump to card"
                     />
                   )}
                 </div>
-                <p className="hidden text-xs text-slate-400 sm:block">
+                <p className="hidden text-xs text-[var(--text-tertiary)] sm:block">
                   <span className="kbd">Space</span> flip · <span className="kbd">←</span> <span className="kbd">→</span> navigate · <span className="kbd">S</span> star ·{' '}
                   <span className="kbd">T</span> speak · swipe on touch
                 </p>
@@ -488,15 +521,15 @@ function ToggleChip({ active, onClick, icon, label, hint }: { active: boolean; o
       onClick={onClick}
       aria-pressed={active}
       className={cx(
-        'inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition active:scale-95',
+        'inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition active:scale-95',
         active
-          ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
-          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300',
+          ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+          : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:border-[var(--text-secondary)]/30 hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]',
       )}
     >
       {icon}
       {label}
-      {hint && <span className="kbd hidden !py-0 sm:inline-flex">{hint}</span>}
+      {hint && <span className="kbd hidden !py-0 !text-[10px] sm:inline-flex">{hint}</span>}
     </button>
   );
 }
