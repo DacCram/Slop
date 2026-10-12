@@ -159,7 +159,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
     <Modal
       open={open}
       onClose={onClose}
-      title="Create Study Set"
+      title="Create Deck"
       size={activeTab === 'paste' ? 'lg' : 'sm'}
     >
       <div className="space-y-4">
@@ -177,7 +177,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
           >
             <ClipboardPaste className="h-3.5 w-3.5" />
             <span>Paste Text / Quick Import</span>
-            <span className="rounded-full bg-[var(--accent-subtle)] px-1.5 py-0.2 text-[10px] font-mono text-[var(--accent-primary)]">
+            <span className="rounded-full bg-[var(--accent-subtle)] px-1.5 py-0.2 text-xs font-mono text-[var(--accent-primary)]">
               Fast
             </span>
           </button>
@@ -193,7 +193,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
             )}
           >
             <FilePlus2 className="h-3.5 w-3.5" />
-            <span>Empty Study Set</span>
+            <span>Empty Deck</span>
           </button>
         </div>
 
@@ -202,11 +202,11 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
         {/* ---------------------------------------------------------------------------------- */}
         {activeTab === 'paste' && (
           <form onSubmit={handlePasteSubmit} className="space-y-4">
-            {/* Set Metadata Row: Deck Title & Course Folder */}
+            {/* Set Metadata Row: Deck Title & Course */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                  Study Set Name
+                  Deck Name
                 </label>
                 <input
                   type="text"
@@ -220,7 +220,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
 
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                  Course Folder
+                  Course
                 </label>
                 <select
                   className="input cursor-pointer"
@@ -557,7 +557,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
                   className="btn-primary !py-2 !px-5 text-xs font-bold shadow-md shadow-[var(--accent-glow)] flex items-center gap-1.5 disabled:opacity-40"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>Create Set with {cardsCount} Card{cardsCount === 1 ? '' : 's'}</span>
+                  <span>Create Deck with {cardsCount} Card{cardsCount === 1 ? '' : 's'}</span>
                 </button>
               </div>
             </div>
@@ -565,13 +565,13 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
         )}
 
         {/* ---------------------------------------------------------------------------------- */}
-        {/* Tab 2: Manual / Empty Study Set */}
+        {/* Tab 2: Manual / Empty Deck */}
         {/* ---------------------------------------------------------------------------------- */}
         {activeTab === 'manual' && (
           <form onSubmit={handleManualSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                Study Set Title
+                Deck Title
               </label>
               <input
                 type="text"
@@ -586,7 +586,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                Course Folder
+                Course
               </label>
               <select
                 className="input cursor-pointer"
@@ -624,7 +624,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
                 disabled={!name.trim()}
                 className="btn-primary !py-2 !px-4 text-xs font-bold shadow-md shadow-[var(--accent-glow)] disabled:opacity-40"
               >
-                Create Empty Set
+                Create Empty Deck
               </button>
             </div>
           </form>

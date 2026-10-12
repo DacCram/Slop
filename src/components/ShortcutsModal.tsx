@@ -30,6 +30,7 @@ const GROUPS: { title: string; items: [string[], string][] }[] = [
   {
     title: 'Anywhere',
     items: [
+      [['⌘K', 'Ctrl K'], 'Command palette · search & actions'],
       [['?'], 'Show this help'],
       [['I'], 'Import deck'],
       [['Esc'], 'Close dialog'],

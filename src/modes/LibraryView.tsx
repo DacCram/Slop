@@ -340,12 +340,12 @@ export function LibraryView({
         <div className="panel flex flex-col items-center justify-center p-12 text-center">
           <Layers className="h-10 w-10 text-[var(--text-tertiary)] mb-3" />
           <h3 className="font-sans text-base font-bold text-[var(--text-primary)]">
-            {searchQuery ? `No study sets match "${searchQuery}"` : 'No study sets found'}
+            {searchQuery ? `No decks match "${searchQuery}"` : 'Your library is quiet'}
           </h3>
           <p className="mt-1 text-xs text-[var(--text-secondary)] max-w-sm">
             {searchQuery
               ? 'Try searching for different keywords or clear the filter.'
-              : 'Import a CSV file from Gemini or NotebookLM to get started.'}
+              : 'Create a deck or paste CSV questions from NotebookLM to begin spaced repetition.'}
           </p>
           {searchQuery ? (
             <button onClick={() => setSearchQuery('')} className="btn-secondary mt-4 !py-1.5 !px-3 text-xs">
@@ -353,7 +353,7 @@ export function LibraryView({
             </button>
           ) : (
             <button onClick={onImport} className="btn-primary mt-4 !py-1.5 !px-3 text-xs">
-              <FileUp className="h-3.5 w-3.5" /> Import study set
+              <FileUp className="h-3.5 w-3.5" /> Import deck
             </button>
           )}
         </div>

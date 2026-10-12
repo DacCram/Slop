@@ -2,12 +2,41 @@
 
 ## Status
 - **Current Session**: Session 7B (Remaining Screens, Library, Statuses, Command Palette & Polish)
-- **Active Task**: Item 1 Completed. Proceeding to Item 2.
+- **Active Task**: Item 4 Completed. Proceeding to Item 5 (Accessibility & Contrast Pass).
 - **Item 1 (Casual Mode Surroundings Restyling)**: COMPLETED
 - **Item 2 (Library Restyling & Gradient Covers)**: COMPLETED
 - **Item 3 (Import, Backup, Sync Status & Settings)**: COMPLETED
-- **Item 4 (Command Palette, Skeletons, Empty States, Toasts, Nomenclature)**: IN PROGRESS
-- **Item 5 (Accessibility & Contrast Pass)**: PENDING
+- **Item 4 (Command Palette, Skeletons, Empty States, Toasts, Nomenclature)**: COMPLETED
+- **Item 5 (Accessibility & Contrast Pass)**: IN PROGRESS
+
+---
+
+## Session 7B — Item 4: Everywhere Polish (Command Palette, Skeletons, Empty States, Toasts, Nomenclature)
+- **Command Palette (`src/components/CommandPalette.tsx`)**:
+  - Global `⌘K` (macOS) / `Ctrl K` (Windows/Linux) shortcut listener with platform-appropriate badge formatting.
+  - Interactive search across:
+    - Core actions: "New Deck", "Import Cards", "Back Up Now" (triggers live snapshot via `getBackupManager`), "Switch Theme" (toggles Warm Paper light and Soft Charcoal dark).
+    - Courses (with badge and deck count).
+    - Decks (with badge and card count).
+    - Card terms: deep search matching questions and answers across all decks, navigating straight to the card in Flashcards or Editor.
+  - Smooth keyboard navigation (`↑`, `↓`, `Enter`, `Esc`), spring transitions, and focus management.
+  - Connected into `AppHeader.tsx` central search trigger button and documented in `ShortcutsModal.tsx`.
+- **Skeleton Loaders (`src/components/SkeletonLoader.tsx`)**:
+  - Reusable pulse loaders matching card layouts: `SkeletonCard`, `SkeletonStudyCard`, `SkeletonGrid` using `--surface-subtle`.
+- **Empty States with Character**:
+  - `LibraryView.tsx`: "Your library is quiet. Create a deck or paste CSV questions from NotebookLM to begin spaced repetition."
+  - `DashboardHome.tsx`: clear, tactile drop target with one-drop import prompt.
+- **Toasts with Undo (`src/store/ToastContext.tsx`)**:
+  - Added support for interactive action callbacks (`action: { label, onClick }`), styled with glass card surface, design tokens, and high-contrast buttons.
+- **Unified Nomenclature (Course & Deck)**:
+  - Systematically audited and eliminated mixed jargon ("Course Folder", "Folder", "Study set", "Set").
+  - Consistently standardized across the entire application on **Course** (folder/collection) and **Deck** (flashcard set).
+  - Updated in `App.tsx`, `AppHeader.tsx`, `CreateDeckModal.tsx`, `AssignFolderModal.tsx`, `FolderModal.tsx`, `DashboardHome.tsx`, and `LibraryView.tsx`.
+- **Typography & Accessibility**:
+  - Enforced 12px minimum font size across all screens, replacing sub-12px styles (`text-[10px]`, `text-[11px]`) with `text-xs`.
+  - Added visible focus rings (`focus-visible:ring-2 focus-visible:ring-[var(--accent)]`).
+  - Preserved full reduced-motion support.
+- Verified with `npm run typecheck` and full Vitest suite (637/637 tests passing).
 
 ---
 

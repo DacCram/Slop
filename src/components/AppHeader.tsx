@@ -47,6 +47,7 @@ interface AppHeaderProps {
   onRestoreBackup: (file: File) => void;
   onShortcuts: () => void;
   onToggleMobileSidebar?: () => void;
+  onOpenCommandPalette?: () => void;
 }
 
 export function AppHeader({
@@ -73,6 +74,7 @@ export function AppHeader({
   onRestoreBackup,
   onShortcuts,
   onToggleMobileSidebar,
+  onOpenCommandPalette,
 }: AppHeaderProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -93,19 +95,23 @@ export function AppHeader({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Global Ctrl+K / Cmd+K shortcut listener to focus search
+  // Global Ctrl+K / Cmd+K shortcut listener to focus search or trigger command palette
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-        setSearchOpen(true);
+        if (onOpenCommandPalette) {
+          onOpenCommandPalette();
+        } else {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+          setSearchOpen(true);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [onOpenCommandPalette]);
 
   const isMac = typeof navigator !== 'undefined' && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform || navigator.userAgent);
   const shortcutBadge = isMac ? '⌘K' : 'Ctrl K';
@@ -187,66 +193,81 @@ export function AppHeader({
         ) : null}
       </div>
 
-      {/* Central Global Search Bar */}
+      {/* Central Global Search Bar / Command Launcher */}
       <div ref={searchContainerRef} className="relative flex-1 max-w-xl mx-auto">
-        <div className="relative flex items-center">
-          <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[var(--text-muted)]" />
-          <input
-            ref={searchInputRef}
-            type="text"
-            className="w-full min-h-[44px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-10 pr-16 text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--accent-subtle)]"
-            placeholder="Find decks, folders, or flashcard terms..."
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setSearchOpen(true);
-            }}
-            onFocus={() => setSearchOpen(true)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                searchInputRef.current?.blur();
-                setSearchOpen(false);
-              } else if (e.key === 'Enter') {
-                if (searchResults?.cards?.length) {
-                  const top = searchResults.cards[0];
-                  searchInputRef.current?.blur();
-                  onSelectDeck(top.deck.id, 'flashcards', top.cardId);
-                  setSearchOpen(false);
-                  setSearchQuery('');
-                } else if (searchResults?.decks?.length) {
-                  const top = searchResults.decks[0];
-                  onSelectDeck(top.id, 'browse');
-                  setSearchOpen(false);
-                  setSearchQuery('');
-                  searchInputRef.current?.blur();
-                } else if (searchResults?.folders?.length) {
-                  const top = searchResults.folders[0];
-                  onSelectFolder(top.id);
-                  setSearchOpen(false);
-                  setSearchQuery('');
-                  searchInputRef.current?.blur();
-                }
-              }
-            }}
-          />
-          {searchQuery ? (
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setSearchOpen(false);
+        {onOpenCommandPalette ? (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="w-full min-h-[44px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-10 pr-4 text-xs sm:text-sm text-[var(--text-muted)] flex items-center justify-between transition hover:border-[var(--accent-primary)] hover:bg-[var(--bg-surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] text-left cursor-pointer group"
+            aria-label="Find decks, courses, or type a command"
+          >
+            <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors" />
+            <span className="truncate">Find decks, courses, or type a command...</span>
+            <kbd className="kbd text-xs py-0.5 px-2 text-slate-400 dark:text-zinc-400 border border-slate-200 dark:border-white/10 rounded font-mono shrink-0">
+              {shortcutBadge}
+            </kbd>
+          </button>
+        ) : (
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[var(--text-muted)]" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              className="w-full min-h-[44px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-10 pr-16 text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--accent-subtle)]"
+              placeholder="Find decks, courses, or flashcard terms..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchOpen(true);
               }}
-              className="absolute right-3 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          ) : (
-            <div className="pointer-events-none absolute right-3 hidden sm:flex items-center gap-1">
-              <kbd className="kbd text-[10px] py-0.5 px-1.5 text-slate-400 dark:text-zinc-400 border border-slate-200 dark:border-white/10 rounded">
-                {shortcutBadge}
-              </kbd>
-            </div>
-          )}
-        </div>
+              onFocus={() => setSearchOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  searchInputRef.current?.blur();
+                  setSearchOpen(false);
+                } else if (e.key === 'Enter') {
+                  if (searchResults?.cards?.length) {
+                    const top = searchResults.cards[0];
+                    searchInputRef.current?.blur();
+                    onSelectDeck(top.deck.id, 'flashcards', top.cardId);
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                  } else if (searchResults?.decks?.length) {
+                    const top = searchResults.decks[0];
+                    onSelectDeck(top.id, 'browse');
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                    searchInputRef.current?.blur();
+                  } else if (searchResults?.folders?.length) {
+                    const top = searchResults.folders[0];
+                    onSelectFolder(top.id);
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                    searchInputRef.current?.blur();
+                  }
+                }
+              }}
+            />
+            {searchQuery ? (
+              <button
+                onClick={() => {
+                  setSearchQuery('');
+                  setSearchOpen(false);
+                }}
+                className="absolute right-3 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <div className="pointer-events-none absolute right-3 hidden sm:flex items-center gap-1">
+                <kbd className="kbd text-xs py-0.5 px-1.5 text-slate-400 dark:text-zinc-400 border border-slate-200 dark:border-white/10 rounded">
+                  {shortcutBadge}
+                </kbd>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Real-time search dropdown results */}
         <AnimatePresence>
@@ -400,13 +421,13 @@ export function AppHeader({
         <div className="relative">
           <button
             onClick={() => setCreateMenuOpen((o) => !o)}
-            className="flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-95 shadow-md"
+            className="flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-95 shadow-md focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             style={{
               backgroundColor: 'var(--accent-primary)',
               color: 'var(--accent-foreground)',
               boxShadow: '0 4px 14px var(--accent-glow)',
             }}
-            title="Create new set, folder, or import"
+            title="Create deck, course, or import"
           >
             <Plus className="h-4 w-4" />
             <span className="hidden sm:inline">Create</span>
@@ -428,12 +449,12 @@ export function AppHeader({
                       onQuickImport();
                       setCreateMenuOpen(false);
                     }}
-                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-[var(--bg-surface-hover)] transition"
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-[var(--bg-surface-hover)] transition focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   >
                     <Upload className="h-4 w-4 text-[var(--accent-primary)]" />
                     <div>
                       <p className="font-semibold text-[var(--text-primary)]">Import Gemini CSV</p>
-                      <p className="text-[10px] text-[var(--text-muted)]">Drag or paste flashcards</p>
+                      <p className="text-xs text-[var(--text-muted)]">Drag or paste flashcards</p>
                     </div>
                   </button>
 
@@ -442,12 +463,12 @@ export function AppHeader({
                       onNewDeck();
                       setCreateMenuOpen(false);
                     }}
-                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-[var(--bg-surface-hover)] transition"
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-[var(--bg-surface-hover)] transition focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   >
                     <Layers className="h-4 w-4 text-[var(--accent-primary)]" />
                     <div>
                       <p className="font-semibold text-[var(--text-primary)]">Create Empty Deck</p>
-                      <p className="text-[10px] text-[var(--text-muted)]">Blank study set</p>
+                      <p className="text-xs text-[var(--text-muted)]">Blank deck</p>
                     </div>
                   </button>
 
@@ -456,12 +477,12 @@ export function AppHeader({
                       onNewFolder();
                       setCreateMenuOpen(false);
                     }}
-                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-[var(--bg-surface-hover)] transition"
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium hover:bg-[var(--bg-surface-hover)] transition focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   >
                     <FolderPlus className="h-4 w-4 text-[var(--accent-primary)]" />
                     <div>
-                      <p className="font-semibold text-[var(--text-primary)]">New Course Folder</p>
-                      <p className="text-[10px] text-[var(--text-muted)]">Organize your sets</p>
+                      <p className="font-semibold text-[var(--text-primary)]">New Course</p>
+                      <p className="text-xs text-[var(--text-muted)]">Organize your decks</p>
                     </div>
                   </button>
                 </motion.div>

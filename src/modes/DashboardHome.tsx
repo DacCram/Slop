@@ -185,7 +185,7 @@ export function DashboardHome({
                   Filtered Course
                 </span>
                 <span className="text-xs text-[var(--text-secondary)] font-mono">
-                  · {displayedDecks.length} study sets
+                  · {displayedDecks.length} {displayedDecks.length === 1 ? 'deck' : 'decks'}
                 </span>
               </div>
               <h2 className="font-sans text-xl font-bold text-[var(--text-primary)]">
@@ -632,7 +632,7 @@ export function DashboardHome({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <h2 className="font-sans text-xl font-bold tracking-tight text-[var(--text-primary)]">
-              {activeFolder ? `${activeFolder.name} Sets` : 'Study Sets'}
+              {activeFolder ? `${activeFolder.name} Decks` : 'Decks'}
             </h2>
             <span className="text-xs text-[var(--text-secondary)] font-mono">
               ({displayedDecks.length})
@@ -770,7 +770,7 @@ export function DashboardHome({
                     className="flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-[var(--accent)] touch-manipulation"
                   >
                     <Brain className="h-4 w-4" />
-                    <span>{due > 0 ? `Study ${due} cards` : 'Study set'}</span>
+                    <span>{due > 0 ? `Study ${due} cards` : 'Study deck'}</span>
                   </button>
 
                   <button

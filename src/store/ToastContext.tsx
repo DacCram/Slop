@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { cx } from '../lib/util';
 
 type ToastKind = 'success' | 'info' | 'error';
 
@@ -19,9 +20,9 @@ const ToastContext = createContext<ToastApi | null>(null);
 
 const ICONS = { success: CheckCircle2, info: Info, error: AlertTriangle };
 const TONES = {
-  success: 'text-emerald-500',
-  info: 'text-[var(--accent-primary)]',
-  error: 'text-rose-500',
+  success: 'text-[var(--state-review)]',
+  info: 'text-[var(--accent)]',
+  error: 'text-[#9c3f23]',
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -54,14 +55,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 12, scale: 0.96 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                className="pointer-events-auto flex max-w-md items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 text-sm text-slate-800 shadow-xl backdrop-blur dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100"
+                className="pointer-events-auto flex max-w-md items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] shadow-glass backdrop-blur-md"
                 role="status"
               >
-                <Icon className={`h-5 w-5 shrink-0 ${TONES[t.kind]}`} />
-                <span className="flex-1">{t.message}</span>
+                <Icon className={cx('h-5 w-5 shrink-0', TONES[t.kind])} />
+                <span className="flex-1 font-medium">{t.message}</span>
                 {t.action && (
                   <button
-                    className="rounded-lg px-2 py-1 font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-subtle)]"
+                    className="rounded-lg px-2.5 py-1 text-xs font-bold text-[var(--accent)] bg-[var(--accent-subtle)] hover:opacity-85 transition min-h-[32px]"
                     onClick={() => {
                       t.action?.onClick();
                       dismiss(t.id);
@@ -72,7 +73,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 )}
                 <button
                   aria-label="Dismiss"
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                  className="rounded-lg p-1.5 text-[var(--text-tertiary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] transition"
                   onClick={() => dismiss(t.id)}
                 >
                   <X className="h-4 w-4" />

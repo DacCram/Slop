@@ -20,6 +20,7 @@ import { AssignFolderModal } from './components/AssignFolderModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { StudyOptionsModal } from './components/StudyOptionsModal';
 import { RestoreModal } from './components/RestoreModal';
+import { CommandPalette } from './components/CommandPalette';
 import { DashboardHome } from './modes/DashboardHome';
 import { LibraryView } from './modes/LibraryView';
 import { GlobalReviewMode } from './modes/GlobalReviewMode';
@@ -73,6 +74,19 @@ export default function App() {
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
   const [restoreSnapshotText, setRestoreSnapshotText] = useState<string | undefined>(undefined);
   const [globalReviewFilter, setGlobalReviewFilter] = useState<'all' | 'learned'>('all');
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  // Global Cmd+K / Ctrl+K listener for Command Palette
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   useVisualViewport();
   const { canInstall, promptInstall } = usePwa();
@@ -302,6 +316,7 @@ export default function App() {
           onRestoreBackup={handleFile}
           onShortcuts={() => setShortcutsOpen(true)}
           onToggleMobileSidebar={() => setSidebarMobileOpen((v) => !v)}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         />
 
         {store.saveError && (
@@ -486,13 +501,13 @@ export default function App() {
             toast.push(`Updated course “${name}”`);
           } else {
             const folder = store.addFolder(name, color, description, settings);
-            toast.push(`Created course folder “${folder.name}”`);
+            toast.push(`Created course “${folder.name}”`);
           }
         }}
         onDelete={(id) => {
           store.deleteFolder(id);
           if (activeFolderId === id) setActiveFolderId(null);
-          toast.push('Course folder deleted');
+          toast.push('Course deleted');
         }}
       />
 
@@ -508,10 +523,10 @@ export default function App() {
             store.updateDeckMeta(deck.id, { description });
           }
           if (cards.length > 0) {
-            toast.push(`Created study set “${deck.name}” with ${cards.length} cards`);
+            toast.push(`Created deck “${deck.name}” with ${cards.length} cards`);
             openDeck(deck.id, 'review');
           } else {
-            toast.push(`Created study set “${deck.name}”`);
+            toast.push(`Created deck “${deck.name}”`);
             openDeck(deck.id, 'browse');
           }
         }}
@@ -524,7 +539,7 @@ export default function App() {
         onClose={() => setAssigningDeck(null)}
         onAssign={(deckId, folderId) => {
           store.assignDeckToFolder(deckId, folderId);
-          toast.push('Assigned course folder');
+          toast.push('Assigned course');
         }}
       />
 
@@ -543,6 +558,32 @@ export default function App() {
         open={restoreModalOpen}
         onClose={() => setRestoreModalOpen(false)}
         initialSnapshotText={restoreSnapshotText}
+      />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        decks={store.decks}
+        courses={store.folders}
+        onSelectDeck={(deckId) => {
+          openDeck(deckId, 'review');
+        }}
+        onSelectCourse={(courseId) => {
+          setActiveFolderId(courseId);
+          setActiveDeckId(null);
+          setCurrentNavView('home');
+        }}
+        onSelectCard={(deckId, cardId) => {
+          openDeck(deckId, 'flashcards', cardId);
+        }}
+        onNewDeck={() => setCreateDeckOpen(true)}
+        onImport={() => openImport()}
+        onToggleTheme={() => {
+          const nextMode = themeState.mode === 'dark' ? 'light' : 'dark';
+          themeState.setMode(nextMode);
+          toast.push(`Theme switched to ${nextMode === 'dark' ? 'Soft Charcoal dark' : 'Warm Paper light'}`);
+        }}
+        isDarkTheme={themeState.mode === 'dark'}
       />
     </div>
   );

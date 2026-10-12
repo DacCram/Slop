@@ -28,15 +28,15 @@ export function AssignFolderModal({ open, deck, folders, onClose, onAssign }: As
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Assign to Course Folder" size="sm">
+    <Modal open={open} onClose={onClose} title="Assign to Course" size="sm">
       <form onSubmit={handleSubmit} className="space-y-4">
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Assign <span className="font-serif font-bold text-slate-800 dark:text-slate-200">{deck.name}</span> to a course folder to organize your study sets.
+          Assign <span className="font-serif font-bold text-slate-800 dark:text-slate-200">{deck.name}</span> to a course to organize your decks.
         </p>
 
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-            Course Folder
+            Course
           </label>
           <select
             className="input cursor-pointer"

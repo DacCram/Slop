@@ -57,11 +57,11 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={folder ? 'Edit Course Folder' : 'New Course Folder'} size="sm">
+    <Modal open={open} onClose={onClose} title={folder ? 'Edit Course' : 'New Course'} size="sm">
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-            Course / Folder Name
+            Course Name
           </label>
           <input
             type="text"
@@ -99,8 +99,8 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
             value={newPerDay}
             onChange={(e) => setNewPerDay(Math.max(0, Number(e.target.value) || 0))}
           />
-          <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-            Daily new cards cap across all study sets in this course (default: 20).
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            Daily new cards cap across all decks in this course (default: 20).
           </p>
         </div>
 
@@ -130,7 +130,7 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
             <button
               type="button"
               onClick={() => {
-                if (window.confirm(`Delete folder "${folder.name}"? Decks will remain in your library.`)) {
+                if (window.confirm(`Delete course "${folder.name}"? Decks will remain in your library.`)) {
                   onDelete(folder.id);
                   onClose();
                 }
@@ -138,7 +138,7 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
               className="btn-ghost !text-rose-400 hover:!bg-rose-500/10 text-xs flex items-center gap-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Delete Folder
+              Delete Course
             </button>
           ) : (
             <span />
@@ -149,7 +149,7 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
               Cancel
             </button>
             <button type="submit" disabled={!name.trim()} className="btn-primary !py-2 !px-4 text-xs">
-              {folder ? 'Save Changes' : 'Create Folder'}
+              {folder ? 'Save Changes' : 'Create Course'}
             </button>
           </div>
         </div>
