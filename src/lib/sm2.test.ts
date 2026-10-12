@@ -66,6 +66,16 @@ describe('learning phase', () => {
     expect(c.dueDate).toBe(addDays(TODAY, 1));
   });
 
+  it('late-night session before cutoff (03:30 AM) schedules graduated 1-day card for tomorrow, not today', () => {
+    // 03:30 AM on Oct 6 (calendar day Oct 6, but srsToday is Oct 5 because cutoff is 4 AM)
+    const lateNightNow = new Date(2026, 9, 6, 3, 30, 0).getTime();
+    const c = schedule(card(), 3, lateNightNow);
+    expect(c.state).toBe('review');
+    expect(c.interval).toBe(1);
+    // Must be due on Oct 7 (calendar tomorrow), NOT Oct 6 (which starts in 30 minutes at 4 AM)
+    expect(c.dueDate).toBe('2026-10-07');
+  });
+
   it('Easy graduates immediately with 4 days', () => {
     const c = schedule(card(), 4, NOW);
     expect(c.state).toBe('review');

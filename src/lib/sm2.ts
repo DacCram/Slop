@@ -1,5 +1,5 @@
 import type { DailyCounters, Deck, Rating, SRSCard } from '../types';
-import { addDays, dayStartTimestamp, formatDays, formatMinutes, srsToday } from './date';
+import { addDays, dayStartTimestamp, formatDays, formatMinutes, srsToday, toDateStr } from './date';
 
 /**
  * SM-2 spaced-repetition engine with Anki-style learning steps.
@@ -101,6 +101,7 @@ function toLearning(c: SRSCard, step: number, delayMin: number, now: number, tod
 /** Pure function: returns the card after answering with `rating` at time `now`. */
 export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()): SRSCard {
   const today = srsToday(now);
+  const calendarToday = toDateStr(new Date(now));
   let next: SRSCard;
 
   // New or Learning phase (reps === 0 or state === 'new' | 'learning')
@@ -115,11 +116,11 @@ export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()
         next = toLearning(card, 0, learningIvl.hard.intervalMinutes, now, today);
         break;
       case 3: // Good: 1d
-        next = graduate(card, learningIvl.good.intervalDays, today);
+        next = graduate(card, learningIvl.good.intervalDays, calendarToday);
         break;
       case 4: // Easy: 4d
       default:
-        next = graduate(card, learningIvl.easy.intervalDays, today);
+        next = graduate(card, learningIvl.easy.intervalDays, calendarToday);
         break;
     }
   } else {
@@ -136,7 +137,7 @@ export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()
       next =
         RELEARNING_STEPS.length > 0
           ? toLearning(next, 0, RELEARNING_STEPS[0], now, today)
-          : graduate(next, 1, today);
+          : graduate(next, 1, calendarToday);
     } else {
       const ivls = reviewIntervals(card);
       const interval = rating === 2 ? ivls.hard : rating === 3 ? ivls.good : ivls.easy;
@@ -146,7 +147,7 @@ export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()
         reps: card.reps + 1,
         interval,
         easeFactor: sm2Ease(card.easeFactor, QUALITY[rating]),
-        dueDate: addDays(today, interval),
+        dueDate: addDays(calendarToday, interval),
         dueAt: undefined,
         step: 0,
       };
