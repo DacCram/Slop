@@ -25,6 +25,7 @@
 | **Backup Core** | `src/lib/backup/` | `buildSnapshot(data)` (canonical JSON, FIPS 180-4 SHA-256), `verifySnapshot`, `evaluateRetention(snaps, policy)` (GFS, 4am rollover), `diffSnapshot(snap, cur)` (per-deck diff, moved/deleted/empty decks), `exportDeckToCsv`, `nextBackupDue` (hourly/daily/on-change, 2x staleness). |
 | **Sync Core** | `src/lib/sync-core/` | `applyChangeset(state, cs)`, `computeChangeset`, `mergeChangesets`, `tickHLC`, `receiveHLC`, `projectCardScheduling`. Pure CRDT-like HLC sync, zero review/content loss. |
 | **Test Lab** | `tests/lab/` | `runMultiYearSimulation` (730d, 8 invariants, DST/skews), `oracleSchedule`, `oracleQueueCounts` (reference model), `scripts/mutation-test.mjs` (20/20 mutants killed). |
+| **Red Team Audit** | `docs/ux/redteam.md` | 8-area security & robustness audit: zero XSS/innerHTML, 2 P0 data-loss traps cataloged for storage rewrite, test-verified hostile text resilience. |
 
 ## 3. Casual Mode Essentials (Protected — Do Not Alter)
 - **Spec**: `docs/ux/casual-mode-spec.md`. Snappy inputs, wheel motion feel, sub-100ms response.
@@ -44,6 +45,7 @@
 7. **Casual Mode Protected**: Never touch casual mode physics or `src/modes/FlashcardMode.tsx`.
 8. **Sync Zero Data Loss**: Append-only review log replay preserves all offline reviews; tombstones prevent resurrection; active cards resurrect deleted decks; HLC resists $\pm 24$h clock skew.
 9. **Scheduling Fairness**: Multi-day intervals anchor to calendar day so late-night reviews (00:00-03:59) schedule for tomorrow; no card offered twice in a session unless relearning.
+10. **Storage Quarantine**: Corrupted or unparseable stored data must be quarantined and never silently overwritten with default or demo decks.
 
 ## 5. Performance Harness & Benchmarking
 - **Run Baseline**: `node scripts/perf/casual-baseline.mjs` (seeds 100 & 5k decks, measures 1x/4x CPU throttle, 10k soak).
