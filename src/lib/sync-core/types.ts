@@ -1,0 +1,184 @@
+import type { CardState, Rating } from '../../types';
+
+/**
+ * Hybrid Logical Clock representation.
+ * Serialized format: `<millis_hex>:<counter_hex>:<nodeId>`
+ * e.g. "018e65a3d000:0001:device-abc"
+ */
+export interface HLC {
+  millis: number;
+  counter: number;
+  nodeId: string;
+}
+
+export type HLCString = string;
+
+/**
+ * Universal cursor representing the sync position / high-water mark of a replica.
+ */
+export interface SyncCursor {
+  hlc: HLCString;
+  wallTime: number;
+}
+
+/**
+ * Common tombstone metadata on synchronized records.
+ */
+export interface SyncRecordMeta {
+  id: string;
+  updatedAt: HLCString;
+  deleted: boolean;
+  deletedAt?: HLCString;
+}
+
+/**
+ * Flashcard synchronization record.
+ * Decouples human content (front, back, tags) from flags (starred, hidden)
+ * and scheduling state (which is derived/reconciled via review log).
+ */
+export interface SyncCardRecord extends SyncRecordMeta {
+  deckId: string;
+  // Content unit (atomic LWW)
+  front: string;
+  back: string;
+  tags: string[];
+  contentUpdatedAt: HLCString;
+
+  // Flags (independent LWW)
+  starred: boolean;
+  hidden: boolean;
+  flagsUpdatedAt: HLCString;
+
+  // Scheduling state (projected from review log)
+  reps: number;
+  interval: number;
+  easeFactor: number;
+  dueDate: string; // YYYY-MM-DD
+  state: CardState;
+  step?: number;
+  dueAt?: number;
+  relearning?: boolean;
+  lapses: number;
+  lastReviewed?: number;
+
+  /** ID of the latest review log entry applied to this card's scheduling state */
+  lastReplayedReviewId?: string;
+}
+
+export interface SyncDeckSettingsRecord {
+  newPerDay: number;
+  newPerDayUpdatedAt: HLCString;
+  reviewsPerDay: number;
+  reviewsPerDayUpdatedAt: HLCString;
+}
+
+export interface SyncDeckRecord extends SyncRecordMeta {
+  name: string;
+  nameUpdatedAt: HLCString;
+  title?: string;
+  description?: string;
+  folderId?: string;
+  folderIdUpdatedAt: HLCString;
+  settings: SyncDeckSettingsRecord;
+}
+
+export interface SyncFolderSettingsRecord {
+  newPerDay?: number;
+  newPerDayUpdatedAt?: HLCString;
+}
+
+export interface SyncFolderRecord extends SyncRecordMeta {
+  name: string;
+  nameUpdatedAt: HLCString;
+  description?: string;
+  color?: string;
+  settings?: SyncFolderSettingsRecord;
+}
+
+/**
+ * Append-only immutable review log entry.
+ * Once created, it is never modified or deleted.
+ */
+export interface SyncReviewLogRecord {
+  id: string; // Globally unique: `${cardId}-${reviewedAt}-${randomHex}`
+  cardId: string;
+  reviewedAt: number; // millisecond timestamp of review
+  rating: Rating; // 1 | 2 | 3 | 4
+  interval: number; // calculated interval in days
+  easeFactor: number; // calculated ease factor
+  stateBefore: CardState;
+  hlc: HLCString;
+}
+
+/**
+ * Changeset transferred between replicas or between client and server.
+ */
+export interface SyncChangeset {
+  schemaVersion: 1;
+  clientCursor: SyncCursor;
+  serverCursor?: SyncCursor;
+  folders: SyncFolderRecord[];
+  decks: SyncDeckRecord[];
+  cards: SyncCardRecord[];
+  reviewLogs: SyncReviewLogRecord[];
+}
+
+/**
+ * Full in-memory or persisted replica state.
+ */
+export interface SyncState {
+  nodeId: string;
+  clock: HLC;
+  cursor: SyncCursor;
+  folders: Map<string, SyncFolderRecord>;
+  decks: Map<string, SyncDeckRecord>;
+  cards: Map<string, SyncCardRecord>;
+  reviewLogs: Map<string, SyncReviewLogRecord>;
+}
+
+/**
+ * Plain object representation of SyncState (for serialization).
+ */
+export interface SerializedSyncState {
+  nodeId: string;
+  clock: HLCString;
+  cursor: SyncCursor;
+  folders: SyncFolderRecord[];
+  decks: SyncDeckRecord[];
+  cards: SyncCardRecord[];
+  reviewLogs: SyncReviewLogRecord[];
+}
+
+/**
+ * Detailed report of a changeset application.
+ */
+export interface SyncMergeResult {
+  state: SyncState;
+  changeset: SyncChangeset;
+  appliedCounts: {
+    folders: number;
+    decks: number;
+    cards: number;
+    reviewLogs: number;
+    cardsReplayed: number;
+    resurrectedDecks: number;
+  };
+}
+
+export type SyncRejectionReason =
+  | 'INVALID_SCHEMA_VERSION'
+  | 'MALFORMED_PAYLOAD'
+  | 'CORRUPTED_CURSOR'
+  | 'CORRUPTED_RECORD'
+  | 'CORRUPTED_REVIEW_LOG'
+  | 'FUTURE_DRIFT_EXCEEDED';
+
+export interface SyncRejection {
+  rejected: true;
+  reason: SyncRejectionReason;
+  details: string;
+}
+
+export type ValidationResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; rejection: SyncRejection };
