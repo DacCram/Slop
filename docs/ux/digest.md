@@ -11,6 +11,7 @@
 ## 2. Key Modules & Functions
 | Domain | File | Canonical Functions / Types |
 | :--- | :--- | :--- |
+| **Import Core** | `src/lib/import/` | `parseImport(raw, opts)` (byte-for-byte, line-reconciled parser), `exportToCsv`, `verifyRoundTrip`, `detectDuplicates`. Pure logic, worker-safe, sub-50ms 5k rows. |
 | **Counts Engine** | `src/lib/counts.ts` | `getQueueCounts(decks, folders, now)` (single source of truth for due/new/learning), `getFolderCounts`, `getDeckCounts`, `findNextQueueItem` (SRS prioritization + course caps), `calculateReviewDurationEstimate` (history-based, 1.6x new card weight), `calculateReviewForecast` (cap-aware 7d). |
 | **Date & Rollover** | `src/lib/date.ts` | `srsToday(now, cutoffHour=4)` (DST-safe local day string `YYYY-MM-DD`, 4 AM cutoff), `addDays`, `dayStartTimestamp`. |
 | **Habit Streaks** | `src/lib/stats.ts` | `calculateStreak(statsDays, now, cutoffHour)` (credit for today; keeps alive through yesterday; pluralization-safe). |
@@ -26,9 +27,11 @@
 - **Keys**: `Space`/`Up`/`Down` = flip; `Right`/`Left` = navigate; `S` = star; `T` = TTS; `R` = shuffle.
 - **Scalability**: Decks with `<= 60` cards render dot buttons; `> 60` cards switch to native `<input type="range">` slider, keeping 5,000-card decks responsive at 60fps.
 
-## 4. Session 2 Decisions & Invariants
-1. **Per-Course New-Card Cap**: Defaults to 20 (`folder.settings.newPerDay`), configurable in `FolderModal.tsx`. Deducted across all decks in the course and enforced in `findNextQueueItem`.
-2. **Unified Counts**: Home, Sidebar, Library, Global SRS, and Study Options must use `counts.ts`. Never write ad-hoc card counting loops in UI components.
+## 4. Invariants & Import Guarantees
+1. **Per-Course New-Card Cap**: Defaults to 20 (`folder.settings.newPerDay`), configurable in `FolderModal.tsx`. Enforced in `findNextQueueItem`.
+2. **Unified Counts**: Home, Sidebar, Library, Global SRS, and Study Options must use `counts.ts`. Never write ad-hoc counting loops.
 3. **Course Progress**: Defined as `started = learningTotal + learned` divided by `total`. Shows `"Not started"` only if `started === 0`.
-4. **Duration Estimate**: 30s default or historical average from `card.history.t`, with new cards weighted at 1.6x (48s).
-5. **Non-Negotiables**: Never mutate card strings on import (CSV fix deferred). Never touch casual mode physics. All data schema changes must be normalized defensively.
+4. **Import Fidelity**: Never alter card text. Only strip wrapping quotes and unescape `""`. Never trim inner whitespace, case, currency, math, or split on `|`.
+5. **Reconciliation Invariant**: Every physical line is accounted for exactly once (`header + cardLines + blank + ignored + attention === totalPhysicalLines`).
+6. **Zero Content Loss**: Malformed rows route to `needsAttention` with suggested parse; fences/prose reported in `ignored`.
+7. **Casual Mode Protected**: Never touch casual mode physics or `src/modes/FlashcardMode.tsx`.
