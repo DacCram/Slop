@@ -142,6 +142,8 @@ class FakePreparedStatement implements D1PreparedStatement {
 
   private handleInsert<T>(query: string): D1Result<T> {
     const isIgnore = /INSERT\s+OR\s+IGNORE/i.test(query);
+    const isReplace = /INSERT\s+OR\s+REPLACE/i.test(query) || /^REPLACE\s/i.test(query);
+    const hasConflict = /ON\s+CONFLICT/i.test(query);
     const match = query.match(/INTO\s+([a-zA-Z_]+)\s*\(([^)]+)\)/i);
     if (!match) return { results: [], success: true };
     const tableName = match[1];
@@ -168,6 +170,10 @@ class FakePreparedStatement implements D1PreparedStatement {
     if (isIgnore && table.has(pk)) {
       // Ignored
       return { results: [], success: true };
+    }
+
+    if (!isIgnore && !isReplace && !hasConflict && table.has(pk)) {
+      throw new Error(`D1_ERROR: UNIQUE constraint failed: ${tableName}.user_id, ${tableName}.id`);
     }
 
     table.set(pk, row);

@@ -428,4 +428,103 @@ describe('Cloudflare Worker Security & Per-User Isolation', () => {
     expect(bobData.changeset.decks.length).toBe(0);
     expect(bobData.changeset.reviewLogs.length).toBe(0);
   });
+
+  it('enforces SQLite PRIMARY KEY integrity: updates to existing cards use INSERT OR REPLACE, not failing plain INSERT (R2 P0)', async () => {
+    const env = createTestEnv();
+    const token = 'token-pk-test';
+    const userId = 'usr_pk_test';
+    await env.DB.prepare(
+      'INSERT INTO user_sessions (token, user_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+    )
+      .bind(token, userId, 'pk@test.com', Date.now(), Date.now() + 1000000)
+      .run();
+
+    const hlc1 = formatHLC(createHLC('dev-1', 1000, 0));
+    const initialChangeset: SyncChangeset = {
+      schemaVersion: 1,
+      clientCursor: { hlc: hlc1, wallTime: 1000 },
+      folders: [{ id: 'f-1', name: 'Folder 1', nameUpdatedAt: hlc1, updatedAt: hlc1, deleted: false }],
+      decks: [{ id: 'd-1', name: 'Deck 1', nameUpdatedAt: hlc1, folderIdUpdatedAt: hlc1, updatedAt: hlc1, deleted: false, settings: { newPerDay: 20, reviewsPerDay: 50 } }],
+      cards: [{
+        id: 'c-1',
+        deckId: 'd-1',
+        front: 'Original Front',
+        back: 'Back',
+        tags: [],
+        contentUpdatedAt: hlc1,
+        starred: false,
+        hidden: false,
+        flagsUpdatedAt: hlc1,
+        reps: 0,
+        interval: 0,
+        easeFactor: 2.5,
+        dueDate: '2026-10-12',
+        state: 'new',
+        lapses: 0,
+        updatedAt: hlc1,
+        deleted: false,
+      }],
+      reviewLogs: [],
+    };
+
+    // First sync inserts records
+    const res1 = await handleWorkerRequest(
+      new Request('http://localhost:5173/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          clientCursor: { hlc: hlc1, wallTime: 1000 },
+          changeset: initialChangeset,
+        }),
+      }),
+      env,
+    );
+    expect(res1.status).toBe(200);
+
+    // Second sync updates the existing card and deck
+    const hlc2 = formatHLC(createHLC('dev-1', 2000, 0));
+    const updateChangeset: SyncChangeset = {
+      schemaVersion: 1,
+      clientCursor: { hlc: hlc2, wallTime: 2000 },
+      folders: [{ id: 'f-1', name: 'Renamed Folder 1', nameUpdatedAt: hlc2, updatedAt: hlc2, deleted: false }],
+      decks: [{ id: 'd-1', name: 'Renamed Deck 1', nameUpdatedAt: hlc2, folderIdUpdatedAt: hlc2, updatedAt: hlc2, deleted: false, settings: { newPerDay: 20, reviewsPerDay: 50 } }],
+      cards: [{
+        id: 'c-1',
+        deckId: 'd-1',
+        front: 'Updated Front Text',
+        back: 'Back',
+        tags: [],
+        contentUpdatedAt: hlc2,
+        starred: false,
+        hidden: false,
+        flagsUpdatedAt: hlc2,
+        reps: 1,
+        interval: 1,
+        easeFactor: 2.5,
+        dueDate: '2026-10-13',
+        state: 'learning',
+        lapses: 0,
+        updatedAt: hlc2,
+        deleted: false,
+      }],
+      reviewLogs: [],
+    };
+
+    const res2 = await handleWorkerRequest(
+      new Request('http://localhost:5173/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          clientCursor: { hlc: hlc1, wallTime: 1000 },
+          changeset: updateChangeset,
+        }),
+      }),
+      env,
+    );
+
+    expect(res2.status).toBe(200);
+    const data2 = await res2.json();
+    const updatedCard = data2.changeset.cards.find((c: any) => c.id === 'c-1');
+    expect(updatedCard.front).toBe('Updated Front Text');
+  });
 });

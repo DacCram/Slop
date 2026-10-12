@@ -168,7 +168,7 @@ export async function syncUserWithD1(
     statements.push(
       db
         .prepare(
-          'INSERT INTO folders (id, user_id, name, name_updated_at, description, color, settings_json, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT OR REPLACE INTO folders (id, user_id, name, name_updated_at, description, color, settings_json, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .bind(
           merged.id,
@@ -228,7 +228,7 @@ export async function syncUserWithD1(
     statements.push(
       db
         .prepare(
-          'INSERT INTO decks (id, user_id, folder_id, folder_id_updated_at, name, name_updated_at, title, description, settings_json, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT OR REPLACE INTO decks (id, user_id, folder_id, folder_id_updated_at, name, name_updated_at, title, description, settings_json, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .bind(
           merged.id,
@@ -314,7 +314,7 @@ export async function syncUserWithD1(
     statements.push(
       db
         .prepare(
-          'INSERT INTO cards (id, user_id, deck_id, front, back, tags_json, content_updated_at, starred, hidden, flags_updated_at, reps, interval, ease_factor, due_date, state, step, due_at, relearning, lapses, last_reviewed, last_replayed_review_id, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT OR REPLACE INTO cards (id, user_id, deck_id, front, back, tags_json, content_updated_at, starred, hidden, flags_updated_at, reps, interval, ease_factor, due_date, state, step, due_at, relearning, lapses, last_reviewed, last_replayed_review_id, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .bind(
           merged.id,
