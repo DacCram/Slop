@@ -38,6 +38,8 @@ export interface RepoStatus {
   pending: number;
   /** localStorage key holding a quarantined unreadable payload, if any. */
   quarantineKey?: string;
+  /** Count of orphan cards (cards whose deck is missing), if any. */
+  orphanCards?: number;
 }
 
 export type RepoEvent = { type: 'status' } | { type: 'external-data' };
