@@ -1,0 +1,273 @@
+/**
+ * docs/ux/tokens.css
+ * Recommended Design Tokens: Option A ("Warm Editorial")
+ * Spaced Repetition Flashcard PWA (Accounting Specialisation)
+ *
+ * NOTE: DO NOT WIRE DIRECTLY INTO APP DURING THIS SESSION.
+ * This file serves as the design token specification and future implementation target.
+ */
+
+:root {
+  /* -------------------------------------------------------------------------
+   * FONT FAMILIES
+   * Free & Open-Licence via Google Fonts / Fontsource:
+   *   - Serif: Newsreader (SIL OFL)
+   *   - Sans: Plus Jakarta Sans (SIL OFL)
+   *   - Mono: JetBrains Mono (SIL OFL)
+   *   - Brutalist Mono option: Space Mono (SIL OFL) / Monospace
+   * ------------------------------------------------------------------------- */
+  --font-serif: 'Newsreader', Constantia, 'Lucida Bright', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-brutalist-mono: 'Space Mono', 'Courier New', Courier, monospace;
+
+  /* Semantic Font Roles */
+  --font-card: var(--font-serif);
+  --font-ui: var(--font-sans);
+  --font-figure: var(--font-mono);
+  --font-meta: var(--font-mono);
+
+  /* -------------------------------------------------------------------------
+   * TYPOGRAPHY SCALE (4px BASELINE HARMONY)
+   * ------------------------------------------------------------------------- */
+  --font-size-display: 2rem;          /* 32px */
+  --line-height-display: 2.5rem;      /* 40px */
+  --letter-spacing-display: -0.02em;
+
+  --font-size-title-lg: 1.5rem;       /* 24px */
+  --line-height-title-lg: 2rem;       /* 32px */
+  --letter-spacing-title-lg: -0.015em;
+
+  --font-size-title-md: 1.25rem;      /* 20px */
+  --line-height-title-md: 1.75rem;     /* 28px */
+  --letter-spacing-title-md: -0.01em;
+
+  --font-size-card-body: 1.125rem;    /* 18px - optimal reading for dense accounting */
+  --line-height-card-body: 1.75rem;    /* 28px */
+  --letter-spacing-card-body: 0.01em;
+
+  --font-size-card-journal: 0.9375rem;/* 15px - tabular numbers & journal lines */
+  --line-height-card-journal: 1.5rem; /* 24px */
+  --letter-spacing-card-journal: 0em;
+
+  --font-size-body: 0.9375rem;        /* 15px - standard UI text */
+  --line-height-body: 1.375rem;       /* 22px */
+  --letter-spacing-body: 0em;
+
+  --font-size-body-sm: 0.8125rem;     /* 13px - secondary UI labels */
+  --line-height-body-sm: 1.125rem;    /* 18px */
+  --letter-spacing-body-sm: 0.005em;
+
+  --font-size-caption: 0.6875rem;     /* 11px - metadata, tabular chips, keycaps */
+  --line-height-caption: 1rem;        /* 16px */
+  --letter-spacing-caption: 0.04em;
+
+  /* Font Weights */
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* -------------------------------------------------------------------------
+   * SPACING SCALE (4px BASE MULTIPLES)
+   * ------------------------------------------------------------------------- */
+  --space-0: 0px;
+  --space-1: 0.25rem;  /* 4px  */
+  --space-2: 0.5rem;   /* 8px  */
+  --space-3: 0.75rem;  /* 12px */
+  --space-4: 1rem;     /* 16px */
+  --space-5: 1.25rem;  /* 20px */
+  --space-6: 1.5rem;   /* 24px */
+  --space-8: 2rem;     /* 32px */
+  --space-10: 2.5rem;  /* 40px */
+  --space-12: 3rem;    /* 48px */
+  --space-16: 4rem;    /* 64px */
+  --space-20: 5rem;    /* 80px */
+
+  /* -------------------------------------------------------------------------
+   * RADII SCALE (ORGANIC, SOFT PILLOWED TOUCH)
+   * ------------------------------------------------------------------------- */
+  --radius-none: 0px;
+  --radius-sm: 6px;    /* Chips, keycaps, small tags */
+  --radius-md: 10px;   /* Buttons, form inputs, rating controls */
+  --radius-lg: 16px;   /* Flashcards, deck cards, dialog windows */
+  --radius-xl: 24px;   /* Mobile bottom sheets, study canvas surface */
+  --radius-full: 9999px;/* Pill chips, circular progress indicators */
+
+  /* -------------------------------------------------------------------------
+   * MOTION & TIMING TOKENS (FAST, TACTILE, RESPECTFUL)
+   * Casual Flashcard Mode physics strictly preserved:
+   *   - Flip duration: locked at 120ms (0.12s)
+   *   - Slide spring: stiffness 300, damping 30
+   * ------------------------------------------------------------------------- */
+  --motion-duration-flip: 120ms;
+  --motion-duration-quick: 150ms;
+  --motion-duration-base: 220ms;
+  --motion-duration-deliberate: 320ms;
+
+  --motion-ease-spring-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-subtle: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Framer Motion Spring Config (Reference only, for React component props) */
+  --spring-wheel-stiffness: 300;
+  --spring-wheel-damping: 30;
+  --spring-progress-stiffness: 140;
+  --spring-progress-damping: 22;
+
+  /* -------------------------------------------------------------------------
+   * DEFAULT THEME: LIGHT (WARM PAPER)
+   * ------------------------------------------------------------------------- */
+  --surface-base: #f6f4ef;              /* Warm paper desk canvas */
+  --surface-card: #fcfbfa;              /* Elevated ivory card surface (never pure white) */
+  --surface-elevated: #ede9e0;          /* Layered flyout / modal sheet */
+  --surface-subtle: #e7e2d7;            /* Recessed track, input well */
+
+  --text-primary: #1c1f24;              /* Dark slate (never pure black, 15.03:1 on base) */
+  --text-secondary: #525760;            /* Soft slate (6.61:1 on base) */
+  --text-tertiary: #707682;             /* Muted metadata / keycap (4.65:1 on base) */
+
+  --border-subtle: #e3ded3;             /* Gentle structural divider */
+
+  --accent: #9c3f23;                    /* Restrained Terracotta / Burnt Clay (6.07:1 on base) */
+  --accent-subtle: #faede8;             /* Tinted pill background */
+
+  /* Desaturated Spaced Repetition State Colours (Used ONLY for state indication) */
+  --state-new: #245a82;                 /* Muted Slate Sapphire (6.68:1 on base) */
+  --state-new-subtle: #e5eef7;          /* Tint background for New pill (6.26:1 text contrast) */
+
+  --state-learning: #875104;            /* Muted Russet Amber (5.95:1 on base) */
+  --state-learning-subtle: #f7eee0;     /* Tint background for Learning pill (5.69:1 text contrast) */
+
+  --state-review: #21633d;              /* Muted Forest Sage (6.55:1 on base) */
+  --state-review-subtle: #e6f2eb;       /* Tint background for Review pill (6.26:1 text contrast) */
+
+  /* Shadows (Soft ambient depth, no glowing harsh drop shadows) */
+  --shadow-card: 0 2px 8px -2px rgba(28, 31, 36, 0.04), 0 1px 2px rgba(28, 31, 36, 0.02);
+  --shadow-elevated: 0 8px 24px -4px rgba(28, 31, 36, 0.07), 0 2px 6px -1px rgba(28, 31, 36, 0.03);
+  --shadow-none: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * SYSTEM DARK SCHEME (AUTOMATIC SYSTEM PREFERENCE)
+ * --------------------------------------------------------------------------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface-base: #14161b;            /* Soft charcoal dark canvas */
+    --surface-card: #1b1e25;            /* Layered dark card face */
+    --surface-elevated: #232731;        /* Elevated dialog / command palette */
+    --surface-subtle: #2b303c;          /* Recessed well / slider track */
+
+    --text-primary: #ede9e1;            /* Warm off-white (never pure white, 14.95:1 on base) */
+    --text-secondary: #a1a6b0;          /* Soft slate grey (7.41:1 on base) */
+    --text-tertiary: #7e8490;           /* Metadata / keycap hint (4.72:1 on base) */
+
+    --border-subtle: #282c37;           /* Faint dark boundary */
+
+    --accent: #e8876c;                  /* Warm Ochre Terracotta (6.99:1 on base) */
+    --accent-subtle: #2d1e19;
+
+    --state-new: #7fb5de;               /* Desaturated Slate Blue (8.24:1 on base) */
+    --state-new-subtle: #182533;        /* 7.08:1 text contrast */
+
+    --state-learning: #e2a952;          /* Desaturated Amber (8.64:1 on base) */
+    --state-learning-subtle: #2d2417;   /* 7.29:1 text contrast */
+
+    --state-review: #76c292;            /* Desaturated Sage Green (8.53:1 on base) */
+    --state-review-subtle: #16271e;     /* 7.37:1 text contrast */
+
+    --shadow-card: 0 2px 10px -2px rgba(0, 0, 0, 0.35);
+    --shadow-elevated: 0 8px 32px -4px rgba(0, 0, 0, 0.55);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * EXPLICIT THEME OVERRIDES (via data-theme attribute on root / body)
+ * --------------------------------------------------------------------------- */
+:root[data-theme="light"],
+[data-theme="light"] {
+  --surface-base: #f6f4ef;
+  --surface-card: #fcfbfa;
+  --surface-elevated: #ede9e0;
+  --surface-subtle: #e7e2d7;
+
+  --text-primary: #1c1f24;
+  --text-secondary: #525760;
+  --text-tertiary: #707682;
+
+  --border-subtle: #e3ded3;
+
+  --accent: #9c3f23;
+  --accent-subtle: #faede8;
+
+  --state-new: #245a82;
+  --state-new-subtle: #e5eef7;
+
+  --state-learning: #875104;
+  --state-learning-subtle: #f7eee0;
+
+  --state-review: #21633d;
+  --state-review-subtle: #e6f2eb;
+
+  --shadow-card: 0 2px 8px -2px rgba(28, 31, 36, 0.04), 0 1px 2px rgba(28, 31, 36, 0.02);
+  --shadow-elevated: 0 8px 24px -4px rgba(28, 31, 36, 0.07), 0 2px 6px -1px rgba(28, 31, 36, 0.03);
+}
+
+:root[data-theme="dark"],
+[data-theme="dark"] {
+  --surface-base: #14161b;
+  --surface-card: #1b1e25;
+  --surface-elevated: #232731;
+  --surface-subtle: #2b303c;
+
+  --text-primary: #ede9e1;
+  --text-secondary: #a1a6b0;
+  --text-tertiary: #7e8490;
+
+  --border-subtle: #282c37;
+
+  --accent: #e8876c;
+  --accent-subtle: #2d1e19;
+
+  --state-new: #7fb5de;
+  --state-new-subtle: #182533;
+
+  --state-learning: #e2a952;
+  --state-learning-subtle: #2d2417;
+
+  --state-review: #76c292;
+  --state-review-subtle: #16271e;
+
+  --shadow-card: 0 2px 10px -2px rgba(0, 0, 0, 0.35);
+  --shadow-elevated: 0 8px 32px -4px rgba(0, 0, 0, 0.55);
+}
+
+/* ---------------------------------------------------------------------------
+ * SELECTABLE FONT OVERRIDE: BRUTALIST MONO
+ * Enabled when user selects "Brutalist Mono" in settings
+ * --------------------------------------------------------------------------- */
+:root[data-font-mode="brutalist-mono"],
+[data-font-mode="brutalist-mono"] {
+  --font-card: var(--font-brutalist-mono);
+  --font-ui: var(--font-brutalist-mono);
+  --font-figure: var(--font-brutalist-mono);
+  --font-meta: var(--font-brutalist-mono);
+}
+
+/* ---------------------------------------------------------------------------
+ * ACCESSIBILITY: PREFERS REDUCED MOTION
+ * --------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration-flip: 0.01ms !important;
+    --motion-duration-quick: 0.01ms !important;
+    --motion-duration-base: 0.01ms !important;
+    --motion-duration-deliberate: 0.01ms !important;
+  }
+
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
