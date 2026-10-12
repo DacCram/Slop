@@ -1,6 +1,7 @@
 # Design References & Analysis
 
 Notes and takeaways from the visual references specified in the project brief. (Original design principles only — layouts, assets, or wording must never be copied).
+Reviewed directly via live reference links.
 
 ---
 
