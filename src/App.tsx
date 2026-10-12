@@ -71,6 +71,7 @@ export default function App() {
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
   const [restoreSnapshotText, setRestoreSnapshotText] = useState<string | undefined>(undefined);
+  const [globalReviewFilter, setGlobalReviewFilter] = useState<'all' | 'learned'>('all');
 
   useVisualViewport();
   const { canInstall, promptInstall } = usePwa();
@@ -332,6 +333,7 @@ export default function App() {
                     folders={store.folders}
                     activeFolderId={activeFolderId}
                     onExit={goHome}
+                    initialCardFilter={globalReviewFilter}
                   />
                 )}
               </motion.div>
@@ -376,7 +378,10 @@ export default function App() {
                     activeFolderId={activeFolderId}
                     statsDays={store.data.stats.days}
                     onOpenDeck={openDeck}
-                    onOpenGlobalSRS={() => setCurrentNavView('global-srs')}
+                    onOpenGlobalSRS={(filter = 'all') => {
+                      setGlobalReviewFilter(filter);
+                      setCurrentNavView('global-srs');
+                    }}
                     onSelectFolder={setActiveFolderId}
                     onNewFolder={() => {
                       setEditingFolder(null);

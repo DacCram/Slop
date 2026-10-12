@@ -78,9 +78,10 @@ interface GlobalReviewModeProps {
   folders: Folder[];
   activeFolderId: string | null;
   onExit: () => void;
+  initialCardFilter?: CardStateFilter;
 }
 
-export function GlobalReviewMode({ decks, folders, activeFolderId, onExit }: GlobalReviewModeProps) {
+export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initialCardFilter }: GlobalReviewModeProps) {
   const store = useStore();
   const toast = useToast();
   const [flipped, setFlipped] = useState(false);
@@ -165,13 +166,13 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit }: Glo
   }, []);
 
   // Card state filter: 'all' | 'learned' | 'new'
-  const [cardFilter, setCardFilter] = useState<CardStateFilter>('all');
+  const [cardFilter, setCardFilter] = useState<CardStateFilter>(initialCardFilter || 'all');
 
   // Track the currently active card/deck in explicit state so it is NEVER preempted during review or on flip
   const [activeItemRef, setActiveItemRef] = useState<{ cardId: string; deckId: string } | null>(() => {
     const list = decks && decks.length ? decks : store.decks;
     const filtered = activeFolderId ? list.filter((d) => d.folderId === activeFolderId) : list;
-    const initial = findNextGlobalItem(filtered, folders, Date.now(), undefined, 'all');
+    const initial = findNextGlobalItem(filtered, folders, Date.now(), undefined, initialCardFilter || 'all');
     return initial ? { cardId: initial.card.id, deckId: initial.deck.id } : null;
   });
 
