@@ -24,6 +24,7 @@
 | **Study History** | `src/lib/features/history.ts` | `getReviewsPerDay(items, weeks)`, `getWeeklyRetentionSeries(items, weeks)` (1am/4am rollover, Good/Easy share). |
 | **Backup Core** | `src/lib/backup/` | `buildSnapshot(data)` (canonical JSON, FIPS 180-4 SHA-256), `verifySnapshot`, `evaluateRetention(snaps, policy)` (GFS, 4am rollover), `diffSnapshot(snap, cur)` (per-deck diff, moved/deleted/empty decks), `exportDeckToCsv`, `nextBackupDue` (hourly/daily/on-change, 2x staleness). |
 | **Sync Core** | `src/lib/sync-core/` | `applyChangeset(state, cs)`, `computeChangeset`, `mergeChangesets`, `tickHLC`, `receiveHLC`, `projectCardScheduling`. Pure CRDT-like HLC sync, zero review/content loss. |
+| **Test Lab** | `tests/lab/` | `runMultiYearSimulation` (730d, 8 invariants, DST/skews), `oracleSchedule`, `oracleQueueCounts` (reference model), `scripts/mutation-test.mjs` (20/20 mutants killed). |
 
 ## 3. Casual Mode Essentials (Protected — Do Not Alter)
 - **Spec**: `docs/ux/casual-mode-spec.md`. Snappy inputs, wheel motion feel, sub-100ms response.
@@ -42,6 +43,7 @@
 6. **Zero Content Loss**: Malformed rows route to `needsAttention` with suggested parse; fences/prose reported in `ignored`.
 7. **Casual Mode Protected**: Never touch casual mode physics or `src/modes/FlashcardMode.tsx`.
 8. **Sync Zero Data Loss**: Append-only review log replay preserves all offline reviews; tombstones prevent resurrection; active cards resurrect deleted decks; HLC resists $\pm 24$h clock skew.
+9. **Scheduling Fairness**: Multi-day intervals anchor to calendar day so late-night reviews (00:00-03:59) schedule for tomorrow; no card offered twice in a session unless relearning.
 
 ## 5. Performance Harness & Benchmarking
 - **Run Baseline**: `node scripts/perf/casual-baseline.mjs` (seeds 100 & 5k decks, measures 1x/4x CPU throttle, 10k soak).
