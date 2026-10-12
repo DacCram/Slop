@@ -191,6 +191,21 @@ export async function migrateToIndexedDB(opts: MigrateOptions): Promise<Migratio
   // 3. Inspect existing IndexedDB state for idempotency or interrupted state
   let currentSnap = await backend.loadAll();
 
+  // If already confirmed, IndexedDB is active and must not be overwritten or deleted
+  if (currentSnap.meta.migrationStatus === 'confirmed') {
+    if (currentSnap.meta.preMigrationChecksum === plan.snapshot.checksum) {
+      return {
+        success: true,
+        verified: true,
+        checksum: plan.snapshot.checksum,
+        counts: plan.counts,
+        exportJson: plan.exportJson,
+        snapshot: plan.snapshot,
+      };
+    }
+    throw new Error('Cannot migrate: IndexedDB backend is already confirmed');
+  }
+
   // If already successfully migrated to this exact checksum, return immediately
   if (
     currentSnap.meta.migrationStatus === 'verified' &&

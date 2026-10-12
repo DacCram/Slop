@@ -220,6 +220,38 @@ describe('idempotency and interrupted migration recovery', () => {
     backend.close();
   });
 
+  it('is idempotent after confirmation: re-running migration after confirmMigration preserves confirmed state and does not wipe database', async () => {
+    const factory = newFactory();
+    const backend = await openIdbBackend(factory);
+    const sourceData = createSampleData();
+    const fakeLs = createFakeLocalStorage();
+
+    const first = await migrateToIndexedDB({ sourceData, backend, factory, localStorage: fakeLs });
+    expect(first.success).toBe(true);
+
+    await confirmMigration({ backend, localStorage: fakeLs });
+    let snap = await backend.loadAll();
+    expect(snap.meta.migrationStatus).toBe('confirmed');
+
+    // Re-running migration after confirmation must not wipe database or reset status
+    const second = await migrateToIndexedDB({ sourceData, backend, factory, localStorage: fakeLs });
+    expect(second.success).toBe(true);
+    expect(second.checksum).toBe(first.checksum);
+
+    snap = await backend.loadAll();
+    expect(snap.meta.migrationStatus).toBe('confirmed');
+    expect(snap.cards).toHaveLength(3);
+    expect(snap.reviewLog).toHaveLength(5);
+
+    // Re-running migration with different data on confirmed DB is rejected to protect active data
+    const differentData = makeData({ decks: [makeDeck({ id: 'different' })] });
+    await expect(
+      migrateToIndexedDB({ sourceData: differentData, backend, factory }),
+    ).rejects.toThrow('Cannot migrate: IndexedDB backend is already confirmed');
+
+    backend.close();
+  });
+
   it('recovers cleanly from an interrupted migration', async () => {
     const factory = newFactory();
     const backend = await openIdbBackend(factory);
