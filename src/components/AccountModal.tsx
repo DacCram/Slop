@@ -285,8 +285,8 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
 
               {/* Method 1: Google OAuth (for Desktop & Web Browsers) */}
               <a
-                href="/api/auth/google/start"
-                className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-white text-slate-900 border border-slate-300 font-semibold px-4 py-2.5 shadow-xs hover:bg-slate-50 transition"
+                href="/api/auth/google"
+                className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-white text-slate-900 border border-slate-300 font-semibold px-4 py-2.5 shadow-xs hover:bg-slate-50 transition cursor-pointer"
               >
                 <svg className="h-4 w-4" viewBox="0 0 24 24">
                   <path

@@ -328,9 +328,23 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
 
     if (!currentItem) return;
 
-    if (k === ' ' || e.code === 'Space') {
+    if (k === ' ' || e.code === 'Space' || k === 'ArrowUp' || k === 'ArrowDown') {
       e.preventDefault();
       handleFlip();
+      return;
+    }
+
+    if (k === 'ArrowLeft') {
+      e.preventDefault();
+      if (flipped) handleAnswer(1);
+      else handleFlip();
+      return;
+    }
+
+    if (k === 'ArrowRight') {
+      e.preventDefault();
+      if (flipped) handleAnswer(3);
+      else handleFlip();
       return;
     }
 

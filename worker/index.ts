@@ -19,7 +19,7 @@ function jsonResponse(data: unknown, status = 200, headers: Record<string, strin
   });
 }
 
-function corsHeaders(request: Request, env: WorkerEnv): Record<string, string> {
+function corsHeaders(request: Request, _env: WorkerEnv): Record<string, string> {
   const origin = request.headers.get('Origin') ?? '*';
   return {
     'Access-Control-Allow-Origin': origin,
@@ -44,8 +44,8 @@ export async function handleWorkerRequest(
   }
 
   // 1. Auth endpoints
-  if (path === '/api/auth/google') {
-    return handleGoogleAuthRedirect(request, env);
+  if (path === '/api/auth/google' || path === '/api/auth/google/start') {
+    return await handleGoogleAuthRedirect(request, env);
   }
 
   if (path === '/api/auth/google/callback') {

@@ -1,9 +1,78 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { handleWorkerRequest } from './worker/index';
+import { FakeD1Database } from './worker/fakeD1';
+import type { WorkerEnv } from './worker/types';
+
+function devApiPlugin(): Plugin {
+  let devDb: FakeD1Database | null = null;
+  let devEnv: WorkerEnv | null = null;
+
+  return {
+    name: 'recall-dev-api-proxy',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url || (!req.url.startsWith('/api/') && req.url !== '/api')) {
+          return next();
+        }
+
+        try {
+          if (!devDb) {
+            devDb = new FakeD1Database();
+            devEnv = {
+              DB: devDb,
+              STUDENT_EMAIL: process.env.STUDENT_EMAIL || 'student@recall.local',
+              APP_MASTER_KEY: process.env.APP_MASTER_KEY || 'recall-dev-master-token',
+              GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
+              GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET || '',
+            };
+          }
+
+          const protocol = req.headers['x-forwarded-proto'] || 'http';
+          const host = req.headers.host || '127.0.0.1:5173';
+          const fullUrl = `${protocol}://${host}${req.url}`;
+
+          let body: Buffer | undefined = undefined;
+          if (req.method !== 'GET' && req.method !== 'HEAD') {
+            const chunks: Buffer[] = [];
+            for await (const chunk of req) {
+              chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+            }
+            body = Buffer.concat(chunks);
+          }
+
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(req.headers)) {
+            if (v) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
+          }
+
+          const webReq = new Request(fullUrl, {
+            method: req.method,
+            headers,
+            body: body && body.length > 0 ? new Uint8Array(body) : undefined,
+          });
+
+          const workerRes = await handleWorkerRequest(webReq, devEnv!);
+          res.statusCode = workerRes.status;
+          workerRes.headers.forEach((v, k) => {
+            res.setHeader(k, v);
+          });
+          const resBuffer = Buffer.from(await workerRes.arrayBuffer());
+          res.end(resBuffer);
+        } catch (err) {
+          console.error('[dev-api] Error handling request:', err);
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: String(err) }));
+        }
+      });
+    },
+  };
+}
 
 export default defineConfig({
   plugins: [
+    devApiPlugin(),
     react(),
     VitePWA({
       registerType: 'prompt',

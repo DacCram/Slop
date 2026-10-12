@@ -129,16 +129,27 @@ export function FaceContent({
 
       {top && <div className="shrink-0 mt-2">{top}</div>}
 
-      {/* Main card body: ALWAYS vertically and horizontally centered */}
-      <div className="scrollbar-thin flex-1 min-h-0 overflow-y-auto w-full px-2 sm:px-6 py-4 flex flex-col">
-        <div className="my-auto w-full flex flex-col items-center justify-center text-center">
+      {/* Main card body: ALWAYS vertically and horizontally centered with selectable text on mouse */}
+      <div
+        className="scrollbar-thin flex-1 min-h-0 overflow-y-auto w-full px-2 sm:px-6 py-4 flex flex-col select-text"
+        onPointerDown={(e) => {
+          // Bridge mouse drag vs text selection:
+          // When clicking text with mouse, prevent parent Framer Motion drag from capturing the pointer,
+          // allowing native mouse text selection/highlighting.
+          const target = e.target as HTMLElement;
+          if (e.pointerType === 'mouse' && target && !target.closest('img, button, [data-drag-handle]')) {
+            e.stopPropagation();
+          }
+        }}
+      >
+        <div className="my-auto w-full flex flex-col items-center justify-center text-center select-text cursor-text">
           <FormattedCardText text={text} isAnswer={isAnswer} />
           {imageUrl && (
-            <div className="mt-4 w-full max-w-sm sm:max-w-md overflow-hidden rounded-2xl border border-white/10 dark:border-white/10 bg-black/30 shadow-lg">
+            <div className="mt-4 w-full max-w-sm sm:max-w-md overflow-hidden rounded-2xl border border-white/10 dark:border-white/10 bg-black/30 shadow-lg cursor-grab select-none">
               <img
                 src={imageUrl}
                 alt="Card visual reference"
-                className="max-h-48 sm:max-h-56 w-full object-cover transition-transform duration-300 hover:scale-105"
+                className="max-h-48 sm:max-h-56 w-full object-cover transition-transform duration-300 hover:scale-105 pointer-events-none"
                 loading="lazy"
               />
             </div>
@@ -146,7 +157,16 @@ export function FaceContent({
         </div>
       </div>
 
-      {footer && <div className="mt-auto shrink-0 pt-2">{footer}</div>}
+      {/* Subtle tactile drag grip indicator for mouse users */}
+      <div
+        data-drag-handle="true"
+        className="flex justify-center py-1 opacity-20 hover:opacity-70 transition-opacity cursor-grab active:cursor-grabbing select-none"
+        title="Drag card with mouse or swipe"
+      >
+        <div className="w-10 h-1 rounded-full bg-[var(--text-tertiary)]" />
+      </div>
+
+      {footer && <div className="mt-auto shrink-0 pt-1">{footer}</div>}
     </div>
   );
 }
