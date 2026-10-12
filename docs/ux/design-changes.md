@@ -1,12 +1,13 @@
 # Design Changes Log — Session 7A
 
 ## Status
-- **Current Session**: Session 7A (Design System, Home, and SRS Study)
+- **Current Session**: Session 7A (Design System, Home, SRS Study, White Liquid Glass & Attachment 4/5 Refinements)
 - **Active Task**: All items completed. Session 7A finalized.
 - **Item 1 (Design System)**: COMPLETED
 - **Item 2 (Home)**: COMPLETED
 - **Item 3 (SRS Study)**: COMPLETED
 - **Item 4 (Accessibility, Focus Rings & Final Review)**: COMPLETED
+- **Item 5 (Liquid Glass White, Tinder Gestures & Attachment 5 Card Editor)**: COMPLETED
 
 ---
 
@@ -61,3 +62,25 @@
   - Home: `docs/ux/screenshots/home-390px-dark.png` (390px mobile dark) and `docs/ux/screenshots/home-1440px-light.png` (1440px desktop light).
   - SRS Study: `docs/ux/screenshots/srs-study-390px-dark.png` (390px mobile dark) and `docs/ux/screenshots/srs-study-1440px-light.png` (1440px desktop light).
 - Zero Regressions: All 50 test files and 637 Vitest tests passing; Casual Mode benchmark (`scripts/perf/compare.mjs`) verified at 0% regression against baseline.
+
+---
+
+## 5. Liquid Glass White Theme, Tinder Gestures & Attachment 5 Card Editor (Item 5)
+- **Palette & Liquid Glass Theme**:
+  - Replaced terracotta/orange elements with crisp white accent in Dark Mode (`#ffffff`, 17.5:1 AAA ratio) and obsidian slate in Light Mode (`#16191f`, 15.03:1 AAA ratio).
+  - Maintained distinct blue (`state-new`), amber (`state-learning`), sage (`state-review`), and charcoal/warm-paper canvas colors.
+  - Followed Attachment 4 aesthetic: frosted glass surfaces (`backdrop-blur-xl`), gentle curves (`rounded-3xl` / `rounded-2xl`), top specular reflection edge line, and tactile button bloom.
+  - Streamlined `ThemePicker`: replaced non-functional 6-color preset grid with an Appearance modal featuring 3-way mode switch (Auto/Dark/Light), typography selector (Newsreader / Brutalist Mono), and active Liquid Glass White status badge.
+- **Tinder-Style Gestures & Rating Pills (Attachments 2 & 3)**:
+  - Added physical under-card layer peeking behind the active card with reactive scale and subtle translation on drag.
+  - Angular tilt rotation on horizontal card drag (`rotate: dragOffset.x * 0.07` degrees).
+  - High-craft docked rating pills with emojis and intervals: `😕 10 min`, `😐 1 day`, `🙂 1 day` / `🙂 3 days`, `😆 4 days`.
+  - Directional swipe indicator badges updated with matching emoji icons.
+  - Solid white pill "Show Answer" button with tactile shadow and eye icon.
+- **Card Editor & Media Uploads (Attachment 5)**:
+  - macOS window titlebar with traffic light control dots (`#ff5f56`, `#febc2e`, `#27c93f`), centered title, and deck name pill.
+  - Split Frontside & Backside into main term/question input and context/sentence textarea.
+  - Added image upload support: `imageUrl` on `SRSCard` via local file picker (`FileReader` data URL) and URL attachment.
+  - Thumbnail preview with circular `X` delete button.
+  - Non-media cards render unaltered without blank placeholders.
+  - Footer with Delete, Cancel, and white pill "Save changes" / "Create" with `⌘↵` keycap.

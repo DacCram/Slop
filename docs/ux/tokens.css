@@ -128,8 +128,8 @@
 
   --border-subtle: #e3ded3;             /* Gentle structural divider */
 
-  --accent: #9c3f23;                    /* Restrained Terracotta / Burnt Clay (6.07:1 on base) */
-  --accent-subtle: #faede8;             /* Tinted pill background */
+  --accent: #16191f;                    /* Obsidian Slate (15.03:1 on base) */
+  --accent-subtle: rgba(22, 25, 31, 0.08); /* Tinted pill background */
 
   /* Desaturated Spaced Repetition State Colours (Used ONLY for state indication) */
   --state-new: #245a82;                 /* Muted Slate Sapphire (6.68:1 on base) */
@@ -163,8 +163,8 @@
 
     --border-subtle: #282c37;           /* Faint dark boundary */
 
-    --accent: #e8876c;                  /* Warm Ochre Terracotta (6.99:1 on base) */
-    --accent-subtle: #2d1e19;
+    --accent: #ffffff;                  /* Crisp Liquid Glass White Accent (17.5:1 on base) */
+    --accent-subtle: rgba(255, 255, 255, 0.10);
 
     --state-new: #7fb5de;               /* Desaturated Slate Blue (8.24:1 on base) */
     --state-new-subtle: #182533;        /* 7.08:1 text contrast */

@@ -67,6 +67,13 @@ const RATING_STYLES: Record<Rating, { btn: string; badge: string; hoverRing: str
   },
 };
 
+const RATING_EMOJIS: Record<Rating, string> = {
+  1: '😕',
+  2: '😐',
+  3: '🙂',
+  4: '😆',
+};
+
 const STATE_BADGE = {
   new: 'pill-new',
   learning: 'pill-learning',
@@ -542,147 +549,164 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8 overflow-y-auto scrollbar-thin">
         {current ? (
           <div className="w-full max-w-3xl flex flex-col items-center gap-6">
-            {/* Centered 3D Flashcard Canvas */}
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={`${current.id}-${shownAt}`}
-                className="relative w-full flex justify-center cursor-grab active:cursor-grabbing touch-pan-y"
-                initial={{ opacity: 0, y: 16, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -12, scale: 0.98, transition: { duration: 0.12 } }}
-                transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                drag
-                dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
-                dragElastic={0.65}
-                onDragStart={() => {
-                  isDragging.current = true;
+            {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
+            <div className="relative w-full max-w-3xl flex justify-center">
+              {/* Stacked Under-Card (Physical Card Layer) */}
+              <div
+                className="absolute inset-x-2 sm:inset-x-4 top-2 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/10 bg-[var(--surface-card)]/70 backdrop-blur-md shadow-lg pointer-events-none transition-transform duration-200"
+                style={{
+                  transform: `translateY(${Math.max(6, 12 - Math.abs(dragOffset.x) * 0.04)}px) scale(${Math.min(1, 0.95 + Math.abs(dragOffset.x) * 0.0004)})`,
+                  opacity: Math.min(0.9, 0.5 + Math.abs(dragOffset.x) * 0.003),
                 }}
-                onDrag={(_, info) => {
-                  setDragOffset({ x: info.offset.x, y: info.offset.y });
-                }}
-                onDragEnd={(_, info) => {
-                  setDragOffset({ x: 0, y: 0 });
-                  setTimeout(() => {
-                    isDragging.current = false;
-                  }, 100);
+                aria-hidden="true"
+              />
 
-                  if (!revealed) {
-                    if (info.offset.y < -50 || Math.abs(info.offset.x) > 60) {
-                      reveal();
-                    }
-                  } else {
-                    const rating = resolveSwipeRating(info.offset.x, info.offset.y);
-                    if (rating) {
-                      rate(rating);
-                    }
-                  }
-                }}
-              >
-                {/* Visual gesture feedback overlay when swiping a revealed card */}
-                {revealed && (
-                  <AnimatePresence>
-                    {dragOffset.x < -40 && (
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-rose-600/95 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
-                      >
-                        <span>Again (1)</span>
-                      </motion.div>
-                    )}
-                    {dragOffset.x > 40 && (
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-[var(--state-new)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
-                      >
-                        <span>Good (3)</span>
-                      </motion.div>
-                    )}
-                    {dragOffset.y < -40 && Math.abs(dragOffset.x) <= 40 && (
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-review)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
-                      >
-                        <span>Easy (4)</span>
-                      </motion.div>
-                    )}
-                    {dragOffset.y > 40 && Math.abs(dragOffset.x) <= 40 && (
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-learning)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
-                      >
-                        <span>Hard (2)</span>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                )}
-
-                <FlipCard
-                  flipped={revealed}
-                  onFlip={() => {
-                    if (!isDragging.current) setRevealed((r) => !r);
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={`${current.id}-${shownAt}`}
+                  className="relative w-full flex justify-center cursor-grab active:cursor-grabbing touch-pan-y z-10"
+                  style={{
+                    rotate: dragOffset.x * 0.07, // Tinder dynamic angular tilt
                   }}
-                  front={
-                    <FaceContent
-                      label={
-                        <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase', STATE_BADGE[current.state])}>
-                          {STATE_LABEL[current.state]}
-                        </span>
+                  initial={{ opacity: 0, y: 16, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -12, scale: 0.98, transition: { duration: 0.12 } }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+                  drag
+                  dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+                  dragElastic={0.65}
+                  onDragStart={() => {
+                    isDragging.current = true;
+                  }}
+                  onDrag={(_, info) => {
+                    setDragOffset({ x: info.offset.x, y: info.offset.y });
+                  }}
+                  onDragEnd={(_, info) => {
+                    setDragOffset({ x: 0, y: 0 });
+                    setTimeout(() => {
+                      isDragging.current = false;
+                    }, 100);
+
+                    if (!revealed) {
+                      if (info.offset.y < -50 || Math.abs(info.offset.x) > 60) {
+                        reveal();
                       }
-                      topRight={
-                        <CardTools
-                          starred={!!current.starred}
-                          onStar={toggleStar}
-                          onSpeak={readAloud}
-                          onEdit={() => setEditing(true)}
-                        />
+                    } else {
+                      const rating = resolveSwipeRating(info.offset.x, info.offset.y);
+                      if (rating) {
+                        rate(rating);
                       }
-                      text={current.front}
-                      isAnswer={false}
-                    />
-                  }
-                  back={
-                    <FaceContent
-                      label={
-                        <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
-                          Answer
-                        </span>
-                      }
-                      topRight={
-                        <CardTools
-                          starred={!!current.starred}
-                          onStar={toggleStar}
-                          onSpeak={readAloud}
-                          onEdit={() => setEditing(true)}
-                          onGemini={revealed ? explainWithGemini : undefined}
-                        />
-                      }
-                      top={
-                        <p className="line-clamp-2 text-center text-xs font-medium text-[var(--text-secondary)] border-b border-[var(--border-subtle)] pb-2 px-6">
-                          {current.front}
-                        </p>
-                      }
-                      text={current.back}
-                      isAnswer={true}
-                      footer={
-                        <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
-                          <span>Ease {Math.round(current.easeFactor * 100)}%</span>
-                          <span>Interval: {current.interval}d</span>
-                          <span>Reps: {current.reps}</span>
-                        </div>
-                      }
-                    />
-                  }
-                />
-              </motion.div>
-            </AnimatePresence>
+                    }
+                  }}
+                >
+                  {/* Visual gesture feedback overlay when swiping a revealed card */}
+                  {revealed && (
+                    <AnimatePresence>
+                      {dragOffset.x < -40 && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.8 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0 }}
+                          className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-rose-600/95 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
+                        >
+                          <span>😕 Again (1)</span>
+                        </motion.div>
+                      )}
+                      {dragOffset.x > 40 && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.8 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0 }}
+                          className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-[var(--state-new)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
+                        >
+                          <span>🙂 Good (3)</span>
+                        </motion.div>
+                      )}
+                      {dragOffset.y < -40 && Math.abs(dragOffset.x) <= 40 && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.8 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0 }}
+                          className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-review)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
+                        >
+                          <span>😆 Easy (4)</span>
+                        </motion.div>
+                      )}
+                      {dragOffset.y > 40 && Math.abs(dragOffset.x) <= 40 && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.8 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0 }}
+                          className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-learning)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
+                        >
+                          <span>😐 Hard (2)</span>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  )}
+
+                  <FlipCard
+                    flipped={revealed}
+                    onFlip={() => {
+                      if (!isDragging.current) setRevealed((r) => !r);
+                    }}
+                    front={
+                      <FaceContent
+                        label={
+                          <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase', STATE_BADGE[current.state])}>
+                            {STATE_LABEL[current.state]}
+                          </span>
+                        }
+                        topRight={
+                          <CardTools
+                            starred={!!current.starred}
+                            onStar={toggleStar}
+                            onSpeak={readAloud}
+                            onEdit={() => setEditing(true)}
+                          />
+                        }
+                        text={current.front}
+                        imageUrl={current.imageUrl}
+                        isAnswer={false}
+                      />
+                    }
+                    back={
+                      <FaceContent
+                        label={
+                          <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
+                            Answer
+                          </span>
+                        }
+                        topRight={
+                          <CardTools
+                            starred={!!current.starred}
+                            onStar={toggleStar}
+                            onSpeak={readAloud}
+                            onEdit={() => setEditing(true)}
+                            onGemini={revealed ? explainWithGemini : undefined}
+                          />
+                        }
+                        top={
+                          <p className="line-clamp-2 text-center text-xs font-medium text-[var(--text-secondary)] border-b border-[var(--border-subtle)] pb-2 px-6">
+                            {current.front}
+                          </p>
+                        }
+                        text={current.back}
+                        imageUrl={current.imageUrl}
+                        isAnswer={true}
+                        footer={
+                          <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
+                            <span>Ease {Math.round(current.easeFactor * 100)}%</span>
+                            <span>Interval: {current.interval}d</span>
+                            <span>Reps: {current.reps}</span>
+                          </div>
+                        }
+                      />
+                    }
+                  />
+                </motion.div>
+              </AnimatePresence>
+            </div>
 
             {/* Docked Action Bar: directly below the flashcard (thumb-reachable on mobile) */}
             <div className="w-full max-w-3xl px-2 sticky bottom-0 z-20 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors">
@@ -698,7 +722,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                   >
                     {undoStack.current.length > 0 && (
                       <button
-                        className="btn-ghost !h-12 !w-12 shrink-0 !rounded-xl !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer"
+                        className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
                         onClick={undo}
                         title="Undo last rating (U or Z)"
                         aria-label="Undo last rating"
@@ -708,12 +732,12 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                     )}
 
                     <button
-                      className="btn-primary flex-1 min-h-[48px] !h-12 text-sm sm:text-base font-semibold shadow-md flex items-center justify-center gap-2 rounded-xl transition-transform active:scale-[0.99] touch-manipulation cursor-pointer"
+                      className="flex-1 min-h-[48px] !h-14 text-sm sm:text-base font-bold shadow-xl flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-white text-black hover:bg-neutral-200"
                       onClick={reveal}
                     >
                       <Eye className="h-4 w-4" />
                       <span>Show Answer</span>
-                      <span className={cx(kbdHintClass, '!border-current/30 !bg-current/10 !text-current !ml-2 text-xs font-bold hidden sm:inline-flex')}>
+                      <span className={cx(kbdHintClass, '!border-black/20 !bg-black/10 !text-black !ml-2 text-xs font-bold hidden sm:inline-flex')}>
                         Space
                       </span>
                     </button>
@@ -729,7 +753,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                   >
                     {undoStack.current.length > 0 && (
                       <button
-                        className="btn-ghost !h-14 !w-12 shrink-0 !rounded-xl !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer"
+                        className="btn-ghost !h-14 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
                         onClick={undo}
                         title="Undo last rating (U or Z)"
                         aria-label="Undo last rating"
@@ -738,26 +762,29 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                       </button>
                     )}
 
-                    <div className="grid grid-cols-4 gap-2 sm:gap-3 flex-1">
+                    <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
                       {([1, 2, 3, 4] as Rating[]).map((r) => (
                         <button
                           key={r}
                           onClick={() => rate(r)}
                           className={cx(
-                            'group flex flex-col items-center justify-center gap-1 rounded-xl border py-2 px-1 font-semibold transition-all duration-150 active:scale-95 shadow-2xs min-h-[48px] touch-manipulation cursor-pointer',
+                            'group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-2xl sm:rounded-full border py-2 sm:py-3 px-2 sm:px-4 font-semibold transition-all duration-150 active:scale-95 shadow-md min-h-[52px] touch-manipulation cursor-pointer backdrop-blur-xl',
                             RATING_STYLES[r].btn,
                             RATING_STYLES[r].hoverRing,
                           )}
                         >
-                          <span className={cx('rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-bold font-mono tabular-nums', RATING_STYLES[r].badge)}>
-                            {labels?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <span className="text-xs sm:text-sm font-bold tracking-tight">{RATING_LABELS[r]}</span>
-                            <span className={cx(kbdHintClass, '!border-current/30 !bg-current/10 !text-current !text-[10px] !px-1.5 !py-0 font-bold hidden sm:inline-flex')}>
-                              {r}
+                          <span className="text-sm sm:text-base leading-none" aria-hidden="true">{RATING_EMOJIS[r]}</span>
+                          <div className="flex flex-col sm:flex-row items-center sm:gap-1.5 leading-tight">
+                            <span className="text-[11px] sm:text-xs font-bold font-mono tabular-nums">
+                              {labels?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
+                            </span>
+                            <span className="text-[10px] sm:text-[11px] font-medium opacity-80 sm:hidden">
+                              {RATING_LABELS[r]}
                             </span>
                           </div>
+                          <span className={cx(kbdHintClass, '!border-current/30 !bg-current/10 !text-current !text-[9px] !px-1.5 !py-0 font-bold hidden sm:inline-flex')}>
+                            {r}
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -784,6 +811,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
       <EditCardModal
         open={editing}
         card={current}
+        deckName={deck.name}
         onClose={() => setEditing(false)}
         onSave={(patch) => {
           if (current) store.updateCard(deck.id, current.id, patch);

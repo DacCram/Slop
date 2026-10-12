@@ -68,6 +68,13 @@ const RATING_STYLES: Record<Rating, { btn: string; badge: string; hoverRing: str
   },
 };
 
+const RATING_EMOJIS: Record<Rating, string> = {
+  1: '😕',
+  2: '😐',
+  3: '🙂',
+  4: '😆',
+};
+
 const STATE_BADGE = {
   new: 'pill-new',
   learning: 'pill-learning',
@@ -798,11 +805,25 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8 overflow-y-auto scrollbar-thin">
         <div className="w-full max-w-3xl flex flex-col items-center gap-6">
-          <div className="w-full flex justify-center">
+          {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
+          <div className="relative w-full max-w-3xl flex justify-center">
+            {/* Stacked Under-Card (Physical Card Layer) */}
+            <div
+              className="absolute inset-x-2 sm:inset-x-4 top-2 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/10 bg-[var(--surface-card)]/70 backdrop-blur-md shadow-lg pointer-events-none transition-transform duration-200"
+              style={{
+                transform: `translateY(${Math.max(6, 12 - Math.abs(dragOffset.x) * 0.04)}px) scale(${Math.min(1, 0.95 + Math.abs(dragOffset.x) * 0.0004)})`,
+                opacity: Math.min(0.9, 0.5 + Math.abs(dragOffset.x) * 0.003),
+              }}
+              aria-hidden="true"
+            />
+
             <AnimatePresence mode="wait">
               <motion.div
                 key={`${currentItem.card.id}-${shownAt}`}
-                className="relative w-full flex justify-center cursor-grab active:cursor-grabbing touch-pan-y"
+                className="relative w-full flex justify-center cursor-grab active:cursor-grabbing touch-pan-y z-10"
+                style={{
+                  rotate: dragOffset.x * 0.07, // Tinder dynamic angular tilt
+                }}
                 initial={{ opacity: 0, y: 16, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -12, scale: 0.98, transition: { duration: 0.12 } }}
@@ -844,7 +865,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                         exit={{ opacity: 0 }}
                         className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-rose-600/95 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
                       >
-                        <span>Again (1)</span>
+                        <span>😕 Again (1)</span>
                       </motion.div>
                     )}
                     {dragOffset.x > 40 && (
@@ -854,7 +875,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                         exit={{ opacity: 0 }}
                         className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-[var(--state-new)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
                       >
-                        <span>Good (3)</span>
+                        <span>🙂 Good (3)</span>
                       </motion.div>
                     )}
                     {dragOffset.y < -40 && Math.abs(dragOffset.x) <= 40 && (
@@ -864,7 +885,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                         exit={{ opacity: 0 }}
                         className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-review)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
                       >
-                        <span>Easy (4)</span>
+                        <span>😆 Easy (4)</span>
                       </motion.div>
                     )}
                     {dragOffset.y > 40 && Math.abs(dragOffset.x) <= 40 && (
@@ -874,7 +895,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                         exit={{ opacity: 0 }}
                         className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-learning)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
                       >
-                        <span>Hard (2)</span>
+                        <span>😐 Hard (2)</span>
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -899,6 +920,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                         />
                       }
                       text={currentItem.card.front}
+                      imageUrl={currentItem.card.imageUrl}
                       isAnswer={false}
                     />
                   }
@@ -924,6 +946,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                         </p>
                       }
                       text={currentItem.card.back}
+                      imageUrl={currentItem.card.imageUrl}
                       isAnswer={true}
                       footer={
                         <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
@@ -953,7 +976,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
               >
                 {historyTokens.length > 0 && (
                   <button
-                    className="btn-ghost !h-12 !w-12 shrink-0 !rounded-xl !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer"
+                    className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
                     onClick={handleUndo}
                     title="Undo last rating (U or Z)"
                     aria-label="Undo last rating"
@@ -963,12 +986,12 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                 )}
 
                 <button
-                  className="btn-primary flex-1 min-h-[48px] !h-12 text-sm sm:text-base font-semibold shadow-md flex items-center justify-center gap-2 rounded-xl transition-transform active:scale-[0.99] touch-manipulation cursor-pointer"
+                  className="flex-1 min-h-[48px] !h-14 text-sm sm:text-base font-bold shadow-xl flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-white text-black hover:bg-neutral-200"
                   onClick={handleFlip}
                 >
                   <Eye className="h-4 w-4" />
                   <span>Show Answer</span>
-                  <span className={cx(kbdHintClass, '!border-current/30 !bg-current/10 !text-current !ml-2 text-xs font-bold hidden sm:inline-flex')}>
+                  <span className={cx(kbdHintClass, '!border-black/20 !bg-black/10 !text-black !ml-2 text-xs font-bold hidden sm:inline-flex')}>
                     Space
                   </span>
                 </button>
@@ -984,7 +1007,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
               >
                 {historyTokens.length > 0 && (
                   <button
-                    className="btn-ghost !h-14 !w-12 shrink-0 !rounded-xl !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer"
+                    className="btn-ghost !h-14 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
                     onClick={handleUndo}
                     title="Undo last rating (U or Z)"
                     aria-label="Undo last rating"
@@ -993,26 +1016,29 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                   </button>
                 )}
 
-                <div className="grid grid-cols-4 gap-2 sm:gap-3 flex-1">
+                <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
                   {([1, 2, 3, 4] as Rating[]).map((r) => (
                     <button
                       key={r}
                       onClick={() => handleAnswer(r)}
                       className={cx(
-                        'group flex flex-col items-center justify-center gap-1 rounded-xl border py-2 px-1 font-semibold transition-all duration-150 active:scale-95 shadow-2xs min-h-[48px] touch-manipulation cursor-pointer',
+                        'group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-2xl sm:rounded-full border py-2 sm:py-3 px-2 sm:px-4 font-semibold transition-all duration-150 active:scale-95 shadow-md min-h-[52px] touch-manipulation cursor-pointer backdrop-blur-xl',
                         RATING_STYLES[r].btn,
                         RATING_STYLES[r].hoverRing,
                       )}
                     >
-                      <span className={cx('rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-bold font-mono tabular-nums', RATING_STYLES[r].badge)}>
-                        {intervals?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <span className="text-xs sm:text-sm font-bold tracking-tight">{RATING_LABELS[r]}</span>
-                        <span className={cx(kbdHintClass, '!border-current/30 !bg-current/10 !text-current !text-[10px] !px-1.5 !py-0 font-bold hidden sm:inline-flex')}>
-                          {r}
+                      <span className="text-sm sm:text-base leading-none" aria-hidden="true">{RATING_EMOJIS[r]}</span>
+                      <div className="flex flex-col sm:flex-row items-center sm:gap-1.5 leading-tight">
+                        <span className="text-[11px] sm:text-xs font-bold font-mono tabular-nums">
+                          {intervals?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
+                        </span>
+                        <span className="text-[10px] sm:text-[11px] font-medium opacity-80 sm:hidden">
+                          {RATING_LABELS[r]}
                         </span>
                       </div>
+                      <span className={cx(kbdHintClass, '!border-current/30 !bg-current/10 !text-current !text-[9px] !px-1.5 !py-0 font-bold hidden sm:inline-flex')}>
+                        {r}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -1026,6 +1052,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
       <EditCardModal
         open={editing}
         card={currentItem.card}
+        deckName={currentItem.deck.name}
         onClose={() => setEditing(false)}
         onSave={(patch) => {
           store.updateCard(currentItem.deck.id, currentItem.card.id, patch);

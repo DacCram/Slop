@@ -44,6 +44,8 @@ export interface SRSCard {
   /** Number of times the card was forgotten after graduating */
   lapses?: number;
   tags?: string[];
+  /** Optional media / image URL or data URL */
+  imageUrl?: string;
   createdAt?: number;
   lastReviewed?: number;
   history?: ReviewLogEntry[];

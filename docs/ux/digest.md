@@ -44,6 +44,7 @@
 - **Safety**: 30-day 1-click undo via repo, pre-import snapshot hook, formula injection escape toggle.
 
 ## 7. Design System, Home & SRS Study (Session 7A)
-- **Design System**: Option A ("Warm Editorial") semantic tokens (`tokens.css`). Self-hosted Fontsource fonts (Newsreader, Plus Jakarta Sans, JetBrains Mono, Space Mono). Light/Dark/System persisted. WCAG 2.2 AA (primary >=7:1, secondary >=4.5:1).
+- **Design System**: Liquid Glass White editorial tokens (`tokens.css`). Self-hosted Fontsource fonts (Newsreader, Plus Jakarta Sans, JetBrains Mono, Space Mono). Light/Dark/System persisted. WCAG AAA contrast (white accent on dark 17.5:1, obsidian slate on light 15:1; state colours >= 4.5:1).
 - **Home**: Focal "Today" block with plain language and duration estimate; "Study today" + "Reviews only"; 7-day capped forecast chart; 12-week activity heatmap; course cards with circular progress arcs and dedicated course accent palette (no state colour collision); 12px min text.
-- **SRS Study**: Centred card with dynamic type scaling; spring flip; next interval badges on grade buttons; keyboard hints fading after 3 sessions; 2px top progress bar; undo rollback; Focus Mode (`F`); calm session summary; touch swipe grading.
+- **SRS Study & Tinder Gestures**: Centred card with dynamic type scaling; spring flip; next interval badges on grade buttons with emojis (😕 10m, 🙂 1d, 😆 3d); stacked under-card peek and angular drag tilt; keyboard hints fading after 3 sessions; 2px top progress bar; undo rollback; Focus Mode (`F`); calm session summary; touch swipe grading.
+- **Card Editor & Media**: Attachment 5 macOS chrome (traffic lights), Front/Back term + context inputs, media upload (`imageUrl`) with thumbnail and delete `×`, non-media cards clean.

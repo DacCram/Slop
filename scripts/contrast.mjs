@@ -62,7 +62,7 @@ export const options = {
       text: {
         'text-primary': { hex: '#1c1f24', target: 7.0, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-elevated (Layered/Modal)'] },
         'text-secondary': { hex: '#525760', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-elevated (Layered/Modal)', 'surface-subtle (Recessed/Track)'] },
-        'text-accent': { hex: '#9c3f23', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-elevated (Layered/Modal)'] },
+        'text-accent': { hex: '#1c1f24', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-elevated (Layered/Modal)'] },
         'state-new': { hex: '#245a82', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-state-new-subtle'] },
         'state-learning': { hex: '#875104', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-state-learning-subtle'] },
         'state-review': { hex: '#21633d', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-state-review-subtle'] },
@@ -81,7 +81,7 @@ export const options = {
       text: {
         'text-primary': { hex: '#ede9e1', target: 7.0, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-elevated (Layered/Modal)'] },
         'text-secondary': { hex: '#a1a6b0', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-elevated (Layered/Modal)', 'surface-subtle (Recessed/Track)'] },
-        'text-accent': { hex: '#e8876c', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-elevated (Layered/Modal)'] },
+        'text-accent': { hex: '#ffffff', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-elevated (Layered/Modal)'] },
         'state-new': { hex: '#7fb5de', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-state-new-subtle'] },
         'state-learning': { hex: '#e2a952', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-state-learning-subtle'] },
         'state-review': { hex: '#76c292', target: 4.5, surfaces: ['surface-base (Canvas)', 'surface-card (Card Face)', 'surface-state-review-subtle'] },

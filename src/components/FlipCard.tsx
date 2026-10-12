@@ -99,6 +99,7 @@ export interface FaceContentProps {
   label: ReactNode;
   text: string;
   isAnswer?: boolean;
+  imageUrl?: string;
   top?: ReactNode;
   topRight?: ReactNode;
   footer?: ReactNode;
@@ -108,6 +109,7 @@ export function FaceContent({
   label,
   text,
   isAnswer = false,
+  imageUrl,
   top,
   topRight,
   footer,
@@ -131,6 +133,16 @@ export function FaceContent({
       <div className="scrollbar-thin flex-1 min-h-0 overflow-y-auto w-full px-2 sm:px-6 py-4 flex flex-col">
         <div className="my-auto w-full flex flex-col items-center justify-center text-center">
           <FormattedCardText text={text} isAnswer={isAnswer} />
+          {imageUrl && (
+            <div className="mt-4 w-full max-w-sm sm:max-w-md overflow-hidden rounded-2xl border border-white/10 dark:border-white/10 bg-black/30 shadow-lg">
+              <img
+                src={imageUrl}
+                alt="Card visual reference"
+                className="max-h-48 sm:max-h-56 w-full object-cover transition-transform duration-300 hover:scale-105"
+                loading="lazy"
+              />
+            </div>
+          )}
         </div>
       </div>
 

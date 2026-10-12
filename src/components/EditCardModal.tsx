@@ -1,14 +1,22 @@
-import { useEffect, useState } from 'react';
-import { EyeOff, Layers, Pencil, Trash2 } from 'lucide-react';
-import { Modal } from './Modal';
+import { useEffect, useRef, useState } from 'react';
+import {
+  EyeOff,
+  Globe,
+  Layers,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { AutoResizeTextarea } from './AutoResizeTextarea';
 import type { SRSCard } from '../types';
+import { cx } from '../lib/util';
 
 interface EditCardModalProps {
   open: boolean;
   card: SRSCard | null;
+  deckName?: string;
   onClose: () => void;
-  onSave: (patch: { front: string; back: string; tags: string[]; hidden?: boolean }) => void;
+  onSave: (patch: { front: string; back: string; tags: string[]; hidden?: boolean; imageUrl?: string }) => void;
   onDelete?: () => void;
   onOpenEditor?: (cardId: string) => void;
 }
@@ -16,82 +24,132 @@ interface EditCardModalProps {
 export const parseTags = (s: string) =>
   Array.from(new Set(s.split(/[\s,]+/).map((t) => t.trim().replace(/^#/, '')).filter(Boolean)));
 
-export function EditCardModal({ open, card, onClose, onSave, onDelete, onOpenEditor }: EditCardModalProps) {
-  const [front, setFront] = useState('');
-  const [back, setBack] = useState('');
+export function EditCardModal({
+  open,
+  card,
+  deckName,
+  onClose,
+  onSave,
+  onDelete,
+  onOpenEditor,
+}: EditCardModalProps) {
+  const [frontTerm, setFrontTerm] = useState('');
+  const [frontContext, setFrontContext] = useState('');
+  const [backTerm, setBackTerm] = useState('');
+  const [backContext, setBackContext] = useState('');
+  const [imageUrl, setImageUrl] = useState<string>('');
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [urlInput, setUrlInput] = useState('');
   const [tags, setTags] = useState('');
   const [hidden, setHidden] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open && card) {
-      setFront(card.front);
-      setBack(card.back);
+      // Split front into main term and extra context if double-newline separated
+      const frontParts = card.front.split(/\n\n+/);
+      setFrontTerm(frontParts[0] || '');
+      setFrontContext(frontParts.slice(1).join('\n\n') || '');
+
+      const backParts = card.back.split(/\n\n+/);
+      setBackTerm(backParts[0] || '');
+      setBackContext(backParts.slice(1).join('\n\n') || '');
+
+      setImageUrl(card.imageUrl || '');
       setTags((card.tags ?? []).join(' '));
       setHidden(!!card.hidden);
+      setShowUrlInput(false);
+      setUrlInput('');
+    } else if (open && !card) {
+      setFrontTerm('');
+      setFrontContext('');
+      setBackTerm('');
+      setBackContext('');
+      setImageUrl('');
+      setTags('');
+      setHidden(false);
+      setShowUrlInput(false);
+      setUrlInput('');
     }
   }, [open, card]);
 
-  const valid = front.trim().length > 0 && back.trim().length > 0;
+  if (!open) return null;
+
+  const fullFront = frontContext.trim()
+    ? `${frontTerm.trim()}\n\n${frontContext.trim()}`
+    : frontTerm.trim();
+  const fullBack = backContext.trim()
+    ? `${backTerm.trim()}\n\n${backContext.trim()}`
+    : backTerm.trim();
+
+  const valid = fullFront.length > 0 && fullBack.length > 0;
+
   const save = () => {
     if (!valid) return;
-    onSave({ front: front.trim(), back: back.trim(), tags: parseTags(tags), hidden });
+    onSave({
+      front: fullFront,
+      back: fullBack,
+      tags: parseTags(tags),
+      hidden,
+      imageUrl: imageUrl.trim() || undefined,
+    });
   };
 
   const handleOpenFullEditor = () => {
     if (onOpenEditor && card) {
-      if (valid && (front !== card.front || back !== card.back || hidden !== !!card.hidden)) {
-        onSave({ front: front.trim(), back: back.trim(), tags: parseTags(tags), hidden });
+      if (valid) {
+        onSave({
+          front: fullFront,
+          back: fullBack,
+          tags: parseTags(tags),
+          hidden,
+          imageUrl: imageUrl.trim() || undefined,
+        });
       }
       onClose();
       onOpenEditor(card.id);
     }
   };
 
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      icon={<Pencil className="h-5 w-5" />}
-      title="Edit card"
-      subtitle="Changes keep the card's review history."
-      footer={
-        <>
-          {onDelete && (
-            <button
-              type="button"
-              className="btn-ghost mr-auto text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 dark:text-rose-400 dark:hover:text-rose-300"
-              onClick={onDelete}
-            >
-              <Trash2 className="h-4 w-4" /> Delete
-            </button>
-          )}
-
-          {onOpenEditor && card && (
-            <button
-              type="button"
-              className="btn-secondary !h-9 !py-1 text-xs font-semibold flex items-center gap-1.5 mr-auto hover:border-[var(--accent-primary)] group transition-all"
-              onClick={handleOpenFullEditor}
-              title="Open this card in the full deck table editor (Alt+E or Ctrl+Shift+E)"
-            >
-              <Layers className="h-3.5 w-3.5 text-[var(--accent-primary)] transition-transform group-hover:scale-110" />
-              <span>Full Deck Editor</span>
-              <kbd className="kbd !text-[10px] !py-0 !px-1">Alt E</kbd>
-            </button>
-          )}
-
-          <button type="button" className="btn-ghost text-xs" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="btn-primary text-xs" disabled={!valid} onClick={save}>
-            Save <kbd className="kbd !border-white/30 !bg-white/10 !text-white/80 !text-[10px]">Ctrl ↵</kbd>
-          </button>
-        </>
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImageUrl(reader.result);
       }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="card-editor-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
+      {/* Liquid Glass Backdrop Blur */}
       <div
-        className="space-y-4"
+        className="fixed inset-0 bg-black/60 backdrop-blur-md transition-opacity"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      {/* Attachment 5 macOS Window Container */}
+      <div
+        className={cx(
+          'relative w-full max-w-lg rounded-3xl border border-white/10 dark:border-white/10',
+          'bg-[#191c24]/95 dark:bg-[#14171f]/95 text-white',
+          'shadow-[0_24px_50px_-12px_rgba(0,0,0,0.7),inset_0_1px_1px_rgba(255,255,255,0.15)]',
+          'backdrop-blur-2xl overflow-hidden z-10 my-auto animate-in fade-in zoom-in-95 duration-150',
+        )}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            onClose();
+          } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
             save();
           } else if ((e.key === 'e' || e.key === 'E') && (e.altKey || (e.ctrlKey && e.shiftKey))) {
@@ -100,60 +158,272 @@ export function EditCardModal({ open, card, onClose, onSave, onDelete, onOpenEdi
           }
         }}
       >
-        <label className="block">
-          <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-            Front / Question
-          </span>
-          <AutoResizeTextarea
-            className="input min-h-[4.5rem] font-sans text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] whitespace-pre-wrap leading-relaxed shadow-xs"
-            value={front}
-            onChange={(e) => setFront(e.target.value)}
-            data-autofocus
-          />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-            Back / Answer
-          </span>
-          <AutoResizeTextarea
-            className="input min-h-[4.5rem] font-sans text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] whitespace-pre-wrap leading-relaxed shadow-xs"
-            value={back}
-            onChange={(e) => setBack(e.target.value)}
-          />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-            Tags (space or comma separated)
-          </span>
-          <input
-            className="input text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-            placeholder="e.g. chapter1 ratios"
-            value={tags}
-            onChange={(e) => setTags(e.target.value)}
-          />
-        </label>
+        {/* Specular top light catch */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
 
-        {/* Hide from flashcards & learn queue */}
-        <label className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] cursor-pointer transition select-none">
-          <div className="flex items-center gap-2.5">
-            <EyeOff className={`h-4 w-4 ${hidden ? 'text-amber-500' : 'text-[var(--text-muted)]'}`} />
-            <div>
-              <p className="text-xs font-semibold text-[var(--text-primary)]">
-                Hide from flashcards & learn
-              </p>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Card remains searchable but will not appear in casual study, SRS review, or match games.
-              </p>
-            </div>
+        {/* macOS Window Titlebar */}
+        <div className="relative flex items-center justify-between px-5 pt-4 pb-3 border-b border-white/[0.08]">
+          {/* Traffic light control dots */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close modal"
+              className="h-3 w-3 rounded-full bg-[#ff5f56] hover:opacity-80 transition cursor-pointer"
+            />
+            <span className="h-3 w-3 rounded-full bg-[#febc2e] inline-block opacity-80" />
+            <span className="h-3 w-3 rounded-full bg-[#27c93f] inline-block opacity-80" />
           </div>
-          <input
-            type="checkbox"
-            checked={hidden}
-            onChange={(e) => setHidden(e.target.checked)}
-            className="h-4 w-4 rounded border-[var(--border-subtle)] text-[var(--accent-primary)] focus:ring-[var(--accent-primary)] cursor-pointer"
-          />
-        </label>
+
+          {/* Centered Title & Deck Tag */}
+          <div className="flex flex-col items-center">
+            <h3 id="card-editor-title" className="text-xs font-bold tracking-tight text-neutral-100">
+              {card ? 'Edit card' : 'New card'}
+            </h3>
+            {deckName && (
+              <span className="text-[11px] font-medium text-neutral-400 mt-0.5">
+                {deckName}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition"
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Modal Scrollable Form Body */}
+        <div className="p-5 sm:p-6 space-y-4 max-h-[calc(85vh-8rem)] overflow-y-auto scrollbar-thin">
+          {/* 1. Frontside Section */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+                Frontside
+              </span>
+              <span className="text-[11px] text-neutral-500 font-mono">Question / Term</span>
+            </div>
+
+            <AutoResizeTextarea
+              className="w-full rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm font-semibold text-white placeholder:text-neutral-500 focus:border-white/30 focus:bg-white/[0.08] focus:outline-none transition shadow-inner"
+              placeholder="Question or key term..."
+              value={frontTerm}
+              onChange={(e) => setFrontTerm(e.target.value)}
+              data-autofocus
+            />
+
+            <AutoResizeTextarea
+              className="w-full rounded-xl border border-white/[0.06] bg-white/[0.03] px-3.5 py-2.5 text-xs text-neutral-300 placeholder:text-neutral-500 focus:border-white/20 focus:outline-none transition"
+              placeholder="Context, example sentence or journal entry note..."
+              value={frontContext}
+              onChange={(e) => setFrontContext(e.target.value)}
+            />
+          </div>
+
+          {/* 2. Backside Section */}
+          <div className="space-y-2 pt-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+                Backside
+              </span>
+              <span className="text-[11px] text-neutral-500 font-mono">Answer / Definition</span>
+            </div>
+
+            <AutoResizeTextarea
+              className="w-full rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm font-semibold text-white placeholder:text-neutral-500 focus:border-white/30 focus:bg-white/[0.08] focus:outline-none transition shadow-inner"
+              placeholder="Answer or definition..."
+              value={backTerm}
+              onChange={(e) => setBackTerm(e.target.value)}
+            />
+
+            <AutoResizeTextarea
+              className="w-full rounded-xl border border-white/[0.06] bg-white/[0.03] px-3.5 py-2.5 text-xs text-neutral-300 placeholder:text-neutral-500 focus:border-white/20 focus:outline-none transition"
+              placeholder="Explanation, calculation details or accounting guidance..."
+              value={backContext}
+              onChange={(e) => setBackContext(e.target.value)}
+            />
+          </div>
+
+          {/* 3. Image / Media Upload Section */}
+          <div className="space-y-2 pt-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+                Image
+              </span>
+              {imageUrl && (
+                <span className="text-[10px] text-emerald-400 font-mono font-medium">Image attached</span>
+              )}
+            </div>
+
+            {imageUrl ? (
+              <div className="relative group rounded-2xl border border-white/10 bg-black/40 overflow-hidden max-h-48 flex items-center justify-center">
+                <img
+                  src={imageUrl}
+                  alt="Card reference thumbnail"
+                  className="w-full max-h-48 object-cover rounded-2xl"
+                />
+                <button
+                  type="button"
+                  onClick={() => setImageUrl('')}
+                  title="Remove image"
+                  className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 hover:bg-rose-600 text-white transition shadow-lg"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] py-2.5 px-3 text-xs font-medium text-neutral-200 transition"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-neutral-400" />
+                    <span>Upload image</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowUrlInput((v) => !v)}
+                    className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] py-2.5 px-3 text-xs font-medium text-neutral-200 transition"
+                  >
+                    <Globe className="h-3.5 w-3.5 text-neutral-400" />
+                    <span>Add from URL</span>
+                  </button>
+                </div>
+
+                {showUrlInput && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="url"
+                      placeholder="Paste image URL (https://...)"
+                      value={urlInput}
+                      onChange={(e) => setUrlInput(e.target.value)}
+                      className="flex-1 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs text-white placeholder:text-neutral-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (urlInput.trim()) {
+                          setImageUrl(urlInput.trim());
+                          setShowUrlInput(false);
+                        }
+                      }}
+                      className="rounded-xl bg-white text-black font-semibold text-xs px-3 py-1.5 hover:bg-neutral-200 transition"
+                    >
+                      Attach
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleFileUpload}
+            />
+          </div>
+
+          {/* 4. Tags & Privacy Controls */}
+          <div className="pt-2 space-y-3">
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400 mb-1 block">
+                Tags
+              </span>
+              <input
+                className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-white/20 focus:outline-none transition"
+                placeholder="e.g. accounting balance-sheet ratios"
+                value={tags}
+                onChange={(e) => setTags(e.target.value)}
+              />
+            </div>
+
+            <label className="flex items-center justify-between p-3 rounded-2xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] cursor-pointer transition select-none">
+              <div className="flex items-center gap-2.5">
+                <EyeOff className={cx('h-4 w-4', hidden ? 'text-amber-400' : 'text-neutral-400')} />
+                <div>
+                  <p className="text-xs font-semibold text-neutral-200">
+                    Hide from active study
+                  </p>
+                  <p className="text-[11px] text-neutral-400">
+                    Card remains searchable but stays out of review queues.
+                  </p>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={hidden}
+                onChange={(e) => setHidden(e.target.checked)}
+                className="h-4 w-4 rounded border-white/20 text-white focus:ring-0 cursor-pointer"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Modal Footer (Attachment 5 Style) */}
+        <div className="flex items-center justify-between px-5 py-4 border-t border-white/[0.08] bg-black/20">
+          <div className="flex items-center gap-2">
+            {onDelete && (
+              <button
+                type="button"
+                className="text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 px-3 py-1.5 rounded-full transition flex items-center gap-1.5"
+                onClick={onDelete}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+            )}
+
+            {onOpenEditor && card && (
+              <button
+                type="button"
+                className="text-xs font-medium text-neutral-300 hover:text-white hover:bg-white/10 px-3 py-1.5 rounded-full transition flex items-center gap-1.5"
+                onClick={handleOpenFullEditor}
+                title="Open card in full table editor"
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>Table Editor</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              className="text-xs font-medium text-neutral-400 hover:text-white px-3 py-1.5 rounded-full transition"
+              onClick={onClose}
+            >
+              Cancel
+            </button>
+
+            {/* Crisp Pure White Pill Button */}
+            <button
+              type="button"
+              disabled={!valid}
+              onClick={save}
+              className={cx(
+                'rounded-full px-5 py-2 text-xs font-bold transition shadow-lg flex items-center gap-1.5 cursor-pointer',
+                valid
+                  ? 'bg-white text-black hover:bg-neutral-200 active:scale-95'
+                  : 'bg-white/20 text-white/40 cursor-not-allowed',
+              )}
+            >
+              <span>{card ? 'Save changes' : 'Create'}</span>
+              <kbd className="text-[10px] font-mono px-1 py-0.2 rounded bg-black/10 text-neutral-700">
+                ⌘↵
+              </kbd>
+            </button>
+          </div>
+        </div>
       </div>
-    </Modal>
+    </div>
   );
 }
