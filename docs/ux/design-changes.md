@@ -2,11 +2,11 @@
 
 ## Status
 - **Current Session**: Session 7A (Design System, Home, and SRS Study)
-- **Active Task**: Item 4 — Focus rings, reduced motion, accessibility audit, screenshots, digest update
+- **Active Task**: All items completed. Session 7A finalized.
 - **Item 1 (Design System)**: COMPLETED
 - **Item 2 (Home)**: COMPLETED
 - **Item 3 (SRS Study)**: COMPLETED
-- **Item 4 (Accessibility, Focus Rings & Final Review)**: IN PROGRESS
+- **Item 4 (Accessibility, Focus Rings & Final Review)**: COMPLETED
 
 ---
 
@@ -48,3 +48,16 @@
 - Calm End-of-Session Summary: Editorial completion view with total cards reviewed, session duration, and desaturated rating breakdown (Again, Hard, Good, Easy).
 - Touch Gesture Grading: Touch swipe to grade with accessible button fallback and semantic backdrop-blur overlays.
 - Repository integration: Tracked session counts through `readSetting`/`writeSetting`, preserving storage confinement rules and zero direct `localStorage` access.
+
+---
+
+## 4. Accessibility, Focus Rings, Motion & Verification (Item 4)
+- Focus Rings: Universal `:focus-visible` styling (`outline: 2px solid var(--accent); outline-offset: 2px`) providing high-contrast (>6:1), unobtrusive keyboard navigation markers.
+- Reduced Motion: Full `@media (prefers-reduced-motion: reduce)` support in `src/index.css` setting motion duration tokens to `0.01ms` and suppressing animations and transitions gracefully.
+- Contrast & WCAG 2.2 AA Audit: Verified with `scripts/contrast.mjs` — 100% checks passing in both Light (Warm Paper) and Dark (Soft Charcoal) themes. Primary text >= 7:1 (achieving 14.5:1–17.3:1), Secondary text >= 4.5:1 (achieving 5.3:1–7.4:1), State colours >= 4.5:1.
+- Minimum Font Size: Enforced 12px minimum typography across all interfaces, plus 16px minimum on mobile inputs to eliminate iOS auto-zoom.
+- Touch Target Compliance: Navigation and grading actions provide 44px+ minimum touch hit targets with touch-friendly padding.
+- Visual Verification Screenshots: Captured exactly two per finished screen:
+  - Home: `docs/ux/screenshots/home-390px-dark.png` (390px mobile dark) and `docs/ux/screenshots/home-1440px-light.png` (1440px desktop light).
+  - SRS Study: `docs/ux/screenshots/srs-study-390px-dark.png` (390px mobile dark) and `docs/ux/screenshots/srs-study-1440px-light.png` (1440px desktop light).
+- Zero Regressions: All 50 test files and 637 Vitest tests passing; Casual Mode benchmark (`scripts/perf/compare.mjs`) verified at 0% regression against baseline.
