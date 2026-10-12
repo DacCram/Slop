@@ -711,7 +711,122 @@ AFTER FLIP (ANSWER REVEALED ON DESKTOP):
 
 ---
 
-## 5. Recommendation
+## 6. Component Inventory & Interactive States
+
+Comprehensive inventory of all core UI components in the design system, documenting their role, visual anatomy, keyboard accelerators, and full interaction states.
+
+---
+
+### 6.1 Buttons
+
+Buttons drive primary workflows, SM-2 ratings, and modal actions. They prioritize tactile feedback, clear affordance, and keyboard navigation.
+
+| Variant | Anatomy & Purpose | Default / Rest | Hover | Active / Pressed | Focus-Visible | Disabled |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Primary Action** | Accent Terracotta (`--accent`), bold off-white text. Used strictly once per screen (e.g. `Start Daily Review`). | Solid `--accent` background, `--radius-md`, 12px vertical padding. | Subtle brightness lift (+4%), shadow `--shadow-card`. | `scale(0.98)`, instant 50ms tactile depression. | 2px solid `--accent` ring with 2px offset. | 45% opacity, cursor `not-allowed`, pointer events disabled. |
+| **Secondary / Tonal** | Surface-layered button (`--surface-elevated`) with `--text-primary`. For secondary actions (`Cancel`, `Options`). | `--surface-elevated` fill, subtle `--border-subtle` stroke. | `--surface-subtle` fill, `--text-primary` crisp. | `scale(0.98)` depression. | 2px solid `--accent` ring with 2px offset. | 40% opacity, no pointer events. |
+| **Ghost / Icon** | Chrome controls (TTS speaker, edit pencil, close `X`, shuffle). | Transparent background, `--text-secondary` glyph. | `--surface-subtle` circular pill fill (`--radius-full`), `--text-primary`. | `scale(0.94)`. | 2px solid `--accent` ring. | 35% opacity. |
+| **SM-2 Rating Buttons (1–4)** | 4-button rating dock on answer reveal (`1 Again`, `2 Hard`, `3 Good`, `4 Easy`). | Tonal segment pills with respective state tint indicators: `1: Again` (Muted Russet), `2: Hard` (Muted Amber), `3: Good` (Muted Sage, designated primary), `4: Easy` (Muted Sapphire). | Lift +1px, subtle tint glow. Keyboard hint pill (`1`, `2`, `3`, `4`) darkens. | `scale(0.97)` instant register. | 2px offset focus ring. Key press triggers instant transition. | Disabled during card flip animation (120ms lock). |
+
+---
+
+### 6.2 Cards
+
+Cards form the core tactile medium of Recall, presenting accounting questions, statutory principles, and journal entries.
+
+| Variant | Anatomy & Purpose | Rest / Flat | Hover | Active / Dragging | Flipping (3D) | Selected / Starred |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **3D Study Flashcard** (`FlipCard.tsx`) | Dual-sided card container (`perspective: 1000px`, `transform-style: preserve-3d`). Newsreader serif prose + JetBrains Mono journal entries. | `--surface-card` ivory/dark surface, `--shadow-card`, `--radius-lg`, centered typography. | Subtle ambient lift on non-touch screens. | Dragging along X-axis: `dragElastic: 0.6`, card tilts `±3deg` proportional to drag. Release `>90px` advances. | Y-axis rotation `120ms` cubic-bezier(0.16, 1, 0.3, 1). Zero bounce. | Star icon badge in top-right corner highlighted in warm amber (`--state-learning`). |
+| **Deck Overview Card** | Library & Home deck cards displaying deck title, retention bar, due/new counts. | `--surface-card` container, subtle divider, due count pill. | Tonal background transition (`--surface-elevated`), cursor pointer. | `scale(0.99)`. | N/A | Accent left border strip (`3px solid --accent`). |
+| **Course Folder Card** | Collapsible accordion wrapper grouping decks under accounting curricula (FAR, MA). | `--surface-base` header with chevron, card count, and new-per-day cap badge. | Background lightens to `--surface-card`. | Chevron rotates `90deg` (`220ms` spring). | N/A | Active highlighted course folder when filtered. |
+
+---
+
+### 6.3 Chips & Badges
+
+Compact informational tokens used for Spaced Repetition queue states, keyboard shortcuts, and metadata tags.
+
+| Variant | Anatomy & Purpose | Default / Inactive | Active / Selected | Hover | Focus-Visible |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **State Chip: "New"** | Indicates unstudied cards waiting in the daily queue (cap-aware). | Recessed pill `--surface-subtle`, text `--text-secondary`. | `--surface-state-new-subtle` background, `--state-new` text (**6.26:1 contrast**). | Subtle 5% darker tint. | 2px outline in `--state-new`. |
+| **State Chip: "Learning"** | Indicates cards in learning steps (interval < 1d). | Recessed pill `--surface-subtle`. | `--surface-state-learning-subtle` background, `--state-learning` text (**5.69:1 contrast**). | Subtle 5% darker tint. | 2px outline in `--state-learning`. |
+| **State Chip: "Review"** | Indicates graduated SM-2 cards due for interval reinforcement. | Recessed pill `--surface-subtle`. | `--surface-state-review-subtle` background, `--state-review` text (**6.26:1 contrast**). | Subtle 5% darker tint. | 2px outline in `--state-review`. |
+| **Keyboard Keycap** | Visual hotkey prompts (`Space`, `1-4`, `← →`, `Ctrl+K`). | `--surface-subtle` square pill, monospaced font, `--text-secondary`, subtle inset shadow. | Inverts briefly on keydown (press simulation). | N/A | N/A |
+| **Filter Pill** | Category filters in Library (`All`, `FAR`, `MA`, `Tax`). | `--surface-card` borderless pill. | Solid `--accent-subtle` with `--accent` text. | Cursor pointer, subtle lift. | 2px focus ring. |
+
+---
+
+### 6.4 Progress Arc
+
+An Apple Fitness-inspired radial completion arc providing clear, non-punitive daily study progress.
+
+| State | Visual Manifestation | Stroke & Animation Behavior |
+| :--- | :--- | :--- |
+| **Empty (0% Cleared)** | Faint ambient track in `--surface-subtle` with centered numeral `0%`. | Full track visible, stroke dashoffset = circumference. |
+| **In Progress (1%–99%)** | Dual-tone SVG arc: base track in `--surface-subtle`, active segment in desaturated Forest Sage (`--state-review`) or Terracotta (`--accent`). | Smooth spring animation (`stiffness: 140, damping: 22`) updates live as cards are rated. |
+| **Completed (100% Closed Loop)**| Arc fully closes into a continuous unbroken ring with a subtle celebration checkmark icon in center. | Settles with gentle spring pulse (scale 1.04 to 1.0 in 180ms). |
+| **Over-Studied (Bonus Queue)** | Second concentric thin arc wraps around the primary loop, indicating voluntary practice beyond the daily cap. | Secondary stroke rendered in Muted Sapphire (`--state-new`). |
+
+---
+
+### 6.5 Heatmap (Habit Streak Grid)
+
+A calm, low-glare activity matrix recording cards reviewed per calendar day. Avoids blinding high-contrast greens in favor of desaturated editorial sage steps.
+
+| Activity Level | Daily Reviews Range | Visual Token (Light Theme) | Visual Token (Dark Theme) |
+| :--- | :--- | :--- | :--- |
+| **Level 0 (Zero Reviews)** | 0 cards | `--surface-subtle` (`#e7e2d7`) | `--surface-subtle` (`#2b303c`) |
+| **Level 1 (Light Review)** | 1–15 cards | `#d2e5d8` (faint sage tint) | `#1a2c22` (deep subtle emerald) |
+| **Level 2 (Moderate Review)**| 16–35 cards | `#a8cbaf` (medium sage) | `#254533` (forest tone) |
+| **Level 3 (High Review)** | 36–65 cards | `#7eb188` (rich sage) | `#366649` (muted viridian) |
+| **Level 4 (Intense Study)** | 66+ cards | `#4e8e5f` (deep forest green) | `#4d8e64` (vibrant celadon) |
+| **Today Cell** | Current calendar date | Marked by a crisp 1.5px accent ring border (`--accent`). | Marked by a crisp 1.5px accent ring border (`--accent`). |
+| **Cell Hover / Focus** | Cursor hover or keyboard tab | Pops up a floating `--surface-elevated` micro-tooltip: `"Mon, 12 Oct: 42 cards reviewed (16 mins)"`. |
+
+---
+
+### 6.6 Toast Notifications
+
+Ephemeral, non-modal feedback notices for background jobs (CSV import parsed, deck exported, sync completed, hotkey feedback).
+
+| State | Timing & Motion | Visual Presentation |
+| :--- | :--- | :--- |
+| **Entering** | `220ms` spring slide from top/bottom. | Emerges with slight scale (`0.95` to `1.0`) and opacity fade. |
+| **Visible / Resting** | Floats for `4000ms` (standard) or persistent if actionable. | `--surface-elevated` pill with `--shadow-elevated`, status icon, message prose, and optional `[Undo]` button. |
+| **Hover / Focused** | Auto-dismiss countdown pauses indefinitely while pointer hovers. | Glows slightly, indicating frozen timer. |
+| **Exiting** | `150ms` cubic-bezier(0.2, 0, 0, 1) slide away. | Smoothly collapses height to prevent jarring content jump. |
+| **Stacked** | Maximum 3 concurrent toasts. | Older toasts tuck behind newer ones with 4px vertical offset and slight scale down (`0.96`). |
+
+---
+
+### 6.7 Command Palette (`Ctrl+K` / `⌘K`)
+
+A high-speed keyboard control center enabling students to jump across decks, toggle modes, trigger CSV import, and inspect accounting standards in under 100ms.
+
+| Sub-Component | State | Visual & Functional Behavior |
+| :--- | :--- | :--- |
+| **Backdrop** | Opening (`160ms`) | Translucent overlay (`rgba(20, 22, 27, 0.45)` with `backdrop-filter: blur(4px)`). |
+| **Search Input** | Active Focus | Large autofocus input with clean sans-serif text, blinking caret, and ESC escape hint. |
+| **Result Items** | Resting | Grouped into sections: `Recently Studied`, `Courses & Decks`, `Actions`. |
+| **Result Item** | Selected (via Arrow Keys) | Highlighted with `--surface-subtle` background and `--accent` left indicator notch. Enter triggers navigation. |
+| **Empty Query** | No Matches Found | Friendly editorial prompt: `"No accounting cards matching '...'. Press Enter to create new card."` |
+
+---
+
+### 6.8 Sync Status
+
+An unobtrusive, always-present indicator communicating cloud backup health and local-first offline safety.
+
+| Sync State | Icon & Glyph | Label Text | Semantic Tone |
+| :--- | :--- | :--- | :--- |
+| **Synced / Idle** | Minimal checkmark or cloud dot | `"Backed up 2m ago"` | `--text-secondary` (calm, recedes into chrome). |
+| **Syncing in Progress**| Micro spinning arrows (`1.2s` rotation) | `"Syncing cards..."` | `--text-primary` with gentle animation. |
+| **Offline Mode** | Cloud with subtle strike | `"Offline (Saved locally)"` | `--state-learning` (informative, reassuring, non-alarming). |
+| **Sync Conflict / Attention** | Warning triangle badge | `"Sync issue — click to resolve"` | `--accent` (calls for review without modal blocking). |
+
+---
+
+## 7. Recommendation
 
 **Strong Recommendation: OPTION A ("Warm Editorial")**.
 
@@ -726,4 +841,5 @@ AFTER FLIP (ANSWER REVEALED ON DESKTOP):
 ## MY DECISION
 
 <!-- Left empty for user selection in the morning -->
+
 
