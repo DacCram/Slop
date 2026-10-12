@@ -352,6 +352,365 @@ $$\text{Ratio} = \frac{L_1 + 0.05}{L_2 + 0.05}$$
 
 ---
 
+## 5. ASCII Wireframes (Mobile-First 390px & Desktop 1440px)
+
+Every screen is designed **mobile-first** (390px baseline for handheld PWA use) and scales cleanly to wide desktop monitors (1440px).  
+Each screen adheres strictly to the rule: **One clearly designated Primary Action per screen**.
+
+---
+
+### 6.1 Home Screen
+
+#### Mobile Viewport (390px)
+- **Visual Hierarchy**: (1) Today's Spaced Repetition queue & streak arc; (2) **Primary Action**; (3) Courses & Deck progress; (4) Secondary navigation bar.
+- **Primary Action**: `[ START DAILY REVIEW (34) ]` (Accent Terracotta solid button).
+
+```text
++---------------------------------------+
+| [=] Recall PWA                 (*) 7d |
++---------------------------------------+
+| TODAY'S PROGRESS                      |
+|                                       |
+|     .---.     34 Due for review       |
+|    /  72%\    12 New cards pending    |
+|    \     /     4 In learning queue    |
+|     '---'                             |
+|                                       |
+|  [NEW: 12]   [LEARN: 4]   [REVIEW: 34]|
+|                                       |
+| +-----------------------------------+ |
+| | >>> START DAILY REVIEW (34) <<<   | | <- PRIMARY ACTION
+| +-----------------------------------+ |
+| ~18 mins estimated study time         |
++---------------------------------------+
+| COURSES & DECKS                       |
+|                                       |
+| v Financial Accounting (FAR)          |
+|   +---------------------------------+ |
+|   | IAS 1: Financial Statements     | |
+|   | 14 Due  *  8 New   [Study]      | |
+|   +---------------------------------+ |
+|   | IFRS 15: Revenue Contracts      | |
+|   | 8 Due   *  0 New   [Study]      | |
+|   +---------------------------------+ |
+|                                       |
+| > Management Accounting (MA)          |
+|   12 Due  *  4 New                    |
++---------------------------------------+
+| [Home]     [Study]     [Library]  [+] | <- Mobile Bottom Nav
++---------------------------------------+
+```
+
+#### Desktop Viewport (1440px)
+- **Visual Hierarchy**: (1) Left Sidebar navigation + Sync status; (2) Daily Progress Overview + Streak Ring + Queue Pills; (3) Large Hero Primary Action; (4) Multi-column Course Grid with per-deck metrics.
+- **Primary Action**: `[ Start Daily Review (34 cards) — Space or Enter ]`
+
+```text
++-----------------------------------------------------------------------------------------------------------------------------------+
+|  RECALL   | Search or Ctrl+K                 Sync: Backed up 2m ago                                           [Brutalist Mono: Off] (o)   |
++-----------+-----------------------------------------------------------------------------------------------------------------------+
+|           |                                                                                                                       |
+|  * Home   |  Good morning, Student                                                                                Mon, 12 Oct    |
+|  - Study  |  Here is your accounting revision plan for today.                                                                    |
+|  - Decks  |                                                                                                                       |
+|  - Stats  |  +-----------------------------------------------------------------------------------------------------------------+  |
+|  - Import |  |  DAILY REVISION QUEUE                                                                   7-DAY STREAK: ACTIVE    |  |
+|           |  |                                                                                                                 |  |
+|  COURSES  |  |    ( @ )   34 Due Cards      12 New (Cap 20)      4 Learning Queue      ~18 mins Est.      [ *** 7 Days ]       |  |
+|  FAR (22) |  |   72% Fin  Muted Forest      Muted Sapphire       Muted Amber           Based on SM-2      All days completed   |  |
+|  MA  (12) |  |                                                                                                                 |  |
+|  TX   (0) |  |   +-------------------------------------------------------------------+                                         |  |
+|           |  |   | >>> START DAILY REVIEW (34 CARDS) <<<                             | <- PRIMARY ACTION                       |  |
+|           |  |   +-------------------------------------------------------------------+                                         |  |
+|           |  +-----------------------------------------------------------------------------------------------------------------+  |
+|           |                                                                                                                       |
+|           |  ACTIVE COURSES & DECKS                                                                 [ Filter: All ]  [ + Import ] |
+|           |                                                                                                                       |
+|           |  +---------------------------------------------------+   +---------------------------------------------------+        |
+|           |  | Financial Accounting & Reporting (FAR)            |   | Management Accounting (MA)                        |        |
+|           |  | Course Progress: 68% * 142 Cards Total            |   | Course Progress: 41% * 95 Cards Total             |        |
+|           |  |                                                   |   |                                                   |        |
+|           |  |  * IAS 1: Presentation of Statements               |   |  * Variance Analysis & Standard Costing           |        |
+|           |  |    14 Due   8 New   52 Learned    [ Casual (C) ]  |   |    8 Due    4 New   30 Learned    [ Casual (C) ]  |        |
+|           |  |                                                   |   |                                                   |        |
+|           |  |  * IFRS 15: Revenue from Contracts                |   |  * Marginal vs Absorption Costing                 |        |
+|           |  |    8 Due    0 New   38 Learned    [ Casual (C) ]  |   |    4 Due    0 New   22 Learned    [ Casual (C) ]  |        |
+|           |  +---------------------------------------------------+   +---------------------------------------------------+        |
+|           |                                                                                                                       |
++-----------+-----------------------------------------------------------------------------------------------------------------------+
+```
+
+---
+
+### 6.2 SRS Study Screen
+
+#### Mobile Viewport (390px)
+- **Visual Hierarchy**: (1) Header with exit, deck tag, progress pill; (2) Central ivory card face with serif text; (3) Floating action bar at bottom.
+- **Primary Action (Question)**: `[ SHOW ANSWER ]` (Wide pill button).
+- **Primary Action (Answer)**: `[ 3: GOOD (3d) ]` (Highlighted rating pill).
+
+```text
++---------------------------------------+
+| [X] IAS 1: Presentation     [14 / 34] | <- Header with Progress
++---------------------------------------+
+|  QUEUE: DUE REVIEW   *   INTERVAL: 1d |
+|                                       |
+| +-----------------------------------+ |
+| |                                   | |
+| |  What are the five mandatory      | | <- Newsreader Serif
+| |  components of a complete set     | |
+| |  of financial statements under    | |
+| |  IAS 1.10?                        | |
+| |                                   | |
+| |  Record any required statutory    | |
+| |  disclosures.                     | |
+| |                                   | |
+| +-----------------------------------+ |
+|                                       |
+| [ Tap card or press Space to flip ]   |
+|                                       |
+| +-----------------------------------+ |
+| | >>> SHOW ANSWER (SPACE) <<<       | | <- PRIMARY ACTION (Front)
+| +-----------------------------------+ |
++---------------------------------------+
+
+AFTER FLIP (ANSWER REVEALED):
++---------------------------------------+
+| [X] IAS 1: Presentation     [14 / 34] |
++---------------------------------------+
+| +-----------------------------------+ |
+| | 1. Statement of financial position| |
+| | 2. Statement of profit or loss and| |
+| |    other comprehensive income     | |
+| | 3. Statement of changes in equity | |
+| | 4. Statement of cash flows (IAS 7)| |
+| | 5. Notes comprising summary of    | |
+| |    significant accounting policies| |
+| |                                   | |
+| | Journal entry reference:          | |
+| | Dr Retained Earnings £1,200       | | <- JetBrains Mono
+| |    Cr Dividends Payable £1,200    | |
+| +-----------------------------------+ |
+|                                       |
+| RATINGS:                              |
+| +-------+-------+-------------+-------+
+| | 1     | 2     | 3 [PRIMARY] | 4     |
+| | Again | Hard  | >>> GOOD << | Easy  |
+| | <10m  | 1d    |    (3d)     | 7d    |
+| +-------+-------+-------------+-------+
++---------------------------------------+
+```
+
+#### Desktop Viewport (1440px)
+- **Visual Hierarchy**: (1) Minimalist distraction-free top bar; (2) Generous reading canvas with centered ivory card slip; (3) Bottom rating bar with clear keyboard accelerator tags (`1`, `2`, `3`, `4`, `Space`).
+- **Primary Action (Question)**: `[ Show Answer (Space) ]`
+- **Primary Action (Answer)**: `[ 3: Good (3d) — Press 3 ]`
+
+```text
++-----------------------------------------------------------------------------------------------------------------------------------+
+|  [<- Back to Home]                IAS 1: Presentation of Financial Statements                        Card 14 of 34  *  Due Today  |
++-----------------------------------------------------------------------------------------------------------------------------------+
+|                                                                                                                                   |
+|                                                                                                                                   |
+|                                +---------------------------------------------------------+                                        |
+|                                |  ACCOUNTING STANDARD: IAS 1.10                          |                                        |
+|                                |                                                         |                                        |
+|                                |  What are the five mandatory components of a complete   | <- Newsreader Serif 18px               |
+|                                |  set of financial statements under IAS 1?               |    Comfortable 65ch measure            |
+|                                |                                                         |                                        |
+|                                |  State also the comparative reporting requirement       |                                        |
+|                                |  for figures like £1,200 prior period adjustments.      |                                        |
+|                                |                                                         |                                        |
+|                                |  (Click surface or press Space to reveal solution)      |                                        |
+|                                +---------------------------------------------------------+                                        |
+|                                                                                                                                   |
+|                                                                                                                                   |
+|                                         +---------------------------------------+                                                 |
+|                                         | >>> SHOW ANSWER  [ Space ] <<<        | <- PRIMARY ACTION (Front)                       |
+|                                         +---------------------------------------+                                                 |
+|                                                                                                                                   |
++-----------------------------------------------------------------------------------------------------------------------------------+
+|  [Hotkeys: Space = Flip | E = Edit | S = Star | T = TTS | Esc = Home]                           Spaced Repetition: SM-2 Engine   |
++-----------------------------------------------------------------------------------------------------------------------------------+
+
+AFTER FLIP (ANSWER REVEALED ON DESKTOP):
++-----------------------------------------------------------------------------------------------------------------------------------+
+|                                +---------------------------------------------------------+                                        |
+|                                |  1. Statement of financial position as at period end    |                                        |
+|                                |  2. Statement of profit or loss and other comprehensive |                                        |
+|                                |     income (P&L and OCI) for the period                 |                                        |
+|                                |  3. Statement of changes in equity (SOCE)               |                                        |
+|                                |  4. Statement of cash flows for the period (IAS 7)      |                                        |
+|                                |  5. Notes (accounting policies & explanatory info)      |                                        |
+|                                |                                                         |                                        |
+|                                |  Comparative Information:                               |                                        |
+|                                |  Dr Retained Earnings   £1,200                          | <- JetBrains Mono Tabular Alignment    |
+|                                |  Cr Deferred Tax Asset  £240                            |                                        |
+|                                |  Cr Restatement Reserve £960                            |                                        |
+|                                +---------------------------------------------------------+                                        |
+|                                                                                                                                   |
+|                        +------------------+------------------+--------------------------+------------------+                      |
+|                        | [1] Again        | [2] Hard         | >>> [3] GOOD (3d) <<<    | [4] Easy         |                      |
+|                        | Interval: <10m   | Interval: 1d     | Interval: 3d [PRIMARY]   | Interval: 7d     |                      |
+|                        +------------------+------------------+--------------------------+------------------+                      |
++-----------------------------------------------------------------------------------------------------------------------------------+
+```
+
+---
+
+### 6.3 Casual Mode Surroundings
+
+> **Protection Invariant**: The wheel physics (`stiffness: 300, damping: 30`, `120ms` flip, drag threshold `90px`, angular tilt `±3deg`) reside inside the card container. The surroundings provide calm, tactile editorial framing.
+
+#### Mobile Viewport (390px)
+- **Visual Hierarchy**: (1) Subtle top bar (deck title, starred filter, shuffle, flip direction); (2) Wheel card stage (swipeable with elastic spring); (3) Track slider / discrete dots; (4) Navigation bar.
+- **Primary Action**: `[ Next Card (→) ]` or interactive horizontal swipe.
+
+```text
++---------------------------------------+
+| [<-] FAR: Journal Entries     [ * ] 0 |
++---------------------------------------+
+| Mode: Question 1st v        Shuffle [x]
++---------------------------------------+
+|                                       |
+|       .- - - - - - - - - -.           |
+|      /  Previous Card     /           | <- Exiting Card Tilt (-3deg)
+|     ' - - - - - - - - - -'            |
+|   +-------------------------------+   |
+|   | CARD 12 OF 85                 |   |
+|   |                               |   |
+|   | Prepare journal entry for     |   |
+|   | acquisition of equipment:     |   |
+|   | Cost £5,000, VAT 20% (£1,000),|   |
+|   | Paid £3,000 cash, balance on  |   |
+|   | credit from Supplier Z.       |   |
+|   |                               |   |
+|   |        [TTS]   [Edit]         |   |
+|   +-------------------------------+   |
+|                                       |
+| <------------ [==o==============] ---> | <- Touch drag >90px triggers step
+|           Card 12 / 85                |
+|                                       |
+| +-----------------------------------+ |
+| | [<- Prev]     >>> NEXT (->) <<<   | | <- PRIMARY ACTION
+| +-----------------------------------+ |
+| [Space]: flip   *   [Swipe L/R]: steer|
++---------------------------------------+
+```
+
+#### Desktop Viewport (1440px)
+- **Visual Hierarchy**: (1) Top editorial bar (clean sans breadcrumbs, answer-first toggle, shuffle, starred chip); (2) Generous study amphitheatre with floating wheel card container; (3) Dot navigation or range track (<60 cards dots, >60 cards slider); (4) Subtle keyboard accelerator hints.
+- **Primary Action**: `[ Next (→) ]` / Keyboard Arrow Navigation.
+
+```text
++-----------------------------------------------------------------------------------------------------------------------------------+
+|  [<- Exit]  Library / Financial Accounting / Journal Entries           [Q 1st / A 1st]   [Shuffle: Off (R)]   [Starred: 0 (S)]     |
++-----------------------------------------------------------------------------------------------------------------------------------+
+|                                                                                                                                   |
+|                                                                                                                                   |
+|                       / - - - - - - - - - - - - \                                                                                 |
+|                      |  Previous Card (Offset)  |                                                                                 |
+|                       \ - - - - - - - - - - - - /                                                                                 |
+|                           (Tilts -3deg on exit)                                                                                   |
+|                                                                                                                                   |
+|                               +---------------------------------------------------------+                                         |
+|                               |  CARD 12 OF 85                              [TTS] [Edit]|                                         |
+|                               |                                                         |                                         |
+|                               |  Prepare journal entry for acquisition of machinery:    | <- Newsreader Serif 18px                |
+|                               |  Gross invoice £12,000 including 20% VAT (£2,000).      |                                         |
+|                               |  Immediate bank payment £7,000; invoice due in 30 days. |                                         |
+|                               |                                                         |                                         |
+|                               |                                                         |                                         |
+|                               |                                [ Click card to flip ]   |                                         |
+|                               +---------------------------------------------------------+                                         |
+|                                                                                                                                   |
+|                                                                                                                                   |
+|                                         ---o-------------------------------------                                                 |
+|                                          [<= 60 cards: dots | >60 cards: slider]                                                  |
+|                                                                                                                                   |
+|                               +-----------------------+     +---------------------------+                                         |
+|                               |  <- PREVIOUS (Left)   |     | >>> NEXT CARD (Right) <<< | <- PRIMARY ACTION                       |
+|                               +-----------------------+     +---------------------------+                                         |
+|                                                                                                                                   |
++-----------------------------------------------------------------------------------------------------------------------------------+
+|  Keybindings: [Space] / [Up] / [Down] = Flip (120ms)  *  [Left] / [Right] = Wheel Traversal  *  [R] = Shuffle  *  [S] = Star       |
++-----------------------------------------------------------------------------------------------------------------------------------+
+```
+
+---
+
+### 6.4 Library Screen
+
+#### Mobile Viewport (390px)
+- **Visual Hierarchy**: (1) Header with search input; (2) Filter chips (All / Courses / NotebookLM); (3) **Primary Action**; (4) Deck cards with metadata.
+- **Primary Action**: `[ + IMPORT NOTEBOOK CSV ]`
+
+```text
++---------------------------------------+
+| LIBRARY & DECKS                [ ... ]|
++---------------------------------------+
+| [ Q  Search decks or tags...        ] |
++---------------------------------------+
+| (All)   (Financial)   (Management)    |
++---------------------------------------+
+| +-----------------------------------+ |
+| | >>> + IMPORT NOTEBOOK CSV <<<     | | <- PRIMARY ACTION
+| +-----------------------------------+ |
+|                                       |
+| COURSES (2)                           |
+| v Financial Accounting (FAR)          |
+|   +---------------------------------+ |
+|   | IAS 1: Financial Statements     | |
+|   | 34 cards * 68% retention        | |
+|   | [Study SRS]    [Casual Wheel]   | |
+|   +---------------------------------+ |
+|   | IFRS 15: Revenue Recognition    | |
+|   | 28 cards * 82% retention        | |
+|   | [Study SRS]    [Casual Wheel]   | |
+|   +---------------------------------+ |
+|                                       |
+| > Management Accounting (MA)          |
+|   3 Decks * 95 Cards Total            |
++---------------------------------------+
+| [Home]     [Study]    *[Library]* [+] |
++---------------------------------------+
+```
+
+#### Desktop Viewport (1440px)
+- **Visual Hierarchy**: (1) Sidebar navigation; (2) Top utility bar with search and Import action; (3) Course folders with collapsible headers; (4) Deck grid with retention bars, due counts, and study mode launcher buttons.
+- **Primary Action**: `[ + Import NotebookLM CSV ]`
+
+```text
++-----------------------------------------------------------------------------------------------------------------------------------+
+|  RECALL   | [ Q  Search accounting decks, standards, or tags... (Ctrl+K) ]                [+ New Deck]   [>>> + IMPORT CSV <<<]   | <- PRIMARY
++-----------+-----------------------------------------------------------------------------------------------------------------------+
+|           |                                                                                                                       |
+|  - Home   |  Library & Course Catalog                                                         Total Cards: 237   *   Decks: 8     |
+|  - Study  |  Manage decks, daily new card limits, and NotebookLM CSV imports.                                                     |
+|  * Decks  |                                                                                                                       |
+|  - Stats  |  +-----------------------------------------------------------------------------------------------------------------+  |
+|  - Import |  | v FINANCIAL ACCOUNTING & REPORTING (FAR)                                 Folder Cap: 20 New/Day   [Folder Settings]|  |
+|           |  |-----------------------------------------------------------------------------------------------------------------|  |
+|  COURSES  |  |                                                                                                                 |  |
+|  FAR (2)  |  |  +-------------------------------------------+   +-------------------------------------------+                  |  |
+|  MA  (3)  |  |  | IAS 1: Presentation of Statements         |   | IFRS 15: Revenue from Contracts           |                  |  |
+|  TAX (1)  |  |  | 34 Cards * 14 Due * 8 New                 |   | 28 Cards * 8 Due * 0 New                  |                  |  |
+|           |  |  | Retention: 74% (SM-2 Avg Ease: 2.50)      |   | Retention: 89% (SM-2 Avg Ease: 2.65)      |                  |  |
+|           |  |  | [===Progress Bar: 74%============]        |   | [========Progress Bar: 89%========]       |                  |  |
+|           |  |  |                                           |   |                                           |                  |  |
+|           |  |  | [ Study SRS (Enter) ]   [ Casual Wheel ]  |   | [ Study SRS (Enter) ]   [ Casual Wheel ]  |                  |  |
+|           |  |  +-------------------------------------------+   +-------------------------------------------+                  |  |
+|           |  +-----------------------------------------------------------------------------------------------------------------+  |
+|           |                                                                                                                       |
+|           |  +-----------------------------------------------------------------------------------------------------------------+  |
+|           |  | > MANAGEMENT ACCOUNTING (MA)                                             Folder Cap: 15 New/Day   [Folder Settings]|  |
+|           |  +-----------------------------------------------------------------------------------------------------------------+  |
+|           |                                                                                                                       |
++-----------+-----------------------------------------------------------------------------------------------------------------------+
+```
+
+---
+
 ## 5. Recommendation
 
 **Strong Recommendation: OPTION A ("Warm Editorial")**.
