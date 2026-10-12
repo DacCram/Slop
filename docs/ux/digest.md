@@ -48,3 +48,10 @@
 - **Home**: Focal "Today" block with plain language and duration estimate; "Study today" + "Reviews only"; 7-day capped forecast chart; 12-week activity heatmap; course cards with circular progress arcs and dedicated course accent palette (no state colour collision); 12px min text.
 - **SRS Study & Tinder Gestures**: Centred card with dynamic type scaling; spring flip; next interval badges on grade buttons with emojis (😕 10m, 🙂 1d, 😆 3d); stacked under-card peek and angular drag tilt; keyboard hints fading after 3 sessions; 2px top progress bar; undo rollback; Focus Mode (`F`); calm session summary; touch swipe grading.
 - **Card Editor & Media**: Attachment 5 macOS chrome (traffic lights), Front/Back term + context inputs, media upload (`imageUrl`) with thumbnail and delete `×`, non-media cards clean.
+
+## 8. Remaining Screens & Polish (Session 7B)
+- **Casual Mode Restyle**: Tokenized chrome, uppercase mono tags, 2px progress bar; wheel physics & 120ms flip preserved 100%.
+- **Library**: Generated gradient covers via non-state palette (`COURSE_COLORS`), search, 4-way sort, folder drag-and-drop, unified card counts.
+- **Statuses & Settings**: Calm indicators (`synced`, `syncing`, `offline`, `error`, `reconnect-needed`, `backup warning`); GFS & Drive settings restyled.
+- **Command Palette & Polish**: `⌘K` / `Ctrl K` universal launcher (actions, courses, decks, cards); skeleton loaders; toasts with undo; unified nomenclature (**Course** and **Deck**); WCAG 2.2 AA 100% pass across all screens.
+

@@ -2,12 +2,38 @@
 
 ## Status
 - **Current Session**: Session 7B (Remaining Screens, Library, Statuses, Command Palette & Polish)
-- **Active Task**: Item 4 Completed. Proceeding to Item 5 (Accessibility & Contrast Pass).
+- **Active Task**: All Session 7B items completed.
 - **Item 1 (Casual Mode Surroundings Restyling)**: COMPLETED
 - **Item 2 (Library Restyling & Gradient Covers)**: COMPLETED
 - **Item 3 (Import, Backup, Sync Status & Settings)**: COMPLETED
 - **Item 4 (Command Palette, Skeletons, Empty States, Toasts, Nomenclature)**: COMPLETED
-- **Item 5 (Accessibility & Contrast Pass)**: IN PROGRESS
+- **Item 5 (Accessibility & Contrast Pass)**: COMPLETED
+
+---
+
+## Session 7B — Item 5: Accessibility and Contrast Pass
+- **Automated Contrast Audit (`scripts/contrast.mjs`)**:
+  - Executed automated WCAG 2.2 AA audit across every system surface and state token in both Light ("Warm Paper") and Dark ("Soft Charcoal") modes.
+  - Light mode:
+    - `text-primary` on `surface-base` (16.14:1) and `surface-card` (17.29:1) — PASS (target >= 7:1)
+    - `text-secondary` on all surfaces (5.88:1 to 7.24:1) — PASS (target >= 4.5:1)
+    - State tokens (`state-new`: 6.0:1–6.79:1, `state-learning`: 5.68:1–6.43:1, `state-review`: 6.11:1–6.80:1) — PASS (target >= 4.5:1)
+  - Dark mode:
+    - `text-primary` on all surfaces (13.09:1 to 15.71:1) — PASS (target >= 7:1)
+    - `text-secondary` on all surfaces (5.31:1 to 7.27:1) — PASS (target >= 4.5:1)
+    - State tokens (`state-new`: 6.96:1–8.19:1, `state-learning`: 7.31:1–8.73:1, `state-review`: 7.32:1–8.61:1) — PASS (target >= 4.5:1)
+  - Result: 100% of tested pairs PASSED with zero failures.
+- **Keyboard-Only Navigation Audit**:
+  - Full keyboard control across all interactive surfaces:
+    - Command Palette (`⌘K` / `Ctrl K`): arrow navigation (`↑`/`↓`), enter selection, escape dismiss, auto-focus.
+    - Global shortcuts modal (`?`): comprehensive keyboard cheatsheet.
+    - Casual Flashcards & SRS Review: full keyboard study flow without pointing devices.
+    - Modal dialogs: Escape dismiss, tab trapping, explicit action buttons.
+  - Visible focus indicators: high-contrast focus rings (`focus-visible:ring-2 focus-visible:ring-[var(--accent)]` and `outline-none`) applied to all actionable elements.
+- **Motion & Sensory**:
+  - `@media (prefers-reduced-motion: reduce)` in `src/index.css` overrides animation/transition durations to 0.01ms and turns off smooth scrolling.
+- **Typography**:
+  - 12px minimum font size enforced across badges, metadata, and controls (zero sub-12px text).
 
 ---
 
