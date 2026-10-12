@@ -1,0 +1,97 @@
+import { Home, Library, Sparkles, Plus, Menu } from 'lucide-react';
+import { cx } from '../lib/util';
+
+interface BottomNavProps {
+  currentView: 'home' | 'library' | 'global-srs' | 'deck';
+  onNavigate: (view: 'home' | 'library' | 'global-srs') => void;
+  onQuickImport: () => void;
+  onToggleSidebar: () => void;
+  dueCount?: number;
+}
+
+export function BottomNav({
+  currentView,
+  onNavigate,
+  onQuickImport,
+  onToggleSidebar,
+  dueCount = 0,
+}: BottomNavProps) {
+  return (
+    <nav
+      aria-label="Bottom Navigation"
+      className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 backdrop-blur-xl px-2 py-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-colors"
+    >
+      {/* 1. Home */}
+      <button
+        onClick={() => onNavigate('home')}
+        className={cx(
+          'flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+          currentView === 'home'
+            ? 'text-[var(--accent-primary)] font-bold'
+            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+        )}
+        aria-label="Home"
+      >
+        <Home className="h-5 w-5" />
+        <span className="text-[10px] mt-0.5 tracking-tight">Home</span>
+      </button>
+
+      {/* 2. Library */}
+      <button
+        onClick={() => onNavigate('library')}
+        className={cx(
+          'flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+          currentView === 'library'
+            ? 'text-[var(--accent-primary)] font-bold'
+            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+        )}
+        aria-label="Library"
+      >
+        <Library className="h-5 w-5" />
+        <span className="text-[10px] mt-0.5 tracking-tight">Library</span>
+      </button>
+
+      {/* 3. Global SRS Review */}
+      <button
+        onClick={() => onNavigate('global-srs')}
+        className={cx(
+          'relative flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+          currentView === 'global-srs'
+            ? 'text-[var(--accent-primary)] font-bold'
+            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+        )}
+        aria-label={`Study Due Cards (${dueCount} due)`}
+      >
+        <div className="relative">
+          <Sparkles className="h-5 w-5" />
+          {dueCount > 0 && (
+            <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[9px] font-bold text-white shadow-xs">
+              {dueCount > 99 ? '99+' : dueCount}
+            </span>
+          )}
+        </div>
+        <span className="text-[10px] mt-0.5 tracking-tight">Study</span>
+      </button>
+
+      {/* 4. Import / Add */}
+      <button
+        onClick={onQuickImport}
+        className="flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation"
+        aria-label="Import or create"
+      >
+        <Plus className="h-5 w-5" />
+        <span className="text-[10px] mt-0.5 tracking-tight">Import</span>
+      </button>
+
+      {/* 5. Mobile Sidebar Menu */}
+      <button
+        onClick={onToggleSidebar}
+        className="flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation"
+        aria-label="Open sidebar menu"
+      >
+        <Menu className="h-5 w-5" />
+        <span className="text-[10px] mt-0.5 tracking-tight">Menu</span>
+      </button>
+    </nav>
+  );
+}

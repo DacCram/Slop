@@ -45,7 +45,7 @@ export function ThemePicker({ mode, preset, onSelectMode, onSelectPreset }: Them
       <button
         onClick={() => setIsOpen((prev) => !prev)}
         className={cx(
-          'group relative flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]',
+          'group relative flex min-h-[44px] items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]',
           isOpen
             ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)] shadow-sm'
             : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]',

@@ -144,7 +144,7 @@ export function StudyOptionsModal({
 
             <button
               onClick={onClose}
-              className="icon-btn !h-8 !w-8 shrink-0"
+              className="icon-btn shrink-0"
               aria-label="Close dialog"
             >
               <X className="h-4 w-4" />

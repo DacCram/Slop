@@ -255,7 +255,7 @@ export function Sidebar({
         {onCloseMobile && (
           <button
             onClick={onCloseMobile}
-            className="md:hidden p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition"
+            className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition"
             aria-label="Close sidebar"
           >
             <X className="h-5 w-5" />
@@ -271,7 +271,7 @@ export function Sidebar({
             onNavigate('home');
           }}
           className={cx(
-            'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150',
+            'flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150',
             currentView === 'home' && !activeFolderId
               ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]',
@@ -288,7 +288,7 @@ export function Sidebar({
             onCloseMobile?.();
           }}
           className={cx(
-            'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150',
+            'flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150',
             currentView === 'library' && !activeFolderId
               ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]',
@@ -307,7 +307,7 @@ export function Sidebar({
             onCloseMobile?.();
           }}
           className={cx(
-            'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150 group',
+            'flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150 group',
             currentView === 'global-srs'
               ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]',
@@ -457,7 +457,7 @@ export function Sidebar({
                 type="button"
                 onClick={handleSyncNow}
                 disabled={isSyncing}
-                className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-subtle)] py-1.5 text-xs font-bold text-[var(--accent-primary)] hover:opacity-85 transition disabled:opacity-50"
+                className="w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-subtle)] py-2 text-xs font-bold text-[var(--accent-primary)] hover:opacity-85 transition disabled:opacity-50"
               >
                 <RefreshCw className={cx('h-3.5 w-3.5', isSyncing && 'animate-spin')} />
                 <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
@@ -468,7 +468,7 @@ export function Sidebar({
               type="button"
               onClick={handleSelectAndSync}
               disabled={isSyncing}
-              className="group flex w-full items-center justify-between rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-subtle)] hover:text-[var(--accent-primary)] transition duration-150"
+              className="group flex w-full min-h-[44px] items-center justify-between rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-subtle)] hover:text-[var(--accent-primary)] transition duration-150"
               title="Watch a local folder to auto-sync Gemini CSV exports"
             >
               <div className="flex items-center gap-2 min-w-0">

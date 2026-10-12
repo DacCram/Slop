@@ -257,6 +257,22 @@
     outline: none;
     box-shadow: 0 0 0 2px var(--accent-primary);
   }
+
+  /* Guarantee iOS never zooms on focus by enforcing 16px font-size minimum on mobile viewports */
+  @media (max-width: 768px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+
+  html,
+  body {
+    overflow-x: hidden;
+    width: 100%;
+    max-width: 100vw;
+  }
 }
 
 /* ========================================================================== */
@@ -265,7 +281,7 @@
 
 @layer components {
   .btn {
-    @apply inline-flex select-none items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex min-h-[44px] select-none items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 touch-manipulation;
   }
   .btn-primary {
     @apply btn border;
@@ -302,10 +318,10 @@
     @apply btn bg-rose-600 text-white shadow-lg shadow-rose-600/20 hover:bg-rose-500 border border-rose-400/30;
   }
   .icon-btn {
-    @apply inline-flex h-10 w-10 select-none items-center justify-center rounded-xl text-slate-500 transition-all duration-150 hover:bg-slate-100 hover:text-slate-800 active:scale-90 disabled:pointer-events-none disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-zinc-100;
+    @apply inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-xl text-slate-500 transition-all duration-150 hover:bg-slate-100 hover:text-slate-800 active:scale-90 disabled:pointer-events-none disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-zinc-100 touch-manipulation;
   }
   .input {
-    @apply w-full rounded-xl border px-3.5 py-2.5 font-sans text-sm shadow-xs outline-none transition placeholder:text-slate-400 dark:placeholder:text-zinc-500;
+    @apply w-full rounded-xl border px-3.5 py-2.5 font-sans text-base sm:text-sm shadow-xs outline-none transition placeholder:text-slate-400 dark:placeholder:text-zinc-500;
     background-color: var(--bg-surface);
     border-color: var(--border-subtle);
     color: var(--text-primary);
@@ -340,6 +356,16 @@
   }
   .scrollbar-thin {
     scrollbar-width: thin;
+  }
+  .safe-area-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .safe-area-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .safe-area-x {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
   }
   .shelf-scroll {
     scrollbar-width: none;

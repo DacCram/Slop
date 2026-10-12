@@ -124,7 +124,7 @@ export function BatchSyncModal({ open, deck, onClose, onApply }: BatchSyncModalP
           </div>
           <button
             onClick={handleClose}
-            className="icon-btn !h-8 !w-8"
+            className="icon-btn"
             aria-label="Close dialog"
           >
             <X className="h-4 w-4" />

@@ -312,7 +312,7 @@ export function ImportModal({ open, onClose, seed, onPickFile, onImported, defau
               Change file
             </button>
             <button
-              className="icon-btn !h-8 !w-8"
+              className="icon-btn"
               aria-label="Remove file"
               onClick={() => {
                 setFileText('');
@@ -408,7 +408,7 @@ export function ImportModal({ open, onClose, seed, onPickFile, onImported, defau
                     <button
                       type="button"
                       onClick={() => setCustomCards(null)}
-                      className="icon-btn !h-7 !w-7"
+                      className="icon-btn"
                       title="Reset to original parsed cards"
                       aria-label="Reset to original parsed cards"
                     >

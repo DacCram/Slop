@@ -12,6 +12,7 @@ import {
   MoreHorizontal,
   Plus,
   Search,
+  Smartphone,
   Upload,
   X,
 } from 'lucide-react';
@@ -28,6 +29,8 @@ interface AppHeaderProps {
   mode?: StudyMode;
   themeMode: ThemeMode;
   themePreset: ThemePreset;
+  canInstall?: boolean;
+  onInstallApp?: () => void;
   onSelectThemeMode: (mode: ThemeMode) => void;
   onSelectThemePreset: (preset: ThemePreset) => void;
   onHome: () => void;
@@ -51,6 +54,8 @@ export function AppHeader({
   mode,
   themeMode,
   themePreset,
+  canInstall,
+  onInstallApp,
   onSelectThemeMode,
   onSelectThemePreset,
   onHome,
@@ -145,7 +150,7 @@ export function AppHeader({
         {onToggleMobileSidebar && (
           <button
             onClick={onToggleMobileSidebar}
-            className="md:hidden p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] shrink-0"
+            className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] shrink-0"
             aria-label="Toggle navigation drawer"
           >
             <Menu className="h-5 w-5" />
@@ -185,7 +190,7 @@ export function AppHeader({
           <input
             ref={searchInputRef}
             type="text"
-            className="w-full rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-10 pr-16 text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--accent-subtle)]"
+            className="w-full min-h-[44px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-10 pr-16 text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--accent-subtle)]"
             placeholder="Find decks, folders, or flashcard terms..."
             value={searchQuery}
             onChange={(e) => {
@@ -391,7 +396,7 @@ export function AppHeader({
         <div className="relative">
           <button
             onClick={() => setCreateMenuOpen((o) => !o)}
-            className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition active:scale-95 shadow-md"
+            className="flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-95 shadow-md"
             style={{
               backgroundColor: 'var(--accent-primary)',
               color: 'var(--accent-foreground)',
@@ -473,7 +478,7 @@ export function AppHeader({
         <div className="relative">
           <button
             onClick={() => setMoreMenuOpen((o) => !o)}
-            className="icon-btn !h-9 !w-9"
+            className="icon-btn"
             title="More Options"
             aria-label="More options"
           >
@@ -512,6 +517,19 @@ export function AppHeader({
                     <DatabaseBackup className="h-4 w-4 text-slate-400" />
                     <span>Restore JSON Backup</span>
                   </button>
+
+                  {canInstall && onInstallApp && (
+                    <button
+                      onClick={() => {
+                        onInstallApp();
+                        setMoreMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-subtle)] transition"
+                    >
+                      <Smartphone className="h-4 w-4" />
+                      <span>Install Recall App</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={() => {

@@ -616,11 +616,11 @@ export function DashboardHome({
                         e.stopPropagation();
                         onDeckSettings(deck.id);
                       }}
-                      className="icon-btn !h-7 !w-7 opacity-50 group-hover:opacity-100 transition focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                      className="icon-btn opacity-80 sm:opacity-50 sm:group-hover:opacity-100 transition focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                       title="Deck Settings"
                       aria-label="Deck settings"
                     >
-                      <Settings2 className="h-3.5 w-3.5" />
+                      <Settings2 className="h-4 w-4" />
                     </button>
                   </div>
 
@@ -676,9 +676,9 @@ export function DashboardHome({
                       if (onOpenStudyOptions) onOpenStudyOptions(deck);
                       else onOpenDeck(deck.id, 'review');
                     }}
-                    className="flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-150 bg-zinc-200 hover:bg-zinc-100 active:bg-zinc-300 text-zinc-900 shadow-sm border border-zinc-300/40 flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    className="flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs font-bold transition-all duration-150 bg-zinc-200 hover:bg-zinc-100 active:bg-zinc-300 text-zinc-900 shadow-sm border border-zinc-300/40 flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] touch-manipulation"
                   >
-                    <Brain className="h-3.5 w-3.5" />
+                    <Brain className="h-4 w-4" />
                     <span>{due > 0 ? `Study ${due} cards` : 'Study set'}</span>
                   </button>
 
@@ -687,11 +687,11 @@ export function DashboardHome({
                       e.stopPropagation();
                       onOpenDeck(deck.id, 'flashcards');
                     }}
-                    className="icon-btn !h-8 !w-8 border border-slate-200 dark:border-white/[0.08] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    className="icon-btn border border-slate-200 dark:border-white/[0.08] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                     title="Casual Flipcards (Space to flip)"
                     aria-label="Casual Flipcards"
                   >
-                    <BookOpen className="h-3.5 w-3.5" />
+                    <BookOpen className="h-4 w-4" />
                   </button>
 
                   <button
@@ -699,11 +699,11 @@ export function DashboardHome({
                       e.stopPropagation();
                       onOpenDeck(deck.id, 'match');
                     }}
-                    className="icon-btn !h-8 !w-8 border border-slate-200 dark:border-white/[0.08] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    className="icon-btn border border-slate-200 dark:border-white/[0.08] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                     title="Match Scatter Game"
                     aria-label="Match Scatter Game"
                   >
-                    <LayoutGrid className="h-3.5 w-3.5" />
+                    <LayoutGrid className="h-4 w-4" />
                   </button>
 
                   <button
@@ -711,11 +711,11 @@ export function DashboardHome({
                       e.stopPropagation();
                       onOpenDeck(deck.id, 'browse');
                     }}
-                    className="icon-btn !h-8 !w-8 border border-slate-200 dark:border-white/[0.08] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    className="icon-btn border border-slate-200 dark:border-white/[0.08] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                     title="Browse & Edit Cards"
                     aria-label="Browse & Edit Cards"
                   >
-                    <Table2 className="h-3.5 w-3.5" />
+                    <Table2 className="h-4 w-4" />
                   </button>
                 </div>
               </div>

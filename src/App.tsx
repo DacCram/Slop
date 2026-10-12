@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
 import type { AppData, Deck, Folder, StudyMode } from './types';
@@ -6,8 +6,11 @@ import { useStore } from './store/StoreContext';
 import { useToast } from './store/ToastContext';
 import { useTheme } from './hooks/useTheme';
 import { useHotkeys } from './hooks/useHotkeys';
+import { usePwa } from './hooks/usePwa';
+import { useVisualViewport } from './hooks/useVisualViewport';
 import { Sidebar } from './components/Sidebar';
 import { AppHeader } from './components/AppHeader';
+import { BottomNav } from './components/BottomNav';
 import { DropOverlay } from './components/DropOverlay';
 import { ImportModal, type ImportSeed } from './components/ImportModal';
 import { DeckSettingsModal } from './components/DeckSettingsModal';
@@ -25,6 +28,7 @@ import { MatchMode } from './modes/MatchMode';
 import { DeckEditorView } from './modes/DeckEditorView';
 import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile, parseBackup } from './lib/storage';
 import { readSetting, writeSetting } from './lib/repo';
+import { getDeckCounts } from './lib/counts';
 import { toDateStr } from './lib/date';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -65,7 +69,16 @@ export default function App() {
   const [focusNonce, setFocusNonce] = useState(0);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
 
+  useVisualViewport();
+  const { canInstall, promptInstall } = usePwa();
+
   const activeDeck = store.getDeck(activeDeckId);
+
+  const totalDue = useMemo(() => {
+    return store.decks.reduce((acc, d) => acc + getDeckCounts(d).totalDue, 0);
+  }, [store.decks]);
+
+  const isStudyView = (!!activeDeck && (mode === 'review' || mode === 'flashcards')) || (!activeDeck && currentNavView === 'global-srs');
 
   useEffect(() => writeSetting(ACTIVE_DECK_KEY, activeDeck ? activeDeck.id : null), [activeDeck]);
   useEffect(() => writeSetting(ACTIVE_FOLDER_KEY, activeFolderId), [activeFolderId]);
@@ -277,6 +290,8 @@ export default function App() {
           mode={mode}
           themeMode={themeState.mode}
           themePreset={themeState.preset}
+          canInstall={canInstall}
+          onInstallApp={promptInstall}
           onSelectThemeMode={themeState.setMode}
           onSelectThemePreset={themeState.setPreset}
           onHome={goHome}
@@ -307,7 +322,7 @@ export default function App() {
         )}
 
         {/* Dynamic Main Content Container: Full-height centered canvas for study sessions, scrollable shelves for dashboard/editor */}
-        {((activeDeck && (mode === 'review' || mode === 'flashcards')) || currentNavView === 'global-srs') ? (
+        {isStudyView ? (
           <main className="flex-1 flex flex-col h-[calc(100vh-4rem)] overflow-hidden bg-[var(--bg-app)]">
             <AnimatePresence mode="wait">
               <motion.div
@@ -356,7 +371,7 @@ export default function App() {
             </AnimatePresence>
           </main>
         ) : (
-          <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8 scrollbar-thin bg-[var(--bg-app)]">
+          <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8 pb-20 md:pb-8 scrollbar-thin bg-[var(--bg-app)]">
             <AnimatePresence mode="wait">
               <motion.div
                 key={viewKey}
@@ -409,6 +424,27 @@ export default function App() {
               </motion.div>
             </AnimatePresence>
           </main>
+        )}
+
+        {/* Mobile Bottom Navigation Bar (Non-study views) */}
+        {!isStudyView && (
+          <BottomNav
+            currentView={activeDeck ? 'deck' : currentNavView}
+            onNavigate={(v) => {
+              if (v === 'global-srs') {
+                setActiveDeckId(null);
+                setCurrentNavView('global-srs');
+              } else if (v === 'library') {
+                setActiveDeckId(null);
+                setCurrentNavView('library');
+              } else {
+                goHome();
+              }
+            }}
+            onQuickImport={() => openImport()}
+            onToggleSidebar={() => setSidebarMobileOpen((v) => !v)}
+            dueCount={totalDue}
+          />
         )}
       </div>
 

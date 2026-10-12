@@ -416,7 +416,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
                       <button
                         type="button"
                         onClick={() => setCustomCards(null)}
-                        className="icon-btn !h-7 !w-7"
+                        className="icon-btn"
                         title="Reset to original parsed cards"
                         aria-label="Reset to original parsed cards"
                       >

@@ -676,13 +676,13 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 onClick={handleAutoDeduplicate}
-                className="btn-secondary !h-8 !py-1 !px-3 text-xs font-semibold bg-white/80 dark:bg-zinc-800/80 hover:bg-white dark:hover:bg-zinc-700 border-amber-500/30 text-amber-900 dark:text-amber-100"
+                className="btn-secondary !px-3 text-xs font-semibold bg-white/80 dark:bg-zinc-800/80 hover:bg-white dark:hover:bg-zinc-700 border-amber-500/30 text-amber-900 dark:text-amber-100"
               >
                 Auto-Deduplicate (Keep First)
               </button>
               <button
                 onClick={handleMergeDuplicates}
-                className="btn-primary !h-8 !py-1 !px-3 text-xs font-semibold shadow-xs"
+                className="btn-primary !px-3 text-xs font-semibold shadow-xs"
               >
                 Merge Answers
               </button>
@@ -943,7 +943,7 @@ function CardEditorRow({
               }}
               minRows={2}
               placeholder="Question / Front... (Enter = newline, Ctrl+Enter = new card)"
-              className="w-full rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-sm text-slate-900 outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] caret-[var(--accent-primary)] dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-xs"
+              className="w-full rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-base sm:text-sm text-slate-900 outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] caret-[var(--accent-primary)] dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-xs"
             />
           </div>
 
@@ -970,30 +970,30 @@ function CardEditorRow({
               }}
               minRows={2}
               placeholder="Answer / Back... (Enter = newline, Ctrl+Enter = new card)"
-              className="w-full rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-sm text-slate-900 outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] caret-[var(--accent-primary)] dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-xs"
+              className="w-full rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-base sm:text-sm text-slate-900 outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] caret-[var(--accent-primary)] dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-xs"
             />
           </div>
         </div>
 
-        {/* Row Action Buttons */}
-        <div className="flex flex-col gap-1 pt-6 shrink-0 opacity-60 group-hover:opacity-100 transition">
+        {/* Desktop Row Action Buttons (Vertical) */}
+        <div className="hidden sm:flex flex-col gap-1 pt-6 shrink-0 opacity-70 group-hover:opacity-100 transition">
           <button
             type="button"
             onClick={() => setShowPreview(!showPreview)}
             className={cx(
-              'icon-btn !h-7 !w-7 transition',
+              'icon-btn transition',
               showPreview && 'text-[var(--accent-primary)] bg-[var(--accent-subtle)] border border-[var(--border-subtle)]',
             )}
             title={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
             aria-label={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
           >
-            <Eye className="h-3.5 w-3.5" />
+            <Eye className="h-4 w-4" />
           </button>
           <button
             type="button"
             onClick={onToggleHidden}
             className={cx(
-              'icon-btn !h-7 !w-7 transition',
+              'icon-btn transition',
               card.hidden
                 ? 'text-amber-500 bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25'
                 : 'text-slate-400 hover:text-amber-500 dark:hover:text-amber-400',
@@ -1001,35 +1001,91 @@ function CardEditorRow({
             title={card.hidden ? 'Card is hidden from study (Click to unhide)' : 'Hide from study & learn (searchable)'}
             aria-label={card.hidden ? 'Unhide card from study' : 'Hide card from study'}
           >
-            <EyeOff className="h-3.5 w-3.5" />
+            <EyeOff className="h-4 w-4" />
           </button>
           {duplicateGroup && onKeepOnlyThis && (
             <button
               onClick={onKeepOnlyThis}
-              className="icon-btn !h-7 !w-7 text-amber-500 hover:!text-amber-600 dark:hover:!text-amber-400"
+              className="icon-btn text-amber-500 hover:!text-amber-600 dark:hover:!text-amber-400"
               title="Keep only this card (remove conflicting cards)"
               aria-label="Keep only this card"
             >
-              <Check className="h-3.5 w-3.5" />
+              <Check className="h-4 w-4" />
             </button>
           )}
           <button
             onClick={onDuplicate}
-            className="icon-btn !h-7 !w-7"
+            className="icon-btn"
             title="Duplicate card"
             aria-label="Duplicate card"
           >
-            <Copy className="h-3.5 w-3.5" />
+            <Copy className="h-4 w-4" />
           </button>
           <button
             onClick={onDelete}
-            className="icon-btn !h-7 !w-7 hover:!text-rose-500"
+            className="icon-btn hover:!text-rose-500"
             title="Delete card"
             aria-label="Delete card"
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 className="h-4 w-4" />
           </button>
         </div>
+      </div>
+
+      {/* Mobile Row Action Buttons (Horizontal below inputs) */}
+      <div className="flex sm:hidden items-center justify-end gap-1 pt-2.5 mt-2 border-t border-slate-100 dark:border-white/[0.06]">
+        <button
+          type="button"
+          onClick={() => setShowPreview(!showPreview)}
+          className={cx(
+            'icon-btn transition',
+            showPreview && 'text-[var(--accent-primary)] bg-[var(--accent-subtle)] border border-[var(--border-subtle)]',
+          )}
+          title={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
+          aria-label={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
+        >
+          <Eye className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleHidden}
+          className={cx(
+            'icon-btn transition',
+            card.hidden
+              ? 'text-amber-500 bg-amber-500/15 border border-amber-500/30'
+              : 'text-slate-400 hover:text-amber-500 dark:hover:text-amber-400',
+          )}
+          title={card.hidden ? 'Card is hidden from study' : 'Hide card from study'}
+          aria-label={card.hidden ? 'Unhide card from study' : 'Hide card from study'}
+        >
+          <EyeOff className="h-4 w-4" />
+        </button>
+        {duplicateGroup && onKeepOnlyThis && (
+          <button
+            onClick={onKeepOnlyThis}
+            className="icon-btn text-amber-500"
+            title="Keep only this card"
+            aria-label="Keep only this card"
+          >
+            <Check className="h-4 w-4" />
+          </button>
+        )}
+        <button
+          onClick={onDuplicate}
+          className="icon-btn"
+          title="Duplicate card"
+          aria-label="Duplicate card"
+        >
+          <Copy className="h-4 w-4" />
+        </button>
+        <button
+          onClick={onDelete}
+          className="icon-btn text-rose-500"
+          title="Delete card"
+          aria-label="Delete card"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
       </div>
 
       {/* Live Formatted Card Preview */}
