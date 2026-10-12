@@ -1,0 +1,518 @@
+{
+  "specs": {
+    "os": "Windows_NT 10.0.26200 (win32 x64)",
+    "cpuModel": "AMD Ryzen 7 5700X 8-Core Processor             ",
+    "cpuCores": 16,
+    "totalMemoryGb": 15.89,
+    "nodeVersion": "v24.19.0",
+    "timestamp": "2026-10-12T02:14:03.108Z",
+    "browserVersion": "154.0.8037.98"
+  },
+  "matrix": {
+    "100_1x": {
+      "cardCount": 100,
+      "cpuThrottle": "1x",
+      "timeToFirstCardMs": 507,
+      "domNodeCount": 390,
+      "listenerCount": 280,
+      "inpLatency": {
+        "overall": {
+          "p50": 24.7,
+          "p90": 96,
+          "p95": 97,
+          "p99": 112,
+          "min": 5.7,
+          "max": 140,
+          "avg": 43.49,
+          "count": 105
+        },
+        "keyboardTap": {
+          "p50": 18.7,
+          "p90": 27.2,
+          "p95": 28.9,
+          "p99": 31.2,
+          "min": 5.7,
+          "max": 31.2,
+          "avg": 19.38,
+          "count": 45
+        },
+        "keyboardHold": {
+          "p50": 24.8,
+          "p90": 34.5,
+          "p95": 36.4,
+          "p99": 50.7,
+          "min": 8.9,
+          "max": 50.7,
+          "avg": 25.07,
+          "count": 30
+        },
+        "mouseDrag": {
+          "p50": 95,
+          "p90": 98,
+          "p95": 140,
+          "p99": 140,
+          "min": 93,
+          "max": 140,
+          "avg": 98.07,
+          "count": 15
+        },
+        "touchEmulation": {
+          "p50": 95,
+          "p90": 110,
+          "p95": 112,
+          "p99": 112,
+          "min": 94,
+          "max": 112,
+          "avg": 98.07,
+          "count": 15
+        }
+      },
+      "frameTimes": {
+        "distribution": {
+          "p50": 16.7,
+          "p90": 16.7,
+          "p95": 16.8,
+          "p99": 33.4,
+          "min": 6.5,
+          "max": 33.4,
+          "avg": 17.21,
+          "count": 587
+        },
+        "totalFrames": 587,
+        "droppedFramesCount": 20,
+        "droppedFramePct": 3.41,
+        "severeJankFrames": 0
+      },
+      "longTasks": {
+        "count": 0,
+        "totalBlockingTimeMs": 0,
+        "maxDurationMs": 0,
+        "tasks": []
+      }
+    },
+    "100_4x": {
+      "cardCount": 100,
+      "cpuThrottle": "4x",
+      "timeToFirstCardMs": 568,
+      "domNodeCount": 390,
+      "listenerCount": 280,
+      "inpLatency": {
+        "overall": {
+          "p50": 83.2,
+          "p90": 114,
+          "p95": 116.1,
+          "p99": 131.1,
+          "min": 15.7,
+          "max": 172,
+          "avg": 75.4,
+          "count": 105
+        },
+        "keyboardTap": {
+          "p50": 53.3,
+          "p90": 83.2,
+          "p95": 84.6,
+          "p99": 101.7,
+          "min": 20.6,
+          "max": 101.7,
+          "avg": 56.94,
+          "count": 45
+        },
+        "keyboardHold": {
+          "p50": 100.1,
+          "p90": 120.2,
+          "p95": 123.8,
+          "p99": 131.1,
+          "min": 15.7,
+          "max": 131.1,
+          "avg": 77.77,
+          "count": 30
+        },
+        "mouseDrag": {
+          "p50": 97,
+          "p90": 114,
+          "p95": 172,
+          "p99": 172,
+          "min": 96,
+          "max": 172,
+          "avg": 103.87,
+          "count": 15
+        },
+        "touchEmulation": {
+          "p50": 97,
+          "p90": 98,
+          "p95": 110,
+          "p99": 110,
+          "min": 95,
+          "max": 110,
+          "avg": 97.53,
+          "count": 15
+        }
+      },
+      "frameTimes": {
+        "distribution": {
+          "p50": 16.7,
+          "p90": 33.4,
+          "p95": 66.6,
+          "p99": 116.6,
+          "min": 16.5,
+          "max": 116.7,
+          "avg": 22.82,
+          "count": 611
+        },
+        "totalFrames": 611,
+        "droppedFramesCount": 81,
+        "droppedFramePct": 13.26,
+        "severeJankFrames": 41
+      },
+      "longTasks": {
+        "count": 35,
+        "totalBlockingTimeMs": 586,
+        "maxDurationMs": 132,
+        "tasks": [
+          {
+            "duration": 51,
+            "startTime": 116.09999999776483,
+            "name": "self"
+          },
+          {
+            "duration": 93,
+            "startTime": 173.29999999701977,
+            "name": "self"
+          },
+          {
+            "duration": 132,
+            "startTime": 266.3999999985099,
+            "name": "self"
+          },
+          {
+            "duration": 87,
+            "startTime": 857.6999999992549,
+            "name": "self"
+          },
+          {
+            "duration": 73,
+            "startTime": 1124.199999999255,
+            "name": "self"
+          },
+          {
+            "duration": 53,
+            "startTime": 1431,
+            "name": "self"
+          },
+          {
+            "duration": 55,
+            "startTime": 3297.39999999851,
+            "name": "self"
+          },
+          {
+            "duration": 68,
+            "startTime": 3597,
+            "name": "self"
+          },
+          {
+            "duration": 50,
+            "startTime": 4377.599999997765,
+            "name": "self"
+          },
+          {
+            "duration": 51,
+            "startTime": 4577.5,
+            "name": "self"
+          }
+        ]
+      }
+    },
+    "5000_1x": {
+      "cardCount": 5000,
+      "cpuThrottle": "1x",
+      "timeToFirstCardMs": 488,
+      "domNodeCount": 390,
+      "listenerCount": 280,
+      "inpLatency": {
+        "overall": {
+          "p50": 25.5,
+          "p90": 95,
+          "p95": 97,
+          "p99": 111,
+          "min": 6.1,
+          "max": 126,
+          "avg": 42.67,
+          "count": 105
+        },
+        "keyboardTap": {
+          "p50": 20.2,
+          "p90": 29.6,
+          "p95": 30.3,
+          "p99": 33.7,
+          "min": 6.1,
+          "max": 33.7,
+          "avg": 20.44,
+          "count": 45
+        },
+        "keyboardHold": {
+          "p50": 21.5,
+          "p90": 30.1,
+          "p95": 33.2,
+          "p99": 33.4,
+          "min": 8.6,
+          "max": 33.4,
+          "avg": 22.17,
+          "count": 30
+        },
+        "mouseDrag": {
+          "p50": 96,
+          "p90": 111,
+          "p95": 126,
+          "p99": 126,
+          "min": 94,
+          "max": 126,
+          "avg": 98.73,
+          "count": 15
+        },
+        "touchEmulation": {
+          "p50": 94,
+          "p90": 95,
+          "p95": 95,
+          "p99": 95,
+          "min": 93,
+          "max": 95,
+          "avg": 94.27,
+          "count": 15
+        }
+      },
+      "frameTimes": {
+        "distribution": {
+          "p50": 16.7,
+          "p90": 16.7,
+          "p95": 16.8,
+          "p99": 33.4,
+          "min": 7.9,
+          "max": 33.5,
+          "avg": 17.19,
+          "count": 581
+        },
+        "totalFrames": 581,
+        "droppedFramesCount": 19,
+        "droppedFramePct": 3.27,
+        "severeJankFrames": 0
+      },
+      "longTasks": {
+        "count": 0,
+        "totalBlockingTimeMs": 0,
+        "maxDurationMs": 0,
+        "tasks": []
+      }
+    },
+    "5000_4x": {
+      "cardCount": 5000,
+      "cpuThrottle": "4x",
+      "timeToFirstCardMs": 548,
+      "domNodeCount": 390,
+      "listenerCount": 280,
+      "inpLatency": {
+        "overall": {
+          "p50": 82.3,
+          "p90": 113,
+          "p95": 115.5,
+          "p99": 131.5,
+          "min": 17,
+          "max": 140,
+          "avg": 77.87,
+          "count": 105
+        },
+        "keyboardTap": {
+          "p50": 55.2,
+          "p90": 82.3,
+          "p95": 99,
+          "p99": 108.1,
+          "min": 27.3,
+          "max": 108.1,
+          "avg": 61.51,
+          "count": 45
+        },
+        "keyboardHold": {
+          "p50": 99.8,
+          "p90": 122,
+          "p95": 130.8,
+          "p99": 131.5,
+          "min": 17,
+          "max": 131.5,
+          "avg": 78.32,
+          "count": 30
+        },
+        "mouseDrag": {
+          "p50": 97,
+          "p90": 113,
+          "p95": 140,
+          "p99": 140,
+          "min": 94,
+          "max": 140,
+          "avg": 102.6,
+          "count": 15
+        },
+        "touchEmulation": {
+          "p50": 97,
+          "p90": 113,
+          "p95": 114,
+          "p99": 114,
+          "min": 94,
+          "max": 114,
+          "avg": 101.33,
+          "count": 15
+        }
+      },
+      "frameTimes": {
+        "distribution": {
+          "p50": 16.7,
+          "p90": 41.2,
+          "p95": 66.7,
+          "p99": 100.1,
+          "min": 1.1,
+          "max": 133.3,
+          "avg": 23.31,
+          "count": 606
+        },
+        "totalFrames": 606,
+        "droppedFramesCount": 86,
+        "droppedFramePct": 14.19,
+        "severeJankFrames": 43
+      },
+      "longTasks": {
+        "count": 36,
+        "totalBlockingTimeMs": 583,
+        "maxDurationMs": 113,
+        "tasks": [
+          {
+            "duration": 51,
+            "startTime": 345.3999999985099,
+            "name": "self"
+          },
+          {
+            "duration": 89,
+            "startTime": 402.29999999701977,
+            "name": "self"
+          },
+          {
+            "duration": 113,
+            "startTime": 491.79999999701977,
+            "name": "self"
+          },
+          {
+            "duration": 92,
+            "startTime": 923.8999999985099,
+            "name": "self"
+          },
+          {
+            "duration": 74,
+            "startTime": 1184,
+            "name": "self"
+          },
+          {
+            "duration": 50,
+            "startTime": 1505.0999999977648,
+            "name": "self"
+          },
+          {
+            "duration": 58,
+            "startTime": 3503.099999997765,
+            "name": "self"
+          },
+          {
+            "duration": 63,
+            "startTime": 3826.699999999255,
+            "name": "self"
+          },
+          {
+            "duration": 60,
+            "startTime": 3964.7999999970198,
+            "name": "self"
+          },
+          {
+            "duration": 52,
+            "startTime": 4306.199999999255,
+            "name": "self"
+          }
+        ]
+      }
+    }
+  },
+  "soak": {
+    "totalAdvances": 10000,
+    "totalFlips": 499,
+    "durationMs": 292944,
+    "checkpoints": [
+      {
+        "advance": 0,
+        "heapUsedMb": 26.08,
+        "heapTotalMb": 39.45,
+        "domNodes": 390
+      },
+      {
+        "advance": 1000,
+        "heapUsedMb": 45.39,
+        "heapTotalMb": 89.75,
+        "domNodes": 304
+      },
+      {
+        "advance": 2000,
+        "heapUsedMb": 30,
+        "heapTotalMb": 88.25,
+        "domNodes": 304
+      },
+      {
+        "advance": 3000,
+        "heapUsedMb": 46.37,
+        "heapTotalMb": 87.5,
+        "domNodes": 304
+      },
+      {
+        "advance": 4000,
+        "heapUsedMb": 53.73,
+        "heapTotalMb": 93.25,
+        "domNodes": 304
+      },
+      {
+        "advance": 5000,
+        "heapUsedMb": 33.95,
+        "heapTotalMb": 92.25,
+        "domNodes": 304
+      },
+      {
+        "advance": 6000,
+        "heapUsedMb": 48.01,
+        "heapTotalMb": 88.25,
+        "domNodes": 304
+      },
+      {
+        "advance": 7000,
+        "heapUsedMb": 53.56,
+        "heapTotalMb": 92.5,
+        "domNodes": 304
+      },
+      {
+        "advance": 8000,
+        "heapUsedMb": 21.76,
+        "heapTotalMb": 77.2,
+        "domNodes": 304
+      },
+      {
+        "advance": 9000,
+        "heapUsedMb": 21.8,
+        "heapTotalMb": 74.45,
+        "domNodes": 304
+      },
+      {
+        "advance": 10000,
+        "heapUsedMb": 18.91,
+        "heapTotalMb": 73.45,
+        "domNodes": 304
+      }
+    ],
+    "monotonicHeapGrowth": false,
+    "monotonicDomGrowth": false,
+    "netHeapDeltaMb": -7.17,
+    "netDomDelta": -86,
+    "consoleLogs": [],
+    "leakDiagnosis": "No monotonic memory leak detected. Memory stabilized within normal V8 garbage collection cycles."
+  }
+}

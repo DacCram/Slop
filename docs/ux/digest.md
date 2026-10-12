@@ -40,3 +40,7 @@
 5. **Reconciliation Invariant**: Every physical line is accounted for exactly once (`header + cardLines + blank + ignored + attention === totalPhysicalLines`).
 6. **Zero Content Loss**: Malformed rows route to `needsAttention` with suggested parse; fences/prose reported in `ignored`.
 7. **Casual Mode Protected**: Never touch casual mode physics or `src/modes/FlashcardMode.tsx`.
+
+## 5. Performance Harness & Benchmarking
+- **Run Baseline**: `node scripts/perf/casual-baseline.mjs` (seeds 100 & 5k decks, measures 1x/4x CPU throttle, 10k soak).
+- **Compare Runs**: `node scripts/perf/compare.mjs [run.json]` (flags regressions >10% against baseline).
