@@ -319,52 +319,85 @@ export function DashboardHome({
           </div>
 
           {/* Queue Breakdown Pills */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-[var(--border-subtle)]">
-            <div className="flex items-center justify-between rounded-xl p-3 border border-[var(--border-subtle)] bg-[var(--surface-subtle)]">
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-[var(--state-new)]">
-                  New cards
-                </span>
-                <div className="text-2xl font-bold font-mono text-[var(--text-primary)] mt-0.5">
-                  {reviewStats.newCount}
-                </div>
-                <p className="text-xs text-[var(--text-secondary)]">Ready to learn</p>
-              </div>
-              <span className="pill-new rounded-lg px-2 py-1 text-xs font-bold font-mono">
-                New
-              </span>
-            </div>
+          {(() => {
+            const queueTotal = reviewStats.totalDue;
+            const newPct = queueTotal > 0 ? Math.round((reviewStats.newCount / queueTotal) * 100) : 0;
+            const learningPct = queueTotal > 0 ? Math.round((reviewStats.learningCount / queueTotal) * 100) : 0;
+            const reviewPct = queueTotal > 0 ? Math.round((reviewStats.reviewCount / queueTotal) * 100) : 0;
 
-            <div className="flex items-center justify-between rounded-xl p-3 border border-[var(--border-subtle)] bg-[var(--surface-subtle)]">
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-[var(--state-learning)]">
-                  Learning
-                </span>
-                <div className="text-2xl font-bold font-mono text-[var(--text-primary)] mt-0.5">
-                  {reviewStats.learningCount}
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-[var(--border-subtle)]">
+                {/* 1. New Cards */}
+                <div className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-sm p-4 flex items-start justify-between gap-3">
+                  <div className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[var(--state-new)]/12 blur-xl" />
+                  <div className="relative z-10 min-w-0">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--state-new)]">
+                      New cards
+                    </span>
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <span className="text-2xl sm:text-3xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                        {reviewStats.newCount}
+                      </span>
+                      <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
+                        {newPct}%
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">Ready to learn</p>
+                  </div>
+                  <span className="pill-new relative z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold font-mono shrink-0 shadow-xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_8px_var(--state-new)] shrink-0" />
+                    <span>New</span>
+                  </span>
                 </div>
-                <p className="text-xs text-[var(--text-secondary)]">Active review steps</p>
-              </div>
-              <span className="pill-learning rounded-lg px-2 py-1 text-xs font-bold font-mono">
-                Learning
-              </span>
-            </div>
 
-            <div className="flex items-center justify-between rounded-xl p-3 border border-[var(--border-subtle)] bg-[var(--surface-subtle)]">
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-[var(--state-review)]">
-                  Due review
-                </span>
-                <div className="text-2xl font-bold font-mono text-[var(--text-primary)] mt-0.5">
-                  {reviewStats.reviewCount}
+                {/* 2. Learning */}
+                <div className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-sm p-4 flex items-start justify-between gap-3">
+                  <div className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[var(--state-learning)]/12 blur-xl" />
+                  <div className="relative z-10 min-w-0">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--state-learning)]">
+                      Learning
+                    </span>
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <span className="text-2xl sm:text-3xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                        {reviewStats.learningCount}
+                      </span>
+                      <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
+                        {learningPct}%
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">Active review steps</p>
+                  </div>
+                  <span className="pill-learning relative z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold font-mono shrink-0 shadow-xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_8px_var(--state-learning)] shrink-0" />
+                    <span>Learning</span>
+                  </span>
                 </div>
-                <p className="text-xs text-[var(--text-secondary)]">Memory retention</p>
+
+                {/* 3. Due Review */}
+                <div className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-sm p-4 flex items-start justify-between gap-3">
+                  <div className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[var(--state-review)]/12 blur-xl" />
+                  <div className="relative z-10 min-w-0">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--state-review)]">
+                      Due review
+                    </span>
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <span className="text-2xl sm:text-3xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                        {reviewStats.reviewCount}
+                      </span>
+                      <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
+                        {reviewPct}%
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">Memory retention</p>
+                  </div>
+                  <span className="pill-review relative z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold font-mono shrink-0 shadow-xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_8px_var(--state-review)] shrink-0" />
+                    <span>Due</span>
+                  </span>
+                </div>
               </div>
-              <span className="pill-review rounded-lg px-2 py-1 text-xs font-bold font-mono">
-                Due
-              </span>
-            </div>
-          </div>
+            );
+          })()}
         </motion.div>
       </section>
 
