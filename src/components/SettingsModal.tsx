@@ -11,7 +11,15 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
+import {
+  getFeatureSettings,
+  setFeatureEnabled,
+  FEATURE_METADATA,
+  type FeatureKey,
+  type FeatureSettings,
+} from '../lib/features/featureSettings';
 import { Modal } from './Modal';
 import { RestoreModal } from './RestoreModal';
 import { AccountModal } from './AccountModal';
@@ -65,6 +73,20 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [featureSettings, setLocalFeatureSettings] = useState<FeatureSettings>(() => getFeatureSettings());
+
+  useEffect(() => {
+    if (open) {
+      setLocalFeatureSettings(getFeatureSettings());
+    }
+  }, [open]);
+
+  const handleToggleFeature = (key: FeatureKey) => {
+    const next = !featureSettings[key];
+    setFeatureEnabled(key, next);
+    setLocalFeatureSettings((prev) => ({ ...prev, [key]: next }));
+    toast.push(`${FEATURE_METADATA[key].label}: ${next ? 'Enabled' : 'Disabled'}`);
+  };
 
   // Local folder sync state
   const [localFolderHandle, setLocalFolderHandle] = useState<FileSystemDirectoryHandle | null>(null);
@@ -495,6 +517,63 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 <ShieldCheck className="h-4 w-4 text-[var(--state-review)]" />
                 Test Sandbox Restore
               </button>
+            </div>
+          </div>
+
+          {/* SECTION 4: Study Features & Options */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+              <h3 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
+                Study Features & Workflow Options
+              </h3>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Configure accounting ledger formats, exam pacing, diagnostics, and study mechanics.
+            </p>
+
+            <div className="space-y-2 pt-1">
+              {(Object.keys(FEATURE_METADATA) as FeatureKey[]).map((key) => {
+                const meta = FEATURE_METADATA[key];
+                const isEnabled = featureSettings[key];
+
+                return (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)]"
+                  >
+                    <div className="space-y-0.5 min-w-0 pr-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-[var(--text-primary)]">
+                          {meta.label}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                        {meta.description}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isEnabled}
+                      aria-label={`Toggle ${meta.label}`}
+                      onClick={() => handleToggleFeature(key)}
+                      className={cx(
+                        'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
+                        isEnabled ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-zinc-700'
+                      )}
+                    >
+                      <span
+                        className={cx(
+                          'pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-md transform ring-0 transition duration-200 ease-in-out',
+                          isEnabled ? 'translate-x-5' : 'translate-x-0'
+                        )}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

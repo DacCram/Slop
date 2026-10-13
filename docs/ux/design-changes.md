@@ -1,14 +1,44 @@
-# Design Changes Log — Session 7B
+# Design Changes Log — Session 8
 
 ## Status
-- **Current Session**: Session 7B Extension (Arrow Keys, Selection Bridge, Modal Tokenization & Tooltip Overflow Fix)
-- **Active Task**: All items completed and verified.
-- **Item 1 (Casual Mode Surroundings Restyling)**: COMPLETED
-- **Item 2 (Library Restyling & Gradient Covers)**: COMPLETED
-- **Item 3 (Import, Backup, Sync Status & Settings)**: COMPLETED
-- **Item 4 (Command Palette, Skeletons, Empty States, Toasts, Nomenclature)**: COMPLETED
-- **Item 5 (Accessibility & Contrast Pass)**: COMPLETED
-- **Item 6 (Arrow Keys, Text Highlighting Bridge, Study Options Modal Tokenization, Spaced Schedule Tooltip)**: COMPLETED
+- **Current Session**: Session 8 (Feature UI Wiring & Comprehensive QA Sweep)
+- **Active Task**: Item 1 — Accounting Journal Entry Ledger Renderer
+- **Item 1 (Journal Entry Ledger Renderer)**: COMPLETED
+- **Item 2 (Exam Mode & Pacing Forecast)**: IN PROGRESS
+- **Item 3 (Weak Spots & Leeches Diagnostic & Study)**: PENDING
+- **Item 4 (Study History Heatmap & Weekly Retention)**: PENDING
+- **Item 5 (SRS-Only Reverse & Type-In Answer Modes)**: PENDING
+- **Item 6 (Tags & Filtered Study Sessions)**: PENDING
+- **Item 7 (Attachment Visual Polish & Apple Liquid Glass Cues)**: PENDING
+- **Part 2 (Playwright QA Sweep across 1440, 1024, 768, 390px, 5,000 cards, perf check, qa.md)**: PENDING
+
+---
+
+## Session 8 Overview
+Wired existing pure functional logic from `src/lib/features/` behind settings toggles with Apple liquid glass visual design cues:
+- Journal entry two-column Dr/Cr ledger table with balance equation validation and raw toggle
+- Exam readiness planner with target dates, pace calculation, readiness % tooltip, and contextual warnings
+- Weak spots and leeches leaderboard with targeted study launcher
+- Study history activity heatmap and weekly retention trends
+- SRS-only reverse cards and type-in answer verification
+- Test-first tags engine and tag-filtered study sessions
+- Mobile-first, WCAG 2.2 AA compliant, zero friction to casual mode.
+
+---
+
+## Session 8 — Item 1: Accounting Journal Entry Ledger Renderer
+- **Pure Logic Integration & Settings Persistence**:
+  - Implemented `src/lib/features/featureSettings.ts` using the repository interface (`readSetting` / `writeSetting`), providing toggles for all Session 8 feature modules (`recall.feature.*`).
+  - Added "Study Features & Workflow Options" card section in `SettingsModal.tsx` with liquid glass toggle switches and reactive state persistence.
+- **Journal Ledger Component (`src/components/JournalTable.tsx`)**:
+  - Automatically identifies journal answers using `parseJournalEntry` when enabled in settings.
+  - Renders a two-column Debit and Credit ledger table with `Dr` and `Cr` badges, indented credit rows, tabular monetary figures, and balance equation validation (`Balanced entry` / `Unbalanced: Dr £X ≠ Cr £Y` / `Account names only`).
+  - Added tactile "Show raw" / "Ledger view" pill toggle on the card face.
+  - Stored card text is strictly unmodified (`journal.raw` preserved).
+  - Cleanly falls back to default formatted card text when parsing returns `null` or when toggled off.
+- **Verification**:
+  - Unit tests in `src/components/JournalTable.test.tsx` and `src/lib/features/featureSettings.test.ts`.
+  - Comprehensive Playwright check in `scripts/verify-journal-entries.mjs` verifying all 7 canonical example entries from `journal.test.ts` in real browser UI, including "Show raw" interaction and database immutability.
 
 ---
 

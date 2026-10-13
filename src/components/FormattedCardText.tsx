@@ -1,6 +1,9 @@
 import React, { useMemo } from 'react';
 import { Info, AlertCircle, Lightbulb, AlertTriangle } from 'lucide-react';
 import { cx } from '../lib/util';
+import { JournalTable } from './JournalTable';
+import { parseJournalEntry } from '../lib/features/journal';
+import { isFeatureEnabled } from '../lib/features/featureSettings';
 
 interface FormattedCardTextProps {
   text: string;
@@ -303,6 +306,11 @@ export function FormattedCardText({
   }, [charCount, lines.length, hasStructuredFormatting]);
 
   const blocks = useMemo(() => parseCardBlocks(trimmed, isAnswer), [trimmed, isAnswer]);
+
+  // Check if answer parses as accounting journal entry
+  if (isAnswer && isFeatureEnabled('journalRenderer') && parseJournalEntry(trimmed)) {
+    return <JournalTable text={trimmed} className={className} />;
+  }
 
   // Fast path for simple one-line cards with no special markup
   if (!isMultiLine && !hasStructuredFormatting && !trimmed.includes('**') && !trimmed.includes('`') && !trimmed.includes('*') && !trimmed.includes('~~') && !trimmed.includes('==')) {
