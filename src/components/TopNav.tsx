@@ -52,7 +52,7 @@ export function TopNav(p: TopNavProps) {
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
         {/* Logo */}
         <button onClick={p.onHome} className="flex shrink-0 items-center gap-2.5" aria-label="Library">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-white shadow-md shadow-[var(--accent-glow)]">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-md shadow-[var(--accent-glow)]">
             <Layers className="h-5 w-5" />
           </span>
           <span className="hidden text-lg font-extrabold tracking-tight sm:inline">Recall</span>

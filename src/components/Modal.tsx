@@ -84,7 +84,7 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
             {(title || icon) && (
               <div className="flex items-start gap-3 border-b border-[var(--border-subtle)] px-6 py-5">
                 {icon && (
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-md shadow-[var(--accent-glow)]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black/[0.04] dark:bg-[rgba(255,255,255,0.07)] border border-black/10 dark:border-[rgba(255,255,255,0.14)] text-[var(--accent)] dark:text-white shadow-xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-md">
                     {icon}
                   </div>
                 )}

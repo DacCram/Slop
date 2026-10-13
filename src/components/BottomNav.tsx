@@ -65,7 +65,7 @@ export function BottomNav({
         <div className="relative">
           <Sparkles className="h-5 w-5" />
           {dueCount > 0 && (
-            <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[9px] font-bold text-white shadow-xs">
+            <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[9px] font-bold text-[var(--accent-foreground)] shadow-xs">
               {dueCount > 99 ? '99+' : dueCount}
             </span>
           )}

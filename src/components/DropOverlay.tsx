@@ -68,7 +68,7 @@ export function DropOverlay({ onFile }: { onFile: (file: File) => void }) {
             transition={{ type: 'spring', stiffness: 320, damping: 26 }}
           >
             <motion.div
-              className="flex h-24 w-24 items-center justify-center rounded-3xl bg-[var(--accent-primary)] text-white shadow-2xl shadow-[var(--accent-glow)]"
+              className="flex h-24 w-24 items-center justify-center rounded-3xl bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-2xl shadow-[var(--accent-glow)]"
               animate={{ y: [0, -8, 0] }}
               transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
             >

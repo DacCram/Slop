@@ -755,7 +755,7 @@ export function ImportModal({
                   onClick={() => fileInput.current?.click()}
                   className="group flex w-full flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-slate-300 bg-slate-50/60 px-6 py-12 text-center transition hover:border-[var(--accent-primary)] hover:bg-[var(--accent-subtle)] dark:border-white/10 dark:bg-white/[0.02]"
                 >
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-primary)] text-white shadow-md">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-md">
                     <FileUp className="h-7 w-7" />
                   </div>
                   <div>

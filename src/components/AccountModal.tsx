@@ -264,9 +264,9 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                   type="button"
                   onClick={handleDriveBackupNow}
                   disabled={isBackingUpDrive}
-                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] text-white font-semibold text-xs px-4 py-2 hover:opacity-90 transition disabled:opacity-50"
+                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs px-4 py-2 hover:opacity-90 transition disabled:opacity-50"
                 >
-                  <RefreshCw className={cx('h-4 w-4', isBackingUpDrive && 'animate-spin')} />
+                  <RefreshCw className={cx('h-4 w-4 text-[var(--accent-foreground)]', isBackingUpDrive && 'animate-spin')} />
                   <span>{isBackingUpDrive ? 'Backing up to Drive...' : 'Back up to Google Drive now'}</span>
                 </button>
 
@@ -341,7 +341,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                     type="button"
                     onClick={() => handleConnectGoogleDrive(driveClientId)}
                     disabled={!driveClientId.trim() || isConnectingDrive}
-                    className="w-full min-h-[40px] rounded-lg bg-[var(--accent)] text-white font-semibold text-xs py-1.5 hover:opacity-90 transition disabled:opacity-50"
+                    className="w-full min-h-[40px] rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs py-1.5 hover:opacity-90 transition disabled:opacity-50"
                   >
                     Save & Authorize Google Drive
                   </button>

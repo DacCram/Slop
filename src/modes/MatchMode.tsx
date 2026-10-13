@@ -274,17 +274,17 @@ export function MatchMode({ deck }: { deck: Deck }) {
                 <h2 className="text-2xl font-extrabold tracking-tight">{result.newBest ? 'New personal best!' : 'Nice matching!'}</h2>
                 <p className="mt-2 font-mono text-5xl font-black tabular-nums text-[var(--accent-primary)]">{formatClock(result.ms)}</p>
                 <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                  {penalty > 0 ? `Includes ${penalty / 1000}s penalty · ` : 'Flawless — no penalties · '}Rank #{result.rank}
+                  {penalty > 0 ? `Includes ${penalty / 1000}s penalty · ` : 'Flawless - no penalties · '}Rank #{result.rank}
                 </p>
               </>
             ) : (
               <>
-                <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--accent-primary)] text-white shadow-md shadow-[var(--accent-glow)]">
+                <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl frosted-glass-squircle backdrop-blur-md">
                   <LayoutGrid className="h-8 w-8" />
                 </div>
                 <h2 className="text-2xl font-extrabold tracking-tight">Ready to play Match?</h2>
                 <p className="mx-auto mt-2 max-w-sm text-slate-500 dark:text-slate-400">
-                  Click a term, then its matching definition. Make everything disappear as fast as you can — wrong picks add 1 second.
+                  Click a term, then its matching definition. Make everything disappear as fast as you can - wrong picks add 1 second.
                 </p>
               </>
             )}

@@ -127,6 +127,8 @@
   --accent-hover: #272c36;
   --accent-subtle: rgba(22, 25, 31, 0.08); /* Tinted pill background */
   --accent-foreground: #ffffff;
+  --accent-fg: var(--accent-foreground);
+  --on-accent: var(--accent-foreground);
   --accent-glow: rgba(22, 25, 31, 0.15);
 
   /* Desaturated Spaced Repetition State Colours */
@@ -174,7 +176,9 @@
   --accent: #ffffff;                  /* Crisp Liquid Glass White Accent (17.5:1 on base) */
   --accent-hover: #e5e7eb;
   --accent-subtle: rgba(255, 255, 255, 0.10);
-  --accent-foreground: #111418;
+  --accent-foreground: #0a0c10;
+  --accent-fg: var(--accent-foreground);
+  --on-accent: var(--accent-foreground);
   --accent-glow: rgba(255, 255, 255, 0.22);
 
   --state-new: #7fb5de;               /* Desaturated Slate Blue (8.24:1 on base) */
@@ -218,6 +222,8 @@
   --accent-hover: #272c36;
   --accent-subtle: rgba(22, 25, 31, 0.08);
   --accent-foreground: #ffffff;
+  --accent-fg: var(--accent-foreground);
+  --on-accent: var(--accent-foreground);
   --accent-glow: rgba(22, 25, 31, 0.15);
 
   --state-new: #245a82;
@@ -245,11 +251,14 @@
  * PRESET ACCENT OVERRIDES (Preserving backward compatibility for tests/scripts)
  * --------------------------------------------------------------------------- */
 [data-theme="indigo"] {
-  --accent: #6366f1;
-  --accent-hover: #4f46e5;
-  --accent-subtle: rgba(99, 102, 241, 0.12);
-  --accent-glow: rgba(99, 102, 241, 0.35);
-  --accent-primary: #6366f1;
+  --accent: #4338ca;
+  --accent-hover: #3730a3;
+  --accent-subtle: rgba(67, 56, 202, 0.12);
+  --accent-glow: rgba(67, 56, 202, 0.35);
+  --accent-primary: #4338ca;
+  --accent-foreground: #ffffff;
+  --accent-fg: var(--accent-foreground);
+  --on-accent: var(--accent-foreground);
 }
 [data-theme="cyan"] {
   --accent: #0ea5e9;
@@ -257,6 +266,9 @@
   --accent-subtle: rgba(14, 165, 233, 0.14);
   --accent-glow: rgba(14, 165, 233, 0.35);
   --accent-primary: #0ea5e9;
+  --accent-foreground: #0a0c10;
+  --accent-fg: var(--accent-foreground);
+  --on-accent: var(--accent-foreground);
 }
 [data-theme="emerald"] {
   --accent: #10b981;
@@ -264,6 +276,9 @@
   --accent-subtle: rgba(16, 185, 129, 0.14);
   --accent-glow: rgba(16, 185, 129, 0.35);
   --accent-primary: #10b981;
+  --accent-foreground: #0a0c10;
+  --accent-fg: var(--accent-foreground);
+  --on-accent: var(--accent-foreground);
 }
 [data-theme="amber"] {
   --accent: #f59e0b;
@@ -271,13 +286,19 @@
   --accent-subtle: rgba(245, 158, 11, 0.14);
   --accent-glow: rgba(245, 158, 11, 0.35);
   --accent-primary: #f59e0b;
+  --accent-foreground: #0a0c10;
+  --accent-fg: var(--accent-foreground);
+  --on-accent: var(--accent-foreground);
 }
 [data-theme="rose"] {
-  --accent: #f43f5e;
-  --accent-hover: #e11d48;
-  --accent-subtle: rgba(244, 63, 94, 0.14);
-  --accent-glow: rgba(244, 63, 94, 0.35);
-  --accent-primary: #f43f5e;
+  --accent: #9f1239;
+  --accent-hover: #881337;
+  --accent-subtle: rgba(159, 18, 57, 0.14);
+  --accent-glow: rgba(159, 18, 57, 0.35);
+  --accent-primary: #9f1239;
+  --accent-foreground: #ffffff;
+  --accent-fg: var(--accent-foreground);
+  --on-accent: var(--accent-foreground);
 }
 [data-theme="monochrome"] {
   --accent: #e4e4e7;
@@ -285,6 +306,9 @@
   --accent-subtle: rgba(255, 255, 255, 0.1);
   --accent-glow: rgba(255, 255, 255, 0.15);
   --accent-primary: #ffffff;
+  --accent-foreground: #0a0c10;
+  --accent-fg: var(--accent-foreground);
+  --on-accent: var(--accent-foreground);
 }
 
 /* ---------------------------------------------------------------------------
@@ -376,6 +400,10 @@
     background-color: var(--accent);
     color: var(--accent-foreground);
     box-shadow: 0 4px 14px var(--accent-glow);
+  }
+  .btn-primary svg {
+    color: inherit;
+    stroke: currentColor;
   }
   .btn-primary:hover {
     background-color: var(--accent-hover);
@@ -494,6 +522,21 @@
     background-color: var(--state-review-subtle);
     border: 1px solid currentColor;
     border-color: color-mix(in srgb, var(--state-review) 25%, transparent);
+  }
+
+  /* Frosted Liquid Glass Squircle */
+  .frosted-glass-squircle {
+    background: linear-gradient(180deg, rgba(28, 31, 36, 0.06) 0%, rgba(28, 31, 36, 0.02) 100%);
+    border: 1px solid rgba(28, 31, 36, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 4px 12px -2px rgba(28, 31, 36, 0.06);
+    color: var(--accent);
+  }
+  :root.dark .frosted-glass-squircle,
+  [data-mode="dark"] .frosted-glass-squircle {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    color: #ffffff;
   }
 }
 
