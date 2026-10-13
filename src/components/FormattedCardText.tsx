@@ -155,7 +155,8 @@ function parseCardBlocks(text: string, isAnswer: boolean): CardBlock[] {
 
     // 2. Markdown Table (with or without outer pipes)
     if (trimmed.includes('|') && !trimmed.startsWith('```')) {
-      if (i + 1 < rawLines.length && /^\s*\|?[-:\s|]+\|?\s*$/.test(rawLines[i + 1])) {
+      const tableDelimiterRegex = new RegExp('^\\s*\\|?[-:\\s|]+\\|?\\s*$');
+      if (i + 1 < rawLines.length && tableDelimiterRegex.test(rawLines[i + 1])) {
         const parseRow = (line: string) => {
           let s = line.trim();
           if (s.startsWith('|')) s = s.slice(1);
