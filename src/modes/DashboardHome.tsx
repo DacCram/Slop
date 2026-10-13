@@ -685,14 +685,20 @@ export function DashboardHome({
 
                     {/* New, Learning, and Due split (using designated state colours) */}
                     <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
-                      <span className="pill-new px-2 py-0.5 rounded-md font-bold">
-                        {fc.new} new
+                      <span className="pill-new inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
+                        <span className="font-bold tabular-nums">{fc.new}</span>
+                        <span>new</span>
                       </span>
-                      <span className="pill-learning px-2 py-0.5 rounded-md font-bold">
-                        {fc.learning} learning
+                      <span className="pill-learning inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
+                        <span className="font-bold tabular-nums">{fc.learning}</span>
+                        <span>learning</span>
                       </span>
-                      <span className="pill-review px-2 py-0.5 rounded-md font-bold">
-                        {fc.review} due
+                      <span className="pill-review inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_6px_var(--state-review)] shrink-0" />
+                        <span className="font-bold tabular-nums">{fc.review}</span>
+                        <span>due</span>
                       </span>
                     </div>
 
@@ -778,6 +784,8 @@ export function DashboardHome({
             const due = counts.totalDue;
             const courseColor = parentFolder ? getCourseColor(parentFolder.color) : null;
             const maturePct = counts.total > 0 ? Math.round((counts.mature / counts.total) * 100) : 0;
+            const learnedPct = counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0;
+            const hasProgress = counts.learned > 0 || counts.review > 0 || counts.learning > 0;
 
             return (
               <div
@@ -842,42 +850,57 @@ export function DashboardHome({
                     </button>
                   </div>
 
-                  {/* Title & Truncated Description */}
+                  {/* Title & Truncated Description with Reserved Consistent Height */}
                   <div className="min-w-0 flex-1 my-1">
-                    <h3 className="font-sans text-base sm:text-lg font-bold text-left line-clamp-2 leading-snug group-hover:text-[var(--accent)] transition text-[var(--text-primary)]">
+                    <h3 className="font-sans text-base sm:text-lg font-bold text-left line-clamp-2 leading-snug group-hover:text-[var(--accent)] transition text-[var(--text-primary)] min-h-[2.5rem]">
                       {deck.name}
                     </h3>
-                    {deck.description && (
-                      <p className="mt-1 text-xs text-[var(--text-secondary)] line-clamp-1 truncate">
-                        {deck.description}
-                      </p>
-                    )}
+                    <p className="mt-1 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[1.125rem]">
+                      {deck.description || '\u00A0'}
+                    </p>
                   </div>
 
-                  {/* Progress info */}
-                  <div className="mt-3 flex items-center justify-between gap-2 text-xs font-mono text-[var(--text-secondary)]">
-                    <span>{maturePct > 0 ? `${maturePct}% mastered` : 'New deck'}</span>
-                    <div className="w-16 h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-                      {maturePct > 0 && (
+                  {/* Single Consistent Progress Row & Sleek 4px Full-Width Progress Bar */}
+                  <div className="mt-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
+                      <span>
+                        {hasProgress
+                          ? maturePct > 0
+                            ? `${maturePct}% mastered`
+                            : `${counts.learned} of ${counts.total} learned`
+                          : 'Not started'}
+                      </span>
+                      <span className="tabular-nums font-semibold">
+                        {hasProgress ? `${maturePct > 0 ? maturePct : learnedPct}%` : '0%'}
+                      </span>
+                    </div>
+                    <div className="h-1 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+                      {hasProgress && (maturePct > 0 || learnedPct > 0) && (
                         <div
-                          className="h-full rounded-full bg-[var(--state-review)]"
-                          style={{ width: `${maturePct}%` }}
+                          className="h-full rounded-full bg-[var(--state-review)] transition-all duration-300"
+                          style={{ width: `${maturePct > 0 ? maturePct : learnedPct}%` }}
                         />
                       )}
                     </div>
                   </div>
 
-                  {/* Split queue pills */}
+                  {/* Split queue pills with 6px glowing dots and tabular-nums */}
                   <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)]">
-                    <div className="flex items-center gap-2 text-xs font-mono font-medium">
-                      <span className="pill-new px-2 py-0.5 rounded text-xs">
-                        {counts.new} new
+                    <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
+                      <span className="pill-new inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
+                        <span className="font-bold tabular-nums">{counts.new}</span>
+                        <span>new</span>
                       </span>
-                      <span className="pill-learning px-2 py-0.5 rounded text-xs">
-                        {counts.learning} learn
+                      <span className="pill-learning inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
+                        <span className="font-bold tabular-nums">{counts.learning}</span>
+                        <span>learn</span>
                       </span>
-                      <span className="pill-review px-2 py-0.5 rounded text-xs">
-                        {counts.review} due
+                      <span className="pill-review inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_6px_var(--state-review)] shrink-0" />
+                        <span className="font-bold tabular-nums">{counts.review}</span>
+                        <span>due</span>
                       </span>
                     </div>
                   </div>

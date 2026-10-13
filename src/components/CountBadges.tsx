@@ -36,7 +36,7 @@ export function CountBadges({
           active && active !== 'new' && 'opacity-40',
         )}
       >
-        <span className="w-2 h-2 rounded-full bg-[var(--state-new)] shrink-0" />
+        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
         <span className="text-[var(--state-new)] font-semibold font-mono text-xs tabular-nums">{newCount}</span>
         <span className="text-[var(--text-secondary)] text-xs">New</span>
       </div>
@@ -50,7 +50,7 @@ export function CountBadges({
           active && active !== 'learning' && 'opacity-40',
         )}
       >
-        <span className="w-2 h-2 rounded-full bg-[var(--state-learning)] shrink-0" />
+        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
         <span className="text-[var(--state-learning)] font-semibold font-mono text-xs tabular-nums">{learning}</span>
         <span className="text-[var(--text-secondary)] text-xs">Learn</span>
       </div>
@@ -64,7 +64,7 @@ export function CountBadges({
           active && active !== 'review' && 'opacity-40',
         )}
       >
-        <span className="w-2 h-2 rounded-full bg-[var(--state-review)] shrink-0" />
+        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_6px_var(--state-review)] shrink-0" />
         <span className="text-[var(--state-review)] font-semibold font-mono text-xs tabular-nums">{review}</span>
         <span className="text-[var(--text-secondary)] text-xs">Due</span>
       </div>

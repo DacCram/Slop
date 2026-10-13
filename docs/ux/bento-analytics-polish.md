@@ -4,7 +4,7 @@
 - [x] **Item 1: Today Hero Block & State Sub-cards** (`src/modes/DashboardHome.tsx`) - Completed (verified, clean alignment, bento percentages, radial corner glow, 6px glowing dots)
 - [x] **Item 2: 7-Day Forecast Bar Chart** (`src/modes/DashboardHome.tsx`) - Completed (verified, full-height glass tracks, frosted future bars with 1px specular highlights, floating glass tooltip pills, no em dashes)
 - [x] **Item 3: 12-Week Activity & Weekly Retention / Button Click Rate Bento Cards** (`src/components/StudyHistorySection.tsx`) - Completed (verified, bento stat strip, responsive matrix cells, grounded retention baseline markers, SVG donut ring, 4 bento rating metrics, tests passing)
-- [ ] **Item 4: Fix Deck Card "New Deck" Label Bug & Progress Bars** (`src/modes/DashboardHome.tsx`, `src/modes/LibraryView.tsx`, `src/components/CountBadges.tsx`) - In Progress
+- [x] **Item 4: Fix Deck Card "New Deck" Label Bug & Progress Bars** (`src/modes/DashboardHome.tsx`, `src/modes/LibraryView.tsx`, `src/components/CountBadges.tsx`) - Completed (verified, fixed "New deck" logic for in-progress decks, uniform row heights with line truncation and min-height, 4px progress bars, unified 6px glowing dot badges with tabular-nums)
 
 ---
 

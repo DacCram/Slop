@@ -395,6 +395,7 @@ export function LibraryView({
             {sortedRows.map(({ deck, parentFolder, counts }, i) => {
               const due = counts.new + counts.learning + counts.review;
               const learnedPct = counts.total ? Math.round((counts.learned / counts.total) * 100) : 0;
+              const hasProgress = counts.learned > 0 || counts.review > 0 || counts.learning > 0;
               const coverStyle = getDeckCoverStyle(deck.id);
               const folderColor = parentFolder ? getCourseColor(parentFolder.color) : null;
               const isDraggingThis = draggingDeckId === deck.id;
@@ -475,11 +476,11 @@ export function LibraryView({
                   {/* Card Body */}
                   <div className="flex-1 p-4 sm:p-5 flex flex-col justify-between">
                     <div>
-                      <h3 className="font-serif text-base sm:text-lg font-bold text-[var(--text-primary)] leading-snug line-clamp-2 group-hover:text-[var(--accent)] transition">
+                      <h3 className="font-serif text-base sm:text-lg font-bold text-[var(--text-primary)] leading-snug line-clamp-2 group-hover:text-[var(--accent)] transition min-h-[2.5rem]">
                         {deck.name}
                       </h3>
-                      <p className="mt-1 font-mono text-xs text-[var(--text-tertiary)] tabular-nums">
-                        {counts.total} cards total
+                      <p className="mt-1 font-mono text-xs text-[var(--text-tertiary)] tabular-nums truncate line-clamp-1 min-h-[1.125rem]">
+                        {deck.description ? deck.description : `${counts.total} cards total`}
                       </p>
 
                       {/* State Counters */}
@@ -488,16 +489,18 @@ export function LibraryView({
                       </div>
 
                       {/* Clear Progress Bar with Consistent Card Units */}
-                      <div className="mt-4">
+                      <div className="mt-4 space-y-1.5">
                         <div className="flex justify-between font-mono text-xs text-[var(--text-secondary)] tabular-nums">
-                          <span>{counts.learned} of {counts.total} cards learned</span>
-                          <span>{learnedPct}%</span>
+                          <span>{hasProgress ? `${counts.learned} of ${counts.total} cards learned` : 'Not started'}</span>
+                          <span className="font-semibold">{hasProgress ? `${learnedPct}%` : '0%'}</span>
                         </div>
-                        <div className="relative mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
-                          <div
-                            className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)] transition-all duration-300"
-                            style={{ width: `${learnedPct}%` }}
-                          />
+                        <div className="relative h-1 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                          {hasProgress && (
+                            <div
+                              className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)] transition-all duration-300"
+                              style={{ width: `${learnedPct}%` }}
+                            />
+                          )}
                         </div>
                       </div>
                     </div>
