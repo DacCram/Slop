@@ -21,6 +21,7 @@ import type {
   SyncState,
 } from '../sync-core/types';
 import { uid } from '../util';
+import { getApiEndpoint } from './endpoint';
 
 export type SyncStatusState = 'synced' | 'syncing' | 'offline' | 'error' | 'reconnect-needed';
 
@@ -524,11 +525,13 @@ export class CloudSyncAdapter {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private lastChangeTime = Date.now();
   private repoUnsubscribe: (() => void) | null = null;
+  private pollInterval: ReturnType<typeof setInterval> | null = null;
+  private isApplyingRemoteCommit = false;
+  private cleanupWindowListeners: (() => void) | null = null;
 
   constructor(opts: SyncAdapterOptions) {
     this.repository = opts.repository;
-    this.endpoint =
-      opts.endpoint ?? (typeof window !== 'undefined' ? '/api/sync' : 'http://localhost:5173/api/sync');
+    this.endpoint = opts.endpoint ?? getApiEndpoint('/api/sync');
     this.authToken = opts.authToken ?? null;
     this.deviceId = opts.deviceId ?? `dev-${uid().slice(0, 8)}`;
     this.getNow = opts.now ?? (() => Date.now());
@@ -566,13 +569,58 @@ export class CloudSyncAdapter {
       // Ignore unparseable settings
     }
 
-    // Observe local repository commits
+    // Observe local repository commits (excluding commits triggered by our own incoming sync merge)
     this.repoUnsubscribe = this.repository.subscribe((e) => {
-      if (e.type !== 'status') {
+      if (e.type !== 'status' && !this.isApplyingRemoteCommit) {
         this.lastChangeTime = this.getNow();
         this.scheduleDebouncedSync();
       }
     });
+
+    // Reactive sync listeners for Quizlet-grade instantaneous cross-device freshness:
+    // Syncs when tab gains focus, phone unlocks, network reconnects, or before tab hides.
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const handleVisibilityOrFocus = () => {
+        if (document.visibilityState === 'visible' && this.authToken && !this.isSyncing) {
+          this.syncNow().catch(() => {});
+        }
+      };
+
+      const handleOnline = () => {
+        if (this.authToken && !this.isSyncing) {
+          this.syncNow().catch(() => {});
+        }
+      };
+
+      const handleBeforeUnload = () => {
+        if (this.debounceTimer && this.authToken && !this.isSyncing) {
+          clearTimeout(this.debounceTimer);
+          this.debounceTimer = null;
+          this.syncNow().catch(() => {});
+        }
+      };
+
+      document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.addEventListener('focus', handleVisibilityOrFocus);
+      window.addEventListener('online', handleOnline);
+      window.addEventListener('pagehide', handleBeforeUnload);
+      window.addEventListener('beforeunload', handleBeforeUnload);
+
+      this.cleanupWindowListeners = () => {
+        document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+        window.removeEventListener('focus', handleVisibilityOrFocus);
+        window.removeEventListener('online', handleOnline);
+        window.removeEventListener('pagehide', handleBeforeUnload);
+        window.removeEventListener('beforeunload', handleBeforeUnload);
+      };
+
+      // Periodic background sync poll every 25s when user is active
+      this.pollInterval = setInterval(() => {
+        if (document.visibilityState === 'visible' && this.authToken && !this.isSyncing) {
+          this.syncNow().catch(() => {});
+        }
+      }, 25000);
+    }
   }
 
   getStatus(): SyncStatusInfo {
@@ -762,9 +810,14 @@ export class CloudSyncAdapter {
         // Safe to ignore if quota reached
       }
 
-      // Map back to AppData and commit to repository
+      // Map back to AppData and commit to repository (guarding against echo loops)
       const nextAppData = syncStateToAppData(this.syncState, currentData);
-      this.repository.commit(nextAppData);
+      this.isApplyingRemoteCommit = true;
+      try {
+        this.repository.commit(nextAppData);
+      } finally {
+        this.isApplyingRemoteCommit = false;
+      }
 
       // Success
       this.retryCount = 0;
@@ -804,6 +857,8 @@ export class CloudSyncAdapter {
   dispose(): void {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
+    if (this.pollInterval) clearInterval(this.pollInterval);
+    if (this.cleanupWindowListeners) this.cleanupWindowListeners();
     if (this.repoUnsubscribe) this.repoUnsubscribe();
     this.listeners.clear();
   }

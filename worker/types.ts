@@ -27,6 +27,9 @@ export interface D1Database {
 
 export interface WorkerEnv {
   DB: D1Database;
+  ASSETS?: {
+    fetch: (request: Request | string) => Promise<Response>;
+  };
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   STUDENT_EMAIL: string;

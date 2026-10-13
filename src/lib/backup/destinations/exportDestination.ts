@@ -35,13 +35,8 @@ export class ExportBackupDestination implements BackupDestination {
       const dateStr = new Date(snap.createdAt).toISOString().slice(0, 10);
       const jsonFilename = `recall-backup-${dateStr}.json`;
 
-      // 1. Download snapshot JSON
+      // 1. Download snapshot JSON only (never flood browser with individual CSV downloads)
       triggerDownload(jsonFilename, serializeSnapshot(snap), 'application/json');
-
-      // 2. Download per-deck CSVs
-      for (const item of data.deckCsvs) {
-        triggerDownload(item.filename, item.csv, 'text/csv');
-      }
 
       return { success: true, id: snap.id };
     } catch (err: unknown) {

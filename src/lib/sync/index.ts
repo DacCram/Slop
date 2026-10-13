@@ -8,8 +8,10 @@ import { getRepository, readSetting, writeSetting } from '../repo';
 import { uid } from '../util';
 import { CloudSyncAdapter } from './syncAdapter';
 
+import { getApiEndpoint, CLOUD_WORKER_ORIGIN } from './endpoint';
 export { CloudSyncAdapter, type SyncStatusInfo, type SyncStatusState } from './syncAdapter';
 export { migrateToCloud, type MigrationResult, type MigrationCounts } from './cloudMigration';
+export { getApiEndpoint, CLOUD_WORKER_ORIGIN };
 
 const SETTING_AUTH_TOKEN = 'recall.sync.auth_token';
 const SETTING_USER_EMAIL = 'recall.sync.user_email';
@@ -68,14 +70,13 @@ export function setSyncSession(token: string | null, email?: string | null): voi
   const adapter = getSyncAdapter();
   adapter.setAuthToken(token);
 }
-
 /**
  * Connects using a personal setup token (vital for iOS/Android standalone PWA).
  */
 export async function connectWithSetupToken(
   setupToken: string,
   email: string,
-  endpoint: string = '/api/auth/setup-token',
+  endpoint: string = getApiEndpoint('/api/auth/setup-token'),
   fetchFn: typeof fetch = fetch,
 ): Promise<{ success: boolean; error?: string }> {
   try {
@@ -92,6 +93,11 @@ export async function connectWithSetupToken(
 
     const data = (await res.json()) as { token: string; email: string };
     setSyncSession(data.token, data.email);
+
+    // Immediately trigger initial sync
+    const adapter = getSyncAdapter();
+    await adapter.syncNow().catch(() => {});
+
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };

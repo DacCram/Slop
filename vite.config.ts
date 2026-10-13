@@ -98,6 +98,12 @@ export default defineConfig({
     port: 5173,
     host: '0.0.0.0',
     allowedHosts: true,
+    proxy: {
+      '/api': {
+        target: 'https://recall.recall-flashcards.workers.dev',
+        changeOrigin: true,
+      },
+    },
   },
   test: {
     environment: 'node',

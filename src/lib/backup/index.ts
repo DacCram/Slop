@@ -4,10 +4,9 @@
  * Unified entry point for the Backup Subsystem.
  */
 import { getRepository } from '../repo';
-import { getSyncAdapter } from '../sync/index';
+import { getSyncAdapter, getApiEndpoint } from '../sync/index';
 import { BackupManager } from './manager';
 import { DriveBackupDestination } from './destinations/driveDestination';
-import { ExportBackupDestination } from './destinations/exportDestination';
 import { IdbBackupDestination } from './destinations/idbDestination';
 import { LocalFolderBackupDestination } from './destinations/localFolderDestination';
 import { getStoredDriveToken } from './googleDriveAuth';
@@ -48,7 +47,7 @@ export function getBackupManager(): BackupManager {
         const sessionToken = syncAdapter.getAuthToken();
         if (!sessionToken) return null;
         try {
-          const res = await fetch('/api/auth/drive-token', {
+          const res = await fetch(getApiEndpoint('/api/auth/drive-token'), {
             headers: { Authorization: `Bearer ${sessionToken}` },
           });
           if (res.ok) {
@@ -69,12 +68,12 @@ export function getBackupManager(): BackupManager {
     // 3. Local folder sync (desktop Chromium)
     const localFolderDest = new LocalFolderBackupDestination();
 
-    // 4. File export download
-    const exportDest = new ExportBackupDestination();
-
+    // Routine & automated backup destinations (Cloud Google Drive + IndexedDB)
+    // Note: ExportBackupDestination is intentionally NOT included here to prevent
+    // unwanted browser CSV/file downloads on automatic sync or routine operations.
     currentManager = new BackupManager({
       repository: repo,
-      destinations: [idbDest, driveDest, localFolderDest, exportDest],
+      destinations: [idbDest, driveDest, localFolderDest],
     });
 
     // Wire up sync adapter risky operation hook

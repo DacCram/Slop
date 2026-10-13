@@ -58,7 +58,7 @@ export async function handleMasterSetupToken(
   env: WorkerEnv,
 ): Promise<Response> {
   try {
-    const body = (await request.json()) as { setupToken?: string };
+    const body = (await request.json()) as { setupToken?: string; email?: string };
     if (!body || !body.setupToken) {
       return new Response(JSON.stringify({ error: 'Missing setupToken' }), {
         status: 400,
@@ -73,7 +73,7 @@ export async function handleMasterSetupToken(
       });
     }
 
-    const email = env.STUDENT_EMAIL || 'student@recall.local';
+    const email = (body.email && body.email.trim()) || env.STUDENT_EMAIL || 'student@recall.local';
     const userId = deriveUserId(email);
     const token = generateToken(32);
     const now = Date.now();

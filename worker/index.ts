@@ -44,6 +44,13 @@ export async function handleWorkerRequest(
     return new Response(null, { status: 204, headers: cors });
   }
 
+  // 0. Static assets for PWA / Frontend (Laptop Off / 24/7 Cloud Hosting)
+  if (!path.startsWith('/api')) {
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+  }
+
   // 1. Auth endpoints
   if (path === '/api/auth/google' || path === '/api/auth/google/start') {
     return handleGoogleAuthRedirect(request, env);
