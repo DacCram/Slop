@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowLeftRight,
+  Check,
   Clock,
+  Copy,
   Eye,
   Folder as FolderIcon,
   Home,
@@ -256,6 +258,76 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
 
   const isDragging = useRef(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const dragControls = useDragControls();
+  const cardContainerRef = useRef<HTMLDivElement>(null);
+  const [selectedText, setSelectedText] = useState('');
+  const [copiedSelection, setCopiedSelection] = useState(false);
+
+  // Safety reset: whenever active card changes or card flips, reset drag state immediately
+  useEffect(() => {
+    setDragOffset({ x: 0, y: 0 });
+    isDragging.current = false;
+  }, [currentItem?.card.id, flipped]);
+
+  // Global window listeners: ensure drag state always resets cleanly on pointerup, pointercancel, mouseup, blur, etc.
+  useEffect(() => {
+    const handleGlobalRelease = () => {
+      if (isDragging.current || dragOffset.x !== 0 || dragOffset.y !== 0) {
+        setDragOffset({ x: 0, y: 0 });
+        isDragging.current = false;
+      }
+    };
+
+    window.addEventListener('pointerup', handleGlobalRelease);
+    window.addEventListener('pointercancel', handleGlobalRelease);
+    window.addEventListener('mouseup', handleGlobalRelease);
+    window.addEventListener('touchend', handleGlobalRelease);
+    window.addEventListener('touchcancel', handleGlobalRelease);
+    window.addEventListener('blur', handleGlobalRelease);
+    window.addEventListener('selectstart', handleGlobalRelease);
+
+    return () => {
+      window.removeEventListener('pointerup', handleGlobalRelease);
+      window.removeEventListener('pointercancel', handleGlobalRelease);
+      window.removeEventListener('mouseup', handleGlobalRelease);
+      window.removeEventListener('touchend', handleGlobalRelease);
+      window.removeEventListener('touchcancel', handleGlobalRelease);
+      window.removeEventListener('blur', handleGlobalRelease);
+      window.removeEventListener('selectstart', handleGlobalRelease);
+    };
+  }, [dragOffset.x, dragOffset.y]);
+
+  // Floating selection pill: detect text selection inside card container
+  useEffect(() => {
+    const handleSelectionChange = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) {
+        setSelectedText('');
+        return;
+      }
+      const text = sel.toString().trim();
+      if (text.length > 0) {
+        const anchorNode = sel.anchorNode;
+        const focusNode = sel.focusNode;
+        const cardEl = cardContainerRef.current;
+        if (
+          cardEl &&
+          anchorNode &&
+          focusNode &&
+          (cardEl.contains(anchorNode) || cardEl.contains(focusNode))
+        ) {
+          setSelectedText(text);
+          return;
+        }
+      }
+      setSelectedText('');
+    };
+
+    document.addEventListener('selectionchange', handleSelectionChange);
+    return () => {
+      document.removeEventListener('selectionchange', handleSelectionChange);
+    };
+  }, []);
 
   // Flip card helper - preserves current active card
   const handleFlip = useCallback(() => {
@@ -884,23 +956,40 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
 
             <AnimatePresence mode="wait">
               <motion.div
+                ref={cardContainerRef}
                 key={`${currentItem.card.id}-${shownAt}`}
                 className="relative w-full flex justify-center cursor-grab active:cursor-grabbing touch-pan-y z-10"
                 style={{
-                  rotate: dragOffset.x * 0.07, // Tinder dynamic angular tilt
+                  rotate: Math.min(Math.max(dragOffset.x * 0.07, -15), 15), // Tinder dynamic angular tilt (clamped)
                 }}
                 initial={{ opacity: 0, y: 16, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -12, scale: 0.98, transition: { duration: 0.12 } }}
                 transition={{ type: 'spring', stiffness: 320, damping: 28 }}
                 drag
+                dragListener={false}
+                dragControls={dragControls}
                 dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
                 dragElastic={0.65}
+                onPointerDown={(e) => {
+                  const target = e.target as HTMLElement;
+                  if (
+                    e.pointerType === 'mouse' &&
+                    target.closest(
+                      '[data-selectable-text="true"], .select-text, input, textarea, button, a, [role="button"]',
+                    )
+                  ) {
+                    return;
+                  }
+                  dragControls.start(e);
+                }}
                 onDragStart={() => {
                   isDragging.current = true;
                 }}
                 onDrag={(_, info) => {
-                  setDragOffset({ x: info.offset.x, y: info.offset.y });
+                  const clampedX = Math.min(Math.max(info.offset.x, -220), 220);
+                  const clampedY = Math.min(Math.max(info.offset.y, -180), 180);
+                  setDragOffset({ x: clampedX, y: clampedY });
                 }}
                 onDragEnd={(_, info) => {
                   setDragOffset({ x: 0, y: 0 });
@@ -920,6 +1009,42 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                   }
                 }}
               >
+                {/* Floating glass Copy text pill when text is selected */}
+                <AnimatePresence>
+                  {selectedText && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6, scale: 0.95 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -4, scale: 0.95 }}
+                      className="absolute top-3 right-3 z-40 pointer-events-auto"
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigator.clipboard?.writeText(selectedText);
+                          setCopiedSelection(true);
+                          setTimeout(() => setCopiedSelection(false), 1500);
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/80 backdrop-blur-md px-3 py-1 text-xs font-semibold text-white shadow-xl hover:bg-black/95 transition cursor-pointer"
+                        title="Copy selected text to clipboard"
+                      >
+                        {copiedSelection ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-400" />
+                            <span className="text-emerald-400 font-bold">Copied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5 text-white/80" />
+                            <span>Copy text</span>
+                          </>
+                        )}
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 {/* Visual gesture feedback overlay when swiping a revealed card */}
                 {flipped && (
                   <AnimatePresence>
@@ -1054,7 +1179,11 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                         />
                       }
                       top={
-                        <p className="line-clamp-2 text-center text-xs font-medium text-[var(--text-secondary)] border-b border-[var(--border-subtle)] pb-2 px-6">
+                        <p
+                          data-selectable-text="true"
+                          className="line-clamp-2 text-center text-xs font-medium text-[var(--text-secondary)] border-b border-[var(--border-subtle)] pb-2 px-6 select-text cursor-text"
+                          style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
+                        >
                           {faceContent?.prompt ?? currentItem.card.front}
                         </p>
                       }

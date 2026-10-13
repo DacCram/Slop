@@ -5,7 +5,7 @@
 - [x] Phase 2: Zero-Scroll Desktop Homepage & Compact Interactive Analytics (`commit 2`) - Completed
 - [x] Phase 3: Individual Course View Layout - Decks Above the Fold (`commit 3`) - Completed
 - [x] Phase 4: Complete Rethink of the Study Library (`commit 4`) - Completed
-- [ ] Phase 5: Fix SRS Flashcard Drag Bug & Text Selection Bridge (`commit 5`) - Pending
+- [x] Phase 5: Fix SRS Flashcard Drag Bug & Text Selection Bridge (`commit 5`) - Completed
 - [ ] Final Step: Verify, Build & Deploy to Cloudflare Workers - Pending
 
 ---

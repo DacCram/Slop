@@ -140,7 +140,11 @@ export function FaceContent({
           }
         }}
       >
-        <div className="my-auto w-full flex flex-col items-center justify-center text-center select-text cursor-text">
+        <div
+          data-selectable-text="true"
+          className="my-auto w-full flex flex-col items-center justify-center text-center select-text cursor-text"
+          style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
+        >
           <FormattedCardText text={text} isAnswer={isAnswer} />
           {imageUrl && (
             <div className="mt-4 w-full max-w-sm sm:max-w-md overflow-hidden rounded-2xl border border-white/10 dark:border-white/10 bg-black/30 shadow-lg">
