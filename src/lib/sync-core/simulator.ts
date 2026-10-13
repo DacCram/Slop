@@ -172,8 +172,6 @@ export class SimulatedDevice {
       hlc,
     };
 
-    this.state.reviewLogs.set(logId, log);
-
     // Apply changeset containing this log to self to update scheduling
     const cs: SyncChangeset = {
       schemaVersion: 1,

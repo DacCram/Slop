@@ -505,6 +505,12 @@ export function applyChangeset(
       const normalized = mergeCard(incomingCard, incomingCard);
       cards.set(incomingCard.id, { ...normalized, syncedAt: ingestHlc });
       appliedCards++;
+      for (const log of reviewLogs.values()) {
+        if (log.cardId === incomingCard.id) {
+          cardsWithNewLogs.add(incomingCard.id);
+          break;
+        }
+      }
     } else {
       const merged = mergeCard(localCard, incomingCard);
       if (
