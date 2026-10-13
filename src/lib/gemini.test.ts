@@ -25,7 +25,7 @@ describe('gemini.ts', () => {
 
   it('buildGeminiPrompt includes card context, topic, and ICAEW instructions', () => {
     const prompt = buildGeminiPrompt(mockCard, mockDeck, 'Accounting');
-    expect(prompt).toContain('Topic / Subject: Accounting — Finance 101');
+    expect(prompt).toContain('Topic / Subject: Accounting - Finance 101');
     expect(prompt).toContain('What is EBITDA?');
     expect(prompt).toContain('Earnings Before Interest, Taxes, Depreciation, and Amortization.');
     expect(prompt).toContain('ICAEW');

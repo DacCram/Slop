@@ -242,7 +242,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           </div>
         }
       >
-        <div className="space-y-5 max-h-[72vh] overflow-y-auto px-1 py-1">
+        <div className="space-y-5 max-h-[72vh] overflow-y-auto px-1 py-1 scrollbar-thin">
           {/* Reconnect Banner if Drive access lapsed */}
           {status.reconnectNeeded && (
             <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 flex items-center justify-between gap-3">
@@ -317,14 +317,29 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 >
                   <div className="flex items-center justify-between mb-1">
                     <span className="font-bold">{opt.title}</span>
-                    <input
-                      type="radio"
-                      name="backupInterval"
-                      value={opt.id}
-                      checked={interval === opt.id}
-                      onChange={() => handleIntervalChange(opt.id as BackupIntervalSetting)}
-                      className="accent-[var(--accent-primary)]"
-                    />
+                    <div className="relative flex items-center justify-center">
+                      <input
+                        type="radio"
+                        name="backupInterval"
+                        value={opt.id}
+                        checked={interval === opt.id}
+                        onChange={() => handleIntervalChange(opt.id as BackupIntervalSetting)}
+                        className="sr-only"
+                      />
+                      <div
+                        className={cx(
+                          'h-4 w-4 rounded-full border flex items-center justify-center transition-all shrink-0',
+                          interval === opt.id
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--surface-card)]'
+                        )}
+                        aria-hidden="true"
+                      >
+                        {interval === opt.id && (
+                          <div className="h-1.5 w-1.5 rounded-full bg-current" />
+                        )}
+                      </div>
+                    </div>
                   </div>
                   <span className="text-[10px] text-[var(--text-muted)]">{opt.desc}</span>
                 </label>

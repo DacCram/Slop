@@ -873,7 +873,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
               <button
                 onClick={() => setFocusMode(true)}
                 className="group inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)] transition cursor-pointer"
-                title="Focus mode — hides chrome for distraction-free study (F)"
+                title="Focus mode - hides chrome for distraction-free study (F)"
               >
                 <Maximize2 className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
                 <span className="hidden sm:inline">Focus</span>

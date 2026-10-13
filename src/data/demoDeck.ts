@@ -1,7 +1,7 @@
 /**
  * Demo deck: 50 accounting flashcards in raw Gemini Notebook CSV export format
  * (2 columns, no header, RFC 4180 quoting). It is parsed with the same importer used for
- * dropped files — card #26 is multiline and #31 contains escaped quotes.
+ * dropped files - card #26 is multiline and #31 contains escaped quotes.
  */
 export const DEMO_DECK_NAME = 'Accounting Fundamentals';
 export const DEMO_DECK_FILE = 'accounting_fundamentals.csv';
@@ -54,8 +54,8 @@ What is net realisable value?,The estimated selling price in the ordinary course
 What is FIFO?,"First-in, first-out: an inventory valuation method that assumes the oldest items are sold first, so closing inventory reflects the most recent purchase costs."
 How is cost of sales calculated?,Opening inventory + Purchases − Closing inventory
 What is gross profit?,Revenue minus cost of sales.
-What is the current ratio?,Current assets ÷ Current liabilities — a measure of short-term liquidity.
-What is the quick (acid test) ratio?,(Current assets − Inventory) ÷ Current liabilities — a stricter liquidity measure that excludes inventory.
+What is the current ratio?,Current assets ÷ Current liabilities - a measure of short-term liquidity.
+What is the quick (acid test) ratio?,(Current assets − Inventory) ÷ Current liabilities - a stricter liquidity measure that excludes inventory.
 What is a suspense account?,A temporary account used to hold balances when the trial balance does not agree or when the correct posting of an entry is uncertain.
 What is a bank reconciliation?,"A statement explaining the differences between the cash book balance and the bank statement balance, such as unpresented cheques and outstanding lodgements."
 What are the five fundamental principles of professional ethics?,"1. Integrity, 2. Objectivity, 3. Professional Competence and Due Care, 4. Confidentiality, and 5. Professional Behaviour."

@@ -1,8 +1,8 @@
 # Liquid Glass Polish & Contrast Resolution
 
 ## Session Status
-- **Current Phase**: Phase 3 - Modal, Scrollbar & Copy Polish
-- **Active Focus**: Custom scrollbars, backup schedule radio indicator consistency, em dash elimination
+- **Current Phase**: Complete & Verified (All P0 Contrast, Liquid Glass Surfaces, and Modal/Scrollbar Polish Delivered)
+- **Active Focus**: Summary & Documentation
 - **Completed Items**:
   - Baseline test verification (59 test files, 685 tests passed, TypeScript clean)
   - [x] 1. Fix P0 white-on-white accent contrast bugs:
@@ -19,6 +19,13 @@
       - Interactive hover: `border-color: rgba(255, 255, 255, 0.16)`, `box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.22), 0 12px 32px -6px rgba(0, 0, 0, 0.45)`
     - Modals, CommandPalette, and TopNav popover containers upgraded with dark liquid glass gradients, 1px specular highlight lines, and deep ambient shadows
     - Automated test `tests/design/liquid-glass-surfaces.test.ts` added and passing
-- **Pending Items**:
-  - [ ] 3. Modal, scrollbar & copy polish (custom scrollbars, radio consistency, em dash elimination)
-  - [ ] 4. Verification with full tests, typecheck, and perf baseline check
+  - [x] 3. Modal, scrollbar & copy polish:
+    - Custom scrollbars: Added global custom scrollbar rules (`scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.18) transparent;` and `::-webkit-scrollbar` 6px width, transparent track, rounded thumb, hover brightening at 0.32) in dark mode, and warm subtle slate in light mode
+    - SettingsModal: Backup schedule and triggers options ("Every 15 min", "Hourly", "Daily") now all share the identical custom circular radio indicator component with keyboard and screen-reader accessibility
+    - Em dash elimination: Replaced all em dashes (`—`) in UI copy and demo data across `src/` with clean hyphens (`-`) or periods, while strictly preserving regex character classes for parsing user content in `FormattedCardText.tsx` and `csv.ts`
+    - Invariant: `src/modes/FlashcardMode.tsx` preserved with 0 edits
+    - Automated test `tests/design/modal-and-scrollbar-polish.test.ts` added and passing
+  - [x] 4. Verification:
+    - Full test suite: 62 test files, 696 tests passed cleanly
+    - Full typecheck (`npm run typecheck`): 0 errors
+    - Performance baseline (`node scripts/perf/compare.mjs`): 0 regressions > 10% across 58 metrics

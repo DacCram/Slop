@@ -120,7 +120,7 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
                 onClick={() => {
                   if (confirm === 'reset') {
                     store.resetCards(deck.id, 'all');
-                    toast.push('Progress reset — all cards are new again', { kind: 'info' });
+                    toast.push('Progress reset - all cards are new again', { kind: 'info' });
                     setConfirm(null);
                   } else {
                     store.deleteDeck(deck.id);

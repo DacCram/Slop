@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 /* ========================================================================== */
-/* DESIGN TOKENS SYSTEM — OPTION A: "WARM EDITORIAL"                          */
+/* DESIGN TOKENS SYSTEM - OPTION A: "WARM EDITORIAL"                          */
 /* ========================================================================== */
 
 :root {
@@ -146,6 +146,10 @@
   --shadow-elevated: 0 8px 24px -4px rgba(28, 31, 36, 0.07), 0 2px 6px -1px rgba(28, 31, 36, 0.03);
   --shadow-glass: 0 12px 36px -8px rgba(28, 31, 36, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.6) inset;
 
+  --scrollbar-thumb: rgba(28, 31, 36, 0.2);
+  --scrollbar-thumb-hover: rgba(28, 31, 36, 0.35);
+  --scrollbar-track: transparent;
+
   /* Backward Compatibility Aliases */
   --bg-app: var(--surface-base);
   --bg-surface: var(--surface-card);
@@ -194,6 +198,10 @@
   --shadow-elevated: inset 0 1px 0 0 rgba(255, 255, 255, 0.22), 0 12px 32px -6px rgba(0, 0, 0, 0.45);
   --shadow-glass: inset 0 1px 0 0 rgba(255, 255, 255, 0.18), 0 16px 40px -8px rgba(0, 0, 0, 0.65);
 
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.32);
+  --scrollbar-track: transparent;
+
   --bg-app: var(--surface-base);
   --bg-surface: var(--surface-card);
   --bg-surface-hover: var(--surface-elevated);
@@ -238,6 +246,10 @@
   --shadow-card: 0 2px 8px -2px rgba(28, 31, 36, 0.04), 0 1px 2px rgba(28, 31, 36, 0.02);
   --shadow-elevated: 0 8px 24px -4px rgba(28, 31, 36, 0.07), 0 2px 6px -1px rgba(28, 31, 36, 0.03);
   --shadow-glass: 0 12px 36px -8px rgba(28, 31, 36, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.6) inset;
+
+  --scrollbar-thumb: rgba(28, 31, 36, 0.2);
+  --scrollbar-thumb-hover: rgba(28, 31, 36, 0.35);
+  --scrollbar-track: transparent;
 
   --bg-app: var(--surface-base);
   --bg-surface: var(--surface-card);
@@ -327,6 +339,26 @@
 /* ========================================================================== */
 
 @layer base {
+  /* Global Liquid Glass Custom Scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
+
   html {
     -webkit-tap-highlight-color: transparent;
     font-family: var(--font-ui);
@@ -601,6 +633,21 @@
   }
   .scrollbar-thin {
     scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
   }
   .safe-area-top {
     padding-top: env(safe-area-inset-top, 0px);

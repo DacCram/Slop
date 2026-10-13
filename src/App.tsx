@@ -336,7 +336,7 @@ export default function App() {
         {store.saveError && (
           <div className="flex items-center justify-center gap-2 bg-amber-100 px-4 py-2 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">
             <AlertTriangle className="h-3.5 w-3.5" />
-            Browser storage is full — changes may not persist. Export a backup from the ⋯ menu.
+            Browser storage is full - changes may not persist. Export a backup from the ⋯ menu.
           </div>
         )}
 

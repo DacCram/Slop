@@ -19,7 +19,7 @@ export function buildGeminiPrompt(
     '• Strictly omit all conversational filler, welcomes, exam/study tips, hypothetical scenarios, food/everyday analogies, and mnemonics.',
   ];
 
-  const subject = [folderName, deck?.name].filter(Boolean).join(' — ');
+  const subject = [folderName, deck?.name].filter(Boolean).join(' - ');
   if (subject) {
     parts.push(`\nTopic / Subject: ${subject}`);
   }

@@ -104,7 +104,7 @@ export function JournalTable({ text, className, fallbackRenderer }: JournalTable
                     <td className="py-2.5 px-3 text-right font-semibold text-[var(--text-primary)] tabular-nums">
                       {formatAmount(d.amount)}
                     </td>
-                    <td className="py-2.5 pl-3 text-right text-[var(--text-secondary)] tabular-nums">—</td>
+                    <td className="py-2.5 pl-3 text-right text-[var(--text-secondary)] tabular-nums">-</td>
                   </tr>
                 ))}
 
@@ -121,7 +121,7 @@ export function JournalTable({ text, className, fallbackRenderer }: JournalTable
                         </span>
                       </div>
                     </td>
-                    <td className="py-2.5 px-3 text-right text-[var(--text-secondary)] tabular-nums">—</td>
+                    <td className="py-2.5 px-3 text-right text-[var(--text-secondary)] tabular-nums">-</td>
                     <td className="py-2.5 pl-3 text-right font-semibold text-[var(--text-primary)] tabular-nums">
                       {formatAmount(c.amount)}
                     </td>

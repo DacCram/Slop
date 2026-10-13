@@ -239,7 +239,7 @@ export function StudyHistorySection({
                   }`}
                 >
                   <span className="text-[11px] font-mono font-bold text-[var(--text-primary)] tabular-nums">
-                    {hasReviews ? `${rate}%` : '—'}
+                    {hasReviews ? `${rate}%` : '-'}
                   </span>
                   <div className="w-full max-w-[28px] h-14 flex items-end">
                     <div
