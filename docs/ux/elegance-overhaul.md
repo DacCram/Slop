@@ -6,7 +6,9 @@
 - [x] Phase 3: Individual Course View Layout - Decks Above the Fold (`commit 3`) - Completed
 - [x] Phase 4: Complete Rethink of the Study Library (`commit 4`) - Completed
 - [x] Phase 5: Fix SRS Flashcard Drag Bug & Text Selection Bridge (`commit 5`) - Completed
-- [ ] Final Step: Verify, Build & Deploy to Cloudflare Workers - Pending
+- [x] Final Step: Verify, Build & Deploy to Cloudflare Workers - Completed
+
+**Live Production URL:** https://recall.recall-flashcards.workers.dev (Worker version `75ae121b-be08-47c0-95da-6883a10dd5b7`)
 
 ---
 
