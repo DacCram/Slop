@@ -586,86 +586,20 @@ export function Sidebar({
           </div>
         </div>
 
-        {/* Sync Status Badge */}
-        <div className="pt-2">
-          <div className={cx(
-            'rounded-xl border p-2.5 flex items-center justify-between gap-2 transition-colors',
-            syncStatus.state === 'reconnect-needed'
-              ? 'border-amber-500/40 bg-amber-500/10'
-              : syncStatus.state === 'error'
-              ? 'border-[#9c3f23]/30 bg-[#9c3f23]/10'
-              : 'border-[var(--border-subtle)] bg-[var(--surface-card)]'
-          )}>
-            <button
-              type="button"
-              onClick={() => setAccountModalOpen(true)}
-              className="flex items-center gap-2.5 text-left flex-1 min-w-0 hover:opacity-80 transition py-0.5"
-              title="Cloud Sync Status - Click to manage account"
-            >
-              <span
-                className={cx(
-                  'h-2.5 w-2.5 rounded-full shrink-0 transition-colors',
-                  syncStatus.state === 'synced' && 'bg-[var(--state-review)] shadow-xs',
-                  syncStatus.state === 'syncing' && 'bg-[var(--accent)] animate-pulse',
-                  syncStatus.state === 'offline' && 'bg-[var(--state-learning)]',
-                  syncStatus.state === 'error' && 'bg-[#9c3f23]',
-                  syncStatus.state === 'reconnect-needed' && 'bg-amber-500 animate-pulse',
-                )}
-              />
-              <div className="truncate">
-                <div className="text-xs font-semibold text-[var(--text-primary)] capitalize truncate">
-                  {syncStatus.state === 'reconnect-needed' ? 'Reconnect needed' : syncStatus.state === 'error' ? 'Sync error' : syncStatus.state}
-                </div>
-                <div className="text-xs text-[var(--text-tertiary)] font-mono truncate">
-                  {syncStatus.lastSyncedAt
-                    ? `Synced ${formatLastSync(syncStatus.lastSyncedAt.toString())}`
-                    : syncStatus.state === 'reconnect-needed'
-                    ? '1-tap reconnect'
-                    : syncStatus.state === 'offline'
-                    ? 'Working locally'
-                    : syncStatus.state === 'error'
-                    ? 'Tap to retry'
-                    : 'Cloud sync'}
-                </div>
-              </div>
-            </button>
-
-            {syncStatus.state === 'reconnect-needed' ? (
-              <button
-                type="button"
-                onClick={() => setAccountModalOpen(true)}
-                className="min-h-[36px] px-2.5 py-1 text-xs font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 rounded-lg transition"
-              >
-                Reconnect
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => syncAdapter.syncNow()}
-                disabled={syncStatus.state === 'syncing'}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition disabled:opacity-40"
-                title="Sync now"
-              >
-                <RefreshCw className={cx('h-4 w-4', syncStatus.state === 'syncing' && 'animate-spin')} />
-              </button>
-            )}
-          </div>
-        </div>
-
         {/* Drive Reconnect Banner if token expired */}
         {backupStatus.reconnectNeeded && (
           <div className="pt-2">
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 flex items-center justify-between gap-2">
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <div className="truncate text-xs font-semibold text-amber-800 dark:text-amber-200">
+                <ShieldAlert className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span className="truncate text-xs font-semibold text-amber-800 dark:text-amber-200">
                   Drive reconnect needed
-                </div>
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setSettingsModalOpen(true)}
-                className="min-h-[36px] px-2.5 py-1 text-xs font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 rounded-lg transition shrink-0"
+                className="px-2 py-0.5 text-xs font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 rounded-md transition shrink-0"
               >
                 Reconnect
               </button>
@@ -673,55 +607,118 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Backup Status Badge */}
+        {/* Unified Glass Status Card: Cloud Sync & Backup Protection */}
         <div className="pt-2">
           <div className={cx(
-            'rounded-xl border p-2.5 flex items-center justify-between gap-2 transition-colors',
-            (backupStatus.isStale || backupStatus.lastBackupStatus === 'failed')
-              ? 'border-amber-500/40 bg-amber-500/10'
-              : 'border-[var(--border-subtle)] bg-[var(--surface-card)]'
+            'rounded-xl border p-1 divide-y divide-[var(--border-subtle)]/60 transition-colors',
+            (syncStatus.state === 'reconnect-needed' || backupStatus.isStale || backupStatus.lastBackupStatus === 'failed')
+              ? 'border-amber-500/30 bg-amber-500/5'
+              : syncStatus.state === 'error'
+              ? 'border-[#9c3f23]/30 bg-[#9c3f23]/5'
+              : 'border-[var(--border-subtle)] bg-[var(--surface-card)]/80 backdrop-blur-md'
           )}>
-            <button
-              type="button"
-              onClick={() => setSettingsModalOpen(true)}
-              className="flex items-center gap-2.5 text-left flex-1 min-w-0 hover:opacity-80 transition py-0.5"
-              title="Backup status - Click to open Settings"
-            >
-              <span
-                className={cx(
-                  'h-2.5 w-2.5 rounded-full shrink-0 transition-colors',
-                  (backupStatus.isStale || backupStatus.lastBackupStatus === 'failed')
-                    ? 'bg-amber-500 shadow-xs shadow-amber-500/50'
-                    : backupStatus.lastBackupStatus === 'in-progress'
-                    ? 'bg-[var(--accent)] animate-pulse'
-                    : 'bg-[var(--state-review)] shadow-xs'
-                )}
-              />
-              <div className="truncate">
-                <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                  {backupStatus.lastBackupStatus === 'failed' || backupStatus.isStale
-                    ? 'Backup warning'
-                    : 'Protected'}
+            {/* Row 1: Cloud Sync */}
+            <div className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg hover:bg-[var(--surface-elevated)]/50 transition-colors">
+              <button
+                type="button"
+                onClick={() => setAccountModalOpen(true)}
+                className="flex items-center gap-2 text-left flex-1 min-w-0 group"
+                title="Cloud Sync Status - Click to manage account"
+              >
+                <span
+                  className={cx(
+                    'h-2 w-2 rounded-full shrink-0 transition-colors',
+                    syncStatus.state === 'synced' && 'bg-[var(--state-review)] shadow-xs',
+                    syncStatus.state === 'syncing' && 'bg-[var(--accent)] animate-pulse',
+                    syncStatus.state === 'offline' && 'bg-[var(--state-learning)]',
+                    syncStatus.state === 'error' && 'bg-[#9c3f23]',
+                    syncStatus.state === 'reconnect-needed' && 'bg-amber-500 animate-pulse',
+                  )}
+                />
+                <div className="flex items-center gap-1.5 min-w-0 truncate">
+                  <span className="text-xs font-semibold text-[var(--text-primary)] capitalize shrink-0">
+                    {syncStatus.state === 'reconnect-needed' ? 'Reconnect needed' : syncStatus.state === 'error' ? 'Sync error' : syncStatus.state}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-tertiary)] font-mono truncate">
+                    {syncStatus.lastSyncedAt
+                      ? `· ${formatLastSync(syncStatus.lastSyncedAt.toString())}`
+                      : syncStatus.state === 'reconnect-needed'
+                      ? '· 1-tap'
+                      : syncStatus.state === 'offline'
+                      ? '· Local'
+                      : syncStatus.state === 'error'
+                      ? '· Retry'
+                      : '· Cloud'}
+                  </span>
                 </div>
-                <div className="text-xs text-[var(--text-tertiary)] font-mono truncate">
-                  {backupStatus.lastBackupStatus === 'failed'
-                    ? 'Last backup failed'
-                    : backupStatus.isStale
-                    ? 'Backup stale (>2x interval)'
-                    : formatBackupTime(backupStatus.lastBackupAt)}
-                </div>
-              </div>
-            </button>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setSettingsModalOpen(true)}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition"
-              title="Backup Settings"
-              aria-label="Backup Settings"
-            >
-              <SettingsIcon className="h-4 w-4" />
-            </button>
+              {syncStatus.state === 'reconnect-needed' ? (
+                <button
+                  type="button"
+                  onClick={() => setAccountModalOpen(true)}
+                  className="px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 rounded-md transition shrink-0"
+                >
+                  Reconnect
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => syncAdapter.syncNow()}
+                  disabled={syncStatus.state === 'syncing'}
+                  className="h-7 w-7 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition disabled:opacity-40 shrink-0"
+                  title="Sync now"
+                  aria-label="Sync now"
+                >
+                  <RefreshCw className={cx('h-3.5 w-3.5', syncStatus.state === 'syncing' && 'animate-spin')} />
+                </button>
+              )}
+            </div>
+
+            {/* Row 2: Backup Protection */}
+            <div className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg hover:bg-[var(--surface-elevated)]/50 transition-colors">
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(true)}
+                className="flex items-center gap-2 text-left flex-1 min-w-0 group"
+                title="Backup status - Click to open Settings"
+              >
+                <span
+                  className={cx(
+                    'h-2 w-2 rounded-full shrink-0 transition-colors',
+                    (backupStatus.isStale || backupStatus.lastBackupStatus === 'failed')
+                      ? 'bg-amber-500 shadow-xs shadow-amber-500/50'
+                      : backupStatus.lastBackupStatus === 'in-progress'
+                      ? 'bg-[var(--accent)] animate-pulse'
+                      : 'bg-[var(--state-review)] shadow-xs'
+                  )}
+                />
+                <div className="flex items-center gap-1.5 min-w-0 truncate">
+                  <span className="text-xs font-semibold text-[var(--text-primary)] shrink-0">
+                    {backupStatus.lastBackupStatus === 'failed' || backupStatus.isStale
+                      ? 'Backup warning'
+                      : 'Protected'}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-tertiary)] font-mono truncate">
+                    {backupStatus.lastBackupStatus === 'failed'
+                      ? '· Failed'
+                      : backupStatus.isStale
+                      ? '· Stale'
+                      : `· ${formatBackupTime(backupStatus.lastBackupAt)}`}
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(true)}
+                className="h-7 w-7 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition shrink-0"
+                title="Backup Settings"
+                aria-label="Backup Settings"
+              >
+                <SettingsIcon className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

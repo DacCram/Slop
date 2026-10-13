@@ -15,11 +15,11 @@
   - [x] Top bar crowding in `src/components/TopNav.tsx` / `src/components/AppHeader.tsx`: collapse/hide breadcrumbs when 4-mode switcher is present
   - [x] Tests and typecheck green
   - [x] Commit 2: Browse deck density and TopNav compaction
-- [ ] **3. Sidebar Status Footer Compaction**
-  - [ ] Compact `Synced` and `Protected`/`Backup` status cards into sleek unified glass status bar in `src/components/Sidebar.tsx`
-  - [ ] Verify vertical breathing room for folders list
-  - [ ] Tests and typecheck green
-  - [ ] Commit 3: Sidebar status footer compaction
+- [x] **3. Sidebar Status Footer Compaction**
+  - [x] Compact `Synced` and `Protected`/`Backup` status cards into sleek unified glass status bar in `src/components/Sidebar.tsx`
+  - [x] Verify vertical breathing room for folders list
+  - [x] Tests and typecheck green
+  - [x] Commit 3: Sidebar status footer compaction
 - [ ] **4. Build & Deploy Live**
   - [ ] Run full test suite (`npm test`), typecheck (`npm run typecheck`), and `compare.mjs`
   - [ ] Run production build (`npm run build`)
