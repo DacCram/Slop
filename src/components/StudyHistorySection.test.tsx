@@ -134,4 +134,49 @@ describe('StudyHistorySection Component (Heatmap & Weekly Retention)', () => {
       expect(retentionGrid.textContent).not.toContain('-');
     }
   });
+
+  it('supports interactive heatmap cell selection, metric switching, and intervals view', () => {
+    act(() => {
+      root.render(
+        createElement(StudyHistorySection, {
+          cards: mockCards,
+          statsDays: { '2026-10-12': 5, '2026-10-13': 2 },
+          now,
+        })
+      );
+    });
+
+    // 1. Click Accuracy pill
+    const accuracyBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Accuracy'
+    );
+    expect(accuracyBtn).toBeDefined();
+    act(() => {
+      accuracyBtn?.click();
+    });
+
+    // 2. Click a cell with reviews to display readout
+    const cell = Array.from(container.querySelectorAll<HTMLElement>('[role="button"]')).find((el) =>
+      el.getAttribute('aria-label')?.includes('accuracy')
+    );
+    expect(cell).toBeDefined();
+    act(() => {
+      cell?.click();
+    });
+    expect(container.textContent).toContain('accuracy');
+
+    // 3. Switch to Intervals / Pace view
+    const intervalsBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Intervals / Pace'
+    );
+    expect(intervalsBtn).toBeDefined();
+    act(() => {
+      intervalsBtn?.click();
+    });
+
+    expect(container.textContent).toContain('Intervals & Pace');
+    expect(container.textContent).toContain('Average Interval');
+    expect(container.textContent).toContain('Daily Study Pace');
+    expect(container.textContent).toContain('Mature Cards');
+  });
 });

@@ -75,7 +75,7 @@ export default function App() {
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
   const [restoreSnapshotText, setRestoreSnapshotText] = useState<string | undefined>(undefined);
-  const [globalReviewFilter, setGlobalReviewFilter] = useState<'all' | 'learned'>('all');
+  const [globalReviewFilter, setGlobalReviewFilter] = useState<'all' | 'learned' | 'new'>('all');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [weakSpotsModalOpen, setWeakSpotsModalOpen] = useState(false);
 
@@ -392,7 +392,7 @@ export default function App() {
             </AnimatePresence>
           </main>
         ) : (
-          <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8 pb-20 md:pb-8 scrollbar-thin bg-[var(--bg-app)]">
+          <main className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-4 pb-20 md:pb-8 scrollbar-thin bg-[var(--bg-app)]">
             <AnimatePresence mode="wait">
               <motion.div
                 key={viewKey}
@@ -431,7 +431,7 @@ export default function App() {
                     activeFolderId={activeFolderId}
                     statsDays={store.data.stats.days}
                     onOpenDeck={openDeck}
-                    onOpenGlobalSRS={(filter = 'all') => {
+                    onOpenGlobalSRS={(filter: 'all' | 'learned' | 'new' = 'all') => {
                       setGlobalReviewFilter(filter);
                       setCurrentNavView('global-srs');
                     }}

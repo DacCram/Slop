@@ -7,10 +7,8 @@ import {
   FileUp,
   Flame,
   Folder as FolderIcon,
-  FolderPlus,
   HelpCircle,
   LayoutGrid,
-  Plus,
   Settings2,
   Sparkles,
   Table2,
@@ -19,7 +17,6 @@ import {
 import type { Deck, Folder, StudyMode } from '../types';
 import {
   getDeckCounts,
-  getFolderCounts,
   getQueueCounts,
   calculateReviewDurationEstimate,
   calculateReviewForecast,
@@ -28,7 +25,6 @@ import { getCourseColor } from '../lib/courseColors';
 import { cx } from '../lib/util';
 import { addDays, srsToday } from '../lib/date';
 import { calculateStreak } from '../lib/stats';
-import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
 import { StudyHistorySection } from '../components/StudyHistorySection';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 
@@ -38,7 +34,7 @@ interface DashboardHomeProps {
   activeFolderId: string | null;
   statsDays?: Record<string, number>;
   onOpenDeck: (deckId: string, mode: StudyMode) => void;
-  onOpenGlobalSRS: (filter?: 'all' | 'learned') => void;
+  onOpenGlobalSRS: (filter?: 'all' | 'learned' | 'new') => void;
   onSelectFolder: (folderId: string | null) => void;
   onNewFolder: () => void;
   onImport: () => void;
@@ -56,37 +52,52 @@ interface ForecastData {
 function ForecastBarChart({
   forecast,
   forecastCap,
+  selectedDateStr,
+  onSelectDate,
 }: {
   forecast: ForecastData;
   forecastCap: number;
+  selectedDateStr?: string | null;
+  onSelectDate?: (dateStr: string) => void;
 }) {
   return (
-    <div className="grid grid-cols-7 gap-2 sm:gap-3 items-end h-32 pt-7 border-b border-[var(--border-subtle)] pb-2 select-none">
+    <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5 items-end pt-3 pb-1 select-none overflow-visible">
       {forecast.days.map((d) => {
         const isOverCap = d.count > forecastCap;
         const heightPct = d.count === 0 ? 0 : Math.min(100, Math.max(12, Math.round((d.count / forecastCap) * 100)));
+        const isSelected = selectedDateStr === d.dateStr;
 
         return (
           <div
             key={d.dateStr}
             tabIndex={0}
-            role="figure"
+            role="button"
             aria-label={`${d.label} (${d.dateStr}): ${d.count} cards due`}
-            className="relative flex flex-col items-center justify-end h-full gap-1.5 group/col outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-lg py-1 transition-all"
-            title={`${d.label} (${d.dateStr}): ${d.count} cards due${isOverCap ? ` (capped scale: >${forecastCap})` : ''}`}
+            onClick={() => onSelectDate?.(d.dateStr)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onSelectDate?.(d.dateStr);
+              }
+            }}
+            className={cx(
+              'relative flex flex-col items-center justify-end h-full gap-1 group/col outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-lg py-1 px-1 transition-all cursor-pointer',
+              isSelected && 'bg-white/[0.08] dark:bg-white/[0.05] ring-1 ring-[var(--accent)] shadow-xs',
+            )}
+            title={`${d.label} (${d.dateStr}): ${d.count} cards due${isOverCap ? ` (capped scale: >${forecastCap})` : ''} - Click to highlight`}
           >
             {/* Floating Glass Tooltip Pill */}
-            <div className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 opacity-0 group-hover/col:opacity-100 group-focus-within/col:opacity-100 transition-all duration-150 z-30 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-mono font-medium shadow-elevated bg-[var(--surface-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] text-[var(--text-primary)]">
+            <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 opacity-0 group-hover/col:opacity-100 group-focus-within/col:opacity-100 transition-all duration-150 z-30 whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-mono font-medium shadow-elevated bg-[var(--surface-elevated)]/95 backdrop-blur-md border border-white/[0.08] text-[var(--text-primary)]">
               {d.label} - {d.count} cards due
             </div>
 
             {/* Top Count Numeral */}
-            <span className="text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
+            <span className="text-[11px] sm:text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
               {d.count}{isOverCap ? '+' : ''}
             </span>
 
-            {/* Full-Height Subtle Glass Track */}
-            <div className="relative w-full max-w-[32px] sm:max-w-[36px] h-16 sm:h-20 rounded-[8px] overflow-hidden flex items-end justify-center bg-[rgba(15,23,42,0.05)] dark:bg-[rgba(255,255,255,0.04)] border border-[rgba(15,23,42,0.04)] dark:border-[rgba(255,255,255,0.03)]">
+            {/* Crisp 64px Glass Track (h-16 = 64px) with Specular Highlight */}
+            <div className="relative w-full max-w-[32px] sm:max-w-[36px] h-16 rounded-[8px] overflow-hidden flex items-end justify-center bg-[rgba(15,23,42,0.05)] dark:bg-[rgba(255,255,255,0.04)] border border-[rgba(15,23,42,0.04)] dark:border-[rgba(255,255,255,0.03)]">
               {d.count > 0 ? (
                 <div
                   style={{ height: `${heightPct}%` }}
@@ -94,23 +105,27 @@ function ForecastBarChart({
                     'relative w-full rounded-md transition-all duration-300 flex flex-col justify-start',
                     d.isToday
                       ? 'bg-[var(--accent)] shadow-sm'
+                      : isSelected
+                      ? 'bg-sky-500 shadow-sm'
                       : 'bg-gradient-to-b from-slate-700/30 to-slate-700/15 dark:from-white/28 dark:to-white/12 group-hover/col:brightness-125',
                   )}
                 >
-                  {/* 1px top specular highlight */}
                   <div className="w-full h-[1px] bg-white/60 dark:bg-white/50 rounded-t-sm shrink-0" />
                 </div>
               ) : (
-                /* Subtle baseline indicator for 0 cards */
                 <div className="w-full h-1 bg-[rgba(15,23,42,0.08)] dark:bg-[rgba(255,255,255,0.06)] rounded-b-[7px]" />
               )}
             </div>
 
-            {/* Day Label */}
+            {/* Day Label with Full Clearance */}
             <span
               className={cx(
-                'text-xs font-mono font-semibold transition-colors',
-                d.isToday ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-secondary)] group-hover/col:text-[var(--text-primary)]',
+                'text-[11px] sm:text-xs font-mono font-semibold transition-colors mt-0.5',
+                d.isToday
+                  ? 'text-[var(--accent)] font-bold'
+                  : isSelected
+                  ? 'text-[var(--text-primary)] font-bold'
+                  : 'text-[var(--text-secondary)] group-hover/col:text-[var(--text-primary)]',
               )}
             >
               {d.label}
@@ -130,7 +145,7 @@ export function DashboardHome({
   onOpenDeck,
   onOpenGlobalSRS,
   onSelectFolder,
-  onNewFolder,
+  onNewFolder: _onNewFolder,
   onImport,
   onDeckSettings,
   onAssignFolder,
@@ -141,6 +156,7 @@ export function DashboardHome({
   const todayKey = srsToday(now);
   const todayReviewed = statsDays[todayKey] || 0;
   const [tooltipOpen, setTooltipOpen] = useState(false);
+  const [selectedForecastDate, setSelectedForecastDate] = useState<string | null>(null);
 
   const activeFolder = useMemo(() => {
     return activeFolderId ? folders.find((f) => f.id === activeFolderId) : null;
@@ -201,6 +217,11 @@ export function DashboardHome({
     return Math.max(25, Math.min(rawMax, 45));
   }, [forecast]);
 
+  const selectedForecastDay = useMemo(() => {
+    if (!selectedForecastDate) return null;
+    return forecast.days.find((d) => d.dateStr === selectedForecastDate) || null;
+  }, [forecast.days, selectedForecastDate]);
+
   // Streak calculation
   const streakDays = useMemo(() => {
     return calculateStreak(statsDays, todayKey);
@@ -238,7 +259,7 @@ export function DashboardHome({
   }, [heatmapData]);
 
   return (
-    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] space-y-10 pb-16">
+    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] space-y-3 sm:space-y-4 lg:space-y-3.5 pb-8 lg:pb-0">
       {/* Active Folder Filter Banner (if selected from sidebar) */}
       {activeFolder && (
         <motion.div
@@ -297,18 +318,18 @@ export function DashboardHome({
       {/* -------------------------------------------------------------------------------------- */}
       <section>
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 sm:p-8 shadow-card space-y-6"
+          className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-4 sm:p-5 shadow-card space-y-3.5"
         >
           {/* Subtle liquid glass ambient light reflection */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
 
           {/* Focal Block Header & Plain Language Summary */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-            <div className="space-y-2 max-w-xl">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4">
+            <div className="space-y-1 max-w-xl">
               <div className="flex items-center gap-2">
-                <h2 className="font-sans text-2xl sm:text-3xl font-extrabold text-[var(--text-primary)] tracking-tight">
+                <h2 className="font-sans text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] tracking-tight">
                   Today
                 </h2>
 
@@ -338,18 +359,18 @@ export function DashboardHome({
 
               {/* Plain language focal sentence */}
               {reviewStats.totalDue > 0 ? (
-                <p className="font-sans text-base sm:text-lg text-[var(--text-primary)] font-medium leading-relaxed">
+                <p className="font-sans text-sm sm:text-base text-[var(--text-primary)] font-medium leading-snug">
                   <span className="font-bold text-[var(--state-new)]">{reviewStats.newCount} new</span>,{' '}
                   <span className="font-bold text-[var(--state-review)]">{reviewStats.toReviewCount} to review</span> ·{' '}
                   <span className="text-[var(--text-secondary)]">{estimatedTimeStr}</span>
                 </p>
               ) : (
-                <p className="font-sans text-base sm:text-lg text-[var(--state-review)] font-medium leading-relaxed">
+                <p className="font-sans text-sm sm:text-base text-[var(--state-review)] font-medium leading-snug">
                   All caught up for today · 0 cards to review
                 </p>
               )}
 
-              <p className="text-xs text-[var(--text-secondary)]">
+              <p className="text-[11px] text-[var(--text-secondary)] font-mono">
                 Reviewed today: <strong className="text-[var(--text-primary)]">{todayReviewed}</strong> cards
                 {streakDays > 0 && (
                   <span className="ml-2 font-mono">· Active streak: {streakDays} {streakDays === 1 ? 'day' : 'days'}</span>
@@ -358,11 +379,11 @@ export function DashboardHome({
             </div>
 
             {/* Action Buttons Right Beside It */}
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
                 onClick={() => onOpenGlobalSRS('all')}
                 disabled={reviewStats.totalDue === 0}
-                className="btn-primary min-h-[44px] px-6 text-sm font-bold shadow-card flex items-center justify-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="btn-primary min-h-[38px] px-5 text-xs font-bold shadow-card flex items-center justify-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <Brain className="h-4 w-4" />
                 <span>{reviewStats.totalDue > 0 ? 'Study today' : 'Caught up'}</span>
@@ -371,7 +392,7 @@ export function DashboardHome({
               <button
                 onClick={() => onOpenGlobalSRS('learned')}
                 disabled={reviewStats.toReviewCount === 0}
-                className="btn-secondary min-h-[44px] px-4 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="btn-secondary min-h-[38px] px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 title="Review due cards only, skipping new unseen cards"
               >
                 <span>Reviews only</span>
@@ -382,7 +403,7 @@ export function DashboardHome({
                 <button
                   type="button"
                   onClick={onOpenWeakSpots}
-                  className="btn-secondary min-h-[44px] px-3.5 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500"
+                  className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500"
                   title="View memory leeches and hardest cards"
                 >
                   <Flame className="h-4 w-4 text-amber-500" />
@@ -392,7 +413,7 @@ export function DashboardHome({
             </div>
           </div>
 
-          {/* Queue Breakdown Pills */}
+          {/* Queue Breakdown Pills: compact py-2.5 px-3.5 and interactive */}
           {(() => {
             const queueTotal = reviewStats.totalDue;
             const newPct = queueTotal > 0 ? Math.round((reviewStats.newCount / queueTotal) * 100) : 0;
@@ -400,71 +421,107 @@ export function DashboardHome({
             const reviewPct = queueTotal > 0 ? Math.round((reviewStats.reviewCount / queueTotal) * 100) : 0;
 
             return (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-[var(--border-subtle)]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 pt-2.5 border-t border-white/[0.08]">
                 {/* 1. New Cards */}
-                <div className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-sm p-4 flex items-start justify-between gap-3">
-                  <div className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[var(--state-new)]/12 blur-xl" />
+                <div
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Study ${reviewStats.newCount} new cards`}
+                  onClick={() => onOpenGlobalSRS('new')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenGlobalSRS('new');
+                    }
+                  }}
+                  className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-black/20 py-2.5 px-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white/[0.08] hover:border-[var(--state-new)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-new)] outline-none"
+                  title="Click to study new cards only"
+                >
+                  <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-new)]/10 blur-xl group-hover:bg-[var(--state-new)]/20 transition" />
                   <div className="relative z-10 min-w-0">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--state-new)]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--state-new)] font-mono">
                       New cards
                     </span>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-2xl sm:text-3xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                    <div className="flex items-baseline gap-2 mt-0.5">
+                      <span className="text-xl sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
                         {reviewStats.newCount}
                       </span>
                       <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
                         {newPct}%
                       </span>
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">Ready to learn</p>
                   </div>
-                  <span className="pill-new relative z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold font-mono shrink-0 shadow-xs">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_8px_var(--state-new)] shrink-0" />
+                  <span className="pill-new relative z-10 inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold font-mono shrink-0 shadow-xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
                     <span>New</span>
                   </span>
                 </div>
 
                 {/* 2. Learning */}
-                <div className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-sm p-4 flex items-start justify-between gap-3">
-                  <div className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[var(--state-learning)]/12 blur-xl" />
+                <div
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Study ${reviewStats.learningCount} learning cards`}
+                  onClick={() => onOpenGlobalSRS('learned')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenGlobalSRS('learned');
+                    }
+                  }}
+                  className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-black/20 py-2.5 px-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white/[0.08] hover:border-[var(--state-learning)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-learning)] outline-none"
+                  title="Click to study learning cards"
+                >
+                  <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-learning)]/10 blur-xl group-hover:bg-[var(--state-learning)]/20 transition" />
                   <div className="relative z-10 min-w-0">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--state-learning)]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--state-learning)] font-mono">
                       Learning
                     </span>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-2xl sm:text-3xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                    <div className="flex items-baseline gap-2 mt-0.5">
+                      <span className="text-xl sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
                         {reviewStats.learningCount}
                       </span>
                       <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
                         {learningPct}%
                       </span>
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">Active review steps</p>
                   </div>
-                  <span className="pill-learning relative z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold font-mono shrink-0 shadow-xs">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_8px_var(--state-learning)] shrink-0" />
+                  <span className="pill-learning relative z-10 inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold font-mono shrink-0 shadow-xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
                     <span>Learning</span>
                   </span>
                 </div>
 
                 {/* 3. Due Review */}
-                <div className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-sm p-4 flex items-start justify-between gap-3">
-                  <div className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[var(--state-review)]/12 blur-xl" />
+                <div
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Study ${reviewStats.reviewCount} due review cards`}
+                  onClick={() => onOpenGlobalSRS('learned')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenGlobalSRS('learned');
+                    }
+                  }}
+                  className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-black/20 py-2.5 px-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white/[0.08] hover:border-[var(--state-review)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-review)] outline-none"
+                  title="Click to study due review cards"
+                >
+                  <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-review)]/10 blur-xl group-hover:bg-[var(--state-review)]/20 transition" />
                   <div className="relative z-10 min-w-0">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--state-review)]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--state-review)] font-mono">
                       Due review
                     </span>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-2xl sm:text-3xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                    <div className="flex items-baseline gap-2 mt-0.5">
+                      <span className="text-xl sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
                         {reviewStats.reviewCount}
                       </span>
                       <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
                         {reviewPct}%
                       </span>
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">Memory retention</p>
                   </div>
-                  <span className="pill-review relative z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold font-mono shrink-0 shadow-xs">
+                  <span className="pill-review relative z-10 inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold font-mono shrink-0 shadow-xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_8px_var(--state-review)] shrink-0" />
                     <span>Due</span>
                   </span>
@@ -479,49 +536,94 @@ export function DashboardHome({
       {/* 2. COMPACT FORECAST & STUDY HISTORY                                                     */}
       {/* -------------------------------------------------------------------------------------- */}
       {isFeatureEnabled('studyHistory') ? (
-        <div className="space-y-6">
-          {/* Compact Forecast Chart with Capped Scale */}
-          <section className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
+        <div className="space-y-3 sm:space-y-4">
+          {/* Compact Forecast Chart with Capped Scale & 64px Track */}
+          <section className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-3.5 sm:p-4 shadow-card space-y-2">
             {/* Liquid Glass Specular Line */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <CalendarCheck className="h-4 w-4 text-[var(--accent)]" />
-                <h3 className="font-sans text-sm font-bold text-[var(--text-primary)]">
+                <h3 className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)] font-mono">
                   7-Day Forecast
                 </h3>
               </div>
-              <span className="text-xs font-mono text-[var(--text-secondary)]">
-                Capped scale · {forecast.totalScheduled} scheduled
-              </span>
+
+              <div className="flex items-center gap-2">
+                {selectedForecastDay ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedForecastDate(null)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-mono bg-[var(--accent-subtle)] text-[var(--accent)] border border-[var(--accent)]/30 hover:bg-[var(--accent)]/20 transition cursor-pointer"
+                    title="Click to clear day filter"
+                  >
+                    <span>{selectedForecastDay.label}: {selectedForecastDay.count} review cards due</span>
+                    <span className="opacity-60 text-[10px] font-sans">· Click to clear</span>
+                    <X className="h-3 w-3 ml-0.5" />
+                  </button>
+                ) : (
+                  <span className="text-xs font-mono text-[var(--text-secondary)]">
+                    Capped scale · {forecast.totalScheduled} scheduled
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Capped Bar Chart */}
-            <ForecastBarChart forecast={forecast} forecastCap={forecastCap} />
+            <ForecastBarChart
+              forecast={forecast}
+              forecastCap={forecastCap}
+              selectedDateStr={selectedForecastDate}
+              onSelectDate={(dateStr) =>
+                setSelectedForecastDate((curr) => (curr === dateStr ? null : dateStr))
+              }
+            />
           </section>
 
           {/* 12-Week Activity Heatmap & Retention Trends */}
           <StudyHistorySection cards={allCards} statsDays={statsDays} />
         </div>
       ) : (
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
           {/* Compact Forecast Chart with Capped Scale */}
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
+          <div className="rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-3.5 sm:p-4 shadow-card space-y-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <CalendarCheck className="h-4 w-4 text-[var(--accent)]" />
-                <h3 className="font-sans text-sm font-bold text-[var(--text-primary)]">
+                <h3 className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)] font-mono">
                   7-Day Forecast
                 </h3>
               </div>
-              <span className="text-xs font-mono text-[var(--text-secondary)]">
-                Capped scale · {forecast.totalScheduled} scheduled
-              </span>
+              <div className="flex items-center gap-2">
+                {selectedForecastDay ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedForecastDate(null)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-mono bg-[var(--accent-subtle)] text-[var(--accent)] border border-[var(--accent)]/30 hover:bg-[var(--accent)]/20 transition cursor-pointer"
+                    title="Click to clear day filter"
+                  >
+                    <span>{selectedForecastDay.label}: {selectedForecastDay.count} review cards due</span>
+                    <span className="opacity-60 text-[10px] font-sans">· Click to clear</span>
+                    <X className="h-3 w-3 ml-0.5" />
+                  </button>
+                ) : (
+                  <span className="text-xs font-mono text-[var(--text-secondary)]">
+                    Capped scale · {forecast.totalScheduled} scheduled
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Capped Bar Chart */}
-            <ForecastBarChart forecast={forecast} forecastCap={forecastCap} />
+            <ForecastBarChart
+              forecast={forecast}
+              forecastCap={forecastCap}
+              selectedDateStr={selectedForecastDate}
+              onSelectDate={(dateStr) =>
+                setSelectedForecastDate((curr) => (curr === dateStr ? null : dateStr))
+              }
+            />
           </div>
 
           {/* 12-Week Activity Heatmap Fallback */}
@@ -583,405 +685,234 @@ export function DashboardHome({
       )}
 
       {/* -------------------------------------------------------------------------------------- */}
-      {/* 3. COURSE CARDS (Progress Arc, New/Learning/Due Split, Per-Course Study, Course Palette)*/}
+      {/* 3. COURSE DECKS (rendered only when in a course view)                                  */}
       {/* -------------------------------------------------------------------------------------- */}
-      {!activeFolderId && (
+      {activeFolder && (
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <h2 className="font-sans text-xl font-bold tracking-tight text-[var(--text-primary)]">
-                Courses
+                {`${activeFolder.name} Decks`}
               </h2>
               <span className="text-xs text-[var(--text-secondary)] font-mono">
-                ({folders.length})
+                ({displayedDecks.length})
               </span>
             </div>
             <button
-              onClick={onNewFolder}
-              className="btn-secondary !py-1.5 !px-3 text-xs font-semibold flex items-center gap-1.5 rounded-xl focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              onClick={onImport}
+              className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] hover:opacity-85 transition rounded-lg p-1 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              <Plus className="h-3.5 w-3.5 text-[var(--accent)]" />
-              <span>Add Course</span>
+              <FileUp className="h-3.5 w-3.5" />
+              <span>Import CSV</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-            {folders.map((folder) => {
-              const courseColor = getCourseColor(folder.color);
-              const folderDecks = decks.filter((d) => d.folderId === folder.id);
-              const totalCards = folderDecks.reduce((sum, d) => sum + d.cards.length, 0);
-
-              const fc = getFolderCounts(folder, decks, now);
-              const progressPct = fc.progressPct;
-              const isStarted = fc.isStarted;
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            {displayedDecks.map((deck) => {
+              const parentFolder = folders.find((f) => f.id === deck.folderId);
+              const counts = getDeckCounts(deck, { folder: parentFolder, allDecksInFolder: decks, now });
+              const due = counts.totalDue;
+              const courseColor = parentFolder ? getCourseColor(parentFolder.color) : null;
+              const maturePct = counts.total > 0 ? Math.round((counts.mature / counts.total) * 100) : 0;
+              const learnedPct = counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0;
+              const hasProgress = counts.learned > 0 || counts.review > 0 || counts.learning > 0;
 
               return (
                 <div
-                  key={folder.id}
-                  onClick={() => onSelectFolder(folder.id)}
+                  key={deck.id}
+                  onClick={() => (onOpenStudyOptions ? onOpenStudyOptions(deck) : onOpenDeck(deck.id, 'review'))}
                   tabIndex={0}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onSelectFolder(folder.id);
+                    if (e.key === 'Enter') {
+                      if (onOpenStudyOptions) onOpenStudyOptions(deck);
+                      else onOpenDeck(deck.id, 'review');
                     }
                   }}
-                  className="panel group cursor-pointer p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated rounded-2xl relative overflow-hidden min-h-[220px] flex flex-col justify-between focus-visible:ring-2 focus-visible:ring-[var(--accent)] outline-none"
+                  className="panel group relative flex flex-col justify-between p-5 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated rounded-2xl focus-visible:ring-2 focus-visible:ring-[var(--accent)] outline-none"
                 >
-                  <div className="space-y-3">
-                    {/* Header: Course Icon, Name & Progress Arc */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className={cx(
-                            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border',
-                            courseColor.text,
-                            courseColor.border,
-                            courseColor.bgSubtle,
-                          )}
-                        >
-                          <FolderIcon className="h-5 w-5 fill-current/20" />
+                  <div>
+                    {/* Header row: Card count badge & Course Folder tag */}
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-bold text-[var(--text-primary)] font-mono">
+                          {counts.total} cards
                         </span>
-                        <div className="min-w-0">
-                          <h3 className="font-sans text-base font-bold text-[var(--text-primary)] truncate group-hover:text-[var(--accent)] transition">
-                            {folder.name}
-                          </h3>
-                          <p className="text-xs text-[var(--text-secondary)] mt-0.5 font-mono">
-                            {folderDecks.length} deck{folderDecks.length === 1 ? '' : 's'} · {totalCards} cards
-                          </p>
-                        </div>
+
+                        {parentFolder && courseColor ? (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectFolder(parentFolder.id);
+                            }}
+                            className={cx(
+                              'rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider transition hover:opacity-85 flex items-center gap-1 border',
+                              courseColor.text,
+                              courseColor.border,
+                              courseColor.bgSubtle,
+                            )}
+                          >
+                            <FolderIcon className="h-3 w-3 fill-current/20" />
+                            <span>{parentFolder.name}</span>
+                          </button>
+                        ) : (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAssignFolder(deck);
+                            }}
+                            className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-xs text-[var(--text-secondary)] hover:text-[var(--accent)] transition"
+                          >
+                            + Add Course
+                          </button>
+                        )}
                       </div>
 
-                      {/* Apple-style Progress Arc */}
-                      <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
-                        <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44">
-                          <circle
-                            cx="22"
-                            cy="22"
-                            r="18"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3.5"
-                            className="text-[var(--border-subtle)]"
-                          />
-                          <circle
-                            cx="22"
-                            cy="22"
-                            r="18"
-                            fill="none"
-                            stroke={courseColor.accent}
-                            strokeWidth="3.5"
-                            strokeDasharray={113.1}
-                            strokeDashoffset={113.1 - (113.1 * Math.min(100, isStarted ? progressPct : 0)) / 100}
-                            strokeLinecap="round"
-                            className="transition-all duration-500"
-                          />
-                        </svg>
-                        <span className="absolute inset-0 flex items-center justify-center font-mono text-xs font-bold text-[var(--text-primary)]">
-                          {isStarted ? `${progressPct}%` : '0%'}
-                        </span>
-                      </div>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeckSettings(deck.id);
+                        }}
+                        className="icon-btn opacity-80 sm:opacity-50 sm:group-hover:opacity-100 transition focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                        title="Deck Settings"
+                        aria-label="Deck settings"
+                      >
+                        <Settings2 className="h-4 w-4" />
+                      </button>
                     </div>
 
-                    {/* New, Learning, and Due split (using designated state colours) */}
-                    <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
-                      <span className="pill-new inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
-                        <span className="font-bold tabular-nums">{fc.new}</span>
-                        <span>new</span>
-                      </span>
-                      <span className="pill-learning inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
-                        <span className="font-bold tabular-nums">{fc.learning}</span>
-                        <span>learning</span>
-                      </span>
-                      <span className="pill-review inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_6px_var(--state-review)] shrink-0" />
-                        <span className="font-bold tabular-nums">{fc.review}</span>
-                        <span>due</span>
-                      </span>
-                    </div>
-
-                    {folder.description && (
-                      <p className="text-xs text-[var(--text-secondary)] line-clamp-2">
-                        {folder.description}
+                    {/* Title & Truncated Description with Reserved Consistent Height */}
+                    <div className="min-w-0 flex-1 my-1">
+                      <h3 className="font-sans text-base sm:text-lg font-bold text-left line-clamp-2 leading-snug group-hover:text-[var(--accent)] transition text-[var(--text-primary)] min-h-[2.5rem]">
+                        {deck.name}
+                      </h3>
+                      <p className="mt-1 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[1.125rem]">
+                        {deck.description || '\u00A0'}
                       </p>
-                    )}
+                    </div>
 
-                    <ExamReadinessBadge
-                      folder={folder}
-                      cards={folderDecks.flatMap((d) => d.cards)}
-                      className="mt-2"
-                    />
+                    {/* Single Consistent Progress Row & Sleek 4px Full-Width Progress Bar */}
+                    <div className="mt-3 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
+                        <span>
+                          {hasProgress
+                            ? maturePct > 0
+                              ? `${maturePct}% mastered`
+                              : `${counts.learned} of ${counts.total} learned`
+                            : 'Not started'}
+                        </span>
+                        <span className="tabular-nums font-semibold">
+                          {hasProgress ? `${maturePct > 0 ? maturePct : learnedPct}%` : '0%'}
+                        </span>
+                      </div>
+                      <div className="h-1 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+                        {hasProgress && (maturePct > 0 || learnedPct > 0) && (
+                          <div
+                            className="h-full rounded-full bg-[var(--state-review)] transition-all duration-300"
+                            style={{ width: `${maturePct > 0 ? maturePct : learnedPct}%` }}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Split queue pills with 6px glowing dots and tabular-nums */}
+                    <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)]">
+                      <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
+                        <span className="pill-new inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
+                          <span className="font-bold tabular-nums">{counts.new}</span>
+                          <span>new</span>
+                        </span>
+                        <span className="pill-learning inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
+                          <span className="font-bold tabular-nums">{counts.learning}</span>
+                          <span>learn</span>
+                        </span>
+                        <span className="pill-review inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_6px_var(--state-review)] shrink-0" />
+                          <span className="font-bold tabular-nums">{counts.review}</span>
+                          <span>due</span>
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Per-Course Study Button on Footer */}
-                  <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-                    <span className="text-xs text-[var(--text-secondary)] font-mono">
-                      {!isStarted ? 'Not started' : `${progressPct}% mastered`}
-                    </span>
-
+                  {/* Quick Action Buttons on Card Footer */}
+                  <div className="mt-4 flex items-center gap-2">
                     <button
-                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onSelectFolder(folder.id);
+                        if (onOpenStudyOptions) onOpenStudyOptions(deck);
+                        else onOpenDeck(deck.id, 'review');
                       }}
-                      className="btn-secondary !min-h-[38px] !py-1.5 !px-3 text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-[var(--accent)] touch-manipulation"
                     >
-                      <Brain className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      <span>Study Course</span>
+                      <Brain className="h-4 w-4" />
+                      <span>{due > 0 ? `Study ${due} cards` : 'Study deck'}</span>
+                    </button>
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenDeck(deck.id, 'flashcards');
+                      }}
+                      className="icon-btn border border-[var(--border-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      title="Casual Flipcards (Space to flip)"
+                      aria-label="Casual Flipcards"
+                    >
+                      <BookOpen className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenDeck(deck.id, 'match');
+                      }}
+                      className="icon-btn border border-[var(--border-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      title="Match Scatter Game"
+                      aria-label="Match Scatter Game"
+                    >
+                      <LayoutGrid className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenDeck(deck.id, 'browse');
+                      }}
+                      className="icon-btn border border-[var(--border-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      title="Browse & Edit Cards"
+                      aria-label="Browse & Edit Cards"
+                    >
+                      <Table2 className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
               );
             })}
 
-            {/* Dashed placeholder tile if no folders exist */}
-            {folders.length === 0 && (
-              <button
-                onClick={onNewFolder}
-                className="col-span-full flex min-h-[160px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] p-6 text-center text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:bg-[var(--accent-subtle)] hover:text-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
-                  <FolderPlus className="h-5 w-5" />
-                </div>
-                <p className="text-xs font-bold text-[var(--text-primary)]">
-                  Create your first course folder
+            {/* Compact "+ Drop CSV to Add Deck" Card */}
+            <button
+              onClick={onImport}
+              className="group flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] p-6 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--surface-subtle)] text-[var(--text-secondary)] transition group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)]">
+                <FileUp className="h-6 w-6" />
+              </div>
+              <div>
+                <p className="font-sans font-bold text-sm text-[var(--text-primary)]">
+                  + Drop CSV to Add Deck
                 </p>
-              </button>
-            )}
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Gemini Notebook 2-column format
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-subtle)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
+                <Sparkles className="h-3 w-3" /> One-drop import
+              </span>
+            </button>
           </div>
         </section>
       )}
-
-      {/* -------------------------------------------------------------------------------------- */}
-      {/* 4. STUDY SETS / DECKS SECTION                                                          */}
-      {/* -------------------------------------------------------------------------------------- */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="font-sans text-xl font-bold tracking-tight text-[var(--text-primary)]">
-              {activeFolder ? `${activeFolder.name} Decks` : 'Decks'}
-            </h2>
-            <span className="text-xs text-[var(--text-secondary)] font-mono">
-              ({displayedDecks.length})
-            </span>
-          </div>
-          <button
-            onClick={onImport}
-            className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] hover:opacity-85 transition rounded-lg p-1 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          >
-            <FileUp className="h-3.5 w-3.5" />
-            <span>Import CSV</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {displayedDecks.map((deck) => {
-            const parentFolder = folders.find((f) => f.id === deck.folderId);
-            const counts = getDeckCounts(deck, { folder: parentFolder, allDecksInFolder: decks, now });
-            const due = counts.totalDue;
-            const courseColor = parentFolder ? getCourseColor(parentFolder.color) : null;
-            const maturePct = counts.total > 0 ? Math.round((counts.mature / counts.total) * 100) : 0;
-            const learnedPct = counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0;
-            const hasProgress = counts.learned > 0 || counts.review > 0 || counts.learning > 0;
-
-            return (
-              <div
-                key={deck.id}
-                onClick={() => (onOpenStudyOptions ? onOpenStudyOptions(deck) : onOpenDeck(deck.id, 'review'))}
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    if (onOpenStudyOptions) onOpenStudyOptions(deck);
-                    else onOpenDeck(deck.id, 'review');
-                  }
-                }}
-                className="panel group relative flex flex-col justify-between p-5 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated rounded-2xl focus-visible:ring-2 focus-visible:ring-[var(--accent)] outline-none"
-              >
-                <div>
-                  {/* Header row: Card count badge & Course Folder tag */}
-                  <div className="flex items-center justify-between gap-2 mb-2.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-bold text-[var(--text-primary)] font-mono">
-                        {counts.total} cards
-                      </span>
-
-                      {parentFolder && courseColor ? (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectFolder(parentFolder.id);
-                          }}
-                          className={cx(
-                            'rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider transition hover:opacity-85 flex items-center gap-1 border',
-                            courseColor.text,
-                            courseColor.border,
-                            courseColor.bgSubtle,
-                          )}
-                        >
-                          <FolderIcon className="h-3 w-3 fill-current/20" />
-                          <span>{parentFolder.name}</span>
-                        </button>
-                      ) : (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onAssignFolder(deck);
-                          }}
-                          className="rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-xs text-[var(--text-secondary)] hover:text-[var(--accent)] transition"
-                        >
-                          + Add Course
-                        </button>
-                      )}
-                    </div>
-
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeckSettings(deck.id);
-                      }}
-                      className="icon-btn opacity-80 sm:opacity-50 sm:group-hover:opacity-100 transition focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                      title="Deck Settings"
-                      aria-label="Deck settings"
-                    >
-                      <Settings2 className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  {/* Title & Truncated Description with Reserved Consistent Height */}
-                  <div className="min-w-0 flex-1 my-1">
-                    <h3 className="font-sans text-base sm:text-lg font-bold text-left line-clamp-2 leading-snug group-hover:text-[var(--accent)] transition text-[var(--text-primary)] min-h-[2.5rem]">
-                      {deck.name}
-                    </h3>
-                    <p className="mt-1 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[1.125rem]">
-                      {deck.description || '\u00A0'}
-                    </p>
-                  </div>
-
-                  {/* Single Consistent Progress Row & Sleek 4px Full-Width Progress Bar */}
-                  <div className="mt-3 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
-                      <span>
-                        {hasProgress
-                          ? maturePct > 0
-                            ? `${maturePct}% mastered`
-                            : `${counts.learned} of ${counts.total} learned`
-                          : 'Not started'}
-                      </span>
-                      <span className="tabular-nums font-semibold">
-                        {hasProgress ? `${maturePct > 0 ? maturePct : learnedPct}%` : '0%'}
-                      </span>
-                    </div>
-                    <div className="h-1 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-                      {hasProgress && (maturePct > 0 || learnedPct > 0) && (
-                        <div
-                          className="h-full rounded-full bg-[var(--state-review)] transition-all duration-300"
-                          style={{ width: `${maturePct > 0 ? maturePct : learnedPct}%` }}
-                        />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Split queue pills with 6px glowing dots and tabular-nums */}
-                  <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)]">
-                    <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
-                      <span className="pill-new inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
-                        <span className="font-bold tabular-nums">{counts.new}</span>
-                        <span>new</span>
-                      </span>
-                      <span className="pill-learning inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
-                        <span className="font-bold tabular-nums">{counts.learning}</span>
-                        <span>learn</span>
-                      </span>
-                      <span className="pill-review inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_6px_var(--state-review)] shrink-0" />
-                        <span className="font-bold tabular-nums">{counts.review}</span>
-                        <span>due</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Quick Action Buttons on Card Footer */}
-                <div className="mt-4 flex items-center gap-2">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (onOpenStudyOptions) onOpenStudyOptions(deck);
-                      else onOpenDeck(deck.id, 'review');
-                    }}
-                    className="flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-[var(--accent)] touch-manipulation"
-                  >
-                    <Brain className="h-4 w-4" />
-                    <span>{due > 0 ? `Study ${due} cards` : 'Study deck'}</span>
-                  </button>
-
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenDeck(deck.id, 'flashcards');
-                    }}
-                    className="icon-btn border border-[var(--border-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                    title="Casual Flipcards (Space to flip)"
-                    aria-label="Casual Flipcards"
-                  >
-                    <BookOpen className="h-4 w-4" />
-                  </button>
-
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenDeck(deck.id, 'match');
-                    }}
-                    className="icon-btn border border-[var(--border-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                    title="Match Scatter Game"
-                    aria-label="Match Scatter Game"
-                  >
-                    <LayoutGrid className="h-4 w-4" />
-                  </button>
-
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenDeck(deck.id, 'browse');
-                    }}
-                    className="icon-btn border border-[var(--border-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                    title="Browse & Edit Cards"
-                    aria-label="Browse & Edit Cards"
-                  >
-                    <Table2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Compact "+ Drop CSV to Add Deck" Card */}
-          <button
-            onClick={onImport}
-            className="group flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] p-6 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          >
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--surface-subtle)] text-[var(--text-secondary)] transition group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)]">
-              <FileUp className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="font-sans font-bold text-sm text-[var(--text-primary)]">
-                + Drop CSV to Add Deck
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Gemini Notebook 2-column format
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-subtle)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
-              <Sparkles className="h-3 w-3" /> One-drop import
-            </span>
-          </button>
-        </div>
-      </section>
     </div>
   );
 }

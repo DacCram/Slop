@@ -2,8 +2,8 @@
 
 ## Current Status
 - [x] Phase 1: Remove macOS Elements & Echo "Edit Card" Design Cues (`commit 1`) - Completed
-- [ ] Phase 2: Zero-Scroll Desktop Homepage & Compact Interactive Analytics (`commit 2`) - In Progress
-- [ ] Phase 3: Individual Course View Layout - Decks Above the Fold (`commit 3`) - Pending
+- [x] Phase 2: Zero-Scroll Desktop Homepage & Compact Interactive Analytics (`commit 2`) - Completed
+- [ ] Phase 3: Individual Course View Layout - Decks Above the Fold (`commit 3`) - In Progress
 - [ ] Phase 4: Complete Rethink of the Study Library (`commit 4`) - Pending
 - [ ] Phase 5: Fix SRS Flashcard Drag Bug & Text Selection Bridge (`commit 5`) - Pending
 - [ ] Final Step: Verify, Build & Deploy to Cloudflare Workers - Pending
