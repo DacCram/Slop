@@ -272,8 +272,10 @@ export function CommandPalette({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: -10 }}
             transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-            className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-glass z-10 flex flex-col max-h-[75vh]"
+            className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border-subtle)] dark:border-white/[0.08] bg-[var(--surface-card)] dark:bg-[linear-gradient(180deg,rgba(30,34,43,0.85)_0%,rgba(19,22,28,0.92)_100%)] shadow-glass backdrop-blur-xl z-10 flex flex-col max-h-[75vh]"
           >
+            {/* Liquid Glass Specular Highlight Line */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/15 to-transparent z-20" />
             {/* Search Input Bar */}
             <div className="relative flex items-center border-b border-[var(--border-subtle)] px-4 py-3">
               <Search className="h-5 w-5 text-[var(--text-tertiary)] shrink-0 mr-3" />

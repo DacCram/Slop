@@ -71,7 +71,7 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
               maxHeight: 'min(92vh, calc(var(--visual-viewport-height, 100vh) - 1.5rem))',
             }}
             className={cx(
-              'relative flex w-full flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 text-[var(--text-primary)] shadow-2xl backdrop-blur-xl outline-none sm:rounded-2xl transition-colors pb-[env(safe-area-inset-bottom)]',
+              'relative flex w-full flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] dark:border-white/[0.08] bg-[var(--surface-card)]/95 dark:bg-[linear-gradient(180deg,rgba(30,34,43,0.85)_0%,rgba(19,22,28,0.92)_100%)] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl outline-none sm:rounded-2xl transition-colors pb-[env(safe-area-inset-bottom)]',
               SIZES[size],
             )}
             initial={{ y: 40, opacity: 0, scale: 0.97 }}

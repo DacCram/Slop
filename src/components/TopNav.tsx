@@ -215,7 +215,7 @@ function Dropdown({ open, onClose, align, children }: { open: boolean; onClose: 
             exit={{ opacity: 0, y: -6, scale: 0.97 }}
             transition={{ duration: 0.12 }}
             className={cx(
-              'absolute z-50 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900',
+              'absolute z-50 mt-2 w-64 rounded-2xl border border-[var(--border-subtle)] dark:border-white/[0.08] bg-white dark:bg-[linear-gradient(180deg,rgba(30,34,43,0.92)_0%,rgba(19,22,28,0.96)_100%)] p-1.5 shadow-xl dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14),0_12px_32px_-6px_rgba(0,0,0,0.55)] backdrop-blur-xl',
               align === 'right' ? 'right-0' : 'left-0',
             )}
           >
