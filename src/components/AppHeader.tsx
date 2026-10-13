@@ -113,8 +113,7 @@ export function AppHeader({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onOpenCommandPalette]);
 
-  const isMac = typeof navigator !== 'undefined' && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform || navigator.userAgent);
-  const shortcutBadge = isMac ? '⌘K' : 'Ctrl K';
+  const shortcutBadge = 'Ctrl K';
 
   // Compute live search results across Decks, Folders, and Terms
   const searchResults = useMemo(() => {

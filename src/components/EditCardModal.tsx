@@ -161,22 +161,10 @@ export function EditCardModal({
         {/* Specular top light catch */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
 
-        {/* macOS Window Titlebar */}
+        {/* Window Titlebar */}
         <div className="relative flex items-center justify-between px-5 pt-4 pb-3 border-b border-white/[0.08]">
-          {/* Traffic light control dots */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close modal"
-              className="h-3 w-3 rounded-full bg-[#ff5f56] hover:opacity-80 transition cursor-pointer"
-            />
-            <span className="h-3 w-3 rounded-full bg-[#febc2e] inline-block opacity-80" />
-            <span className="h-3 w-3 rounded-full bg-[#27c93f] inline-block opacity-80" />
-          </div>
-
-          {/* Centered Title & Deck Tag */}
-          <div className="flex flex-col items-center">
+          {/* Left-aligned Title & Deck Subtitle */}
+          <div className="flex flex-col items-start text-left">
             <h3 id="card-editor-title" className="text-xs font-bold tracking-tight text-neutral-100">
               {card ? 'Edit card' : 'New card'}
             </h3>
@@ -190,9 +178,10 @@ export function EditCardModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition"
+            className="p-1 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition flex items-center gap-1.5 text-[11px]"
             aria-label="Close"
           >
+            <span className="hidden sm:inline font-mono text-[10px] text-neutral-500">Esc</span>
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -418,7 +407,7 @@ export function EditCardModal({
             >
               <span>{card ? 'Save changes' : 'Create'}</span>
               <kbd className="text-[10px] font-mono px-1 py-0.2 rounded bg-black/10 text-neutral-700">
-                ⌘↵
+                Ctrl + Enter
               </kbd>
             </button>
           </div>

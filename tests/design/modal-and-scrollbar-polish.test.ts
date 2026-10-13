@@ -45,4 +45,33 @@ describe('Modal, Scrollbar & Copy Polish', () => {
     const filesWithEmDash = walk(path.resolve(__dirname, '../../src'));
     expect(filesWithEmDash, `Files containing em dashes: ${filesWithEmDash.join(', ')}`).toEqual([]);
   });
+
+  it('guarantees no macOS traffic-light dots or ⌘ symbols in UI components', () => {
+    const editCardModalPath = path.resolve(__dirname, '../../src/components/EditCardModal.tsx');
+    const editCardCode = fs.readFileSync(editCardModalPath, 'utf8');
+
+    expect(editCardCode).not.toContain('#ff5f56');
+    expect(editCardCode).not.toContain('#febc2e');
+    expect(editCardCode).not.toContain('#27c93f');
+    expect(editCardCode).not.toContain('⌘');
+    expect(editCardCode).toContain('Ctrl + Enter');
+
+    function checkNoCmd(dir: string, cmdFiles: string[] = []): string[] {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'node_modules') checkNoCmd(full, cmdFiles);
+        } else if (/\.(tsx)$/.test(entry.name)) {
+          const content = fs.readFileSync(full, 'utf8');
+          if (content.includes('⌘')) {
+            cmdFiles.push(full);
+          }
+        }
+      }
+      return cmdFiles;
+    }
+
+    const filesWithCmd = checkNoCmd(path.resolve(__dirname, '../../src'));
+    expect(filesWithCmd, `Files containing ⌘: ${filesWithCmd.join(', ')}`).toEqual([]);
+  });
 });

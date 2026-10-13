@@ -62,12 +62,7 @@ export function CommandPalette({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Platform detection for Cmd vs Ctrl
-  const isMac = useMemo(() => {
-    if (typeof navigator === 'undefined') return false;
-    return /Mac|iPhone|iPod|iPad/i.test(navigator.platform || navigator.userAgent);
-  }, []);
-  const modKey = isMac ? '⌘' : 'Ctrl';
+  const modKey = 'Ctrl';
 
   const handleBackupNow = async () => {
     try {
