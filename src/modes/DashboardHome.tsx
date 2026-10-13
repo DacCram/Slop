@@ -29,6 +29,7 @@ import { cx } from '../lib/util';
 import { addDays, srsToday } from '../lib/date';
 import { calculateStreak } from '../lib/stats';
 import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
+import { StudyHistorySection } from '../components/StudyHistorySection';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 
 interface DashboardHomeProps {
@@ -76,6 +77,10 @@ export function DashboardHome({
     if (!activeFolderId) return decks;
     return decks.filter((d) => d.folderId === activeFolderId);
   }, [decks, activeFolderId]);
+
+  const allCards = useMemo(() => {
+    return displayedDecks.flatMap((d) => d.cards);
+  }, [displayedDecks]);
 
   // Aggregate review counts across displayed decks using unified counts engine
   const queueCounts = useMemo(() => {
@@ -364,121 +369,184 @@ export function DashboardHome({
       </section>
 
       {/* -------------------------------------------------------------------------------------- */}
-      {/* 2. COMPACT FORECAST (Capped Scale) + 12-WEEK ACTIVITY HEATMAP                           */}
+      {/* 2. COMPACT FORECAST & STUDY HISTORY                                                     */}
       {/* -------------------------------------------------------------------------------------- */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Compact Forecast Chart with Capped Scale */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CalendarCheck className="h-4 w-4 text-[var(--accent)]" />
-              <h3 className="font-sans text-sm font-bold text-[var(--text-primary)]">
-                7-Day Forecast
-              </h3>
+      {isFeatureEnabled('studyHistory') ? (
+        <div className="space-y-6">
+          {/* Compact Forecast Chart with Capped Scale */}
+          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CalendarCheck className="h-4 w-4 text-[var(--accent)]" />
+                <h3 className="font-sans text-sm font-bold text-[var(--text-primary)]">
+                  7-Day Forecast
+                </h3>
+              </div>
+              <span className="text-xs font-mono text-[var(--text-secondary)]">
+                Capped scale · {forecast.totalScheduled} scheduled
+              </span>
             </div>
-            <span className="text-xs font-mono text-[var(--text-secondary)]">
-              Capped scale · {forecast.totalScheduled} scheduled
-            </span>
-          </div>
 
-          {/* Capped Bar Chart */}
-          <div className="grid grid-cols-7 gap-2 items-end h-24 pt-2 border-b border-[var(--border-subtle)] pb-2">
-            {forecast.days.map((d) => {
-              const isOverCap = d.count > forecastCap;
-              const heightPct = d.count === 0 ? 8 : Math.min(100, Math.max(14, Math.round((d.count / forecastCap) * 100)));
+            {/* Capped Bar Chart */}
+            <div className="grid grid-cols-7 gap-2 items-end h-24 pt-2 border-b border-[var(--border-subtle)] pb-2">
+              {forecast.days.map((d) => {
+                const isOverCap = d.count > forecastCap;
+                const heightPct = d.count === 0 ? 8 : Math.min(100, Math.max(14, Math.round((d.count / forecastCap) * 100)));
 
-              return (
-                <div
-                  key={d.dateStr}
-                  className="flex flex-col items-center justify-end h-full gap-1.5 group/bar"
-                  title={`${d.label} (${d.dateStr}): ${d.count} cards scheduled${isOverCap ? ` (capped scale: >${forecastCap})` : ''}`}
-                >
-                  <span className="text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
-                    {d.count}{isOverCap ? '+' : ''}
-                  </span>
-                  <div className="w-full max-w-[28px] h-14 flex items-end">
-                    <div
-                      style={{ height: `${heightPct}%` }}
-                      className={cx(
-                        'w-full rounded-md transition-all duration-300',
-                        d.isToday
-                          ? 'bg-[var(--accent)] shadow-xs'
-                          : d.count > 0
-                          ? 'bg-[var(--surface-subtle)] group-hover/bar:bg-[var(--accent)]/70'
-                          : 'bg-[var(--surface-subtle)]/40',
-                      )}
-                    />
-                  </div>
-                  <span
-                    className={cx(
-                      'text-xs font-mono font-semibold',
-                      d.isToday ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-secondary)]',
-                    )}
+                return (
+                  <div
+                    key={d.dateStr}
+                    className="flex flex-col items-center justify-end h-full gap-1.5 group/bar"
+                    title={`${d.label} (${d.dateStr}): ${d.count} cards scheduled${isOverCap ? ` (capped scale: >${forecastCap})` : ''}`}
                   >
-                    {d.label}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 12-Week Activity Heatmap */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Flame className="h-4 w-4 text-[var(--accent)]" />
-              <h3 className="font-sans text-sm font-bold text-[var(--text-primary)]">
-                12-Week Activity
-              </h3>
-            </div>
-            <span className="text-xs font-mono text-[var(--text-secondary)]">
-              {totalReviews12w} reviews · {streakDays}d streak
-            </span>
-          </div>
-
-          {/* 12-Week Grid */}
-          <div className="flex items-center justify-center overflow-x-auto py-1">
-            <div className="flex items-start gap-1.5">
-              {/* Day Labels on Left */}
-              <div className="flex flex-col justify-between h-[106px] text-xs font-mono text-[var(--text-secondary)] pr-1 select-none">
-                <span>Mon</span>
-                <span>Wed</span>
-                <span>Fri</span>
-                <span>Sun</span>
-              </div>
-
-              {/* 12 Weeks Columns */}
-              <div className="grid grid-flow-col grid-cols-12 gap-1.5">
-                {heatmapData.map((week) => (
-                  <div key={week.weekIndex} className="flex flex-col gap-1.5">
-                    {week.days.map((day) => {
-                      // Intensity levels
-                      const count = day.count;
-                      let dotClass = 'bg-[var(--surface-subtle)]';
-                      if (count > 0 && count <= 5) dotClass = 'bg-[var(--accent)] opacity-45';
-                      else if (count > 5 && count <= 15) dotClass = 'bg-[var(--accent)] opacity-75';
-                      else if (count > 15) dotClass = 'bg-[var(--accent)] opacity-100 shadow-xs';
-
-                      return (
-                        <div
-                          key={day.dateStr}
-                          className={cx(
-                            'h-3 w-3 rounded-full transition-transform hover:scale-125 cursor-default',
-                            dotClass,
-                            day.isToday && 'ring-1 ring-[var(--accent)]',
-                          )}
-                          title={`${day.dateStr}: ${day.count} reviews`}
-                        />
-                      );
-                    })}
+                    <span className="text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
+                      {d.count}{isOverCap ? '+' : ''}
+                    </span>
+                    <div className="w-full max-w-[28px] h-14 flex items-end">
+                      <div
+                        style={{ height: `${heightPct}%` }}
+                        className={cx(
+                          'w-full rounded-md transition-all duration-300',
+                          d.isToday
+                            ? 'bg-[var(--accent)] shadow-xs'
+                            : d.count > 0
+                            ? 'bg-[var(--surface-subtle)] group-hover/bar:bg-[var(--accent)]/70'
+                            : 'bg-[var(--surface-subtle)]/40',
+                        )}
+                      />
+                    </div>
+                    <span
+                      className={cx(
+                        'text-xs font-mono font-semibold',
+                        d.isToday ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-secondary)]',
+                      )}
+                    >
+                      {d.label}
+                    </span>
                   </div>
-                ))}
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 12-Week Activity Heatmap & Retention Trends */}
+          <StudyHistorySection cards={allCards} statsDays={statsDays} />
+        </div>
+      ) : (
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Compact Forecast Chart with Capped Scale */}
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CalendarCheck className="h-4 w-4 text-[var(--accent)]" />
+                <h3 className="font-sans text-sm font-bold text-[var(--text-primary)]">
+                  7-Day Forecast
+                </h3>
+              </div>
+              <span className="text-xs font-mono text-[var(--text-secondary)]">
+                Capped scale · {forecast.totalScheduled} scheduled
+              </span>
+            </div>
+
+            {/* Capped Bar Chart */}
+            <div className="grid grid-cols-7 gap-2 items-end h-24 pt-2 border-b border-[var(--border-subtle)] pb-2">
+              {forecast.days.map((d) => {
+                const isOverCap = d.count > forecastCap;
+                const heightPct = d.count === 0 ? 8 : Math.min(100, Math.max(14, Math.round((d.count / forecastCap) * 100)));
+
+                return (
+                  <div
+                    key={d.dateStr}
+                    className="flex flex-col items-center justify-end h-full gap-1.5 group/bar"
+                    title={`${d.label} (${d.dateStr}): ${d.count} cards scheduled${isOverCap ? ` (capped scale: >${forecastCap})` : ''}`}
+                  >
+                    <span className="text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
+                      {d.count}{isOverCap ? '+' : ''}
+                    </span>
+                    <div className="w-full max-w-[28px] h-14 flex items-end">
+                      <div
+                        style={{ height: `${heightPct}%` }}
+                        className={cx(
+                          'w-full rounded-md transition-all duration-300',
+                          d.isToday
+                            ? 'bg-[var(--accent)] shadow-xs'
+                            : d.count > 0
+                            ? 'bg-[var(--surface-subtle)] group-hover/bar:bg-[var(--accent)]/70'
+                            : 'bg-[var(--surface-subtle)]/40',
+                        )}
+                      />
+                    </div>
+                    <span
+                      className={cx(
+                        'text-xs font-mono font-semibold',
+                        d.isToday ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-secondary)]',
+                      )}
+                    >
+                      {d.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 12-Week Activity Heatmap Fallback */}
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Flame className="h-4 w-4 text-[var(--accent)]" />
+                <h3 className="font-sans text-sm font-bold text-[var(--text-primary)]">
+                  12-Week Activity
+                </h3>
+              </div>
+              <span className="text-xs font-mono text-[var(--text-secondary)]">
+                {totalReviews12w} reviews · {streakDays}d streak
+              </span>
+            </div>
+
+            {/* 12-Week Grid */}
+            <div className="flex items-center justify-center overflow-x-auto py-1">
+              <div className="flex items-start gap-1.5">
+                {/* Day Labels on Left */}
+                <div className="flex flex-col justify-between h-[106px] text-xs font-mono text-[var(--text-secondary)] pr-1 select-none">
+                  <span>Mon</span>
+                  <span>Wed</span>
+                  <span>Fri</span>
+                  <span>Sun</span>
+                </div>
+
+                {/* 12 Weeks Columns */}
+                <div className="grid grid-flow-col grid-cols-12 gap-1.5">
+                  {heatmapData.map((week) => (
+                    <div key={week.weekIndex} className="flex flex-col gap-1.5">
+                      {week.days.map((day) => {
+                        // Intensity levels
+                        const count = day.count;
+                        let dotClass = 'bg-[var(--surface-subtle)]';
+                        if (count > 0 && count <= 5) dotClass = 'bg-[var(--accent)] opacity-45';
+                        else if (count > 5 && count <= 15) dotClass = 'bg-[var(--accent)] opacity-75';
+                        else if (count > 15) dotClass = 'bg-[var(--accent)] opacity-100 shadow-xs';
+
+                        return (
+                          <div
+                            key={day.dateStr}
+                            className={cx(
+                              'h-3 w-3 rounded-full transition-transform hover:scale-125 cursor-default',
+                              dotClass,
+                              day.isToday && 'ring-1 ring-[var(--accent)]',
+                            )}
+                            title={`${day.dateStr}: ${day.count} reviews`}
+                          />
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* -------------------------------------------------------------------------------------- */}
       {/* 3. COURSE CARDS (Progress Arc, New/Learning/Due Split, Per-Course Study, Course Palette)*/}

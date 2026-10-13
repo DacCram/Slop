@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { StudyHistorySection } from './StudyHistorySection';
+import type { SRSCard } from '../types';
+import { setRepository } from '../lib/repo';
+import { createMemoryRepository } from '../lib/repo/memoryRepository';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('StudyHistorySection Component (Heatmap & Weekly Retention)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    setRepository(createMemoryRepository());
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  const now = 1791800000000; // Fixed timestamp
+
+  const mockCards: SRSCard[] = [
+    {
+      id: 'c-1',
+      front: 'Q1',
+      back: 'A1',
+      reps: 3,
+      interval: 10,
+      easeFactor: 2.5,
+      dueDate: '2026-10-20',
+      state: 'review',
+      history: [
+        { t: now - 86400000 * 2, r: 3, ivl: 1, ef: 2.5, s: 'new' }, // 2 days ago Good
+        { t: now - 86400000 * 1, r: 4, ivl: 6, ef: 2.6, s: 'learning' }, // 1 day ago Easy
+        { t: now, r: 1, ivl: 1, ef: 2.4, s: 'review' }, // Today Again
+      ],
+    },
+    {
+      id: 'c-2',
+      front: 'Q2',
+      back: 'A2',
+      reps: 2,
+      interval: 5,
+      easeFactor: 2.5,
+      dueDate: '2026-10-22',
+      state: 'review',
+      history: [
+        { t: now - 86400000 * 10, r: 3, ivl: 1, ef: 2.5, s: 'new' },
+        { t: now - 86400000 * 3, r: 3, ivl: 3, ef: 2.5, s: 'learning' },
+      ],
+    },
+  ];
+
+  it('renders 12-week activity heatmap and weekly retention trends', () => {
+    act(() => {
+      root.render(
+        createElement(StudyHistorySection, {
+          cards: mockCards,
+          statsDays: { '2026-10-12': 5, '2026-10-13': 2 },
+          now,
+        })
+      );
+    });
+
+    const text = container.textContent || '';
+    expect(text).toContain('Study History');
+    expect(text).toContain('12-Week Activity');
+    expect(text).toContain('Weekly Retention');
+    expect(text).toContain('Retention Rate');
+  });
+
+  it('renders cleanly with empty cards without errors or dividing by zero', () => {
+    act(() => {
+      root.render(
+        createElement(StudyHistorySection, {
+          cards: [],
+          statsDays: {},
+          now,
+        })
+      );
+    });
+
+    const text = container.textContent || '';
+    expect(text).toContain('Study History');
+    expect(text).toContain('0 reviews');
+  });
+});

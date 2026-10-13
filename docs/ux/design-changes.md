@@ -2,12 +2,12 @@
 
 ## Status
 - **Current Session**: Session 8 (Feature UI Wiring & Comprehensive QA Sweep)
-- **Active Task**: Item 1 — Accounting Journal Entry Ledger Renderer
+- **Active Task**: Item 5 — SRS-Only Reverse & Type-In Answer Modes
 - **Item 1 (Journal Entry Ledger Renderer)**: COMPLETED
 - **Item 2 (Exam Mode & Pacing Forecast)**: COMPLETED
 - **Item 3 (Weak Spots & Leeches Diagnostic & Study)**: COMPLETED
-- **Item 4 (Study History Heatmap & Weekly Retention)**: IN PROGRESS
-- **Item 5 (SRS-Only Reverse & Type-In Answer Modes)**: PENDING
+- **Item 4 (Study History Heatmap & Weekly Retention)**: COMPLETED
+- **Item 5 (SRS-Only Reverse & Type-In Answer Modes)**: IN PROGRESS
 - **Item 6 (Tags & Filtered Study Sessions)**: PENDING
 - **Item 7 (Attachment Visual Polish & Apple Liquid Glass Cues)**: PENDING
 - **Part 2 (Playwright QA Sweep across 1440, 1024, 768, 390px, 5,000 cards, perf check, qa.md)**: PENDING
@@ -23,6 +23,21 @@ Wired existing pure functional logic from `src/lib/features/` behind settings to
 - SRS-only reverse cards and type-in answer verification
 - Test-first tags engine and tag-filtered study sessions
 - Mobile-first, WCAG 2.2 AA compliant, zero friction to casual mode.
+
+---
+
+## Session 8 — Item 4: Study History Heatmap & Weekly Retention Trends
+- **Heatmap & Retention Component (`src/components/StudyHistorySection.tsx`)**:
+  - Wired pure `getReviewsPerDay` (12 weeks, 84 days) and `getWeeklyRetentionSeries` (8 weeks) from `src/lib/features/history.ts`.
+  - Apple liquid glass cards with subtle specular highlight lines and backdrop blur.
+  - Card 1: 12-Week Activity Heatmap with GitHub/Anki dot matrix, peak cards/day metric, current day ring indicator, and streak calculation from `stats.ts`.
+  - Card 2: 8-Week Weekly Retention Trends with percentage success bars, color coded for memory mastery (emerald/sage for >= 80%, amber for lower), and rating distribution breakdown (Again, Hard, Good, Easy).
+  - Clean boundary handling for empty reviews, sparse logs, and zero division.
+- **Surface Integrations**:
+  - Dashboard Home (`DashboardHome.tsx`): conditionally renders `StudyHistorySection` with deck cards and stats history when `studyHistory` is enabled.
+- **Verification**:
+  - Unit tests in `src/components/StudyHistorySection.test.tsx` verifying empty states, 12-week grid rendering, and retention rate calculation.
+
 
 ---
 
