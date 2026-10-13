@@ -419,6 +419,10 @@ export default function App() {
                     activeFolderId={activeFolderId}
                     onOpen={openDeck}
                     onSelectFolder={setActiveFolderId}
+                    onNewFolder={() => {
+                      setEditingFolder(null);
+                      setFolderModalOpen(true);
+                    }}
                     onImport={() => openImport()}
                     onSettings={setSettingsDeckId}
                     onOpenStudyOptions={(deck) => setStudyOptionsDeck(deck)}

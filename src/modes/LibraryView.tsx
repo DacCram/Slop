@@ -1,75 +1,42 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowUpDown,
   BookOpen,
   Brain,
-  CalendarCheck,
+  Edit3,
+  ExternalLink,
   FileUp,
   Flame,
   Folder as FolderIcon,
-  GripVertical,
   Layers,
   LayoutGrid,
+  Plus,
   Search,
   Settings2,
   Sparkles,
   Table2,
   X,
 } from 'lucide-react';
-import type { AppData, Deck, StudyMode } from '../types';
+import type { AppData, Deck, Folder, SRSCard, StudyMode } from '../types';
 import { useStore } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
-import { getDeckCounts, getQueueCounts } from '../lib/counts';
-import { srsToday } from '../lib/date';
-import { calculateStreak } from '../lib/stats';
-import { COURSE_COLORS, getCourseColor } from '../lib/courseColors';
-import { CountBadges } from '../components/CountBadges';
-import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
+import { getDeckCounts } from '../lib/counts';
+import { getCourseColor } from '../lib/courseColors';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
+import { EditCardModal } from '../components/EditCardModal';
+import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
 import { cx } from '../lib/util';
 
-interface LibraryViewProps {
+export interface LibraryViewProps {
   data: AppData;
   activeFolderId?: string | null;
-  onOpen: (deckId: string, mode: StudyMode) => void;
+  onOpen: (deckId: string, mode: StudyMode, cardId?: string) => void;
   onSelectFolder?: (folderId: string | null) => void;
+  onNewFolder?: () => void;
   onImport: () => void;
   onSettings: (deckId: string) => void;
   onOpenStudyOptions?: (deck: Deck) => void;
   onOpenWeakSpots?: () => void;
-}
-
-const streak = (days: Record<string, number>): number => calculateStreak(days);
-
-function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 5) return 'Burning the midnight oil';
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
-/**
- * Deterministically generates subtle gradient covers for decks
- * using the non-state course accent palette (terracotta, plum, rose, violet, walnut, teal, graphite).
- * Strictly avoids SRS state colours (sapphire blue, russet amber, forest sage).
- */
-function getDeckCoverStyle(deckId: string) {
-  let hash = 0;
-  for (let i = 0; i < deckId.length; i++) {
-    hash = (hash << 5) - hash + deckId.charCodeAt(i);
-    hash |= 0;
-  }
-  const idx1 = Math.abs(hash) % COURSE_COLORS.length;
-  const idx2 = (Math.abs(hash >> 3) + 1) % COURSE_COLORS.length;
-  const c1 = COURSE_COLORS[idx1];
-  const c2 = COURSE_COLORS[idx2];
-  return {
-    background: `linear-gradient(135deg, ${c1.accent}24 0%, ${c2.accent}12 50%, var(--surface-card) 100%)`,
-    accentColor: c1.accent,
-    badgeBg: `${c1.accent}18`,
-  };
 }
 
 export function LibraryView({
@@ -77,6 +44,7 @@ export function LibraryView({
   activeFolderId,
   onOpen,
   onSelectFolder,
+  onNewFolder,
   onImport,
   onSettings,
   onOpenStudyOptions,
@@ -86,24 +54,27 @@ export function LibraryView({
   const toast = useToast();
   const now = Date.now();
   const folders = data.folders ?? [];
+  const allDecks = data.decks;
 
-  // Search, Sort & Drag State
+  // Search, Sort, View Mode & Drag State
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'due' | 'name' | 'cards' | 'learned'>('due');
+  const [sortBy, setSortBy] = useState<'due' | 'mastery' | 'cards' | 'name'>('due');
+  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [draggingDeckId, setDraggingDeckId] = useState<string | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+
+  // Edit Card Modal state for deep card search results
+  const [editingCard, setEditingCard] = useState<{
+    card: SRSCard;
+    deckId: string;
+    deckName: string;
+  } | null>(null);
 
   const activeFolder = useMemo(() => {
     return activeFolderId ? folders.find((f) => f.id === activeFolderId) : null;
   }, [folders, activeFolderId]);
 
-  // Deck counting
-  const allDecks = data.decks;
-  const queueCounts = useMemo(() => {
-    return getQueueCounts(allDecks, folders, now);
-  }, [allDecks, folders, now]);
-
-  // Compute counts per deck
+  // Deck rows with individual counts
   const deckRows = useMemo(
     () =>
       allDecks.map((d) => {
@@ -117,7 +88,7 @@ export function LibraryView({
     [allDecks, folders, now],
   );
 
-  // Filter by active folder & search query
+  // Filter decks by active course & search query
   const filteredRows = useMemo(() => {
     return deckRows.filter(({ deck }) => {
       if (activeFolderId && deck.folderId !== activeFolderId) return false;
@@ -126,7 +97,10 @@ export function LibraryView({
         const matchName = deck.name.toLowerCase().includes(q);
         const matchDesc = deck.description?.toLowerCase().includes(q);
         const matchCards = deck.cards.some(
-          (c) => c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q),
+          (c) =>
+            c.front.toLowerCase().includes(q) ||
+            c.back.toLowerCase().includes(q) ||
+            c.tags?.some((t) => t.toLowerCase().includes(q)),
         );
         return matchName || matchDesc || matchCards;
       }
@@ -134,35 +108,65 @@ export function LibraryView({
     });
   }, [deckRows, activeFolderId, searchQuery]);
 
-  // Sort rows
+  // Sort deck rows
   const sortedRows = useMemo(() => {
     const list = [...filteredRows];
     switch (sortBy) {
       case 'due':
+        return list.sort((a, b) => b.counts.totalDue - a.counts.totalDue);
+      case 'mastery':
         return list.sort((a, b) => {
-          const dueA = a.counts.new + a.counts.learning + a.counts.review;
-          const dueB = b.counts.new + b.counts.learning + b.counts.review;
-          return dueB - dueA;
+          const pctA = a.counts.total > 0 ? a.counts.learned / a.counts.total : 0;
+          const pctB = b.counts.total > 0 ? b.counts.learned / b.counts.total : 0;
+          return pctB - pctA;
         });
-      case 'name':
-        return list.sort((a, b) => a.deck.name.localeCompare(b.deck.name));
       case 'cards':
         return list.sort((a, b) => b.counts.total - a.counts.total);
-      case 'learned':
-        return list.sort((a, b) => b.counts.learned - a.counts.learned);
+      case 'name':
+        return list.sort((a, b) => a.deck.name.localeCompare(b.deck.name));
       default:
         return list;
     }
   }, [filteredRows, sortBy]);
 
-  const totals = {
-    due: queueCounts.totalDue,
-    cards: queueCounts.total,
-  };
-  const today = data.stats.days[srsToday()] ?? 0;
-  const s = streak(data.stats.days);
+  // Deep Card Search Results (matches inside flashcards)
+  const matchingCards = useMemo(() => {
+    if (!searchQuery.trim()) return [];
+    const q = searchQuery.toLowerCase().trim();
+    const results: Array<{ card: SRSCard; deck: Deck; folder?: Folder }> = [];
+    const targetDecks = activeFolderId
+      ? allDecks.filter((d) => d.folderId === activeFolderId)
+      : allDecks;
 
-  // Handle Drag & Drop to Folders
+    for (const deck of targetDecks) {
+      const folder = folders.find((f) => f.id === deck.folderId);
+      for (const card of deck.cards) {
+        const matchFront = card.front.toLowerCase().includes(q);
+        const matchBack = card.back.toLowerCase().includes(q);
+        const matchTags = card.tags?.some((t) => t.toLowerCase().includes(q));
+        if (matchFront || matchBack || matchTags) {
+          results.push({ card, deck, folder });
+        }
+      }
+    }
+    return results;
+  }, [allDecks, folders, activeFolderId, searchQuery]);
+
+  // Compute header summary
+  const displayedDecksCount = activeFolderId
+    ? allDecks.filter((d) => d.folderId === activeFolderId).length
+    : allDecks.length;
+  const displayedCardsCount = useMemo(() => {
+    const targetDecks = activeFolderId
+      ? allDecks.filter((d) => d.folderId === activeFolderId)
+      : allDecks;
+    return targetDecks.reduce((sum, d) => sum + d.cards.length, 0);
+  }, [allDecks, activeFolderId]);
+  const displayedDueCount = useMemo(() => {
+    return filteredRows.reduce((sum, r) => sum + r.counts.totalDue, 0);
+  }, [filteredRows]);
+
+  // Handle Drag & Drop of decks onto folder pills
   const handleDropOnFolder = (folderId: string | null) => {
     if (!draggingDeckId) return;
     const targetDeck = allDecks.find((d) => d.id === draggingDeckId);
@@ -175,126 +179,248 @@ export function LibraryView({
     setDragOverFolderId(null);
   };
 
-  return (
-    <div className="mx-auto w-full max-w-6xl pb-16 px-4 sm:px-6">
-      {/* 1. Header & Quick Statistics */}
-      <div className="mb-6 flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">{greeting()}</p>
-          <h1 className="font-sans mt-1 text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[var(--text-primary)]">
-            {activeFolder ? activeFolder.name : 'Study Library'}
-          </h1>
-          <p className="mt-1 text-xs sm:text-sm text-[var(--text-secondary)]">
-            {totals.due > 0 ? `${totals.due} cards ready to study today` : 'All caught up · 0 cards due today'}
-          </p>
-        </div>
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-          <StatTile icon={<Flame className="h-4 w-4 text-orange-500" />} value={`${s}d`} label="streak" />
-          <StatTile icon={<CalendarCheck className="h-4 w-4 text-[var(--state-review)]" />} value={`${today}`} label="reviewed today" />
-          <StatTile icon={<Layers className="h-4 w-4 text-[var(--accent)]" />} value={`${totals.cards}`} label="total cards" />
-        </div>
-      </div>
+  // Card update handler for deep search modal
+  const handleSaveCard = (patch: { front: string; back: string; tags: string[] }) => {
+    if (!editingCard) return;
+    store.updateCard(editingCard.deckId, editingCard.card.id, patch);
+    toast.push('Card updated', { kind: 'success' });
+    setEditingCard(null);
+  };
 
-      {/* 2. Folder Navigation & Drag Drop Dropzones */}
-      <div className="mb-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 shadow-card">
-        <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]/60 text-xs">
-          <div className="flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
-            <FolderIcon className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span>Course Folders</span>
-            {draggingDeckId && (
-              <span className="ml-2 font-mono text-[11px] text-[var(--accent)] animate-pulse">
-                Drop card onto a folder to organize
-              </span>
-            )}
+  const handleDeleteCard = () => {
+    if (!editingCard) return;
+    store.deleteCards(editingCard.deckId, [editingCard.card.id]);
+    toast.push('Card deleted', { kind: 'info' });
+    setEditingCard(null);
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] space-y-4 pb-16">
+      {/* -------------------------------------------------------------------------------------- */}
+      {/* 1. UNIFIED LIBRARY COMMAND HEADER                                                       */}
+      {/* -------------------------------------------------------------------------------------- */}
+      <div className="space-y-3">
+        {/* Top line: micro-label, title & right-aligned mono summary */}
+        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1.5 px-0.5">
+          <div className="flex items-baseline gap-2.5">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold">
+              Study Library
+            </span>
+            <span className="text-[10px] text-[var(--text-tertiary)] font-mono">/</span>
+            <h1 className="font-sans text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
+              {activeFolder ? activeFolder.name : 'All Decks'}
+            </h1>
           </div>
-          {activeFolder && (
+
+          <div className="text-xs font-mono text-[var(--text-secondary)]">
+            <span className="tabular-nums font-semibold text-[var(--text-primary)]">
+              {displayedDecksCount}
+            </span>{' '}
+            {displayedDecksCount === 1 ? 'set' : 'sets'} ·{' '}
+            <span className="tabular-nums font-semibold text-[var(--text-primary)]">
+              {displayedCardsCount}
+            </span>{' '}
+            cards ·{' '}
+            <span className="tabular-nums font-semibold text-[var(--state-review)]">
+              {displayedDueCount}
+            </span>{' '}
+            due today
+          </div>
+        </div>
+
+        {/* Unified Glass Control Bar */}
+        <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-2.5 sm:p-3 shadow-card flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          {/* Liquid glass top specular line */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
+
+          {/* Left: Segmented Course filter pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 scrollbar-none shrink-0">
+            {/* All Sets Pill */}
             <button
               onClick={() => onSelectFolder?.(null)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+              }}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                setDragOverFolderId('all');
+              }}
+              onDragLeave={() => {
+                if (dragOverFolderId === 'all') setDragOverFolderId(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                handleDropOnFolder(null);
+              }}
+              className={cx(
+                'inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-semibold transition shrink-0 cursor-pointer',
+                activeFolderId === null || activeFolderId === undefined
+                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+                  : 'border-white/[0.08] bg-white/[0.03] text-[var(--text-secondary)] hover:bg-white/[0.08] hover:text-[var(--text-primary)]',
+                dragOverFolderId === 'all' && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
+              )}
             >
-              <X className="h-3 w-3" />
-              <span>Show all sets</span>
+              <span>All Sets</span>
+              <span className="font-mono text-[11px] tabular-nums opacity-80">
+                ({allDecks.length})
+              </span>
             </button>
-          )}
-        </div>
 
-        <div className="mt-2.5 flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-          {/* All Sets Pill */}
-          <button
-            onClick={() => onSelectFolder?.(null)}
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.dataTransfer.dropEffect = 'move';
-            }}
-            onDragEnter={(e) => {
-              e.preventDefault();
-              setDragOverFolderId('all');
-            }}
-            onDragLeave={() => {
-              if (dragOverFolderId === 'all') setDragOverFolderId(null);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              handleDropOnFolder(null);
-            }}
-            className={cx(
-              'inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition shrink-0',
-              activeFolderId === null || activeFolderId === undefined
-                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
-                : 'border-[var(--border-subtle)] bg-[var(--surface-base)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]',
-              dragOverFolderId === 'all' && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
-            )}
-          >
-            <span>All Sets</span>
-            <span className="font-mono text-[11px] tabular-nums opacity-80">({allDecks.length})</span>
-          </button>
+            {/* Individual Folder Pills */}
+            {folders.map((f) => {
+              const fColor = getCourseColor(f.color);
+              const count = allDecks.filter((d) => d.folderId === f.id).length;
+              const isSelected = activeFolderId === f.id;
+              const isDropTarget = dragOverFolderId === f.id;
 
-          {/* Individual Folder Pills */}
-          {folders.map((f) => {
-            const fColor = getCourseColor(f.color);
-            const count = allDecks.filter((d) => d.folderId === f.id).length;
-            const isSelected = activeFolderId === f.id;
-            const isDropTarget = dragOverFolderId === f.id;
+              return (
+                <button
+                  key={f.id}
+                  onClick={() => onSelectFolder?.(isSelected ? null : f.id)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    setDragOverFolderId(f.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverFolderId === f.id) setDragOverFolderId(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleDropOnFolder(f.id);
+                  }}
+                  className={cx(
+                    'inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-semibold transition shrink-0 cursor-pointer',
+                    isSelected
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+                      : 'border-white/[0.08] bg-white/[0.03] text-[var(--text-secondary)] hover:bg-white/[0.08] hover:text-[var(--text-primary)]',
+                    isDropTarget && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
+                  )}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: fColor.accent }}
+                  />
+                  <span>{f.name}</span>
+                  <span className="font-mono text-[11px] tabular-nums opacity-80">({count})</span>
+                </button>
+              );
+            })}
 
-            return (
+            {/* + New Course button */}
+            {onNewFolder && (
               <button
-                key={f.id}
-                onClick={() => onSelectFolder?.(isSelected ? null : f.id)}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = 'move';
-                }}
-                onDragEnter={(e) => {
-                  e.preventDefault();
-                  setDragOverFolderId(f.id);
-                }}
-                onDragLeave={() => {
-                  if (dragOverFolderId === f.id) setDragOverFolderId(null);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  handleDropOnFolder(f.id);
-                }}
-                className={cx(
-                  'inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition shrink-0',
-                  isSelected
-                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
-                    : 'border-[var(--border-subtle)] bg-[var(--surface-base)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]',
-                  isDropTarget && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
-                )}
+                onClick={onNewFolder}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-dashed border-white/[0.12] bg-transparent hover:bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition shrink-0 cursor-pointer"
+                title="Create a new course folder"
               >
-                <span
-                  className="h-2 w-2 rounded-full shrink-0"
-                  style={{ backgroundColor: fColor.accent }}
-                />
-                <span>{f.name}</span>
-                <span className="font-mono text-[11px] tabular-nums opacity-80">({count})</span>
+                <Plus className="h-3 w-3" />
+                <span>New Course</span>
               </button>
-            );
-          })}
+            )}
+          </div>
+
+          {/* Right: Instant Search, Sort, View Toggle, Weak Spots, Import CSV */}
+          <div className="flex items-center gap-2 flex-wrap lg:flex-nowrap justify-between lg:justify-end">
+            {/* Search Input */}
+            <div className="relative flex-1 lg:w-56 min-w-[160px]">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search decks & cards..."
+                className="w-full rounded-xl border border-white/[0.08] bg-black/40 py-1.5 pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] min-h-[34px]"
+                aria-label="Search study sets or cards"
+              />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition"
+                  aria-label="Clear search"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            {/* Sort Selector */}
+            <div className="flex items-center gap-1 shrink-0">
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="rounded-xl border border-white/[0.08] bg-black/40 py-1.5 px-2.5 text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none min-h-[34px] cursor-pointer"
+                aria-label="Sort study sets by"
+              >
+                <option value="due">Most Due</option>
+                <option value="mastery">Mastery %</option>
+                <option value="cards">Total Cards</option>
+                <option value="name">Alphabetical</option>
+              </select>
+            </div>
+
+            {/* View Mode Toggle: Grid vs Table */}
+            <div className="inline-flex items-center rounded-xl border border-white/[0.08] bg-black/40 p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={cx(
+                  'p-1.5 rounded-lg transition',
+                  viewMode === 'grid'
+                    ? 'bg-white/[0.12] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]',
+                )}
+                title="Grid View"
+                aria-label="Grid View"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={cx(
+                  'p-1.5 rounded-lg transition',
+                  viewMode === 'table'
+                    ? 'bg-white/[0.12] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]',
+                )}
+                title="Compact Table View"
+                aria-label="Compact Table View"
+              >
+                <Table2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* Weak spots pill */}
+            {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
+              <button
+                type="button"
+                onClick={onOpenWeakSpots}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition shrink-0 cursor-pointer"
+                title="View memory leeches and hardest cards"
+              >
+                <Flame className="h-3.5 w-3.5 text-amber-400" />
+                <span className="hidden sm:inline">Weak spots</span>
+              </button>
+            )}
+
+            {/* + Import CSV button */}
+            <button
+              onClick={onImport}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/15 hover:bg-[var(--accent)]/25 px-3 py-1 text-xs font-bold text-[var(--accent)] transition shrink-0 cursor-pointer"
+              title="Import cards from CSV or NotebookLM"
+            >
+              <FileUp className="h-3.5 w-3.5" />
+              <span>Import CSV</span>
+            </button>
+          </div>
         </div>
 
-        {/* Selected Course Exam Readiness Banner */}
+        {/* Selected Course Exam Readiness Banner (if configured) */}
         {(() => {
           const selectedFolder = folders.find((f) => f.id === activeFolderId);
           if (!selectedFolder?.settings?.examDate) return null;
@@ -302,112 +428,71 @@ export function LibraryView({
             .filter((d) => d.folderId === selectedFolder.id)
             .flatMap((d) => d.cards);
           return (
-            <ExamReadinessBadge
-              folder={selectedFolder}
-              cards={folderCards}
-              className="mt-4"
-            />
+            <ExamReadinessBadge folder={selectedFolder} cards={folderCards} className="mt-2" />
           );
         })()}
       </div>
 
-      {/* 3. Search & Sort Controls Toolbar */}
-      <div className="mb-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* Search Input */}
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)]" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search study sets or card content..."
-            className="input !pl-9.5 !pr-9 !py-2 !text-xs sm:!text-sm min-h-[40px]"
-            aria-label="Search study sets"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition"
-              aria-label="Clear search"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        {/* Sort Selector */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
-            <ArrowUpDown className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-            <span className="hidden sm:inline">Sort:</span>
-          </div>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            className="input !w-auto !py-1.5 !px-3 !text-xs min-h-[40px] cursor-pointer"
-            aria-label="Sort study sets by"
-          >
-            <option value="due">Most Due</option>
-            <option value="name">Name (A–Z)</option>
-            <option value="cards">Total Cards</option>
-            <option value="learned">Most Learned</option>
-          </select>
-
-          {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
-            <button
-              type="button"
-              onClick={onOpenWeakSpots}
-              className="btn-secondary min-h-[40px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/30 flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500 shrink-0"
-              title="View memory leeches and hardest cards"
-            >
-              <Flame className="h-4 w-4 text-amber-500" />
-              <span className="hidden sm:inline">Weak spots</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 4. Deck Grid */}
-      {sortedRows.length === 0 ? (
-        <div className="panel flex flex-col items-center justify-center p-12 text-center">
-          <Layers className="h-10 w-10 text-[var(--text-tertiary)] mb-3" />
+      {/* -------------------------------------------------------------------------------------- */}
+      {/* 2. DECKS: GRID VIEW OR COMPACT TABLE VIEW                                              */}
+      {/* -------------------------------------------------------------------------------------- */}
+      {sortedRows.length === 0 && matchingCards.length === 0 ? (
+        <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] p-12 text-center shadow-card space-y-3">
+          <Layers className="mx-auto h-10 w-10 text-[var(--text-tertiary)]" />
           <h3 className="font-sans text-base font-bold text-[var(--text-primary)]">
-            {searchQuery ? `No decks match "${searchQuery}"` : 'Your library is quiet'}
+            {searchQuery ? `No decks or flashcards match "${searchQuery}"` : 'Your library is quiet'}
           </h3>
-          <p className="mt-1 text-xs text-[var(--text-secondary)] max-w-sm">
+          <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
             {searchQuery
               ? 'Try searching for different keywords or clear the filter.'
               : 'Create a deck or paste CSV questions from NotebookLM to begin spaced repetition.'}
           </p>
           {searchQuery ? (
-            <button onClick={() => setSearchQuery('')} className="btn-secondary mt-4 !py-1.5 !px-3 text-xs">
+            <button
+              onClick={() => setSearchQuery('')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition"
+            >
               Clear search
             </button>
           ) : (
-            <button onClick={onImport} className="btn-primary mt-4 !py-1.5 !px-3 text-xs">
-              <FileUp className="h-3.5 w-3.5" /> Import deck
+            <button
+              onClick={onImport}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-bold text-[var(--accent-foreground)] transition"
+            >
+              <FileUp className="h-3.5 w-3.5" />
+              <span>Import deck</span>
             </button>
           )}
         </div>
-      ) : (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      ) : viewMode === 'grid' ? (
+        /* GRID VIEW */
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           <AnimatePresence>
             {sortedRows.map(({ deck, parentFolder, counts }, i) => {
-              const due = counts.new + counts.learning + counts.review;
-              const learnedPct = counts.total ? Math.round((counts.learned / counts.total) * 100) : 0;
+              const due = counts.totalDue;
+              const courseColor = parentFolder ? getCourseColor(parentFolder.color) : null;
+              const maturePct =
+                counts.total > 0 ? Math.round((counts.mature / counts.total) * 100) : 0;
+              const learnedPct =
+                counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0;
               const hasProgress = counts.learned > 0 || counts.review > 0 || counts.learning > 0;
-              const coverStyle = getDeckCoverStyle(deck.id);
-              const folderColor = parentFolder ? getCourseColor(parentFolder.color) : null;
               const isDraggingThis = draggingDeckId === deck.id;
+
+              // Proportions for multi-segment 3px progress bar
+              const learnedBarPct =
+                counts.total > 0 ? (counts.learned / counts.total) * 100 : 0;
+              const learningBarPct =
+                counts.total > 0 ? (counts.learning / counts.total) * 100 : 0;
+              const newBarPct = counts.total > 0 ? (counts.new / counts.total) * 100 : 0;
 
               return (
                 <motion.div
                   key={deck.id}
                   layout
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: isDraggingThis ? 0.5 : 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95 }}
-                  transition={{ delay: i * 0.03, duration: 0.2 }}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: isDraggingThis ? 0.4 : 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  transition={{ delay: i * 0.02, duration: 0.18 }}
                   draggable
                   onDragStart={(e: any) => {
                     if (e.dataTransfer) {
@@ -417,180 +502,496 @@ export function LibraryView({
                     setDraggingDeckId(deck.id);
                   }}
                   onDragEnd={() => setDraggingDeckId(null)}
-                  onClick={() => (onOpenStudyOptions ? onOpenStudyOptions(deck) : onOpen(deck.id, 'review'))}
+                  onClick={() =>
+                    onOpenStudyOptions ? onOpenStudyOptions(deck) : onOpen(deck.id, 'review')
+                  }
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      if (onOpenStudyOptions) onOpenStudyOptions(deck);
+                      else onOpen(deck.id, 'review');
+                    }
+                  }}
                   className={cx(
-                    'panel group flex flex-col overflow-hidden cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:shadow-xl select-none',
+                    'group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-4 sm:p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated hover:border-white/[0.16] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] select-none',
                     isDraggingThis && 'ring-2 ring-[var(--accent)]',
                   )}
                 >
-                  {/* Subtle Generated Gradient Cover (Non-State Palette) */}
-                  <div
-                    className="h-20 w-full relative overflow-hidden border-b border-[var(--border-subtle)]/70 flex items-end justify-between p-3.5"
-                    style={{ background: coverStyle.background }}
-                  >
-                    {/* Top glass light catch */}
-                    <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
+                  {/* Subtle liquid glass specular reflection */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
 
-                    {/* Drag Handle & Icon */}
-                    <div className="flex items-center gap-1.5">
-                      <div
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)]/40 shadow-xs"
-                        style={{ backgroundColor: coverStyle.badgeBg, color: coverStyle.accentColor }}
-                        title="Drag to organize into a folder"
-                      >
-                        <Layers className="h-4 w-4" />
+                  <div>
+                    {/* Top bar: Course badge on left, card count + mastery % on right */}
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {parentFolder && courseColor ? (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectFolder?.(parentFolder.id);
+                            }}
+                            className={cx(
+                              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider transition hover:opacity-85 border',
+                              courseColor.text,
+                              courseColor.border,
+                              courseColor.bgSubtle,
+                            )}
+                          >
+                            <FolderIcon className="h-2.5 w-2.5 fill-current/20" />
+                            <span>{parentFolder.name}</span>
+                          </button>
+                        ) : (
+                          <span className="rounded-md bg-white/[0.04] px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] border border-white/[0.06]">
+                            Standalone
+                          </span>
+                        )}
                       </div>
-                      <GripVertical className="h-3.5 w-3.5 text-[var(--text-tertiary)] opacity-40 group-hover:opacity-100 transition" />
-                    </div>
 
-                    {/* Folder Badge & Settings */}
-                    <div className="flex items-center gap-1.5">
-                      {parentFolder && (
-                        <span
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
+                          {counts.total} cards · {hasProgress ? (maturePct > 0 ? maturePct : learnedPct) : 0}%
+                        </span>
+                        <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            onSelectFolder?.(parentFolder.id);
+                            onSettings(deck.id);
                           }}
-                          className={cx(
-                            'rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider border',
-                            folderColor ? cx(folderColor.text, folderColor.border, folderColor.bgSubtle) : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]',
-                          )}
+                          className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition"
+                          title="Deck Settings"
+                          aria-label="Deck settings"
                         >
-                          {parentFolder.name}
+                          <Settings2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Title + 1-line description */}
+                    <div className="min-w-0 flex-1 my-1">
+                      <h3 className="font-sans text-base sm:text-lg font-bold text-left line-clamp-2 leading-snug group-hover:text-[var(--accent)] transition text-[var(--text-primary)] min-h-[2.5rem]">
+                        {deck.name}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[1.125rem]">
+                        {deck.description || '\u00A0'}
+                      </p>
+                    </div>
+
+                    {/* Multi-segment 3px progress bar (Learned, Learning, New) */}
+                    <div className="mt-3 space-y-1">
+                      <div className="h-[3px] w-full rounded-full bg-white/[0.06] overflow-hidden flex">
+                        {learnedBarPct > 0 && (
+                          <div
+                            className="h-full bg-emerald-500 transition-all duration-300"
+                            style={{ width: `${learnedBarPct}%` }}
+                            title={`Learned: ${counts.learned}`}
+                          />
+                        )}
+                        {learningBarPct > 0 && (
+                          <div
+                            className="h-full bg-amber-500 transition-all duration-300"
+                            style={{ width: `${learningBarPct}%` }}
+                            title={`Learning: ${counts.learning}`}
+                          />
+                        )}
+                        {newBarPct > 0 && (
+                          <div
+                            className="h-full bg-sky-500 transition-all duration-300"
+                            style={{ width: `${newBarPct}%` }}
+                            title={`New: ${counts.new}`}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Compact inline state counts with glowing dots */}
+                    <div className="mt-3 pt-2.5 border-t border-white/[0.06]">
+                      <div className="flex items-center gap-1.5 flex-wrap text-xs font-mono">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                          <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.7)] shrink-0" />
+                          <span className="font-bold tabular-nums">{counts.new}</span>
+                          <span>New</span>
                         </span>
-                      )}
-                      <button
-                        className="icon-btn !h-7 !w-7 !min-h-[28px] !min-w-[28px] !rounded-lg bg-[var(--surface-card)]/80 hover:bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSettings(deck.id);
-                        }}
-                        aria-label="Deck settings"
-                        title="Deck settings"
-                      >
-                        <Settings2 className="h-3.5 w-3.5" />
-                      </button>
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.7)] shrink-0" />
+                          <span className="font-bold tabular-nums">{counts.learning}</span>
+                          <span>Learn</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)] shrink-0" />
+                          <span className="font-bold tabular-nums">{counts.review}</span>
+                          <span>Due</span>
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Card Body */}
-                  <div className="flex-1 p-4 sm:p-5 flex flex-col justify-between">
-                    <div>
-                      <h3 className="font-serif text-base sm:text-lg font-bold text-[var(--text-primary)] leading-snug line-clamp-2 group-hover:text-[var(--accent)] transition min-h-[2.5rem]">
-                        {deck.name}
-                      </h3>
-                      <p className="mt-1 font-mono text-xs text-[var(--text-tertiary)] tabular-nums truncate line-clamp-1 min-h-[1.125rem]">
-                        {deck.description ? deck.description : `${counts.total} cards total`}
-                      </p>
+                  {/* Bottom Action Strip: Study pill + icon buttons */}
+                  <div className="mt-4 flex items-center gap-2 pt-3 border-t border-white/[0.06]">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onOpenStudyOptions) onOpenStudyOptions(deck);
+                        else onOpen(deck.id, 'review');
+                      }}
+                      className="flex-1 min-h-[38px] py-1.5 px-3 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    >
+                      <Brain className="h-3.5 w-3.5" />
+                      <span>{due > 0 ? `Study ${due}` : 'Study all'}</span>
+                    </button>
 
-                      {/* State Counters */}
-                      <div className="mt-3.5">
-                        <CountBadges newCount={counts.new} learning={counts.learning} review={counts.review} size="sm" />
-                      </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpen(deck.id, 'flashcards');
+                      }}
+                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                      title="Casual Flashcards (Space to flip)"
+                      aria-label="Casual Flashcards"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                    </button>
 
-                      {/* Clear Progress Bar with Consistent Card Units */}
-                      <div className="mt-4 space-y-1.5">
-                        <div className="flex justify-between font-mono text-xs text-[var(--text-secondary)] tabular-nums">
-                          <span>{hasProgress ? `${counts.learned} of ${counts.total} cards learned` : 'Not started'}</span>
-                          <span className="font-semibold">{hasProgress ? `${learnedPct}%` : '0%'}</span>
-                        </div>
-                        <div className="relative h-1 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
-                          {hasProgress && (
-                            <div
-                              className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)] transition-all duration-300"
-                              style={{ width: `${learnedPct}%` }}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpen(deck.id, 'match');
+                      }}
+                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                      title="Match Scatter Game"
+                      aria-label="Match Scatter Game"
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                    </button>
 
-                    {/* Bottom Action Controls */}
-                    <div className="mt-5 flex items-center gap-2 pt-3 border-t border-[var(--border-subtle)]/60">
-                      <button
-                        className="btn-primary flex-1 !min-h-[38px] !py-1.5 !px-3 text-xs"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (onOpenStudyOptions) onOpenStudyOptions(deck);
-                          else onOpen(deck.id, 'review');
-                        }}
-                      >
-                        <Brain className="h-3.5 w-3.5" />
-                        <span>{due > 0 ? `Study ${due} cards` : 'Study all'}</span>
-                      </button>
-                      <button
-                        className="btn-secondary !min-h-[38px] !h-[38px] !w-[38px] !p-0"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(deck.id, 'flashcards');
-                        }}
-                        title="Casual Flashcards"
-                        aria-label="Casual Flashcards"
-                      >
-                        <BookOpen className="h-4 w-4" />
-                      </button>
-                      <button
-                        className="btn-secondary !min-h-[38px] !h-[38px] !w-[38px] !p-0"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(deck.id, 'match');
-                        }}
-                        title="Match game"
-                        aria-label="Match game"
-                      >
-                        <LayoutGrid className="h-4 w-4" />
-                      </button>
-                      <button
-                        className="btn-secondary !min-h-[38px] !h-[38px] !w-[38px] !p-0"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(deck.id, 'browse');
-                        }}
-                        title="Browse cards"
-                        aria-label="Browse cards"
-                      >
-                        <Table2 className="h-4 w-4" />
-                      </button>
-                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpen(deck.id, 'browse');
+                      }}
+                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                      title="Browse & Edit Cards"
+                      aria-label="Browse & Edit Cards"
+                    >
+                      <Table2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </motion.div>
               );
             })}
           </AnimatePresence>
 
-          {/* Import Study Set Card */}
-          <motion.button
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: sortedRows.length * 0.03 }}
+          {/* "+ Drop CSV to Add Deck" Card */}
+          <button
             onClick={onImport}
-            className="group flex min-h-[16rem] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] p-6 text-center transition hover:border-[var(--accent)] hover:bg-[var(--surface-elevated)]"
+            className="group flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-white/[0.12] bg-white/[0.02] p-6 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
           >
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--surface-subtle)] text-[var(--text-secondary)] transition group-hover:scale-105 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)]">
-              <FileUp className="h-6 w-6" />
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/[0.06] text-[var(--text-secondary)] transition group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)]">
+              <FileUp className="h-5 w-5" />
             </div>
             <div>
-              <p className="font-sans font-bold text-sm text-[var(--text-primary)]">Import a Study Set</p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">Drop Gemini CSV or NotebookLM text</p>
+              <p className="font-sans font-bold text-sm text-[var(--text-primary)]">
+                + Drop CSV to Add Deck
+              </p>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Gemini Notebook 2-column format
+              </p>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-subtle)] px-2.5 py-0.5 text-xs font-semibold text-[var(--text-primary)]">
-              <Sparkles className="h-3 w-3" /> Lossless parser
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-subtle)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
+              <Sparkles className="h-3 w-3" /> One-drop import
             </span>
-          </motion.button>
+          </button>
+        </div>
+      ) : (
+        /* COMPACT TABLE VIEW */
+        <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] shadow-card">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-white/[0.08] bg-white/[0.02] text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] select-none">
+                  <th className="py-3 px-4 font-semibold">Deck Name</th>
+                  <th className="py-3 px-3 font-semibold">Course</th>
+                  <th className="py-3 px-2.5 font-semibold text-center">New</th>
+                  <th className="py-3 px-2.5 font-semibold text-center">Learn</th>
+                  <th className="py-3 px-2.5 font-semibold text-center">Due</th>
+                  <th className="py-3 px-4 font-semibold min-w-[120px]">Mastery</th>
+                  <th className="py-3 px-4 font-semibold text-right min-w-[200px]">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.04]">
+                {sortedRows.map(({ deck, parentFolder, counts }) => {
+                  const due = counts.totalDue;
+                  const courseColor = parentFolder ? getCourseColor(parentFolder.color) : null;
+                  const masteryPct =
+                    counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0;
+
+                  return (
+                    <tr
+                      key={deck.id}
+                      onClick={() =>
+                        onOpenStudyOptions ? onOpenStudyOptions(deck) : onOpen(deck.id, 'review')
+                      }
+                      className="group hover:bg-white/[0.03] transition cursor-pointer"
+                    >
+                      {/* Deck Name & Description */}
+                      <td className="py-3 px-4 max-w-xs">
+                        <div className="font-sans font-bold text-sm text-[var(--text-primary)] group-hover:text-[var(--accent)] transition truncate">
+                          {deck.name}
+                        </div>
+                        {deck.description && (
+                          <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                            {deck.description}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Course Badge */}
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {parentFolder && courseColor ? (
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectFolder?.(parentFolder.id);
+                            }}
+                            className={cx(
+                              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider border',
+                              courseColor.text,
+                              courseColor.border,
+                              courseColor.bgSubtle,
+                            )}
+                          >
+                            {parentFolder.name}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-mono text-[var(--text-tertiary)] uppercase">
+                            Standalone
+                          </span>
+                        )}
+                      </td>
+
+                      {/* New Count */}
+                      <td className="py-3 px-2.5 text-center font-mono font-semibold tabular-nums text-sky-400">
+                        {counts.new}
+                      </td>
+
+                      {/* Learn Count */}
+                      <td className="py-3 px-2.5 text-center font-mono font-semibold tabular-nums text-amber-400">
+                        {counts.learning}
+                      </td>
+
+                      {/* Due Count */}
+                      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-emerald-400">
+                        {counts.review}
+                      </td>
+
+                      {/* Mastery Progress Bar */}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 w-20 rounded-full bg-white/[0.08] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                              style={{ width: `${masteryPct}%` }}
+                            />
+                          </div>
+                          <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                            {masteryPct}%
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* 1-Click Launch Buttons */}
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5 justify-end">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onOpenStudyOptions) onOpenStudyOptions(deck);
+                              else onOpen(deck.id, 'review');
+                            }}
+                            className="btn-primary !min-h-[30px] !py-1 !px-2.5 text-xs font-semibold"
+                          >
+                            <Brain className="h-3 w-3" />
+                            <span>{due > 0 ? `Study ${due}` : 'Study'}</span>
+                          </button>
+
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpen(deck.id, 'flashcards');
+                            }}
+                            className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                            title="Casual Flashcards"
+                            aria-label="Casual Flashcards"
+                          >
+                            <BookOpen className="h-3 w-3" />
+                          </button>
+
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpen(deck.id, 'match');
+                            }}
+                            className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                            title="Match Game"
+                            aria-label="Match Game"
+                          >
+                            <LayoutGrid className="h-3 w-3" />
+                          </button>
+
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpen(deck.id, 'browse');
+                            }}
+                            className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                            title="Browse & Edit Cards"
+                            aria-label="Browse & Edit Cards"
+                          >
+                            <Table2 className="h-3 w-3" />
+                          </button>
+
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSettings(deck.id);
+                            }}
+                            className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition"
+                            title="Deck Settings"
+                            aria-label="Deck Settings"
+                          >
+                            <Settings2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
-    </div>
-  );
-}
 
-function StatTile({ icon, value, label }: { icon: React.ReactNode; value: string; label: string }) {
-  return (
-    <div className="panel min-w-[5.5rem] px-3.5 py-2.5">
-      <div className="flex items-center gap-1.5">
-        {icon}
-        <span className="font-mono text-base sm:text-lg font-bold tabular-nums text-[var(--text-primary)]">{value}</span>
-      </div>
-      <p className="mt-0.5 font-sans text-[11px] font-medium text-[var(--text-secondary)] capitalize">{label}</p>
+      {/* -------------------------------------------------------------------------------------- */}
+      {/* 3. DEEP CARD SEARCH RESULTS (Matches inside flashcards)                                */}
+      {/* -------------------------------------------------------------------------------------- */}
+      {matchingCards.length > 0 && (
+        <section className="space-y-3 pt-6 border-t border-white/[0.08]">
+          <div className="flex items-center justify-between px-0.5">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold">
+                Flashcard Matches
+              </span>
+              <h2 className="font-sans text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                Matching Flashcards ({matchingCards.length})
+              </h2>
+            </div>
+            {matchingCards.length > 50 && (
+              <span className="text-xs font-mono text-[var(--text-tertiary)]">
+                Showing top 50 of {matchingCards.length}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {matchingCards.slice(0, 50).map(({ card, deck, folder }) => {
+              const courseColor = folder ? getCourseColor(folder.color) : null;
+
+              return (
+                <div
+                  key={`${deck.id}-${card.id}`}
+                  className="group relative flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-3.5 sm:p-4 shadow-card hover:border-white/[0.16] transition space-y-2.5"
+                >
+                  {/* Top card metadata: Course/Deck tag & State */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {folder && courseColor ? (
+                        <span
+                          className={cx(
+                            'rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider border truncate',
+                            courseColor.text,
+                            courseColor.border,
+                            courseColor.bgSubtle,
+                          )}
+                        >
+                          {folder.name}
+                        </span>
+                      ) : null}
+                      <span className="text-[11px] font-mono text-[var(--text-secondary)] truncate">
+                        {deck.name}
+                      </span>
+                    </div>
+
+                    <div className="text-[10px] font-mono text-[var(--text-tertiary)] tabular-nums shrink-0">
+                      Reps: {card.reps} · {card.interval}d
+                    </div>
+                  </div>
+
+                  {/* Question & Answer Preview */}
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-medium text-[var(--text-primary)] line-clamp-2 leading-snug">
+                      <span className="font-mono text-[10px] text-[var(--text-tertiary)] uppercase mr-1">
+                        Q:
+                      </span>
+                      {card.front}
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-snug pl-2 border-l border-white/[0.1]">
+                      <span className="font-mono text-[10px] text-[var(--text-tertiary)] uppercase mr-1">
+                        A:
+                      </span>
+                      {card.back}
+                    </div>
+                  </div>
+
+                  {/* Actions: Edit card & Open in Browse */}
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.06]">
+                    <button
+                      onClick={() =>
+                        setEditingCard({
+                          card,
+                          deckId: deck.id,
+                          deckName: deck.name,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                      title="Edit this card directly"
+                    >
+                      <Edit3 className="h-3 w-3" />
+                      <span>Edit card</span>
+                    </button>
+
+                    <button
+                      onClick={() => onOpen(deck.id, 'browse', card.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                      title="Open in deck card browser"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      <span>Open in Browse</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* -------------------------------------------------------------------------------------- */}
+      {/* 4. EDIT CARD MODAL FOR DIRECT EDITING                                                   */}
+      {/* -------------------------------------------------------------------------------------- */}
+      {editingCard && (
+        <EditCardModal
+          open={!!editingCard}
+          card={editingCard.card}
+          deckName={editingCard.deckName}
+          onClose={() => setEditingCard(null)}
+          onSave={handleSaveCard}
+          onDelete={handleDeleteCard}
+          onOpenEditor={() => {
+            const { deckId, card } = editingCard;
+            setEditingCard(null);
+            onOpen(deckId, 'browse', card.id);
+          }}
+        />
+      )}
     </div>
   );
 }
