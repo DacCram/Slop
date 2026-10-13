@@ -48,6 +48,80 @@ interface DashboardHomeProps {
   onOpenWeakSpots?: () => void;
 }
 
+interface ForecastData {
+  days: { dateStr: string; label: string; count: number; isToday: boolean }[];
+  totalScheduled: number;
+}
+
+function ForecastBarChart({
+  forecast,
+  forecastCap,
+}: {
+  forecast: ForecastData;
+  forecastCap: number;
+}) {
+  return (
+    <div className="grid grid-cols-7 gap-2 sm:gap-3 items-end h-32 pt-7 border-b border-[var(--border-subtle)] pb-2 select-none">
+      {forecast.days.map((d) => {
+        const isOverCap = d.count > forecastCap;
+        const heightPct = d.count === 0 ? 0 : Math.min(100, Math.max(12, Math.round((d.count / forecastCap) * 100)));
+
+        return (
+          <div
+            key={d.dateStr}
+            tabIndex={0}
+            role="figure"
+            aria-label={`${d.label} (${d.dateStr}): ${d.count} cards due`}
+            className="relative flex flex-col items-center justify-end h-full gap-1.5 group/col outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-lg py-1 transition-all"
+            title={`${d.label} (${d.dateStr}): ${d.count} cards due${isOverCap ? ` (capped scale: >${forecastCap})` : ''}`}
+          >
+            {/* Floating Glass Tooltip Pill */}
+            <div className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 opacity-0 group-hover/col:opacity-100 group-focus-within/col:opacity-100 transition-all duration-150 z-30 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-mono font-medium shadow-elevated bg-[var(--surface-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] text-[var(--text-primary)]">
+              {d.label} - {d.count} cards due
+            </div>
+
+            {/* Top Count Numeral */}
+            <span className="text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
+              {d.count}{isOverCap ? '+' : ''}
+            </span>
+
+            {/* Full-Height Subtle Glass Track */}
+            <div className="relative w-full max-w-[32px] sm:max-w-[36px] h-16 sm:h-20 rounded-[8px] overflow-hidden flex items-end justify-center bg-[rgba(15,23,42,0.05)] dark:bg-[rgba(255,255,255,0.04)] border border-[rgba(15,23,42,0.04)] dark:border-[rgba(255,255,255,0.03)]">
+              {d.count > 0 ? (
+                <div
+                  style={{ height: `${heightPct}%` }}
+                  className={cx(
+                    'relative w-full rounded-md transition-all duration-300 flex flex-col justify-start',
+                    d.isToday
+                      ? 'bg-[var(--accent)] shadow-sm'
+                      : 'bg-gradient-to-b from-slate-700/30 to-slate-700/15 dark:from-white/28 dark:to-white/12 group-hover/col:brightness-125',
+                  )}
+                >
+                  {/* 1px top specular highlight */}
+                  <div className="w-full h-[1px] bg-white/60 dark:bg-white/50 rounded-t-sm shrink-0" />
+                </div>
+              ) : (
+                /* Subtle baseline indicator for 0 cards */
+                <div className="w-full h-1 bg-[rgba(15,23,42,0.08)] dark:bg-[rgba(255,255,255,0.06)] rounded-b-[7px]" />
+              )}
+            </div>
+
+            {/* Day Label */}
+            <span
+              className={cx(
+                'text-xs font-mono font-semibold transition-colors',
+                d.isToday ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-secondary)] group-hover/col:text-[var(--text-primary)]',
+              )}
+            >
+              {d.label}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function DashboardHome({
   decks,
   folders,
@@ -424,45 +498,7 @@ export function DashboardHome({
             </div>
 
             {/* Capped Bar Chart */}
-            <div className="grid grid-cols-7 gap-2 items-end h-24 pt-2 border-b border-[var(--border-subtle)] pb-2">
-              {forecast.days.map((d) => {
-                const isOverCap = d.count > forecastCap;
-                const heightPct = d.count === 0 ? 8 : Math.min(100, Math.max(14, Math.round((d.count / forecastCap) * 100)));
-
-                return (
-                  <div
-                    key={d.dateStr}
-                    className="flex flex-col items-center justify-end h-full gap-1.5 group/bar"
-                    title={`${d.label} (${d.dateStr}): ${d.count} cards scheduled${isOverCap ? ` (capped scale: >${forecastCap})` : ''}`}
-                  >
-                    <span className="text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
-                      {d.count}{isOverCap ? '+' : ''}
-                    </span>
-                    <div className="w-full max-w-[28px] h-14 flex items-end">
-                      <div
-                        style={{ height: `${heightPct}%` }}
-                        className={cx(
-                          'w-full rounded-md transition-all duration-300',
-                          d.isToday
-                            ? 'bg-[var(--accent)] shadow-xs'
-                            : d.count > 0
-                            ? 'bg-[var(--surface-subtle)] group-hover/bar:bg-[var(--accent)]/70'
-                            : 'bg-[var(--surface-subtle)]/40',
-                        )}
-                      />
-                    </div>
-                    <span
-                      className={cx(
-                        'text-xs font-mono font-semibold',
-                        d.isToday ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-secondary)]',
-                      )}
-                    >
-                      {d.label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            <ForecastBarChart forecast={forecast} forecastCap={forecastCap} />
           </section>
 
           {/* 12-Week Activity Heatmap & Retention Trends */}
@@ -485,45 +521,7 @@ export function DashboardHome({
             </div>
 
             {/* Capped Bar Chart */}
-            <div className="grid grid-cols-7 gap-2 items-end h-24 pt-2 border-b border-[var(--border-subtle)] pb-2">
-              {forecast.days.map((d) => {
-                const isOverCap = d.count > forecastCap;
-                const heightPct = d.count === 0 ? 8 : Math.min(100, Math.max(14, Math.round((d.count / forecastCap) * 100)));
-
-                return (
-                  <div
-                    key={d.dateStr}
-                    className="flex flex-col items-center justify-end h-full gap-1.5 group/bar"
-                    title={`${d.label} (${d.dateStr}): ${d.count} cards scheduled${isOverCap ? ` (capped scale: >${forecastCap})` : ''}`}
-                  >
-                    <span className="text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
-                      {d.count}{isOverCap ? '+' : ''}
-                    </span>
-                    <div className="w-full max-w-[28px] h-14 flex items-end">
-                      <div
-                        style={{ height: `${heightPct}%` }}
-                        className={cx(
-                          'w-full rounded-md transition-all duration-300',
-                          d.isToday
-                            ? 'bg-[var(--accent)] shadow-xs'
-                            : d.count > 0
-                            ? 'bg-[var(--surface-subtle)] group-hover/bar:bg-[var(--accent)]/70'
-                            : 'bg-[var(--surface-subtle)]/40',
-                        )}
-                      />
-                    </div>
-                    <span
-                      className={cx(
-                        'text-xs font-mono font-semibold',
-                        d.isToday ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-secondary)]',
-                      )}
-                    >
-                      {d.label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            <ForecastBarChart forecast={forecast} forecastCap={forecastCap} />
           </div>
 
           {/* 12-Week Activity Heatmap Fallback */}
