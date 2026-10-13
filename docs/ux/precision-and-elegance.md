@@ -1,13 +1,14 @@
 # Precision & Elegance UX Overhaul
 
 ## Status
-- **Current Phase**: Phase 2 (True Zero-Scroll Homepage & High-Level Interactive Overview Widgets)
+- **Current Phase**: Phase 3 (Casual & SRS Flashcard UX - Fast Flip, Text Selection, Key Term Bolding & Contrast)
 - **Completed Phases**:
-  - Phase 1: Fix Light Mode ("Warm Paper"), Sidebar Folder Clicks & Search Query Cleanup (`commit 1`)
-- **Commits**:
-  - `commit 1`: `fix(ux): warm paper light mode surfaces, persistent sidebar folder clicks and clean search jumper`
-- **Remaining Work**:
+  - Phase 1: Fix Light Mode ("Warm Paper"), Sidebar Folder Clicks & Search Query Cleanup (`commit 1` `6e32ee7`)
   - Phase 2: True Zero-Scroll Homepage & High-Level Interactive Overview Widgets (`commit 2`)
+- **Commits**:
+  - `commit 1`: `fix(ux): warm paper light mode surfaces, persistent sidebar folder clicks and clean search jumper` (`6e32ee7`)
+  - `commit 2`: `feat(ux): zero-scroll desktop homepage and interactive overview widgets`
+- **Remaining Work**:
   - Phase 3: Casual & SRS Flashcard UX - Fast Flip, Text Selection, Key Term Bolding & Contrast (`commit 3`)
   - Phase 4: Full Image Support in Both Editors & Card Faces + Fix Browse Title Truncation (`commit 4`)
   - Phase 5: Re-imagined Liquid Glass Study Library (`commit 5`)

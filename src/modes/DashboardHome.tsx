@@ -96,13 +96,13 @@ function ForecastBarChart({
               {d.count}{isOverCap ? '+' : ''}
             </span>
 
-            {/* Crisp 64px Glass Track (h-16 = 64px) with Specular Highlight */}
-            <div className="relative w-full max-w-[32px] sm:max-w-[36px] h-16 rounded-[8px] overflow-hidden flex items-end justify-center bg-[rgba(15,23,42,0.05)] dark:bg-[rgba(255,255,255,0.04)] border border-[rgba(15,23,42,0.04)] dark:border-[rgba(255,255,255,0.03)]">
+            {/* Crisp 48px Glass Track (h-12 = 48px) with Specular Highlight */}
+            <div className="relative w-full max-w-[28px] sm:max-w-[32px] h-12 rounded-[7px] overflow-hidden flex items-end justify-center bg-[var(--surface-inset)] border border-[var(--border-subtle)]">
               {d.count > 0 ? (
                 <div
                   style={{ height: `${heightPct}%` }}
                   className={cx(
-                    'relative w-full rounded-md transition-all duration-300 flex flex-col justify-start',
+                    'relative w-full rounded-t-[5px] transition-all duration-300 flex flex-col justify-start',
                     d.isToday
                       ? 'bg-[var(--accent)] shadow-sm'
                       : isSelected
@@ -113,7 +113,7 @@ function ForecastBarChart({
                   <div className="w-full h-[1px] bg-white/60 dark:bg-white/50 rounded-t-sm shrink-0" />
                 </div>
               ) : (
-                <div className="w-full h-1 bg-[rgba(15,23,42,0.08)] dark:bg-[rgba(255,255,255,0.06)] rounded-b-[7px]" />
+                <div className="w-full h-1 bg-[var(--border-subtle)] rounded-b-[6px]" />
               )}
             </div>
 
@@ -221,6 +221,58 @@ export function DashboardHome({
     if (!selectedForecastDate) return null;
     return forecast.days.find((d) => d.dateStr === selectedForecastDate) || null;
   }, [forecast.days, selectedForecastDate]);
+
+  const forecastCourseBreakdown = useMemo(() => {
+    if (!selectedForecastDate || !selectedForecastDay) return [];
+    const folderCounts: Record<string, number> = {};
+    const deckCountsMap: Record<string, number> = {};
+
+    for (const deck of decks) {
+      const dueCardsForDeck = deck.cards.filter((c) => {
+        if (c.state === 'new') return false;
+        if (selectedForecastDay.isToday) {
+          return c.dueDate <= todayKey;
+        }
+        return c.dueDate === selectedForecastDate;
+      }).length;
+
+      if (dueCardsForDeck > 0) {
+        deckCountsMap[deck.id] = dueCardsForDeck;
+        const fid = deck.folderId || 'unassigned';
+        folderCounts[fid] = (folderCounts[fid] || 0) + dueCardsForDeck;
+      }
+    }
+
+    const items: Array<{ id: string; name: string; count: number; isCourse: boolean; color?: string }> = [];
+
+    for (const folder of folders) {
+      if (folderCounts[folder.id]) {
+        items.push({
+          id: folder.id,
+          name: folder.name,
+          count: folderCounts[folder.id],
+          isCourse: true,
+          color: folder.color,
+        });
+      }
+    }
+
+    if (folderCounts['unassigned']) {
+      for (const deck of decks.filter((d) => !d.folderId)) {
+        if (deckCountsMap[deck.id]) {
+          items.push({
+            id: deck.id,
+            name: deck.name,
+            count: deckCountsMap[deck.id],
+            isCourse: false,
+          });
+        }
+      }
+    }
+
+    items.sort((a, b) => b.count - a.count);
+    return items;
+  }, [selectedForecastDate, selectedForecastDay, decks, folders, todayKey]);
 
   // Streak calculation
   const streakDays = useMemo(() => {
@@ -604,7 +656,7 @@ export function DashboardHome({
               </div>
 
               {/* Course Study History & Retention */}
-              <StudyHistorySection cards={allCards} statsDays={statsDays} />
+              <StudyHistorySection cards={allCards} statsDays={statsDays} onOpenWeakSpots={onOpenWeakSpots} />
             </div>
           ) : (
             <div className="rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-3.5 sm:p-4 shadow-card space-y-2">
@@ -635,7 +687,7 @@ export function DashboardHome({
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] space-y-3 sm:space-y-4 lg:space-y-3.5 pb-8 lg:pb-0">
+    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] lg:h-[calc(100vh-4.25rem)] lg:overflow-hidden flex flex-col justify-between gap-2.5 sm:gap-3 py-2 sm:py-3 px-2 sm:px-4 pb-8 lg:pb-2">
       {/* -------------------------------------------------------------------------------------- */}
       {/* 1. FOCAL "TODAY" BLOCK IN PLAIN LANGUAGE (Single source, no repetition)                */}
       {/* -------------------------------------------------------------------------------------- */}
@@ -643,10 +695,10 @@ export function DashboardHome({
         <motion.div
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-4 sm:p-5 shadow-card space-y-3.5"
+          className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 sm:p-3.5 shadow-card space-y-2.5"
         >
           {/* Subtle liquid glass ambient light reflection */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[var(--border-subtle)] to-transparent" />
 
           {/* Focal Block Header & Plain Language Summary */}
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4">
@@ -744,7 +796,7 @@ export function DashboardHome({
             const reviewPct = queueTotal > 0 ? Math.round((reviewStats.reviewCount / queueTotal) * 100) : 0;
 
             return (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 pt-2.5 border-t border-white/[0.08]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
                 {/* 1. New Cards */}
                 <div
                   tabIndex={0}
@@ -757,7 +809,7 @@ export function DashboardHome({
                       onOpenGlobalSRS('new');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-black/20 py-2.5 px-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white/[0.08] hover:border-[var(--state-new)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-new)] outline-none"
+                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-2 px-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-new)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-new)] outline-none"
                   title="Click to study new cards only"
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-new)]/10 blur-xl group-hover:bg-[var(--state-new)]/20 transition" />
@@ -792,7 +844,7 @@ export function DashboardHome({
                       onOpenGlobalSRS('learned');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-black/20 py-2.5 px-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white/[0.08] hover:border-[var(--state-learning)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-learning)] outline-none"
+                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-2 px-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-learning)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-learning)] outline-none"
                   title="Click to study learning cards"
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-learning)]/10 blur-xl group-hover:bg-[var(--state-learning)]/20 transition" />
@@ -827,7 +879,7 @@ export function DashboardHome({
                       onOpenGlobalSRS('learned');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-black/20 py-2.5 px-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white/[0.08] hover:border-[var(--state-review)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-review)] outline-none"
+                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-2 px-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-review)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-review)] outline-none"
                   title="Click to study due review cards"
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-review)]/10 blur-xl group-hover:bg-[var(--state-review)]/20 transition" />
@@ -859,13 +911,13 @@ export function DashboardHome({
       {/* 2. COMPACT FORECAST & STUDY HISTORY                                                     */}
       {/* -------------------------------------------------------------------------------------- */}
       {isFeatureEnabled('studyHistory') ? (
-        <div className="space-y-3 sm:space-y-4">
-          {/* Compact Forecast Chart with Capped Scale & 64px Track */}
-          <section className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-3.5 sm:p-4 shadow-card space-y-2">
+        <div className="space-y-2.5 sm:space-y-3">
+          {/* Compact Forecast Chart with Capped Scale & 48px Track */}
+          <section className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 sm:p-3.5 shadow-card space-y-1.5">
             {/* Liquid Glass Specular Line */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[var(--border-subtle)] to-transparent" />
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
               <div className="flex items-center gap-2">
                 <CalendarCheck className="h-4 w-4 text-[var(--accent)]" />
                 <h3 className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)] font-mono">
@@ -873,18 +925,46 @@ export function DashboardHome({
                 </h3>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 {selectedForecastDay ? (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedForecastDate(null)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-mono bg-[var(--accent-subtle)] text-[var(--accent)] border border-[var(--accent)]/30 hover:bg-[var(--accent)]/20 transition cursor-pointer"
-                    title="Click to clear day filter"
-                  >
-                    <span>{selectedForecastDay.label}: {selectedForecastDay.count} review cards due</span>
-                    <span className="opacity-60 text-[10px] font-sans">· Click to clear</span>
-                    <X className="h-3 w-3 ml-0.5" />
-                  </button>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-mono bg-[var(--accent-subtle)] text-[var(--accent)] border border-[var(--accent)]/30">
+                    <span className="font-bold">
+                      {selectedForecastDay.label} ({selectedForecastDay.count} due):
+                    </span>
+                    {forecastCourseBreakdown.length > 0 ? (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {forecastCourseBreakdown.map((item, idx) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              if (item.isCourse) {
+                                onSelectFolder(item.id);
+                              } else {
+                                onOpenDeck(item.id, 'review');
+                              }
+                            }}
+                            className="hover:underline font-semibold text-[var(--text-primary)] cursor-pointer inline-flex items-center gap-0.5"
+                            title={item.isCourse ? `Jump to course: ${item.name}` : `Study deck: ${item.name}`}
+                          >
+                            <span>{item.name} ({item.count})</span>
+                            {idx < forecastCourseBreakdown.length - 1 && <span className="opacity-40">·</span>}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <span>All courses caught up</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedForecastDate(null)}
+                      className="ml-1 p-0.5 rounded hover:bg-[var(--accent)]/20 transition cursor-pointer"
+                      title="Clear forecast day filter"
+                      aria-label="Clear day filter"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
                 ) : (
                   <span className="text-xs font-mono text-[var(--text-secondary)]">
                     Capped scale · {forecast.totalScheduled} scheduled
@@ -905,7 +985,7 @@ export function DashboardHome({
           </section>
 
           {/* 12-Week Activity Heatmap & Retention Trends */}
-          <StudyHistorySection cards={allCards} statsDays={statsDays} />
+          <StudyHistorySection cards={allCards} statsDays={statsDays} onOpenWeakSpots={onOpenWeakSpots} />
         </div>
       ) : (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
