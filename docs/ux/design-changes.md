@@ -2,13 +2,13 @@
 
 ## Status
 - **Current Session**: Session 8 (Feature UI Wiring & Comprehensive QA Sweep)
-- **Active Task**: Item 5 — SRS-Only Reverse & Type-In Answer Modes
+- **Active Task**: Item 6 — Tags & Filtered Study Sessions
 - **Item 1 (Journal Entry Ledger Renderer)**: COMPLETED
 - **Item 2 (Exam Mode & Pacing Forecast)**: COMPLETED
 - **Item 3 (Weak Spots & Leeches Diagnostic & Study)**: COMPLETED
 - **Item 4 (Study History Heatmap & Weekly Retention)**: COMPLETED
-- **Item 5 (SRS-Only Reverse & Type-In Answer Modes)**: IN PROGRESS
-- **Item 6 (Tags & Filtered Study Sessions)**: PENDING
+- **Item 5 (SRS-Only Reverse & Type-In Answer Modes)**: COMPLETED
+- **Item 6 (Tags & Filtered Study Sessions)**: IN PROGRESS
 - **Item 7 (Attachment Visual Polish & Apple Liquid Glass Cues)**: PENDING
 - **Part 2 (Playwright QA Sweep across 1440, 1024, 768, 390px, 5,000 cards, perf check, qa.md)**: PENDING
 
@@ -23,6 +23,27 @@ Wired existing pure functional logic from `src/lib/features/` behind settings to
 - SRS-only reverse cards and type-in answer verification
 - Test-first tags engine and tag-filtered study sessions
 - Mobile-first, WCAG 2.2 AA compliant, zero friction to casual mode.
+
+---
+
+## Session 8 — Item 5: SRS-Only Reverse & Type-In Answer Modes
+- **Pure Functions Engine (`src/lib/features/srsOptions.ts`)**:
+  - `getCardFaceContent`: cleanly swaps card prompt and answer when `isReverse` is active without ever mutating the stored card object.
+  - `normalizeAnswer`: lowercases, collapses whitespace, and trims trailing sentence punctuation while strictly preserving internal figures and decimal points (e.g. `£1,200.50`).
+  - `compareAnswer`: Levenshtein edit distance and Sørensen-Dice similarity score returning exact match (`1.0`), close match (`>= 0.8`), or non-match with similarity percentage.
+  - Typed settings persistence helpers (`isSrsReverseEnabled`, `setSrsReverseEnabled`, `isSrsTypeInEnabled`, `setSrsTypeInEnabled`) routing cleanly through `readSetting`/`writeSetting`.
+- **UI Integrations**:
+  - Study Options Modal (`StudyOptionsModal.tsx`): Section 3 dedicated SRS options card with checkboxes for Reverse Mode and Type-In Answer when mode is `'review'` and feature is enabled.
+  - SRS Review Mode (`ReviewMode.tsx`) & Global SRS Review (`GlobalReviewMode.tsx`):
+    - Added quick-toggle pills (`Reverse`, `Type-In`) in the top review filter bar.
+    - Reverse mode swaps front prompt to `card.back` and back answer to `card.front` with distinct "Reverse Prompt" badge.
+    - Type-in mode mounts an autofocus input directly docked at the bottom of the front card face. Typing disables conflicting hotkeys, and pressing `Enter` or clicking `Check` immediately reveals the answer.
+    - Back card face renders comparison pill ("Exact match! 🎯", "Close (85%) ⚡", or "Check answer ✍️") with typed text vs target answer.
+  - **Casual Mode Protected**: Zero modifications to `src/modes/FlashcardMode.tsx`. Casual wheel mode retains instant 3D flip feel with zero latency or friction.
+- **Verification**:
+  - Pure unit tests in `src/lib/features/srsOptions.test.ts` (12 tests passing).
+  - Component integration tests in `src/modes/ReviewMode.srsOptions.test.tsx` (3 tests passing).
+
 
 ---
 

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Clock,
   Eye,
   Folder as FolderIcon,
   Home,
+  Keyboard,
   Layers,
   Maximize2,
   Minimize2,
@@ -30,6 +32,15 @@ import { speak, ttsSupported } from '../lib/tts';
 import { cx } from '../lib/util';
 import { resolveSwipeRating } from '../lib/srsSwipe';
 import { getCompletedStudySessions, recordCompletedStudySession, shouldFadeKeyboardHints } from '../lib/studySessions';
+import {
+  getCardFaceContent,
+  compareAnswer,
+  isSrsReverseEnabled,
+  setSrsReverseEnabled,
+  isSrsTypeInEnabled,
+  setSrsTypeInEnabled,
+} from '../lib/features/srsOptions';
+import { isFeatureEnabled } from '../lib/features/featureSettings';
 
 export type CardStateFilter = 'all' | 'learned' | 'new';
 
@@ -202,6 +213,16 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
     return { card, deck };
   }, [activeDecks, activeItemRef, cardFilter]);
 
+  // SRS-Only study options (Reverse mode & Type-In answer)
+  const [isReverse, setIsReverse] = useState(() => isSrsReverseEnabled());
+  const [isTypeIn, setIsTypeIn] = useState(() => isSrsTypeInEnabled());
+  const [typedAnswer, setTypedAnswer] = useState('');
+
+  const faceContent = useMemo(() => {
+    if (!currentItem) return null;
+    return getCardFaceContent(currentItem.card, isReverse);
+  }, [currentItem, isReverse]);
+
   // Aggregate pending counts across all relevant decks and by card type using unified counts engine
   const aggregateCounts = useMemo(() => {
     const c = getQueueCounts(activeDecks, folders, now);
@@ -258,6 +279,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
         setHistoryTokens((prev) => [res.token, ...prev]);
         setSessionReviewed((c) => c + 1);
         setFlipped(false);
+        setTypedAnswer('');
         setNow(t);
 
         // Advance to next card now that current has been categorized
@@ -282,6 +304,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
     setSessionReviewed((c) => Math.max(0, c - 1));
     setActiveItemRef({ cardId: token.card.id, deckId: token.deckId });
     setFlipped(false);
+    setTypedAnswer('');
     setShownAt((n) => n + 1);
     setNow(Date.now());
     toast.push('Undid last rating', { kind: 'info' });
@@ -294,10 +317,10 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
   }, [currentItem, store]);
 
   const readAloud = useCallback(() => {
-    if (currentItem) {
-      speak(flipped ? currentItem.card.back : currentItem.card.front);
+    if (currentItem && faceContent) {
+      speak(flipped ? faceContent.answer : faceContent.prompt);
     }
-  }, [currentItem, flipped]);
+  }, [currentItem, faceContent, flipped]);
 
   const explainWithGemini = useCallback(() => {
     if (!currentItem) return;
@@ -583,6 +606,52 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
             </span>
           </button>
         </div>
+
+        {/* SRS-Only Quick Toggles */}
+        {isFeatureEnabled('srsOptions') && (
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setIsReverse((prev) => {
+                  const next = !prev;
+                  setSrsReverseEnabled(next);
+                  return next;
+                });
+              }}
+              className={cx(
+                'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition border border-[var(--border-subtle)] cursor-pointer',
+                isReverse
+                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+              )}
+              title="Reverse mode: Prompt with answer and recall question"
+            >
+              <ArrowLeftRight className="h-3 w-3" />
+              <span>Reverse</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsTypeIn((prev) => {
+                  const next = !prev;
+                  setSrsTypeInEnabled(next);
+                  return next;
+                });
+              }}
+              className={cx(
+                'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition border border-[var(--border-subtle)] cursor-pointer',
+                isTypeIn
+                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+              )}
+              title="Type-in answer mode: type your answer before flipping"
+            >
+              <Keyboard className="h-3 w-3" />
+              <span>Type-In</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -927,9 +996,15 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                   front={
                     <FaceContent
                       label={
-                        <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase', STATE_BADGE[currentItem.card.state])}>
-                          {STATE_LABEL[currentItem.card.state]}
-                        </span>
+                        isReverse ? (
+                          <span className="rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider">
+                            Reverse Prompt
+                          </span>
+                        ) : (
+                          <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase', STATE_BADGE[currentItem.card.state])}>
+                            {STATE_LABEL[currentItem.card.state]}
+                          </span>
+                        )
                       }
                       topRight={
                         <CardTools
@@ -939,17 +1014,59 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                           onEdit={() => setEditing(true)}
                         />
                       }
-                      text={currentItem.card.front}
+                      text={faceContent?.prompt ?? currentItem.card.front}
                       imageUrl={currentItem.card.imageUrl}
                       isAnswer={false}
+                      footer={
+                        isTypeIn && !flipped ? (
+                          <div
+                            className="w-full pt-2"
+                            onClick={(e) => e.stopPropagation()}
+                            onPointerDown={(e) => e.stopPropagation()}
+                          >
+                            <div className="relative flex items-center">
+                              <input
+                                type="text"
+                                placeholder="Type answer to check..."
+                                value={typedAnswer}
+                                onChange={(e) => setTypedAnswer(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleFlip();
+                                  }
+                                }}
+                                className="w-full px-3.5 py-2 pr-16 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                                autoFocus
+                              />
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleFlip();
+                                }}
+                                className="absolute right-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] text-xs font-semibold shadow-2xs cursor-pointer"
+                              >
+                                Check
+                              </button>
+                            </div>
+                          </div>
+                        ) : undefined
+                      }
                     />
                   }
                   back={
                     <FaceContent
                       label={
-                        <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
-                          Answer
-                        </span>
+                        isReverse ? (
+                          <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
+                            Original Question
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
+                            Answer
+                          </span>
+                        )
                       }
                       topRight={
                         <CardTools
@@ -962,17 +1079,53 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                       }
                       top={
                         <p className="line-clamp-2 text-center text-xs font-medium text-[var(--text-secondary)] border-b border-[var(--border-subtle)] pb-2 px-6">
-                          {currentItem.card.front}
+                          {faceContent?.prompt ?? currentItem.card.front}
                         </p>
                       }
-                      text={currentItem.card.back}
+                      text={faceContent?.answer ?? currentItem.card.back}
                       imageUrl={currentItem.card.imageUrl}
                       isAnswer={true}
                       footer={
-                        <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
-                          <span>Ease {Math.round(currentItem.card.easeFactor * 100)}%</span>
-                          <span>Interval: {currentItem.card.interval}d</span>
-                          <span>Reps: {currentItem.card.reps}</span>
+                        <div className="space-y-2">
+                          {isTypeIn && (
+                            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 p-2.5 text-left text-xs space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px]">
+                                  Your Typed Answer
+                                </span>
+                                {(() => {
+                                  const comp = compareAnswer(typedAnswer, faceContent?.answer ?? currentItem.card.back);
+                                  if (comp.isExactMatch) {
+                                    return (
+                                      <span className="inline-flex items-center gap-1 font-bold text-[var(--state-review)] bg-[var(--state-review-subtle)] px-2 py-0.5 rounded border border-[var(--state-review)]/30 text-[11px]">
+                                        Exact match! 🎯
+                                      </span>
+                                    );
+                                  }
+                                  if (comp.isCloseMatch) {
+                                    return (
+                                      <span className="inline-flex items-center gap-1 font-bold text-[var(--state-learning)] bg-[var(--state-learning-subtle)] px-2 py-0.5 rounded border border-[var(--state-learning)]/30 text-[11px]">
+                                        Close ({Math.round(comp.similarityScore * 100)}%) ⚡
+                                      </span>
+                                    );
+                                  }
+                                  return (
+                                    <span className="inline-flex items-center gap-1 font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/30 text-[11px]">
+                                      Check answer ✍️
+                                    </span>
+                                  );
+                                })()}
+                              </div>
+                              <p className="font-mono text-xs text-[var(--text-primary)] break-words">
+                                {typedAnswer || <em className="text-[var(--text-secondary)]">No answer typed</em>}
+                              </p>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
+                            <span>Ease {Math.round(currentItem.card.easeFactor * 100)}%</span>
+                            <span>Interval: {currentItem.card.interval}d</span>
+                            <span>Reps: {currentItem.card.reps}</span>
+                          </div>
                         </div>
                       }
                     />

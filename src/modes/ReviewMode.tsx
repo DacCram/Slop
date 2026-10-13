@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   BookOpen,
   Clock,
   Eye,
+  Keyboard,
   Layers,
   Library,
   LayoutGrid,
@@ -34,6 +36,15 @@ import { speak, ttsSupported } from '../lib/tts';
 import { cx } from '../lib/util';
 import { resolveSwipeRating } from '../lib/srsSwipe';
 import { getCompletedStudySessions, recordCompletedStudySession, shouldFadeKeyboardHints } from '../lib/studySessions';
+import {
+  getCardFaceContent,
+  compareAnswer,
+  isSrsReverseEnabled,
+  setSrsReverseEnabled,
+  isSrsTypeInEnabled,
+  setSrsTypeInEnabled,
+} from '../lib/features/srsOptions';
+import { isFeatureEnabled } from '../lib/features/featureSettings';
 
 interface Session {
   start: number;
@@ -149,6 +160,11 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
   const isDragging = useRef(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
 
+  // SRS-Only card options (Reverse mode & Type-In answer)
+  const [isReverse, setIsReverse] = useState(() => isSrsReverseEnabled());
+  const [isTypeIn, setIsTypeIn] = useState(() => isSrsTypeInEnabled());
+  const [typedAnswer, setTypedAnswer] = useState('');
+
   // Tick so learning steps become due without user interaction.
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 10_000);
@@ -163,6 +179,11 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
     if (cardFilter === 'learned' && c.state === 'new') return null;
     return c;
   }, [currentId, deck.cards, cardFilter]);
+
+  const faceContent = useMemo(() => {
+    if (!current) return null;
+    return getCardFaceContent(current, isReverse);
+  }, [current, isReverse]);
 
   // Record session completion once when user finishes queue
   useEffect(() => {
@@ -230,6 +251,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
       });
       setCurrentId(next?.id ?? null);
       setRevealed(false);
+      setTypedAnswer('');
       setShownAt((n) => n + 1);
       setNow(t);
     },
@@ -250,6 +272,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
     }));
     setCurrentId(last.token.card.id);
     setRevealed(false);
+    setTypedAnswer('');
     setShownAt((n) => n + 1);
     setNow(Date.now());
     toast.push(`Undid “${RATING_LABELS[last.rating]}”`, { kind: 'info' });
@@ -260,8 +283,8 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
   }, [current, store, deck.id]);
 
   const readAloud = useCallback(() => {
-    if (current) speak(revealed ? current.back : current.front);
-  }, [current, revealed]);
+    if (current && faceContent) speak(revealed ? faceContent.answer : faceContent.prompt);
+  }, [current, faceContent, revealed]);
 
   const exitLabel = parentFolder ? parentFolder.name : 'Library';
 
@@ -548,16 +571,64 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
               </div>
             </div>
 
-            {cardFilter !== 'all' && (
-              <button
-                type="button"
-                onClick={() => setCardFilter('all')}
-                className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 shrink-0 transition cursor-pointer"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>Show All Cards</span>
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {cardFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setCardFilter('all')}
+                  className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 shrink-0 transition cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Show All Cards</span>
+                </button>
+              )}
+
+              {/* SRS-Only Quick Toggles */}
+              {isFeatureEnabled('srsOptions') && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsReverse((prev) => {
+                        const next = !prev;
+                        setSrsReverseEnabled(next);
+                        return next;
+                      });
+                    }}
+                    className={cx(
+                      'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition border border-[var(--border-subtle)] cursor-pointer',
+                      isReverse
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                        : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+                    )}
+                    title="Reverse mode: Prompt with answer and recall question"
+                  >
+                    <ArrowLeftRight className="h-3 w-3" />
+                    <span>Reverse</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsTypeIn((prev) => {
+                        const next = !prev;
+                        setSrsTypeInEnabled(next);
+                        return next;
+                      });
+                    }}
+                    className={cx(
+                      'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition border border-[var(--border-subtle)] cursor-pointer',
+                      isTypeIn
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                        : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+                    )}
+                    title="Type-in answer mode: type your answer before flipping"
+                  >
+                    <Keyboard className="h-3 w-3" />
+                    <span>Type-In</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </>
       )}
@@ -670,9 +741,15 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                     front={
                       <FaceContent
                         label={
-                          <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase', STATE_BADGE[current.state])}>
-                            {STATE_LABEL[current.state]}
-                          </span>
+                          isReverse ? (
+                            <span className="rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider">
+                              Reverse Prompt
+                            </span>
+                          ) : (
+                            <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase', STATE_BADGE[current.state])}>
+                              {STATE_LABEL[current.state]}
+                            </span>
+                          )
                         }
                         topRight={
                           <CardTools
@@ -682,17 +759,59 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                             onEdit={() => setEditing(true)}
                           />
                         }
-                        text={current.front}
+                        text={faceContent?.prompt ?? current.front}
                         imageUrl={current.imageUrl}
                         isAnswer={false}
+                        footer={
+                          isTypeIn && !revealed ? (
+                            <div
+                              className="w-full pt-2"
+                              onClick={(e) => e.stopPropagation()}
+                              onPointerDown={(e) => e.stopPropagation()}
+                            >
+                              <div className="relative flex items-center">
+                                <input
+                                  type="text"
+                                  placeholder="Type answer to check..."
+                                  value={typedAnswer}
+                                  onChange={(e) => setTypedAnswer(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      reveal();
+                                    }
+                                  }}
+                                  className="w-full px-3.5 py-2 pr-16 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    reveal();
+                                  }}
+                                  className="absolute right-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] text-xs font-semibold shadow-2xs cursor-pointer"
+                                >
+                                  Check
+                                </button>
+                              </div>
+                            </div>
+                          ) : undefined
+                        }
                       />
                     }
                     back={
                       <FaceContent
                         label={
-                          <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
-                            Answer
-                          </span>
+                          isReverse ? (
+                            <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
+                              Original Question
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
+                              Answer
+                            </span>
+                          )
                         }
                         topRight={
                           <CardTools
@@ -705,17 +824,53 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                         }
                         top={
                           <p className="line-clamp-2 text-center text-xs font-medium text-[var(--text-secondary)] border-b border-[var(--border-subtle)] pb-2 px-6">
-                            {current.front}
+                            {faceContent?.prompt ?? current.front}
                           </p>
                         }
-                        text={current.back}
+                        text={faceContent?.answer ?? current.back}
                         imageUrl={current.imageUrl}
                         isAnswer={true}
                         footer={
-                          <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
-                            <span>Ease {Math.round(current.easeFactor * 100)}%</span>
-                            <span>Interval: {current.interval}d</span>
-                            <span>Reps: {current.reps}</span>
+                          <div className="space-y-2">
+                            {isTypeIn && (
+                              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 p-2.5 text-left text-xs space-y-1">
+                                <div className="flex items-center justify-between">
+                                  <span className="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px]">
+                                    Your Typed Answer
+                                  </span>
+                                  {(() => {
+                                    const comp = compareAnswer(typedAnswer, faceContent?.answer ?? current.back);
+                                    if (comp.isExactMatch) {
+                                      return (
+                                        <span className="inline-flex items-center gap-1 font-bold text-[var(--state-review)] bg-[var(--state-review-subtle)] px-2 py-0.5 rounded border border-[var(--state-review)]/30 text-[11px]">
+                                          Exact match! 🎯
+                                        </span>
+                                      );
+                                    }
+                                    if (comp.isCloseMatch) {
+                                      return (
+                                        <span className="inline-flex items-center gap-1 font-bold text-[var(--state-learning)] bg-[var(--state-learning-subtle)] px-2 py-0.5 rounded border border-[var(--state-learning)]/30 text-[11px]">
+                                          Close ({Math.round(comp.similarityScore * 100)}%) ⚡
+                                        </span>
+                                      );
+                                    }
+                                    return (
+                                      <span className="inline-flex items-center gap-1 font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/30 text-[11px]">
+                                        Check answer ✍️
+                                      </span>
+                                    );
+                                  })()}
+                                </div>
+                                <p className="font-mono text-xs text-[var(--text-primary)] break-words">
+                                  {typedAnswer || <em className="text-[var(--text-secondary)]">No answer typed</em>}
+                                </p>
+                              </div>
+                            )}
+                            <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
+                              <span>Ease {Math.round(current.easeFactor * 100)}%</span>
+                              <span>Interval: {current.interval}d</span>
+                              <span>Reps: {current.reps}</span>
+                            </div>
                           </div>
                         }
                       />

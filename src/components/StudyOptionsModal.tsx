@@ -12,6 +12,13 @@ import {
 import type { Deck, Folder, StudyMode } from '../types';
 import { getDeckCounts } from '../lib/counts';
 import { cx } from '../lib/util';
+import { isFeatureEnabled } from '../lib/features/featureSettings';
+import {
+  isSrsReverseEnabled,
+  setSrsReverseEnabled,
+  isSrsTypeInEnabled,
+  setSrsTypeInEnabled,
+} from '../lib/features/srsOptions';
 
 interface StudyOptionsModalProps {
   open: boolean;
@@ -48,6 +55,10 @@ export function StudyOptionsModal({
   });
 
   const [customCount, setCustomCount] = useState<number>(() => Math.min(20, Math.max(1, totalCards)));
+
+  // SRS-only study options (reverse mode and type-in mode)
+  const [isReverse, setIsReverse] = useState(() => isSrsReverseEnabled());
+  const [isTypeIn, setIsTypeIn] = useState(() => isSrsTypeInEnabled());
 
   // Sync custom count when deck changes
   useEffect(() => {
@@ -341,6 +352,50 @@ export function StudyOptionsModal({
               {getSubtext()}
             </p>
           </div>
+
+          {/* Section 3: SRS-Only Study Options (Reverse & Type-In) */}
+          {selectedMode === 'review' && isFeatureEnabled('srsOptions') && (
+            <div className="space-y-3 pt-4 border-t border-[var(--border-subtle)]">
+              <label className="text-xs font-bold uppercase tracking-wider text-[var(--text-tertiary)] block">
+                SRS Card Options
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] cursor-pointer transition">
+                  <input
+                    type="checkbox"
+                    checked={isReverse}
+                    onChange={(e) => {
+                      const val = e.target.checked;
+                      setIsReverse(val);
+                      setSrsReverseEnabled(val);
+                    }}
+                    className="mt-0.5 rounded border-[var(--border-subtle)] text-[var(--accent)] focus:ring-[var(--accent)]"
+                  />
+                  <div className="text-xs">
+                    <div className="font-bold text-[var(--text-primary)]">Reverse Mode</div>
+                    <div className="text-[var(--text-secondary)] mt-0.5">Prompt with answer → recall question</div>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] cursor-pointer transition">
+                  <input
+                    type="checkbox"
+                    checked={isTypeIn}
+                    onChange={(e) => {
+                      const val = e.target.checked;
+                      setIsTypeIn(val);
+                      setSrsTypeInEnabled(val);
+                    }}
+                    className="mt-0.5 rounded border-[var(--border-subtle)] text-[var(--accent)] focus:ring-[var(--accent)]"
+                  />
+                  <div className="text-xs">
+                    <div className="font-bold text-[var(--text-primary)]">Type-In Answer</div>
+                    <div className="text-[var(--text-secondary)] mt-0.5">Type to verify spelling & active recall</div>
+                  </div>
+                </label>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer */}
