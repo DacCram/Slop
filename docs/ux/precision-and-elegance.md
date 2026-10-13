@@ -1,19 +1,20 @@
 # Precision & Elegance UX Overhaul
 
 ## Status
-- **Current Phase**: Phase 5 (Re-imagined Liquid Glass Study Library)
+- **Current Phase**: Phase 6 (Final Verification, Build & Live Deployment)
 - **Completed Phases**:
   - Phase 1: Fix Light Mode ("Warm Paper"), Sidebar Folder Clicks & Search Query Cleanup (`commit 1` `6e32ee7`)
   - Phase 2: True Zero-Scroll Homepage & High-Level Interactive Overview Widgets (`commit 2` `ab7c96c`)
   - Phase 3: Casual & SRS Flashcard UX - Fast Flip, Text Selection, Key Term Bolding & Contrast (`commit 3` `fe0dd8d`)
-  - Phase 4: Full Image Support in Both Editors & Card Faces + Fix Browse Title Truncation (`commit 4`)
+  - Phase 4: Full Image Support in Both Editors & Card Faces + Fix Browse Title Truncation (`commit 4` `b940a12`)
+  - Phase 5: Liquid Glass Study Library, Course Bento Shelf and Stacked Deck Cards (`commit 5`)
 - **Commits**:
   - `commit 1`: `fix(ux): warm paper light mode surfaces, persistent sidebar folder clicks and clean search jumper` (`6e32ee7`)
   - `commit 2`: `feat(ux): zero-scroll desktop homepage and interactive overview widgets` (`ab7c96c`)
   - `commit 3`: `feat(ux): snappy flip, key term bolding, uniform card typography and contrast` (`fe0dd8d`)
-  - `commit 4`: `feat(ux): image compression, card image lightboxes, inline editor images and flexible deck title`
+  - `commit 4`: `feat(ux): image compression, card image lightboxes, inline editor images and flexible deck title` (`b940a12`)
+  - `commit 5`: `feat(ux): liquid glass study library, course bento shelf and stacked deck cards`
 - **Remaining Work**:
-  - Phase 5: Re-imagined Liquid Glass Study Library (`commit 5`)
   - Phase 6: Verify, Build & Deploy Live (`commit 6`)
 
 ---

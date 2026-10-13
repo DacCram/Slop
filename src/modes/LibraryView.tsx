@@ -88,6 +88,31 @@ export function LibraryView({
     [allDecks, folders, now],
   );
 
+  // Precompute course folder metrics for the Bento Shelf Strip
+  const courseFolderMetrics = useMemo(() => {
+    return folders.map((folder) => {
+      const folderDecks = allDecks.filter((d) => d.folderId === folder.id);
+      const totalCards = folderDecks.reduce((sum, d) => sum + d.cards.length, 0);
+      let totalDue = 0;
+      let learnedOrMature = 0;
+      folderDecks.forEach((deck) => {
+        const counts = getDeckCounts(deck, { folder, allDecksInFolder: allDecks, now });
+        totalDue += counts.totalDue;
+        learnedOrMature += counts.mature + counts.learning;
+      });
+      const masteryPct = totalCards > 0 ? Math.round((learnedOrMature / totalCards) * 100) : 0;
+      const courseColor = getCourseColor(folder.color);
+      return {
+        folder,
+        decksCount: folderDecks.length,
+        totalCards,
+        totalDue,
+        masteryPct,
+        courseColor,
+      };
+    });
+  }, [folders, allDecks, now]);
+
   // Filter decks by active course & search query
   const filteredRows = useMemo(() => {
     return deckRows.filter(({ deck }) => {
@@ -228,8 +253,134 @@ export function LibraryView({
           </div>
         </div>
 
+        {/* Course Bento Shelf Strip */}
+        {folders.length > 0 && (
+          <div className="flex items-center gap-3 overflow-x-auto pb-1.5 scrollbar-thin">
+            {/* All Courses / All Sets Bento Card */}
+            <button
+              type="button"
+              onClick={() => onSelectFolder?.(null)}
+              className={cx(
+                'group relative flex items-center justify-between gap-3 min-w-[190px] sm:min-w-[210px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0',
+                activeFolderId === null || activeFolderId === undefined
+                  ? 'border-[var(--accent)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)] shadow-md'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]',
+              )}
+            >
+              <div className="flex flex-col min-w-0">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-bold">
+                  All Courses
+                </span>
+                <span className="font-sans text-sm font-bold text-[var(--text-primary)] truncate mt-0.5">
+                  All Sets
+                </span>
+                <span className="text-[11px] font-mono text-[var(--text-secondary)] mt-1 tabular-nums">
+                  {allDecks.length} decks · {allDecks.reduce((s, d) => s + d.cards.length, 0)} cards
+                </span>
+              </div>
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                <span
+                  className={cx(
+                    'rounded-full px-2 py-0.5 text-[10px] font-bold font-mono',
+                    displayedDueCount > 0
+                      ? 'bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30'
+                      : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+                  )}
+                >
+                  {displayedDueCount} due
+                </span>
+              </div>
+            </button>
+
+            {/* Individual Course Bento Cards */}
+            {courseFolderMetrics.map(({ folder, decksCount, totalCards, totalDue, masteryPct, courseColor }) => {
+              const isSelected = activeFolderId === folder.id;
+              const radius = 13;
+              const circumference = 2 * Math.PI * radius;
+              const strokeDashoffset = circumference * (1 - masteryPct / 100);
+
+              return (
+                <button
+                  key={folder.id}
+                  type="button"
+                  onClick={() => onSelectFolder?.(isSelected ? null : folder.id)}
+                  className={cx(
+                    'group relative flex items-center justify-between gap-3 min-w-[210px] sm:min-w-[230px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0',
+                    isSelected
+                      ? 'border-[var(--accent)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)] shadow-md'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]',
+                  )}
+                >
+                  <div className="flex flex-col min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: courseColor.accent }}
+                      />
+                      <span className="text-[10px] font-mono uppercase tracking-wider font-bold truncate" style={{ color: courseColor.accent }}>
+                        {folder.name}
+                      </span>
+                    </div>
+                    <span className="font-sans text-sm font-bold text-[var(--text-primary)] truncate mt-0.5" title={folder.description || folder.name}>
+                      {folder.description || folder.name}
+                    </span>
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
+                        {decksCount} {decksCount === 1 ? 'deck' : 'decks'} · {totalCards} cards
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    {/* Circular SVG Mastery Progress Ring */}
+                    <div className="relative flex items-center justify-center">
+                      <svg className="w-8 h-8 -rotate-90 shrink-0" viewBox="0 0 32 32">
+                        <circle
+                          cx="16"
+                          cy="16"
+                          r={radius}
+                          className="stroke-[var(--surface-inset)]"
+                          strokeWidth="3"
+                          fill="none"
+                        />
+                        <circle
+                          cx="16"
+                          cy="16"
+                          r={radius}
+                          className="transition-all duration-500"
+                          stroke={masteryPct > 0 ? courseColor.accent : 'transparent'}
+                          strokeWidth="3"
+                          strokeDasharray={circumference}
+                          strokeDashoffset={strokeDashoffset}
+                          strokeLinecap="round"
+                          fill="none"
+                        />
+                      </svg>
+                      <span className="absolute font-mono text-[9px] font-bold text-[var(--text-primary)]">
+                        {masteryPct}%
+                      </span>
+                    </div>
+
+                    {/* Due count pill */}
+                    <span
+                      className={cx(
+                        'rounded-full px-2 py-0.5 text-[10px] font-bold font-mono',
+                        totalDue > 0
+                          ? 'bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30'
+                          : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+                      )}
+                    >
+                      {totalDue} due
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Unified Glass Control Bar */}
-        <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-2.5 sm:p-3 shadow-card flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2.5 sm:p-3 shadow-card flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
           {/* Liquid glass top specular line */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
 
@@ -257,7 +408,7 @@ export function LibraryView({
                 'inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-semibold transition shrink-0 cursor-pointer',
                 activeFolderId === null || activeFolderId === undefined
                   ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
-                  : 'border-white/[0.08] bg-white/[0.03] text-[var(--text-secondary)] hover:bg-white/[0.08] hover:text-[var(--text-primary)]',
+                  : 'border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]',
                 dragOverFolderId === 'all' && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
               )}
             >
@@ -297,7 +448,7 @@ export function LibraryView({
                     'inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-semibold transition shrink-0 cursor-pointer',
                     isSelected
                       ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
-                      : 'border-white/[0.08] bg-white/[0.03] text-[var(--text-secondary)] hover:bg-white/[0.08] hover:text-[var(--text-primary)]',
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]',
                     isDropTarget && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
                   )}
                 >
@@ -315,7 +466,7 @@ export function LibraryView({
             {onNewFolder && (
               <button
                 onClick={onNewFolder}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-dashed border-white/[0.12] bg-transparent hover:bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition shrink-0 cursor-pointer"
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-dashed border-[var(--border-subtle)] bg-transparent hover:bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition shrink-0 cursor-pointer"
                 title="Create a new course folder"
               >
                 <Plus className="h-3 w-3" />
@@ -334,7 +485,7 @@ export function LibraryView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search decks & cards..."
-                className="w-full rounded-xl border border-white/[0.08] bg-black/40 py-1.5 pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] min-h-[34px]"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-1.5 pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] min-h-[34px]"
                 aria-label="Search study sets or cards"
               />
               {searchQuery && (
@@ -353,7 +504,7 @@ export function LibraryView({
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
-                className="rounded-xl border border-white/[0.08] bg-black/40 py-1.5 px-2.5 text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none min-h-[34px] cursor-pointer"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-1.5 px-2.5 text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none min-h-[34px] cursor-pointer"
                 aria-label="Sort study sets by"
               >
                 <option value="due">Most Due</option>
@@ -364,14 +515,14 @@ export function LibraryView({
             </div>
 
             {/* View Mode Toggle: Grid vs Table */}
-            <div className="inline-flex items-center rounded-xl border border-white/[0.08] bg-black/40 p-0.5 shrink-0">
+            <div className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
                 className={cx(
-                  'p-1.5 rounded-lg transition',
+                  'p-1.5 rounded-lg transition cursor-pointer',
                   viewMode === 'grid'
-                    ? 'bg-white/[0.12] text-[var(--text-primary)] shadow-xs'
+                    ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
                     : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]',
                 )}
                 title="Grid View"
@@ -383,9 +534,9 @@ export function LibraryView({
                 type="button"
                 onClick={() => setViewMode('table')}
                 className={cx(
-                  'p-1.5 rounded-lg transition',
+                  'p-1.5 rounded-lg transition cursor-pointer',
                   viewMode === 'table'
-                    ? 'bg-white/[0.12] text-[var(--text-primary)] shadow-xs'
+                    ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
                     : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]',
                 )}
                 title="Compact Table View"
@@ -437,7 +588,7 @@ export function LibraryView({
       {/* 2. DECKS: GRID VIEW OR COMPACT TABLE VIEW                                              */}
       {/* -------------------------------------------------------------------------------------- */}
       {sortedRows.length === 0 && matchingCards.length === 0 ? (
-        <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] p-12 text-center shadow-card space-y-3">
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-12 text-center shadow-card space-y-3">
           <Layers className="mx-auto h-10 w-10 text-[var(--text-tertiary)]" />
           <h3 className="font-sans text-base font-bold text-[var(--text-primary)]">
             {searchQuery ? `No decks or flashcards match "${searchQuery}"` : 'Your library is quiet'}
@@ -450,14 +601,14 @@ export function LibraryView({
           {searchQuery ? (
             <button
               onClick={() => setSearchQuery('')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition cursor-pointer"
             >
               Clear search
             </button>
           ) : (
             <button
               onClick={onImport}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-bold text-[var(--accent-foreground)] transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-bold text-[var(--accent-foreground)] transition cursor-pointer"
             >
               <FileUp className="h-3.5 w-3.5" />
               <span>Import deck</span>
@@ -478,12 +629,11 @@ export function LibraryView({
               const hasProgress = counts.learned > 0 || counts.review > 0 || counts.learning > 0;
               const isDraggingThis = draggingDeckId === deck.id;
 
-              // Proportions for multi-segment 3px progress bar
+              // Proportions for multi-segment progress bar (Learned & Learning ONLY)
               const learnedBarPct =
                 counts.total > 0 ? (counts.learned / counts.total) * 100 : 0;
               const learningBarPct =
                 counts.total > 0 ? (counts.learning / counts.total) * 100 : 0;
-              const newBarPct = counts.total > 0 ? (counts.new / counts.total) * 100 : 0;
 
               return (
                 <motion.div
@@ -513,7 +663,7 @@ export function LibraryView({
                     }
                   }}
                   className={cx(
-                    'group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-4 sm:p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated hover:border-white/[0.16] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] select-none',
+                    'group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] backdrop-blur-xl p-4 sm:p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated hover:border-[var(--border-strong)] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] select-none',
                     isDraggingThis && 'ring-2 ring-[var(--accent)]',
                   )}
                 >
@@ -526,6 +676,7 @@ export function LibraryView({
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {parentFolder && courseColor ? (
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               onSelectFolder?.(parentFolder.id);
@@ -541,7 +692,7 @@ export function LibraryView({
                             <span>{parentFolder.name}</span>
                           </button>
                         ) : (
-                          <span className="rounded-md bg-white/[0.04] px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] border border-white/[0.06]">
+                          <span className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] border border-[var(--border-subtle)]">
                             Standalone
                           </span>
                         )}
@@ -552,11 +703,12 @@ export function LibraryView({
                           {counts.total} cards · {hasProgress ? (maturePct > 0 ? maturePct : learnedPct) : 0}%
                         </span>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             onSettings(deck.id);
                           }}
-                          className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition"
+                          className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
                           title="Deck Settings"
                           aria-label="Deck settings"
                         >
@@ -575,9 +727,9 @@ export function LibraryView({
                       </p>
                     </div>
 
-                    {/* Multi-segment 3px progress bar (Learned, Learning, New) */}
+                    {/* Multi-segment progress bar: Learned & Learning ONLY (Unstarted is empty track) */}
                     <div className="mt-3 space-y-1">
-                      <div className="h-[3px] w-full rounded-full bg-white/[0.06] overflow-hidden flex">
+                      <div className="h-1.5 w-full rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)] overflow-hidden flex">
                         {learnedBarPct > 0 && (
                           <div
                             className="h-full bg-emerald-500 transition-all duration-300"
@@ -592,58 +744,62 @@ export function LibraryView({
                             title={`Learning: ${counts.learning}`}
                           />
                         )}
-                        {newBarPct > 0 && (
-                          <div
-                            className="h-full bg-sky-500 transition-all duration-300"
-                            style={{ width: `${newBarPct}%` }}
-                            title={`New: ${counts.new}`}
-                          />
-                        )}
                       </div>
                     </div>
 
-                    {/* Compact inline state counts with glowing dots */}
-                    <div className="mt-3 pt-2.5 border-t border-white/[0.06]">
-                      <div className="flex items-center gap-1.5 flex-wrap text-xs font-mono">
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20">
-                          <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.7)] shrink-0" />
-                          <span className="font-bold tabular-nums">{counts.new}</span>
-                          <span>New</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.7)] shrink-0" />
-                          <span className="font-bold tabular-nums">{counts.learning}</span>
-                          <span>Learn</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)] shrink-0" />
-                          <span className="font-bold tabular-nums">{counts.review}</span>
-                          <span>Due</span>
-                        </span>
+                    {/* Inset Glass Well: 3 micro-metric columns (NEW | LEARN | DUE) */}
+                    <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2.5">
+                      <div className="grid grid-cols-3 gap-1 text-center font-mono">
+                        <div className="flex flex-col items-center">
+                          <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
+                            NEW
+                          </span>
+                          <span className="text-sm font-bold tabular-nums text-sky-500 dark:text-sky-400 mt-0.5">
+                            {counts.new}
+                          </span>
+                        </div>
+                        <div className="flex flex-col items-center border-x border-[var(--border-subtle)]">
+                          <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
+                            LEARN
+                          </span>
+                          <span className="text-sm font-bold tabular-nums text-amber-500 dark:text-amber-400 mt-0.5">
+                            {counts.learning}
+                          </span>
+                        </div>
+                        <div className="flex flex-col items-center">
+                          <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
+                            DUE
+                          </span>
+                          <span className="text-sm font-bold tabular-nums text-emerald-500 dark:text-emerald-400 mt-0.5">
+                            {counts.review}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* Bottom Action Strip: Study pill + icon buttons */}
-                  <div className="mt-4 flex items-center gap-2 pt-3 border-t border-white/[0.06]">
+                  {/* Translucent Liquid Glass Action Buttons at bottom of card */}
+                  <div className="mt-4 flex items-center gap-2 pt-3 border-t border-[var(--border-subtle)]">
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         if (onOpenStudyOptions) onOpenStudyOptions(deck);
                         else onOpen(deck.id, 'review');
                       }}
-                      className="flex-1 min-h-[38px] py-1.5 px-3 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="flex-1 min-h-[38px] py-1.5 px-3 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
                     >
                       <Brain className="h-3.5 w-3.5" />
-                      <span>{due > 0 ? `Study ${due}` : 'Study all'}</span>
+                      <span>{due > 0 ? `Study ${due}` : 'Study'}</span>
                     </button>
 
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         onOpen(deck.id, 'flashcards');
                       }}
-                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition cursor-pointer"
                       title="Casual Flashcards (Space to flip)"
                       aria-label="Casual Flashcards"
                     >
@@ -651,11 +807,12 @@ export function LibraryView({
                     </button>
 
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         onOpen(deck.id, 'match');
                       }}
-                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition cursor-pointer"
                       title="Match Scatter Game"
                       aria-label="Match Scatter Game"
                     >
@@ -663,11 +820,12 @@ export function LibraryView({
                     </button>
 
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         onOpen(deck.id, 'browse');
                       }}
-                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition cursor-pointer"
                       title="Browse & Edit Cards"
                       aria-label="Browse & Edit Cards"
                     >
@@ -682,9 +840,9 @@ export function LibraryView({
           {/* "+ Drop CSV to Add Deck" Card */}
           <button
             onClick={onImport}
-            className="group flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-white/[0.12] bg-white/[0.02] p-6 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
+            className="group flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-6 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
           >
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/[0.06] text-[var(--text-secondary)] transition group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)]">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface-card)] text-[var(--text-secondary)] transition group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)] shadow-xs">
               <FileUp className="h-5 w-5" />
             </div>
             <div>
@@ -702,11 +860,11 @@ export function LibraryView({
         </div>
       ) : (
         /* COMPACT TABLE VIEW */
-        <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] shadow-card">
+        <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-card">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-white/[0.08] bg-white/[0.02] text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] select-none">
+                <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] select-none">
                   <th className="py-3 px-4 font-semibold">Deck Name</th>
                   <th className="py-3 px-3 font-semibold">Course</th>
                   <th className="py-3 px-2.5 font-semibold text-center">New</th>
@@ -716,7 +874,7 @@ export function LibraryView({
                   <th className="py-3 px-4 font-semibold text-right min-w-[200px]">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.04]">
+              <tbody className="divide-y divide-[var(--border-subtle)]">
                 {sortedRows.map(({ deck, parentFolder, counts }) => {
                   const due = counts.totalDue;
                   const courseColor = parentFolder ? getCourseColor(parentFolder.color) : null;
@@ -729,7 +887,7 @@ export function LibraryView({
                       onClick={() =>
                         onOpenStudyOptions ? onOpenStudyOptions(deck) : onOpen(deck.id, 'review')
                       }
-                      className="group hover:bg-white/[0.03] transition cursor-pointer"
+                      className="group hover:bg-[var(--surface-subtle)] transition cursor-pointer"
                     >
                       {/* Deck Name & Description */}
                       <td className="py-3 px-4 max-w-xs">
@@ -752,7 +910,7 @@ export function LibraryView({
                               onSelectFolder?.(parentFolder.id);
                             }}
                             className={cx(
-                              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider border',
+                              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider border cursor-pointer',
                               courseColor.text,
                               courseColor.border,
                               courseColor.bgSubtle,
@@ -768,24 +926,24 @@ export function LibraryView({
                       </td>
 
                       {/* New Count */}
-                      <td className="py-3 px-2.5 text-center font-mono font-semibold tabular-nums text-sky-400">
+                      <td className="py-3 px-2.5 text-center font-mono font-semibold tabular-nums text-sky-500 dark:text-sky-400">
                         {counts.new}
                       </td>
 
                       {/* Learn Count */}
-                      <td className="py-3 px-2.5 text-center font-mono font-semibold tabular-nums text-amber-400">
+                      <td className="py-3 px-2.5 text-center font-mono font-semibold tabular-nums text-amber-500 dark:text-amber-400">
                         {counts.learning}
                       </td>
 
                       {/* Due Count */}
-                      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-emerald-400">
+                      <td className="py-3 px-2.5 text-center font-mono font-bold tabular-nums text-emerald-500 dark:text-emerald-400">
                         {counts.review}
                       </td>
 
                       {/* Mastery Progress Bar */}
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-2">
-                          <div className="h-1.5 w-20 rounded-full bg-white/[0.08] overflow-hidden">
+                          <div className="h-1.5 w-20 rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)] overflow-hidden">
                             <div
                               className="h-full rounded-full bg-emerald-500 transition-all duration-300"
                               style={{ width: `${masteryPct}%` }}
@@ -801,23 +959,25 @@ export function LibraryView({
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5 justify-end">
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               if (onOpenStudyOptions) onOpenStudyOptions(deck);
                               else onOpen(deck.id, 'review');
                             }}
-                            className="btn-primary !min-h-[30px] !py-1 !px-2.5 text-xs font-semibold"
+                            className="btn-primary !min-h-[30px] !py-1 !px-2.5 text-xs font-semibold cursor-pointer"
                           >
                             <Brain className="h-3 w-3" />
                             <span>{due > 0 ? `Study ${due}` : 'Study'}</span>
                           </button>
 
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               onOpen(deck.id, 'flashcards');
                             }}
-                            className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                             title="Casual Flashcards"
                             aria-label="Casual Flashcards"
                           >
@@ -825,11 +985,12 @@ export function LibraryView({
                           </button>
 
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               onOpen(deck.id, 'match');
                             }}
-                            className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                             title="Match Game"
                             aria-label="Match Game"
                           >
@@ -837,11 +998,12 @@ export function LibraryView({
                           </button>
 
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               onOpen(deck.id, 'browse');
                             }}
-                            className="p-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                             title="Browse & Edit Cards"
                             aria-label="Browse & Edit Cards"
                           >
@@ -849,11 +1011,12 @@ export function LibraryView({
                           </button>
 
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               onSettings(deck.id);
                             }}
-                            className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition"
+                            className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
                             title="Deck Settings"
                             aria-label="Deck Settings"
                           >
@@ -874,7 +1037,7 @@ export function LibraryView({
       {/* 3. DEEP CARD SEARCH RESULTS (Matches inside flashcards)                                */}
       {/* -------------------------------------------------------------------------------------- */}
       {matchingCards.length > 0 && (
-        <section className="space-y-3 pt-6 border-t border-white/[0.08]">
+        <section className="space-y-3 pt-6 border-t border-[var(--border-subtle)]">
           <div className="flex items-center justify-between px-0.5">
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold">
@@ -898,7 +1061,7 @@ export function LibraryView({
               return (
                 <div
                   key={`${deck.id}-${card.id}`}
-                  className="group relative flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-3.5 sm:p-4 shadow-card hover:border-white/[0.16] transition space-y-2.5"
+                  className="group relative flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5 sm:p-4 shadow-card hover:border-[var(--accent)]/40 transition space-y-2.5"
                 >
                   {/* Top card metadata: Course/Deck tag & State */}
                   <div className="flex items-center justify-between gap-2">
@@ -933,7 +1096,7 @@ export function LibraryView({
                       </span>
                       {card.front}
                     </div>
-                    <div className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-snug pl-2 border-l border-white/[0.1]">
+                    <div className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-snug pl-2 border-l border-[var(--border-subtle)]">
                       <span className="font-mono text-[10px] text-[var(--text-tertiary)] uppercase mr-1">
                         A:
                       </span>
@@ -942,8 +1105,9 @@ export function LibraryView({
                   </div>
 
                   {/* Actions: Edit card & Open in Browse */}
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
                     <button
+                      type="button"
                       onClick={() =>
                         setEditingCard({
                           card,
@@ -951,7 +1115,7 @@ export function LibraryView({
                           deckName: deck.name,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                       title="Edit this card directly"
                     >
                       <Edit3 className="h-3 w-3" />
@@ -959,8 +1123,9 @@ export function LibraryView({
                     </button>
 
                     <button
+                      type="button"
                       onClick={() => onOpen(deck.id, 'browse', card.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                       title="Open in deck card browser"
                     >
                       <ExternalLink className="h-3 w-3" />
