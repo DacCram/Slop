@@ -24,6 +24,36 @@ type CardBlock =
   | { type: 'spacer' };
 
 /**
+ * Toggles bold/key-term markers (**...**) around a selected phrase within fullText.
+ * If the selected text is already wrapped in **...**, the markers are removed.
+ * Otherwise, **...** is wrapped around the selected phrase.
+ */
+export function toggleKeyTermHighlight(fullText: string, selectedText: string): string {
+  let trimmed = selectedText.trim();
+  if (!trimmed || !fullText) return fullText;
+
+  // Case 1: The user selected text that already includes the ** wrappers
+  if (trimmed.startsWith('**') && trimmed.endsWith('**') && trimmed.length > 4) {
+    const inner = trimmed.slice(2, -2);
+    return fullText.replace(trimmed, inner);
+  }
+
+  // Case 2: The selected text is already wrapped in ** in fullText
+  const boldWrapped = `**${trimmed}**`;
+  if (fullText.includes(boldWrapped)) {
+    return fullText.replace(boldWrapped, trimmed);
+  }
+
+  // Case 3: Wrap the first unwrapped instance of trimmed
+  const idx = fullText.indexOf(trimmed);
+  if (idx !== -1) {
+    return fullText.slice(0, idx) + boldWrapped + fullText.slice(idx + trimmed.length);
+  }
+
+  return fullText;
+}
+
+/**
  * Parses inline formatting like **bold**, *italic*, `code`, ~~strikethrough~~, ==highlight== into React nodes.
  */
 export function parseInlineFormatting(str: string): React.ReactNode[] {
@@ -34,7 +64,7 @@ export function parseInlineFormatting(str: string): React.ReactNode[] {
   return parts.map((part, index) => {
     if (part.startsWith('***') && part.endsWith('***') && part.length >= 6) {
       return (
-        <strong key={index} className="font-bold text-[var(--text-primary)]">
+        <strong key={index} className="font-semibold text-[var(--text-primary)] underline decoration-[var(--accent)]/40 decoration-2 underline-offset-4">
           <em className="italic">{part.slice(3, -3)}</em>
         </strong>
       );
@@ -42,7 +72,7 @@ export function parseInlineFormatting(str: string): React.ReactNode[] {
     if ((part.startsWith('**') && part.endsWith('**') && part.length >= 4) ||
         (part.startsWith('__') && part.endsWith('__') && part.length >= 4)) {
       return (
-        <strong key={index} className="font-bold text-[var(--text-primary)]">
+        <strong key={index} className="font-semibold text-[var(--text-primary)] underline decoration-[var(--accent)]/40 decoration-2 underline-offset-4">
           {part.slice(2, -2)}
         </strong>
       );
@@ -207,7 +237,7 @@ function parseCardBlocks(text: string, isAnswer: boolean): CardBlock[] {
     }
 
     // 7. Bullet list item (e.g. - Item, * Item, • Item, + Item, ▪ Item, ▫ Item, ‣ Item, – Item)
-    const bulletMatch = trimmed.match(/^([-*•+▪▫‣–—])\s+(.+)$/);
+    const bulletMatch = trimmed.match(/^([-*•+▪▫‣–\u2014])\s+(.+)$/);
     if (bulletMatch) {
       blocks.push({
         type: 'bullet',
@@ -219,7 +249,7 @@ function parseCardBlocks(text: string, isAnswer: boolean): CardBlock[] {
     }
 
     // 8. Key-Value Definition (e.g. "**Definition:** ...", "**Why it matters**: ...", or "Definition: ...")
-    const kvMatch = trimmed.match(/^(\*\*[^*]+(?::\*\*|\*\*:)|\*\*[^*]+\*\*|[A-Za-z0-9\s—–_-]{2,32}:)\s*(.*)$/);
+    const kvMatch = trimmed.match(/^(\*\*[^*]+(?::\*\*|\*\*:)|\*\*[^*]+\*\*|[A-Za-z0-9\s\u2014–_-]{2,32}:)\s*(.*)$/);
     if (kvMatch) {
       const rawKey = kvMatch[1].replace(/^\*\*|\*\*$/g, '').replace(/:$/, '').trim();
       const rawVal = kvMatch[2].trim();
@@ -265,7 +295,7 @@ export function FormattedCardText({
   // Detect whether content contains structured markdown elements
   const hasStructuredFormatting = useMemo(() => {
     return (
-      lines.some((l) => /^\s*(\d+[.)]|\([a-zA-Z0-9]+\)|[-*•+▪▫‣–—]|#{1,4}|>|\|)\s+/.test(l)) ||
+      lines.some((l) => /^\s*(\d+[.)]|\([a-zA-Z0-9]+\)|[-*•+▪▫‣–\u2014]|#{1,4}|>|\|)\s+/.test(l)) ||
       trimmed.includes('```') ||
       trimmed.includes('---') ||
       trimmed.includes('===')
@@ -275,34 +305,26 @@ export function FormattedCardText({
   // Determine size & alignment scale dynamically based on text length and structural complexity
   const typographyClass = useMemo(() => {
     if (!hasStructuredFormatting) {
-      if (charCount < 60 && lines.length <= 2) {
-        // Short question or term (< 60 chars)
-        return 'text-2xl sm:text-3xl md:text-4xl text-center font-semibold tracking-tight leading-snug';
+      if (charCount < 100) {
+        // Short question or definition (< 100 chars)
+        return 'text-[clamp(1.45rem,2.5vw,1.95rem)] text-center font-normal tracking-tight leading-snug';
       }
-      if (charCount < 140 && lines.length <= 3) {
-        // Typical question or concise definition (< 140 chars)
-        return 'text-xl sm:text-2xl md:text-3xl text-center font-medium tracking-tight leading-normal';
+      if (charCount <= 240) {
+        // Standard definition or 1-2 sentence explanation (100 - 240 chars)
+        return 'text-[clamp(1.25rem,2.1vw,1.6rem)] text-center font-normal leading-relaxed';
       }
-      if (charCount < 280 && lines.length <= 5) {
-        // Standard definition or 1-2 sentence explanation (< 280 chars)
-        return 'text-lg sm:text-xl md:text-2xl text-center font-normal leading-relaxed';
-      }
-      if (charCount < 450 && lines.length <= 8) {
-        // Moderate explanation (< 450 chars)
-        return 'text-base sm:text-lg md:text-xl text-center font-normal leading-relaxed';
-      }
-      // Long card prose (>= 450 chars)
-      return 'text-sm sm:text-base md:text-lg text-center font-normal leading-relaxed';
+      // Long card prose (> 240 chars)
+      return 'text-[clamp(1.08rem,1.6vw,1.32rem)] text-center font-normal leading-relaxed';
     }
 
     // Cards with structured markdown (lists, tables, code blocks, callouts)
     if (charCount < 160 && lines.length <= 4) {
-      return 'text-base sm:text-lg md:text-xl leading-relaxed font-normal';
+      return 'text-[clamp(1.12rem,1.7vw,1.35rem)] leading-relaxed font-normal';
     }
     if (charCount < 360) {
-      return 'text-sm sm:text-base md:text-lg leading-relaxed font-normal';
+      return 'text-[clamp(1.02rem,1.4vw,1.18rem)] leading-relaxed font-normal';
     }
-    return 'text-xs sm:text-sm md:text-base leading-relaxed font-normal';
+    return 'text-sm sm:text-base leading-relaxed font-normal';
   }, [charCount, lines.length, hasStructuredFormatting]);
 
   const blocks = useMemo(() => parseCardBlocks(trimmed, isAnswer), [trimmed, isAnswer]);

@@ -8,6 +8,7 @@ import {
   Copy,
   Eye,
   Folder as FolderIcon,
+  Highlighter,
   Home,
   Keyboard,
   Layers,
@@ -26,6 +27,7 @@ import { useStore, type UndoToken } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
 import { useHotkeys } from '../hooks/useHotkeys';
 import { FaceContent, FlipCard } from '../components/FlipCard';
+import { toggleKeyTermHighlight } from '../components/FormattedCardText';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { previewLabels, RATING_LABELS } from '../lib/sm2';
@@ -262,6 +264,32 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
   const cardContainerRef = useRef<HTMLDivElement>(null);
   const [selectedText, setSelectedText] = useState('');
   const [copiedSelection, setCopiedSelection] = useState(false);
+
+  const handleToggleHighlight = useCallback(
+    (textToToggle: string) => {
+      if (!currentItem) return;
+      const targetField = flipped ? 'back' : 'front';
+      const currentVal = currentItem.card[targetField];
+      const updatedVal = toggleKeyTermHighlight(currentVal, textToToggle);
+      if (updatedVal !== currentVal) {
+        store.updateCard(currentItem.deck.id, currentItem.card.id, { [targetField]: updatedVal });
+        toast.push('Key term updated', { kind: 'success' });
+      }
+    },
+    [currentItem, flipped, store, toast],
+  );
+
+  useEffect(() => {
+    if (!selectedText) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
+        e.preventDefault();
+        handleToggleHighlight(selectedText);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedText, handleToggleHighlight]);
 
   // Safety reset: whenever active card changes or card flips, reset drag state immediately
   useEffect(() => {
@@ -1016,8 +1044,22 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                       initial={{ opacity: 0, y: -6, scale: 0.95 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -4, scale: 0.95 }}
-                      className="absolute top-3 right-3 z-40 pointer-events-auto"
+                      className="absolute top-3 right-3 z-40 pointer-events-auto flex items-center gap-1.5"
                     >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleHighlight(selectedText);
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/80 backdrop-blur-md px-3 py-1 text-xs font-semibold text-[var(--accent)] shadow-xl hover:bg-black/95 transition cursor-pointer"
+                        title="Highlight key term (Ctrl+B)"
+                      >
+                        <Highlighter className="h-3.5 w-3.5" />
+                        <span>Highlight Key Term</span>
+                        <span className="kbd text-[9px] !px-1 !py-0 ml-0.5">Ctrl+B</span>
+                      </button>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1094,6 +1136,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                 <FlipCard
                   flipped={flipped}
                   onFlip={handleFlip}
+                  onToggleHighlight={handleToggleHighlight}
                   front={
                     <FaceContent
                       label={
@@ -1269,7 +1312,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                 >
                   <Eye className="h-4 w-4" />
                   <span>Show Answer</span>
-                  <span className={cx(kbdHintClass, '!border-current/25 !bg-current/10 !text-current !ml-2 text-xs font-mono font-bold hidden sm:inline-flex')}>
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white/10 dark:bg-white/15 text-[var(--text-primary)] border border-white/20 shadow-xs ml-2 hidden sm:inline-flex">
                     Space
                   </span>
                 </button>

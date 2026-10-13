@@ -10,6 +10,7 @@ import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { speak, stopSpeaking, ttsSupported } from '../lib/tts';
 import { clamp, cx, mulberry32, shuffle } from '../lib/util';
+import { toggleKeyTermHighlight } from '../components/FormattedCardText';
 
 interface FlashcardModeProps {
   deck: Deck;
@@ -126,6 +127,20 @@ export function FlashcardMode({
   const toggleStar = () => {
     if (card) store.updateCard(deck.id, card.id, { starred: !card.starred });
   };
+
+  const handleToggleHighlight = useCallback(
+    (textToToggle: string) => {
+      if (!card) return;
+      const targetField = (backFirst ? !flipped : flipped) ? 'back' : 'front';
+      const currentVal = card[targetField];
+      const updatedVal = toggleKeyTermHighlight(currentVal, textToToggle);
+      if (updatedVal !== currentVal) {
+        store.updateCard(deck.id, card.id, { [targetField]: updatedVal });
+        toast.push('Key term updated', { kind: 'success' });
+      }
+    },
+    [card, deck.id, flipped, backFirst, store, toast],
+  );
 
   const showingBack = flipped !== backFirst;
   const readAloud = () => {
@@ -392,6 +407,7 @@ export function FlashcardMode({
                       onFlip={() => {
                         if (!dragged.current) setFlipped((f) => !f);
                       }}
+                      onToggleHighlight={handleToggleHighlight}
                       heightClass="min-h-[400px] sm:min-h-[460px] h-[500px] sm:h-[540px] md:h-[580px] max-h-[calc(100vh-13.5rem)]"
                       front={
                         <FaceContent
@@ -482,9 +498,16 @@ export function FlashcardMode({
                     />
                   )}
                 </div>
-                <p className="hidden text-xs text-[var(--text-tertiary)] sm:block">
-                  <span className="kbd">Space</span> flip · <span className="kbd">←</span> <span className="kbd">→</span> navigate · <span className="kbd">S</span> star ·{' '}
-                  <span className="kbd">T</span> speak · swipe on touch
+                <p className="hidden text-xs text-[var(--text-secondary)] sm:flex items-center gap-1.5 font-mono">
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white/10 dark:bg-white/15 text-[var(--text-primary)] border border-white/20 shadow-xs">Space</span>
+                  <span className="text-[var(--text-tertiary)]">flip ·</span>
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white/10 dark:bg-white/15 text-[var(--text-primary)] border border-white/20 shadow-xs">←</span>
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white/10 dark:bg-white/15 text-[var(--text-primary)] border border-white/20 shadow-xs">→</span>
+                  <span className="text-[var(--text-tertiary)]">navigate ·</span>
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white/10 dark:bg-white/15 text-[var(--text-primary)] border border-white/20 shadow-xs">S</span>
+                  <span className="text-[var(--text-tertiary)]">star ·</span>
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white/10 dark:bg-white/15 text-[var(--text-primary)] border border-white/20 shadow-xs">T</span>
+                  <span className="text-[var(--text-tertiary)]">speak · swipe on touch</span>
                 </p>
               </div>
             </div>

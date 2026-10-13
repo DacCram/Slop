@@ -1,9 +1,10 @@
-import { type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
+import { Highlighter, Copy, Check, X } from 'lucide-react';
 import { FormattedCardText } from './FormattedCardText';
 import { cx } from '../lib/util';
 
-interface FlipCardProps {
+export interface FlipCardProps {
   flipped: boolean;
   onFlip?: () => void;
   front: ReactNode;
@@ -11,6 +12,7 @@ interface FlipCardProps {
   className?: string;
   heightClass?: string;
   ariaLabel?: string;
+  onToggleHighlight?: (selectedText: string) => void;
 }
 
 /**
@@ -25,7 +27,31 @@ export function FlipCard({
   className,
   heightClass = 'min-h-[400px] sm:min-h-[460px] h-[500px] sm:h-[540px] md:h-[580px] max-h-[calc(100vh-13.5rem)]',
   ariaLabel,
+  onToggleHighlight,
 }: FlipCardProps) {
+  const pointerStart = useRef<{ x: number; y: number } | null>(null);
+  const [selectedText, setSelectedText] = useState<string>('');
+  const [copied, setCopied] = useState<boolean>(false);
+
+  const handleHighlight = useCallback(() => {
+    if (!selectedText) return;
+    onToggleHighlight?.(selectedText);
+    window.getSelection()?.removeAllRanges();
+    setSelectedText('');
+  }, [selectedText, onToggleHighlight]);
+
+  useEffect(() => {
+    if (!selectedText) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
+        e.preventDefault();
+        handleHighlight();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedText, handleHighlight]);
+
   return (
     <div
       className={cx(
@@ -41,23 +67,102 @@ export function FlipCard({
         aria-hidden
       />
 
+      {/* Floating selection pill with Highlight Key Term (Ctrl+B) and Copy */}
+      {selectedText && (
+        <div
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/20 dark:border-white/15 bg-[var(--surface-elevated)]/95 backdrop-blur-xl shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          {onToggleHighlight && (
+            <button
+              type="button"
+              onClick={handleHighlight}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-subtle)] transition cursor-pointer"
+              title="Highlight Key Term (Ctrl+B)"
+            >
+              <Highlighter className="h-3.5 w-3.5" />
+              <span>Highlight Key Term</span>
+              <span className="kbd text-[9px] !px-1 !py-0 ml-0.5">Ctrl+B</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(selectedText);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
+            title="Copy selected text"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              window.getSelection()?.removeAllRanges();
+              setSelectedText('');
+            }}
+            className="p-1 rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
+            title="Dismiss selection"
+            aria-label="Dismiss selection"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       <motion.div
         role="button"
         tabIndex={0}
         aria-label={ariaLabel ?? (flipped ? 'Showing answer. Click to flip.' : 'Showing question. Click to flip.')}
         aria-pressed={flipped}
-        onClick={(e) => {
-          // Prevent flipping if user is selecting/highlighting text
-          const selection = window.getSelection();
-          if (selection && selection.toString().trim().length > 0) {
-            return;
+        onPointerDown={(e) => {
+          pointerStart.current = { x: e.clientX, y: e.clientY };
+        }}
+        onMouseDown={(e) => {
+          pointerStart.current = { x: e.clientX, y: e.clientY };
+          // Prevent browser word/paragraph auto-selection on rapid double/triple clicks
+          if (e.detail > 1) {
+            e.preventDefault();
           }
+        }}
+        onMouseUp={() => {
+          setTimeout(() => {
+            const sel = window.getSelection();
+            const str = sel ? sel.toString().trim() : '';
+            if (str.length > 0) {
+              setSelectedText(str);
+            }
+          }, 10);
+        }}
+        onClick={(e) => {
           // Prevent flipping if clicked on an interactive element
           const target = e.target as HTMLElement;
           if (target.closest('button, a, input, textarea, select, [role="button"]:not([class*="preserve-3d"])')) {
             return;
           }
-          onFlip?.();
+
+          let dragDistance = 0;
+          if (pointerStart.current) {
+            dragDistance = Math.hypot(e.clientX - pointerStart.current.x, e.clientY - pointerStart.current.y);
+          }
+
+          if (dragDistance < 6) {
+            // A tap or rapid click: clear any stray selection and flip immediately every time!
+            window.getSelection()?.removeAllRanges();
+            setSelectedText('');
+            onFlip?.();
+          } else {
+            // User intentionally clicked and dragged across text
+            const sel = window.getSelection();
+            const str = sel ? sel.toString().trim() : '';
+            if (str.length > 0) {
+              setSelectedText(str);
+            }
+          }
         }}
         onKeyDown={(e) => {
           if ((e.key === ' ' || e.code === 'Space') && e.currentTarget === e.target) {
@@ -132,6 +237,9 @@ export function FaceContent({
       {/* Main card body: ALWAYS vertically and horizontally centered */}
       <div
         className="scrollbar-thin flex-1 min-h-0 overflow-y-auto w-full px-2 sm:px-6 py-4 flex flex-col"
+        onMouseDown={(e) => {
+          if (e.detail > 1) e.preventDefault();
+        }}
         onPointerDown={(e) => {
           // If using a mouse, allow text selection inside the content area
           // instead of initiating parent card drag
@@ -142,6 +250,9 @@ export function FaceContent({
       >
         <div
           data-selectable-text="true"
+          onMouseDown={(e) => {
+            if (e.detail > 1) e.preventDefault();
+          }}
           className="my-auto w-full flex flex-col items-center justify-center text-center select-text cursor-text"
           style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
         >
