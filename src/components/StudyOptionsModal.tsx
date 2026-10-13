@@ -158,6 +158,9 @@ export function StudyOptionsModal({
         exit={{ opacity: 0, scale: 0.96, y: 10 }}
         className="relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl"
       >
+        {/* Liquid Glass Specular Highlight Line */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/15 to-transparent z-20" />
+
         {/* Header */}
         <div className="border-b border-[var(--border-subtle)] p-6 pb-5 bg-[var(--surface-subtle)]/30">
           <div className="flex items-start justify-between gap-4">

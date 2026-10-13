@@ -71,7 +71,7 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
               maxHeight: 'min(92vh, calc(var(--visual-viewport-height, 100vh) - 1.5rem))',
             }}
             className={cx(
-              'relative flex w-full flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl outline-none sm:rounded-2xl transition-colors pb-[env(safe-area-inset-bottom)]',
+              'relative flex w-full flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 text-[var(--text-primary)] shadow-2xl backdrop-blur-xl outline-none sm:rounded-2xl transition-colors pb-[env(safe-area-inset-bottom)]',
               SIZES[size],
             )}
             initial={{ y: 40, opacity: 0, scale: 0.97 }}
@@ -79,6 +79,8 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
             exit={{ y: 20, opacity: 0, scale: 0.97, transition: { duration: 0.15 } }}
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
           >
+            {/* Liquid Glass Specular Highlight Line */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/15 to-transparent z-20" />
             {(title || icon) && (
               <div className="flex items-start gap-3 border-b border-[var(--border-subtle)] px-6 py-5">
                 {icon && (

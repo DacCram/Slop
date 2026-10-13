@@ -2,15 +2,15 @@
 
 ## Status
 - **Current Session**: Session 8 (Feature UI Wiring & Comprehensive QA Sweep)
-- **Active Task**: Item 7 — Attachment Visual Polish & Apple Liquid Glass Cues
+- **Active Task**: Part 2 — Comprehensive QA Sweep & Playwright Audit
 - **Item 1 (Journal Entry Ledger Renderer)**: COMPLETED
 - **Item 2 (Exam Mode & Pacing Forecast)**: COMPLETED
 - **Item 3 (Weak Spots & Leeches Diagnostic & Study)**: COMPLETED
 - **Item 4 (Study History Heatmap & Weekly Retention)**: COMPLETED
 - **Item 5 (SRS-Only Reverse & Type-In Answer Modes)**: COMPLETED
 - **Item 6 (Tags & Filtered Study Sessions)**: COMPLETED
-- **Item 7 (Attachment Visual Polish & Apple Liquid Glass Cues)**: IN PROGRESS
-- **Part 2 (Playwright QA Sweep across 1440, 1024, 768, 390px, 5,000 cards, perf check, qa.md)**: PENDING
+- **Item 7 (Attachment Visual Polish & Apple Liquid Glass Cues)**: COMPLETED
+- **Part 2 (Playwright QA Sweep across 1440, 1024, 768, 390px, 5,000 cards, perf check, qa.md)**: IN PROGRESS
 
 ---
 
@@ -22,7 +22,22 @@ Wired existing pure functional logic from `src/lib/features/` behind settings to
 - Study history activity heatmap and weekly retention trends
 - SRS-only reverse cards and type-in answer verification
 - Test-first tags engine and tag-filtered study sessions
+- Apple liquid glass specular highlights, frosted blur, and dark glass cues
 - Mobile-first, WCAG 2.2 AA compliant, zero friction to casual mode.
+
+---
+
+## Session 8 — Item 7: Attachment Visual Polish & Apple Liquid Glass Cues
+- **Liquid Glass Design System Tokens & Utilities (`src/index.css`)**:
+  - Introduced `.glass-panel` component utility with layered `color-mix(in srgb, var(--surface-card) 85%, transparent)`, `backdrop-filter: blur(16px)`, `shadow-glass`, and an ultra-fine 1px specular highlight line along the top edge catching specular light reflection.
+  - Added `.glass-pill` component utility for elevated tactile pills matching the `"All desks ⌄"` and `"Days ⌄"` pill badges from the user reference.
+  - Dark theme specular lines tuned to `rgba(255, 255, 255, 0.15)` across Charcoal surfaces; Light theme specular lines tuned to `rgba(255, 255, 255, 0.35)` on Warm Paper surfaces.
+- **Surface Integrations**:
+  - Modal container (`src/components/Modal.tsx`) & Study Options dialog (`src/components/StudyOptionsModal.tsx`): top specular light reflection line with backdrop blur.
+  - Weak Spots & Leeches Leaderboard (`src/components/WeakSpotsModal.tsx`): frosted glass items with specular highlights and shadow elevation.
+  - Study History & Retention (`src/components/StudyHistorySection.tsx`): 12-week dot matrix activity grid and 8-week retention trend cards.
+  - 7-Day Forecast chart & Today hero block in Dashboard Home (`src/modes/DashboardHome.tsx`): specular ambient light reflection lines.
+  - 3D Flashcard Faces (`src/components/FlipCard.tsx`): specular highlight along card top border with zero impact on casual mode.
 
 ---
 

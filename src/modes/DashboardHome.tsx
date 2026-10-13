@@ -374,7 +374,10 @@ export function DashboardHome({
       {isFeatureEnabled('studyHistory') ? (
         <div className="space-y-6">
           {/* Compact Forecast Chart with Capped Scale */}
-          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
+          <section className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 shadow-card space-y-4">
+            {/* Liquid Glass Specular Line */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
+
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <CalendarCheck className="h-4 w-4 text-[var(--accent)]" />

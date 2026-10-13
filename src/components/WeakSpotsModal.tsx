@@ -175,8 +175,10 @@ export function WeakSpotsModal({
               return (
                 <div
                   key={card.id}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 hover:border-[var(--accent)]/40 transition-colors space-y-2"
+                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/90 backdrop-blur-md p-3.5 hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)] transition-all space-y-2 shadow-2xs"
                 >
+                  {/* Liquid Glass Specular Line */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-2.5 min-w-0">
                       <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] text-[var(--text-secondary)] shrink-0 mt-0.5">
