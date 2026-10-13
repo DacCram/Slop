@@ -167,7 +167,12 @@ export function AppHeader({
           </button>
         )}
         {activeDeck ? (
-          <nav className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] truncate font-medium">
+          <nav
+            className={cx(
+              'items-center gap-1.5 text-xs text-[var(--text-muted)] truncate font-medium',
+              onModeChange && mode ? 'hidden' : 'flex',
+            )}
+          >
             <button
               onClick={onHome}
               className="hover:text-[var(--accent-primary)] transition shrink-0"

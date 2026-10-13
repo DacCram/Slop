@@ -9,12 +9,12 @@
   - [x] Restyle 4 grade buttons as frosted Liquid Glass cards with semantic tint, tabular monospace interval above label, and shortcut badges in both modes
   - [x] Tests and typecheck green
   - [x] Commit 1: SRS Study polish
-- [ ] **2. Browse / Edit Set View Density & Top Bar Crowding**
-  - [ ] Move 4 card action buttons (preview, suspend, duplicate, delete) to top-right header in DeckEditor
-  - [ ] Verify vertical height reduction and mobile responsiveness at 390px
-  - [ ] Top bar crowding in `src/components/TopNav.tsx`: collapse/hide breadcrumbs when 4-mode switcher is present
-  - [ ] Tests and typecheck green
-  - [ ] Commit 2: Browse deck density and TopNav compaction
+- [x] **2. Browse / Edit Set View Density & Top Bar Crowding**
+  - [x] Move 4 card action buttons (preview, suspend, duplicate, delete) to top-right header in DeckEditor
+  - [x] Verify vertical height reduction and mobile responsiveness at 390px
+  - [x] Top bar crowding in `src/components/TopNav.tsx` / `src/components/AppHeader.tsx`: collapse/hide breadcrumbs when 4-mode switcher is present
+  - [x] Tests and typecheck green
+  - [x] Commit 2: Browse deck density and TopNav compaction
 - [ ] **3. Sidebar Status Footer Compaction**
   - [ ] Compact `Synced` and `Protected`/`Backup` status cards into sleek unified glass status bar in `src/components/Sidebar.tsx`
   - [ ] Verify vertical breathing room for folders list

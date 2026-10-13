@@ -1025,7 +1025,6 @@ function CardEditorRow({
                     <span>Hidden</span>
                   </span>
                 )}
-                {srsBadge}
               </div>
             </div>
             <AutoResizeTextarea
@@ -1048,13 +1047,73 @@ function CardEditorRow({
 
           {/* Answer / Back */}
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+            <div className="flex items-center justify-between mb-1 gap-2">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 shrink-0">
                 Answer / Back
               </label>
-              <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
-                Ease: {Math.round(card.easeFactor * 100)}%
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap sm:flex-nowrap justify-end">
+                <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+                  Ease: {Math.round(card.easeFactor * 100)}%
+                </span>
+                {srsBadge}
+                {/* Compact Horizontal Action Group */}
+                <div className="flex items-center gap-0.5 ml-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowPreview(!showPreview)}
+                    className={cx(
+                      'p-1 rounded-md transition cursor-pointer',
+                      showPreview
+                        ? 'text-[var(--accent-primary)] bg-[var(--accent-subtle)] border border-[var(--border-subtle)]'
+                        : 'text-slate-400 hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]',
+                    )}
+                    title={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
+                    aria-label={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleHidden}
+                    className={cx(
+                      'p-1 rounded-md transition cursor-pointer',
+                      card.hidden
+                        ? 'text-amber-500 bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25'
+                        : 'text-slate-400 hover:text-amber-500 dark:hover:text-amber-400 hover:bg-[var(--surface-subtle)]',
+                    )}
+                    title={card.hidden ? 'Card is hidden from study (Click to unhide)' : 'Hide from study & learn (searchable)'}
+                    aria-label={card.hidden ? 'Unhide card from study' : 'Hide card from study'}
+                  >
+                    <EyeOff className="h-3.5 w-3.5" />
+                  </button>
+                  {duplicateGroup && onKeepOnlyThis && (
+                    <button
+                      onClick={onKeepOnlyThis}
+                      className="p-1 rounded-md text-amber-500 hover:text-amber-600 hover:bg-amber-500/10 transition cursor-pointer"
+                      title="Keep only this card (remove conflicting cards)"
+                      aria-label="Keep only this card"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  <button
+                    onClick={onDuplicate}
+                    className="p-1 rounded-md text-slate-400 hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
+                    title="Duplicate card"
+                    aria-label="Duplicate card"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onClick={onDelete}
+                    className="p-1 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                    title="Delete card"
+                    aria-label="Delete card"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
             </div>
             <AutoResizeTextarea
               value={back}
@@ -1115,118 +1174,6 @@ function CardEditorRow({
             </div>
           )}
         </div>
-
-        {/* Desktop Row Action Buttons (Vertical) */}
-        <div className="hidden sm:flex flex-col gap-1 pt-6 shrink-0 opacity-70 group-hover:opacity-100 transition">
-          <button
-            type="button"
-            onClick={() => setShowPreview(!showPreview)}
-            className={cx(
-              'icon-btn transition',
-              showPreview && 'text-[var(--accent-primary)] bg-[var(--accent-subtle)] border border-[var(--border-subtle)]',
-            )}
-            title={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
-            aria-label={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
-          >
-            <Eye className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleHidden}
-            className={cx(
-              'icon-btn transition',
-              card.hidden
-                ? 'text-amber-500 bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25'
-                : 'text-slate-400 hover:text-amber-500 dark:hover:text-amber-400',
-            )}
-            title={card.hidden ? 'Card is hidden from study (Click to unhide)' : 'Hide from study & learn (searchable)'}
-            aria-label={card.hidden ? 'Unhide card from study' : 'Hide card from study'}
-          >
-            <EyeOff className="h-4 w-4" />
-          </button>
-          {duplicateGroup && onKeepOnlyThis && (
-            <button
-              onClick={onKeepOnlyThis}
-              className="icon-btn text-amber-500 hover:!text-amber-600 dark:hover:!text-amber-400"
-              title="Keep only this card (remove conflicting cards)"
-              aria-label="Keep only this card"
-            >
-              <Check className="h-4 w-4" />
-            </button>
-          )}
-          <button
-            onClick={onDuplicate}
-            className="icon-btn"
-            title="Duplicate card"
-            aria-label="Duplicate card"
-          >
-            <Copy className="h-4 w-4" />
-          </button>
-          <button
-            onClick={onDelete}
-            className="icon-btn hover:!text-rose-500"
-            title="Delete card"
-            aria-label="Delete card"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Mobile Row Action Buttons (Horizontal below inputs) */}
-      <div className="flex sm:hidden items-center justify-end gap-1 pt-2.5 mt-2 border-t border-slate-100 dark:border-white/[0.06]">
-        <button
-          type="button"
-          onClick={() => setShowPreview(!showPreview)}
-          className={cx(
-            'icon-btn transition',
-            showPreview && 'text-[var(--accent-primary)] bg-[var(--accent-subtle)] border border-[var(--border-subtle)]',
-          )}
-          title={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
-          aria-label={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
-        >
-          <Eye className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onToggleHidden}
-          className={cx(
-            'icon-btn transition',
-            card.hidden
-              ? 'text-amber-500 bg-amber-500/15 border border-amber-500/30'
-              : 'text-slate-400 hover:text-amber-500 dark:hover:text-amber-400',
-          )}
-          title={card.hidden ? 'Card is hidden from study' : 'Hide card from study'}
-          aria-label={card.hidden ? 'Unhide card from study' : 'Hide card from study'}
-        >
-          <EyeOff className="h-4 w-4" />
-        </button>
-        {duplicateGroup && onKeepOnlyThis && (
-          <button
-            onClick={onKeepOnlyThis}
-            className="icon-btn text-amber-500"
-            title="Keep only this card"
-            aria-label="Keep only this card"
-          >
-            <Check className="h-4 w-4" />
-          </button>
-        )}
-        <button
-          onClick={onDuplicate}
-          className="icon-btn"
-          title="Duplicate card"
-          aria-label="Duplicate card"
-        >
-          <Copy className="h-4 w-4" />
-        </button>
-        <button
-          onClick={onDelete}
-          className="icon-btn text-rose-500"
-          title="Delete card"
-          aria-label="Delete card"
-        >
-          <Trash2 className="h-4 w-4" />
-        </button>
       </div>
 
       {/* Live Formatted Card Preview */}
