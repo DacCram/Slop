@@ -413,7 +413,7 @@ export function Sidebar({
                 >
                   <button
                     onClick={() => {
-                      onSelectFolder(isSelected ? null : folder.id);
+                      onSelectFolder(folder.id);
                       onNavigate('home');
                       onCloseMobile?.();
                     }}

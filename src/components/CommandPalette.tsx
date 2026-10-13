@@ -2,20 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Brain,
-  DatabaseBackup,
-  Flame,
   Folder,
   Layers,
-  Moon,
-  Plus,
   Search,
-  Sun,
-  Upload,
   X,
 } from 'lucide-react';
 import type { Deck, Folder as FolderType } from '../types';
-import { useToast } from '../store/ToastContext';
-import { getBackupManager } from '../lib/backup';
 import { cx } from '../lib/util';
 
 interface CommandPaletteProps {
@@ -26,16 +18,16 @@ interface CommandPaletteProps {
   onSelectDeck: (deckId: string) => void;
   onSelectCourse: (courseId: string) => void;
   onSelectCard?: (deckId: string, cardId: string) => void;
-  onNewDeck: () => void;
-  onImport: () => void;
-  onToggleTheme: () => void;
-  isDarkTheme: boolean;
+  onNewDeck?: () => void;
+  onImport?: () => void;
+  onToggleTheme?: () => void;
+  isDarkTheme?: boolean;
   onOpenWeakSpots?: () => void;
 }
 
 interface PaletteAction {
   id: string;
-  category: 'Actions' | 'Courses' | 'Decks' | 'Cards';
+  category: 'Courses' | 'Decks' | 'Cards';
   title: string;
   subtitle?: string;
   icon: React.ReactNode;
@@ -51,93 +43,16 @@ export function CommandPalette({
   onSelectDeck,
   onSelectCourse,
   onSelectCard,
-  onNewDeck,
-  onImport,
-  onToggleTheme,
-  isDarkTheme,
-  onOpenWeakSpots,
 }: CommandPaletteProps) {
-  const toast = useToast();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const modKey = 'Ctrl';
 
-  const handleBackupNow = async () => {
-    try {
-      const manager = getBackupManager();
-      const res = await manager.runBackup();
-      if (res.success) {
-        toast.push('Full backup snapshot created successfully', { kind: 'success' });
-      } else {
-        toast.push(`Backup failed: ${res.error}`, { kind: 'error' });
-      }
-    } catch (err: any) {
-      toast.push(err.message || 'Backup error', { kind: 'error' });
-    }
-  };
-
-  // Build items list
+  // Build items list - strictly content jumper: Courses, Decks, Cards
   const allItems: PaletteAction[] = useMemo(() => {
-    const list: PaletteAction[] = [
-      {
-        id: 'action-new-deck',
-        category: 'Actions',
-        title: 'New Deck',
-        subtitle: 'Create a new flashcard deck',
-        icon: <Plus className="h-4 w-4 text-[var(--accent)]" />,
-        onSelect: () => {
-          onClose();
-          onNewDeck();
-        },
-      },
-      {
-        id: 'action-import',
-        category: 'Actions',
-        title: 'Import Cards',
-        subtitle: 'Paste Gemini Notebook text or drop CSV',
-        icon: <Upload className="h-4 w-4 text-[var(--accent)]" />,
-        onSelect: () => {
-          onClose();
-          onImport();
-        },
-      },
-      {
-        id: 'action-backup',
-        category: 'Actions',
-        title: 'Back Up Now',
-        subtitle: 'Create off-site and local snapshot backup',
-        icon: <DatabaseBackup className="h-4 w-4 text-[var(--state-review)]" />,
-        onSelect: () => {
-          onClose();
-          handleBackupNow();
-        },
-      },
-      {
-        id: 'action-theme',
-        category: 'Actions',
-        title: 'Switch Theme',
-        subtitle: isDarkTheme ? 'Switch to Warm Paper light' : 'Switch to Soft Charcoal dark',
-        icon: isDarkTheme ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-400" />,
-        onSelect: () => {
-          onClose();
-          onToggleTheme();
-        },
-      },
-      {
-        id: 'action-weak-spots',
-        category: 'Actions',
-        title: 'Study Weak Spots & Leeches',
-        subtitle: 'Review memory leeches and hardest accounting cards',
-        icon: <Flame className="h-4 w-4 text-amber-500" />,
-        badge: 'Diagnostic',
-        onSelect: () => {
-          onClose();
-          onOpenWeakSpots?.();
-        },
-      },
-    ];
+    const list: PaletteAction[] = [];
 
     // Courses
     courses.forEach((c) => {
@@ -204,7 +119,7 @@ export function CommandPalette({
     }
 
     return list;
-  }, [decks, courses, isDarkTheme, query, onClose, onNewDeck, onImport, onToggleTheme, onSelectCourse, onSelectDeck, onSelectCard]);
+  }, [decks, courses, query, onClose, onSelectCourse, onSelectDeck, onSelectCard]);
 
   // Filter items by query
   const filteredItems = useMemo(() => {
@@ -280,7 +195,7 @@ export function CommandPalette({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Type a command, jump to a deck, or go to course..."
+                placeholder="Jump to a course, deck, or card..."
                 className="w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
                 aria-label="Command palette input"
               />
@@ -302,7 +217,7 @@ export function CommandPalette({
             <div className="flex-1 overflow-y-auto p-2 scrollbar-thin">
               {filteredItems.length === 0 ? (
                 <div className="py-12 text-center text-xs text-[var(--text-secondary)]">
-                  No commands or decks match &ldquo;{query}&rdquo;
+                  No courses, decks, or cards match &ldquo;{query}&rdquo;
                 </div>
               ) : (
                 <div className="space-y-1">

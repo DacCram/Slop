@@ -1,0 +1,25 @@
+# Precision & Elegance UX Overhaul
+
+## Status
+- **Current Phase**: Phase 2 (True Zero-Scroll Homepage & High-Level Interactive Overview Widgets)
+- **Completed Phases**:
+  - Phase 1: Fix Light Mode ("Warm Paper"), Sidebar Folder Clicks & Search Query Cleanup (`commit 1`)
+- **Commits**:
+  - `commit 1`: `fix(ux): warm paper light mode surfaces, persistent sidebar folder clicks and clean search jumper`
+- **Remaining Work**:
+  - Phase 2: True Zero-Scroll Homepage & High-Level Interactive Overview Widgets (`commit 2`)
+  - Phase 3: Casual & SRS Flashcard UX - Fast Flip, Text Selection, Key Term Bolding & Contrast (`commit 3`)
+  - Phase 4: Full Image Support in Both Editors & Card Faces + Fix Browse Title Truncation (`commit 4`)
+  - Phase 5: Re-imagined Liquid Glass Study Library (`commit 5`)
+  - Phase 6: Verify, Build & Deploy Live (`commit 6`)
+
+---
+
+## Architecture & Design Direction
+- **Liquid Glass White & Warm Paper**: Translucent layered surfaces, 1px specular borders, deep inset wells (`rgba(10,12,16,0.5)` in dark, `rgba(15,23,42,0.045)` in light), tracked uppercase micro-labels, tabular numerals, and flawless contrast across Light Mode ("Warm Paper") and Dark Mode.
+- **Strict Invariants**:
+  - Never lose or alter user content.
+  - Zero raw HTML rendering.
+  - Preserve all Casual Mode invariants: `SWIPE_THRESHOLD_PX = 90`, `FLIP_DURATION_MS = 120`, slider when > 60 cards, shuffle non-mutating.
+  - Never use em dashes in UI copy.
+  - Mobile first (390px touch tested).
