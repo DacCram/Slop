@@ -9,7 +9,7 @@
  */
 
 import { buildSnapshot, verifySnapshot } from '../src/lib/backup/snapshot';
-import { exportToCsv } from '../src/lib/csv';
+import { exportToCsv } from '../src/lib/import';
 import type { D1Database, WorkerEnv } from './types';
 import { getUserMeta } from './d1Store';
 

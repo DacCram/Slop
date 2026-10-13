@@ -8,7 +8,7 @@ bucket = "./dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "recall-db"
-database_id = "PLACEHOLDER_SET_BY_WRANGLER_D1_CREATE"
+database_id = "3ebfd652-bbb7-4fbe-bfe7-fe261d89b638"
 
 # Scheduled daily backup to Google Drive at 03:00 UTC
 [triggers]
