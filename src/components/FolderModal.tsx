@@ -32,6 +32,7 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
   const [color, setColor] = useState('indigo');
   const [description, setDescription] = useState('');
   const [newPerDay, setNewPerDay] = useState(20);
+  const [examDate, setExamDate] = useState('');
 
   useEffect(() => {
     if (folder) {
@@ -39,11 +40,13 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
       setColor(folder.color || 'indigo');
       setDescription(folder.description || '');
       setNewPerDay(folder.settings?.newPerDay ?? 20);
+      setExamDate(folder.settings?.examDate || '');
     } else {
       setName('');
       setColor('indigo');
       setDescription('');
       setNewPerDay(20);
+      setExamDate('');
     }
   }, [folder, open]);
 
@@ -52,6 +55,7 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
     if (!name.trim()) return;
     onSave(name.trim(), color, description.trim() || undefined, {
       newPerDay: Math.max(0, Math.min(9999, Math.round(newPerDay) || 0)),
+      examDate: examDate ? examDate : undefined,
     });
     onClose();
   };
@@ -101,6 +105,21 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
           />
           <p className="mt-1 text-xs text-[var(--text-muted)]">
             Daily new cards cap across all decks in this course (default: 20).
+          </p>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+            Target Exam Date (Optional)
+          </label>
+          <input
+            type="date"
+            className="input"
+            value={examDate}
+            onChange={(e) => setExamDate(e.target.value)}
+          />
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            Setting an exam date calculates your required daily new card pace and mastery retention readiness.
           </p>
         </div>
 

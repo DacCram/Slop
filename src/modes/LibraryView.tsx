@@ -25,6 +25,7 @@ import { srsToday } from '../lib/date';
 import { calculateStreak } from '../lib/stats';
 import { COURSE_COLORS, getCourseColor } from '../lib/courseColors';
 import { CountBadges } from '../components/CountBadges';
+import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
 import { cx } from '../lib/util';
 
 interface LibraryViewProps {
@@ -289,6 +290,22 @@ export function LibraryView({
             );
           })}
         </div>
+
+        {/* Selected Course Exam Readiness Banner */}
+        {(() => {
+          const selectedFolder = folders.find((f) => f.id === activeFolderId);
+          if (!selectedFolder?.settings?.examDate) return null;
+          const folderCards = allDecks
+            .filter((d) => d.folderId === selectedFolder.id)
+            .flatMap((d) => d.cards);
+          return (
+            <ExamReadinessBadge
+              folder={selectedFolder}
+              cards={folderCards}
+              className="mt-4"
+            />
+          );
+        })()}
       </div>
 
       {/* 3. Search & Sort Controls Toolbar */}

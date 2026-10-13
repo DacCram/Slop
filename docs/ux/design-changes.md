@@ -4,8 +4,8 @@
 - **Current Session**: Session 8 (Feature UI Wiring & Comprehensive QA Sweep)
 - **Active Task**: Item 1 — Accounting Journal Entry Ledger Renderer
 - **Item 1 (Journal Entry Ledger Renderer)**: COMPLETED
-- **Item 2 (Exam Mode & Pacing Forecast)**: IN PROGRESS
-- **Item 3 (Weak Spots & Leeches Diagnostic & Study)**: PENDING
+- **Item 2 (Exam Mode & Pacing Forecast)**: COMPLETED
+- **Item 3 (Weak Spots & Leeches Diagnostic & Study)**: IN PROGRESS
 - **Item 4 (Study History Heatmap & Weekly Retention)**: PENDING
 - **Item 5 (SRS-Only Reverse & Type-In Answer Modes)**: PENDING
 - **Item 6 (Tags & Filtered Study Sessions)**: PENDING
@@ -23,6 +23,24 @@ Wired existing pure functional logic from `src/lib/features/` behind settings to
 - SRS-only reverse cards and type-in answer verification
 - Test-first tags engine and tag-filtered study sessions
 - Mobile-first, WCAG 2.2 AA compliant, zero friction to casual mode.
+
+---
+
+## Session 8 — Item 2: Exam Readiness & Pacing Planner
+- **Target Exam Date Configuration (`src/components/FolderModal.tsx`)**:
+  - Added target exam date input (`type="date"`) per course folder, stored cleanly in `FolderSettings.examDate`.
+  - Explanatory caption on required daily pace and mastery readiness percentage.
+- **Exam Readiness Badge & Plan (`src/components/ExamReadinessBadge.tsx`)**:
+  - Wired pure `calculateExamPlan` logic from `src/lib/features/exam.ts`.
+  - Displays formatted exam target date and days remaining (`d left` or `Past`).
+  - Displays calculated daily pace plan (`X new/day until <Date>` or `All introduced`).
+  - Displays projected finish date (`Projected finish: <Date>`).
+  - Displays readiness percentage pill (`X% Ready`) with accessible definition tooltip (`Percentage of total cards mastered with reps ≥ 2 and interval ≥ 7 days`).
+  - Surfaces contextual warnings (`EXAM_IN_PAST`, `EXAM_TODAY`, `IMPOSSIBLE_CAP`, `NOTHING_LEFT`) with alert icons and styling.
+  - Rendered in course cards on Dashboard Home (`DashboardHome.tsx`) and course folder views in Library (`LibraryView.tsx`).
+- **Verification**:
+  - Unit tests in `src/components/ExamReadinessBadge.test.tsx` verifying plan calculations, readiness tooltip definition, past exam warnings, and null returns when disabled/unset.
+  - Full TypeScript and Vitest passing.
 
 ---
 

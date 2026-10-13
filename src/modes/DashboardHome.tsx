@@ -28,6 +28,7 @@ import { getCourseColor } from '../lib/courseColors';
 import { cx } from '../lib/util';
 import { addDays, srsToday } from '../lib/date';
 import { calculateStreak } from '../lib/stats';
+import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
 
 interface DashboardHomeProps {
   decks: Deck[];
@@ -583,6 +584,12 @@ export function DashboardHome({
                         {folder.description}
                       </p>
                     )}
+
+                    <ExamReadinessBadge
+                      folder={folder}
+                      cards={folderDecks.flatMap((d) => d.cards)}
+                      className="mt-2"
+                    />
                   </div>
 
                   {/* Per-Course Study Button on Footer */}

@@ -74,6 +74,7 @@ export interface MatchScore {
 
 export interface FolderSettings {
   newPerDay?: number;
+  examDate?: string;
 }
 
 export interface Folder {
