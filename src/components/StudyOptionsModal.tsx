@@ -7,6 +7,7 @@ import {
   Folder as FolderIcon,
   LayoutGrid,
   Pencil,
+  Tag,
   X,
 } from 'lucide-react';
 import type { Deck, Folder, StudyMode } from '../types';
@@ -19,13 +20,14 @@ import {
   isSrsTypeInEnabled,
   setSrsTypeInEnabled,
 } from '../lib/features/srsOptions';
+import { extractAllTags, filterCardsByTags } from '../lib/features/tags';
 
 interface StudyOptionsModalProps {
   open: boolean;
   deck: Deck | null;
   folder?: Folder | null;
   onClose: () => void;
-  onStartSession: (deckId: string, mode: StudyMode, cardLimit?: number) => void;
+  onStartSession: (deckId: string, mode: StudyMode, cardLimit?: number, selectedTags?: string[]) => void;
   onOpenEditor: (deckId: string) => void;
 }
 
@@ -38,6 +40,21 @@ export function StudyOptionsModal({
   onOpenEditor,
 }: StudyOptionsModalProps) {
   const totalCards = deck?.cards.length ?? 0;
+
+  // Tag filter state
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const availableTags = useMemo(() => {
+    if (!deck) return [];
+    return extractAllTags(deck.cards);
+  }, [deck]);
+
+  const filteredCards = useMemo(() => {
+    if (!deck) return [];
+    if (selectedTags.length === 0) return deck.cards;
+    return filterCardsByTags(deck.cards, selectedTags);
+  }, [deck, selectedTags]);
+
+  const targetCardsCount = filteredCards.length;
 
   // Counts for pills using unified counts engine
   const counts = useMemo(() => {
@@ -60,8 +77,9 @@ export function StudyOptionsModal({
   const [isReverse, setIsReverse] = useState(() => isSrsReverseEnabled());
   const [isTypeIn, setIsTypeIn] = useState(() => isSrsTypeInEnabled());
 
-  // Sync custom count when deck changes
+  // Reset custom count and tags when deck changes
   useEffect(() => {
+    setSelectedTags([]);
     if (totalCards > 0) {
       if (totalCards <= 10) setPreset('all');
       else setPreset('20');
@@ -69,13 +87,13 @@ export function StudyOptionsModal({
     }
   }, [deck?.id, totalCards]);
 
-  // Derived effective card count
+  // Derived effective card count based on targetCardsCount
   const effectiveLimit = useMemo(() => {
-    if (preset === '10') return Math.min(10, totalCards);
-    if (preset === '20') return Math.min(20, totalCards);
-    if (preset === 'all') return totalCards;
-    return Math.max(1, Math.min(customCount, totalCards));
-  }, [preset, customCount, totalCards]);
+    if (preset === '10') return Math.min(10, targetCardsCount);
+    if (preset === '20') return Math.min(20, targetCardsCount);
+    if (preset === 'all') return targetCardsCount;
+    return Math.max(1, Math.min(customCount, targetCardsCount));
+  }, [preset, customCount, targetCardsCount]);
 
   // Handle hotkeys (Enter to start, Esc to close)
   useEffect(() => {
@@ -87,13 +105,18 @@ export function StudyOptionsModal({
       } else if (e.key === 'Enter' && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
         if (deck) {
-          onStartSession(deck.id, selectedMode, effectiveLimit);
+          onStartSession(
+            deck.id,
+            selectedMode,
+            effectiveLimit,
+            selectedTags.length > 0 ? selectedTags : undefined,
+          );
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, deck, selectedMode, effectiveLimit, onClose, onStartSession]);
+  }, [open, deck, selectedMode, effectiveLimit, selectedTags, onClose, onStartSession]);
 
   if (!open || !deck) return null;
 
@@ -396,6 +419,58 @@ export function StudyOptionsModal({
               </div>
             </div>
           )}
+          {/* Section 4: Filter by Tag (Optional) */}
+          {isFeatureEnabled('tags') && availableTags.length > 0 && (
+            <div className="space-y-3 pt-4 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold uppercase tracking-wider text-[var(--text-tertiary)] flex items-center gap-1.5">
+                  <Tag className="h-3.5 w-3.5" />
+                  <span>Filter by Tag ({availableTags.length})</span>
+                </label>
+                {selectedTags.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTags([])}
+                    className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  >
+                    Clear tag filter
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto scrollbar-thin">
+                {availableTags.map(({ tag, count }) => {
+                  const isSelected = selectedTags.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTags((prev) =>
+                          prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
+                        );
+                      }}
+                      className={cx(
+                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-mono transition cursor-pointer',
+                        isSelected
+                          ? 'bg-[var(--accent)] text-[var(--accent-foreground)] font-bold shadow-xs'
+                          : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent)]/40',
+                      )}
+                    >
+                      <span>#{tag}</span>
+                      <span className="opacity-70 text-[10px]">({count})</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedTags.length > 0 && (
+                <p className="text-xs text-[var(--accent)] font-medium">
+                  Filtering to {targetCardsCount} card{targetCardsCount === 1 ? '' : 's'} matching {selectedTags.map((t) => '#' + t).join(', ')}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Footer */}
@@ -414,7 +489,14 @@ export function StudyOptionsModal({
 
           <button
             type="button"
-            onClick={() => onStartSession(deck.id, selectedMode, effectiveLimit)}
+            onClick={() =>
+              onStartSession(
+                deck.id,
+                selectedMode,
+                effectiveLimit,
+                selectedTags.length > 0 ? selectedTags : undefined,
+              )
+            }
             className="btn-primary !px-5 !py-2.5 text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
           >
             <span>Start Session ({effectiveLimit} Cards)</span>

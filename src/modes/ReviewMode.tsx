@@ -17,10 +17,12 @@ import {
   RotateCcw,
   Sparkles,
   Star,
+  Tag,
   Target,
   Timer,
   Undo2,
   Volume2,
+  X,
 } from 'lucide-react';
 import type { Deck, Rating, StudyMode } from '../types';
 import { useStore, type UndoToken } from '../store/StoreContext';
@@ -44,6 +46,7 @@ import {
   isSrsTypeInEnabled,
   setSrsTypeInEnabled,
 } from '../lib/features/srsOptions';
+import { filterCardsByTags } from '../lib/features/tags';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 
 interface Session {
@@ -96,25 +99,43 @@ const STATE_LABEL = { new: 'New', learning: 'Learning', review: 'Review' } as co
 interface ReviewModeProps {
   deck: Deck;
   sessionLimit?: number;
+  tagFilter?: string[];
   onSwitchMode: (m: StudyMode | 'library') => void;
   onOpenCardInEditor?: (cardId: string) => void;
 }
 
-export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEditor }: ReviewModeProps) {
+export function ReviewMode({
+  deck,
+  sessionLimit,
+  tagFilter,
+  onSwitchMode,
+  onOpenCardInEditor,
+}: ReviewModeProps) {
   const store = useStore();
   const toast = useToast();
   const [now, setNow] = useState(() => Date.now());
+  const [activeTagFilter, setActiveTagFilter] = useState<string[] | undefined>(tagFilter);
+
+  useEffect(() => {
+    setActiveTagFilter(tagFilter);
+  }, [tagFilter]);
 
   const parentFolder = deck.folderId ? store.folders.find((f) => f.id === deck.folderId) : undefined;
   const allDecksInFolder = parentFolder ? store.decks.filter((d) => d.folderId === parentFolder.id) : undefined;
+
+  // Base visible cards, optionally filtered by tags
+  const tagFilteredCards = useMemo(() => {
+    const visibleCards = deck.cards.filter((c) => !c.hidden);
+    if (!activeTagFilter || activeTagFilter.length === 0) return visibleCards;
+    return filterCardsByTags(visibleCards, activeTagFilter);
+  }, [deck.cards, activeTagFilter]);
 
   // Construct allowed session cards slice if limit is specified
   const sessionCardIds = useMemo(() => {
     if (!sessionLimit) return null;
     const today = srsToday(now);
-    const visibleCards = deck.cards.filter((c) => !c.hidden);
-    const dueReviews = visibleCards.filter((c) => isReviewDue(c, today) || c.state === 'learning');
-    const newCards = visibleCards.filter((c) => c.state === 'new');
+    const dueReviews = tagFilteredCards.filter((c) => isReviewDue(c, today) || c.state === 'learning');
+    const newCards = tagFilteredCards.filter((c) => c.state === 'new');
     const queue: string[] = [];
 
     // 1. All cards where dueDate <= today (or learning)
@@ -127,21 +148,20 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
     }
     // If still room, fill with other cards
     if (queue.length < sessionLimit) {
-      for (const c of visibleCards) {
+      for (const c of tagFilteredCards) {
         if (queue.length < sessionLimit && !queue.includes(c.id)) queue.push(c.id);
       }
     }
     return new Set(queue);
-  }, [deck.cards, sessionLimit, now]);
+  }, [tagFilteredCards, sessionLimit, now]);
 
   const activeDeckSlice = useMemo(() => {
-    const visibleCards = deck.cards.filter((c) => !c.hidden);
-    if (!sessionCardIds) return { ...deck, cards: visibleCards };
+    if (!sessionCardIds) return { ...deck, cards: tagFilteredCards };
     return {
       ...deck,
-      cards: visibleCards.filter((c) => sessionCardIds.has(c.id)),
+      cards: tagFilteredCards.filter((c) => sessionCardIds.has(c.id)),
     };
-  }, [deck, sessionCardIds]);
+  }, [deck, tagFilteredCards, sessionCardIds]);
 
   const [cardFilter, setCardFilter] = useState<CardFilter>('all');
   const [session, setSession] = useState<Session>(newSession);
@@ -571,7 +591,7 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               {cardFilter !== 'all' && (
                 <button
                   type="button"
@@ -581,6 +601,25 @@ export function ReviewMode({ deck, sessionLimit, onSwitchMode, onOpenCardInEdito
                   <RotateCcw className="h-3 w-3" />
                   <span>Show All Cards</span>
                 </button>
+              )}
+
+              {activeTagFilter && activeTagFilter.length > 0 && (
+                <div
+                  data-testid="active-tag-filter-pill"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-subtle)] border border-[var(--accent)]/30 px-2.5 py-1 text-xs text-[var(--accent)] font-mono"
+                >
+                  <Tag className="h-3 w-3 shrink-0" />
+                  <span className="font-semibold">{activeTagFilter.map((t) => '#' + t).join(', ')}</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTagFilter(undefined)}
+                    className="p-0.5 rounded hover:bg-[var(--accent)]/20 transition cursor-pointer"
+                    title="Remove tag filter"
+                    aria-label="Remove tag filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
               )}
 
               {/* SRS-Only Quick Toggles */}

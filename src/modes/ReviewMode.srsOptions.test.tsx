@@ -25,6 +25,8 @@ describe('ReviewMode - SRS Card Options (Reverse Mode & Type-In Answer)', () => 
       newPerDay: 20,
       reviewsPerDay: 50,
     },
+    daily: { date: '2026-10-10', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+    matchScores: [],
     cards: [
       {
         id: 'c1',
@@ -42,9 +44,10 @@ describe('ReviewMode - SRS Card Options (Reverse Mode & Type-In Answer)', () => 
   beforeEach(() => {
     const memoryRepo = createMemoryRepository();
     memoryRepo.commit({
+      version: 1,
       decks: [sampleDeck],
       folders: [],
-      schemaVersion: 2,
+      stats: { days: {} },
     });
     setRepository(memoryRepo);
     container = document.createElement('div');

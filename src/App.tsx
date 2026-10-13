@@ -69,6 +69,7 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [studyOptionsDeck, setStudyOptionsDeck] = useState<Deck | null>(null);
   const [studySessionLimit, setStudySessionLimit] = useState<number | undefined>(undefined);
+  const [studySessionTags, setStudySessionTags] = useState<string[] | undefined>(undefined);
   const [focusEditorCardId, setFocusEditorCardId] = useState<string | null>(null);
   const [focusNonce, setFocusNonce] = useState(0);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
@@ -149,8 +150,9 @@ export default function App() {
   }, []);
 
   const handleStartSession = useCallback(
-    (deckId: string, m: StudyMode, limit?: number) => {
+    (deckId: string, m: StudyMode, limit?: number, tags?: string[]) => {
       setStudySessionLimit(limit);
+      setStudySessionTags(tags);
       setStudyOptionsDeck(null);
       openDeck(deckId, m);
     },
@@ -355,6 +357,7 @@ export default function App() {
                     <ReviewMode
                       deck={activeDeck}
                       sessionLimit={studySessionLimit}
+                      tagFilter={studySessionTags}
                       onSwitchMode={(m) => (m === 'library' ? goHome() : setMode(m))}
                       onOpenCardInEditor={(cardId) => {
                         setFocusEditorCardId(cardId);

@@ -15,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Tag,
   Trash2,
   Undo2,
   X,
@@ -33,6 +34,8 @@ import { deckCounts, MATURE_INTERVAL } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import { findDuplicateGroups, normalizeText, resolveDuplicates, type DuplicateGroup } from '../lib/duplicates';
 import { cx, uid } from '../lib/util';
+import { extractAllTags, addTagToCard, removeTagFromCard, normalizeTag } from '../lib/features/tags';
+import { isFeatureEnabled } from '../lib/features/featureSettings';
 
 interface DeckEditorViewProps {
   deck: Deck;
@@ -50,6 +53,7 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
   const [deckName, setDeckName] = useState(deck.name);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterKey>('all');
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [safeForSpreadsheets, setSafeForSpreadsheets] = useState(false);
@@ -415,6 +419,9 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
     toast.push('Kept only this card for this question');
   };
 
+  // Tags list across deck
+  const allDeckTags = useMemo(() => extractAllTags(deck.cards), [deck.cards]);
+
   // Filtered cards list
   const q = search.trim().toLowerCase();
   const hiddenCount = deck.cards.filter((c) => c.hidden).length;
@@ -426,10 +433,11 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
       if (filter === 'mature' && !(c.interval >= MATURE_INTERVAL)) return false;
       if (filter === 'hidden' && !c.hidden) return false;
       if (filter === 'duplicates' && !duplicateCardIds.has(c.id)) return false;
+      if (tagFilter && !c.tags?.some((t) => normalizeTag(t) === normalizeTag(tagFilter))) return false;
       if (q && !c.front.toLowerCase().includes(q) && !c.back.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [deck.cards, filter, q, duplicateCardIds]);
+  }, [deck.cards, filter, tagFilter, q, duplicateCardIds]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 pb-24">
@@ -674,6 +682,43 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
         </div>
       </div>
 
+      {/* Tag Filter Strip (if tags exist in deck) */}
+      {isFeatureEnabled('tags') && allDeckTags.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap text-xs font-mono px-1">
+          <span className="text-[11px] font-bold text-[var(--text-tertiary)] flex items-center gap-1">
+            <Tag className="h-3 w-3" /> Tags:
+          </span>
+          {tagFilter && (
+            <button
+              type="button"
+              onClick={() => setTagFilter(null)}
+              className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer"
+            >
+              All Tags
+            </button>
+          )}
+          {allDeckTags.map(({ tag, count }) => {
+            const isSelected = tagFilter === tag;
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setTagFilter(isSelected ? null : tag)}
+                className={cx(
+                  'rounded-full px-2.5 py-0.5 text-[11px] transition cursor-pointer flex items-center gap-1',
+                  isSelected
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] font-bold shadow-xs'
+                    : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent)]/40',
+                )}
+              >
+                <span>#{tag}</span>
+                <span className="opacity-70 text-[10px]">({count})</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Duplicate Flashcards Alert & Resolution Banner */}
       {duplicateGroups.length > 0 && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs">
@@ -751,6 +796,9 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
                 onEnterInBack={() => {
                   handleAddCard();
                 }}
+                onUpdateTags={(tags) => {
+                  store.updateCard(deck.id, card.id, { tags });
+                }}
               />
             );
           })
@@ -795,6 +843,7 @@ interface CardEditorRowProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
   onEnterInBack: () => void;
+  onUpdateTags?: (tags: string[]) => void;
 }
 
 function CardEditorRow({
@@ -813,6 +862,7 @@ function CardEditorRow({
   onMoveUp,
   onMoveDown,
   onEnterInBack,
+  onUpdateTags,
 }: CardEditorRowProps) {
   const [front, setFront] = useState(card.front);
   const [back, setBack] = useState(card.back);
@@ -985,6 +1035,48 @@ function CardEditorRow({
               className="w-full rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-base sm:text-sm text-slate-900 outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] caret-[var(--accent-primary)] dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-xs"
             />
           </div>
+
+          {/* Card Tags */}
+          {isFeatureEnabled('tags') && (
+            <div className="col-span-1 md:col-span-2 flex items-center gap-1.5 flex-wrap pt-0.5">
+              {(card.tags ?? []).map((t) => (
+                <span
+                  key={t}
+                  className="inline-flex items-center gap-1 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-mono text-[var(--text-secondary)]"
+                >
+                  <span>#{t}</span>
+                  {onUpdateTags && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateTags(removeTagFromCard(card, t).tags ?? [])}
+                      className="hover:text-rose-500 transition cursor-pointer ml-0.5"
+                      title={`Remove #${t}`}
+                      aria-label={`Remove #${t}`}
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  )}
+                </span>
+              ))}
+              {onUpdateTags && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const input = window.prompt('Enter tag (e.g. accounting):');
+                    if (input) {
+                      const updated = addTagToCard(card, input);
+                      onUpdateTags(updated.tags ?? []);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
+                  title="Add tag to card"
+                >
+                  <Plus className="h-2.5 w-2.5" />
+                  <span>Tag</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Desktop Row Action Buttons (Vertical) */}

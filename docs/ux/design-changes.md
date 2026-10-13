@@ -2,14 +2,14 @@
 
 ## Status
 - **Current Session**: Session 8 (Feature UI Wiring & Comprehensive QA Sweep)
-- **Active Task**: Item 6 — Tags & Filtered Study Sessions
+- **Active Task**: Item 7 — Attachment Visual Polish & Apple Liquid Glass Cues
 - **Item 1 (Journal Entry Ledger Renderer)**: COMPLETED
 - **Item 2 (Exam Mode & Pacing Forecast)**: COMPLETED
 - **Item 3 (Weak Spots & Leeches Diagnostic & Study)**: COMPLETED
 - **Item 4 (Study History Heatmap & Weekly Retention)**: COMPLETED
 - **Item 5 (SRS-Only Reverse & Type-In Answer Modes)**: COMPLETED
-- **Item 6 (Tags & Filtered Study Sessions)**: IN PROGRESS
-- **Item 7 (Attachment Visual Polish & Apple Liquid Glass Cues)**: PENDING
+- **Item 6 (Tags & Filtered Study Sessions)**: COMPLETED
+- **Item 7 (Attachment Visual Polish & Apple Liquid Glass Cues)**: IN PROGRESS
 - **Part 2 (Playwright QA Sweep across 1440, 1024, 768, 390px, 5,000 cards, perf check, qa.md)**: PENDING
 
 ---
@@ -23,6 +23,33 @@ Wired existing pure functional logic from `src/lib/features/` behind settings to
 - SRS-only reverse cards and type-in answer verification
 - Test-first tags engine and tag-filtered study sessions
 - Mobile-first, WCAG 2.2 AA compliant, zero friction to casual mode.
+
+---
+
+## Session 8 — Item 6: Tags & Filtered Study Sessions
+- **Pure Functions Engine (`src/lib/features/tags.ts`)**:
+  - `normalizeTag`: case-insensitive tag normalization stripping leading `#` and trimming whitespace.
+  - `parseTags`: splits and parses comma-separated or whitespace-separated tag lists or arrays, returning deduplicated clean tags.
+  - `extractAllTags`: aggregates all unique tags across cards, counting frequency and sorting descending with alphabetical tie-breaks.
+  - `filterCardsByTags`: filters cards by matching any or all selected tags. Returns cards unchanged if selected tags list is empty.
+  - `addTagToCard` & `removeTagFromCard`: immutably modifies `card.tags` without modifying stored text format or mutating original cards.
+- **UI Integrations**:
+  - `StudyOptionsModal.tsx`:
+    - Section 4 "Filter by Tag" rendering tag chips (`#tag (count)`) with multi-tag toggle and "Clear tag filter" action.
+    - Dynamically updates session cards count and caps limits to matching cards.
+    - Passes `selectedTags` to `onStartSession`.
+  - `App.tsx`:
+    - Maintains `studySessionTags` state, clears on regular deck open, passes `tagFilter={studySessionTags}` into `ReviewMode`.
+  - `ReviewMode.tsx`:
+    - Accepts `tagFilter?: string[]`.
+    - Filters review session queue to only cards matching selected tags.
+    - Renders active tag filter pill (`#tag`) in the top filter bar with quick clear (`X`) button.
+  - `DeckEditorView.tsx`:
+    - Renders tag filter pill bar below search when deck has tags.
+    - Each `CardEditorRow` displays `#tag` pill badges with remove action and inline `+ Tag` prompt.
+- **Verification**:
+  - Pure unit tests in `src/lib/features/tags.test.ts` (14 boundary tests passing).
+  - Integration tests in `src/modes/ReviewMode.tags.test.tsx` (2 tests passing).
 
 ---
 
