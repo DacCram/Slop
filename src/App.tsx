@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
-import type { Deck, Folder, StudyMode } from './types';
+import type { Deck, Folder, SRSCard, StudyMode } from './types';
 import { useStore } from './store/StoreContext';
 import { useToast } from './store/ToastContext';
 import { useTheme } from './hooks/useTheme';
@@ -21,6 +21,7 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { StudyOptionsModal } from './components/StudyOptionsModal';
 import { RestoreModal } from './components/RestoreModal';
 import { CommandPalette } from './components/CommandPalette';
+import { WeakSpotsModal } from './components/WeakSpotsModal';
 import { DashboardHome } from './modes/DashboardHome';
 import { LibraryView } from './modes/LibraryView';
 import { GlobalReviewMode } from './modes/GlobalReviewMode';
@@ -75,6 +76,7 @@ export default function App() {
   const [restoreSnapshotText, setRestoreSnapshotText] = useState<string | undefined>(undefined);
   const [globalReviewFilter, setGlobalReviewFilter] = useState<'all' | 'learned'>('all');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [weakSpotsModalOpen, setWeakSpotsModalOpen] = useState(false);
 
   // Global Cmd+K / Ctrl+K listener for Command Palette
   useEffect(() => {
@@ -163,6 +165,16 @@ export default function App() {
       openDeck(deckId, 'browse', cardId);
     },
     [openDeck],
+  );
+
+  const handleStudyWeakSpots = useCallback(
+    (cards: SRSCard[], deckId: string) => {
+      setWeakSpotsModalOpen(false);
+      setStudySessionLimit(cards.length);
+      openDeck(deckId, 'review');
+      toast.push(`Studying ${cards.length} weak spots`);
+    },
+    [openDeck, toast],
   );
 
   const goHome = useCallback(() => {
@@ -407,6 +419,7 @@ export default function App() {
                     onImport={() => openImport()}
                     onSettings={setSettingsDeckId}
                     onOpenStudyOptions={(deck) => setStudyOptionsDeck(deck)}
+                    onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
                   />
                 ) : (
                   <DashboardHome
@@ -428,6 +441,7 @@ export default function App() {
                     onDeckSettings={setSettingsDeckId}
                     onAssignFolder={(deck) => setAssigningDeck(deck)}
                     onOpenStudyOptions={(deck) => setStudyOptionsDeck(deck)}
+                    onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
                   />
                 )}
               </motion.div>
@@ -584,6 +598,15 @@ export default function App() {
           toast.push(`Theme switched to ${nextMode === 'dark' ? 'Soft Charcoal dark' : 'Warm Paper light'}`);
         }}
         isDarkTheme={themeState.mode === 'dark'}
+        onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
+      />
+
+      <WeakSpotsModal
+        open={weakSpotsModalOpen}
+        decks={store.decks}
+        onClose={() => setWeakSpotsModalOpen(false)}
+        onStudyWeakSpots={handleStudyWeakSpots}
+        onOpenCardInEditor={(deckId, cardId) => handleOpenEditor(deckId, cardId)}
       />
     </div>
   );

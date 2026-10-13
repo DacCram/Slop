@@ -5,8 +5,8 @@
 - **Active Task**: Item 1 — Accounting Journal Entry Ledger Renderer
 - **Item 1 (Journal Entry Ledger Renderer)**: COMPLETED
 - **Item 2 (Exam Mode & Pacing Forecast)**: COMPLETED
-- **Item 3 (Weak Spots & Leeches Diagnostic & Study)**: IN PROGRESS
-- **Item 4 (Study History Heatmap & Weekly Retention)**: PENDING
+- **Item 3 (Weak Spots & Leeches Diagnostic & Study)**: COMPLETED
+- **Item 4 (Study History Heatmap & Weekly Retention)**: IN PROGRESS
 - **Item 5 (SRS-Only Reverse & Type-In Answer Modes)**: PENDING
 - **Item 6 (Tags & Filtered Study Sessions)**: PENDING
 - **Item 7 (Attachment Visual Polish & Apple Liquid Glass Cues)**: PENDING
@@ -23,6 +23,23 @@ Wired existing pure functional logic from `src/lib/features/` behind settings to
 - SRS-only reverse cards and type-in answer verification
 - Test-first tags engine and tag-filtered study sessions
 - Mobile-first, WCAG 2.2 AA compliant, zero friction to casual mode.
+
+---
+
+## Session 8 — Item 3: Weak Spots & Leeches Diagnostic & Targeted Study
+- **Diagnostic Leaderboard & Modal (`src/components/WeakSpotsModal.tsx`)**:
+  - Wired pure `isLeech` (lapses ≥ 4) and `rankHardestCards` functions from `src/lib/features/weak.ts`.
+  - Added dual-view segmented tabs: "Hardest Cards" and "Leeches Only" with lapse count and ease factor badges.
+  - Per-deck and global deck scope filters with deck origin metadata badges.
+  - "Study Weak Spots" button dynamically launches targeted review session for flagged cards.
+  - Quick action link to open difficult cards directly in the card editor.
+- **Surface Integrations**:
+  - Dashboard Home (`DashboardHome.tsx`): added "Weak spots" action button in primary study bar when feature is enabled.
+  - Library View (`LibraryView.tsx`): added "Weak spots" button in the library toolbar next to sort controls.
+  - Command Palette (`CommandPalette.tsx`): added "Study Weak Spots & Leeches" launcher action with flame icon and shortcut support.
+  - App Shell (`App.tsx`): global state and study session launcher.
+- **Verification**:
+  - Unit tests in `src/components/WeakSpotsModal.test.tsx` verifying leech identification, hardest ranking, study session triggering, and empty states.
 
 ---
 

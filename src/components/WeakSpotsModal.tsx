@@ -1,0 +1,242 @@
+import { useState, useMemo } from 'react';
+import { AlertTriangle, Flame, Brain, BookOpen, ExternalLink, Sparkles } from 'lucide-react';
+import { Modal } from './Modal';
+import type { Deck, SRSCard } from '../types';
+import { isLeech, rankHardestCards } from '../lib/features/weak';
+import { isFeatureEnabled } from '../lib/features/featureSettings';
+import { cx } from '../lib/util';
+
+interface WeakSpotsModalProps {
+  open: boolean;
+  decks: Deck[];
+  onClose: () => void;
+  onStudyWeakSpots: (cards: SRSCard[], deckId: string) => void;
+  onOpenCardInEditor?: (deckId: string, cardId: string) => void;
+}
+
+export function WeakSpotsModal({
+  open,
+  decks,
+  onClose,
+  onStudyWeakSpots,
+  onOpenCardInEditor,
+}: WeakSpotsModalProps) {
+  const isEnabled = isFeatureEnabled('weakSpots');
+  const [tab, setTab] = useState<'hardest' | 'leeches'>('hardest');
+  const [selectedDeckId, setSelectedDeckId] = useState<string>('all');
+
+  const filteredDecks = useMemo(() => {
+    if (selectedDeckId === 'all') return decks;
+    return decks.filter((d) => d.id === selectedDeckId);
+  }, [decks, selectedDeckId]);
+
+  const allCards = useMemo(() => {
+    return filteredDecks.flatMap((d) =>
+      d.cards.map((c) => ({ card: c, deckId: d.id, deckName: d.name }))
+    );
+  }, [filteredDecks]);
+
+  const rawCards = useMemo(() => allCards.map((item) => item.card), [allCards]);
+
+  const hardestCards = useMemo(() => {
+    return rankHardestCards(rawCards, 25);
+  }, [rawCards]);
+
+  const leeches = useMemo(() => {
+    return rawCards.filter((c) => isLeech(c, 4));
+  }, [rawCards]);
+
+  const displayedCards = tab === 'leeches' ? leeches : hardestCards;
+
+  const cardDeckMap = useMemo(() => {
+    const map = new Map<string, { deckId: string; deckName: string }>();
+    for (const item of allCards) {
+      map.set(item.card.id, { deckId: item.deckId, deckName: item.deckName });
+    }
+    return map;
+  }, [allCards]);
+
+  if (!open || !isEnabled) return null;
+
+  const handleStudy = () => {
+    if (displayedCards.length === 0) return;
+    const targetDeckId =
+      selectedDeckId !== 'all'
+        ? selectedDeckId
+        : cardDeckMap.get(displayedCards[0].id)?.deckId || decks[0]?.id || 'default';
+    onStudyWeakSpots(displayedCards, targetDeckId);
+    onClose();
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Weak Spots & Leeches"
+      subtitle="Diagnose high-lapse memory leeches and persistent difficult cards"
+      icon={<Flame className="h-5 w-5 text-amber-500" />}
+      size="lg"
+      footer={
+        <div className="flex items-center justify-between w-full">
+          <span className="text-xs text-[var(--text-secondary)] font-mono">
+            {displayedCards.length} cards identified
+          </span>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-secondary text-xs min-h-[44px] px-4"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              data-testid="study-weak-spots-btn"
+              onClick={handleStudy}
+              disabled={displayedCards.length === 0}
+              className="btn-primary text-xs min-h-[44px] px-4 flex items-center gap-1.5"
+            >
+              <Brain className="h-4 w-4" />
+              <span>Study Weak Spots ({displayedCards.length})</span>
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-4 max-h-[70vh] overflow-y-auto px-1 py-1">
+        {/* Top summary & filters */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          {/* Tab selector */}
+          <div className="inline-flex rounded-xl bg-[var(--surface-subtle)] p-1 border border-[var(--border-subtle)]">
+            <button
+              type="button"
+              onClick={() => setTab('hardest')}
+              className={cx(
+                'px-3 py-1.5 text-xs font-semibold rounded-lg transition min-h-[36px]',
+                tab === 'hardest'
+                  ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              Hardest Cards ({hardestCards.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('leeches')}
+              className={cx(
+                'px-3 py-1.5 text-xs font-semibold rounded-lg transition min-h-[36px] flex items-center gap-1.5',
+                tab === 'leeches'
+                  ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+              <span>Leeches ({leeches.length})</span>
+            </button>
+          </div>
+
+          {/* Deck selector filter */}
+          {decks.length > 1 && (
+            <select
+              value={selectedDeckId}
+              onChange={(e) => setSelectedDeckId(e.target.value)}
+              className="input !w-auto !py-1.5 !px-3 !text-xs min-h-[36px] cursor-pointer"
+              aria-label="Filter weak spots by deck"
+            >
+              <option value="all">All Decks ({decks.length})</option>
+              {decks.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.cards.length} cards)
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {/* Cards Leaderboard */}
+        {displayedCards.length === 0 ? (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-8 text-center space-y-2">
+            <Sparkles className="h-8 w-8 text-emerald-500 mx-auto" />
+            <h4 className="text-sm font-bold text-[var(--text-primary)]">No Weak Spots Detected</h4>
+            <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
+              {tab === 'leeches'
+                ? 'No cards currently have ≥ 4 lapses. Your memory retention is solid!'
+                : 'All studied cards are progressing cleanly through SM-2 intervals.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {displayedCards.map((card, idx) => {
+              const meta = cardDeckMap.get(card.id);
+              const lapseCount = card.lapses ?? 0;
+              const isLeechCard = isLeech(card, 4);
+
+              return (
+                <div
+                  key={card.id}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 hover:border-[var(--accent)]/40 transition-colors space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] text-[var(--text-secondary)] shrink-0 mt-0.5">
+                        #{idx + 1}
+                      </span>
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-xs font-semibold text-[var(--text-primary)] leading-snug line-clamp-2">
+                          {card.front}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-1 font-sans">
+                          {card.back}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Stats pills */}
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                      {isLeechCard ? (
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-bold font-mono bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300">
+                          {lapseCount} lapses
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
+                          {lapseCount} lapses
+                        </span>
+                      )}
+
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
+                        EF {card.easeFactor.toFixed(2)}
+                      </span>
+
+                      {onOpenCardInEditor && meta && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onOpenCardInEditor(meta.deckId, card.id);
+                            onClose();
+                          }}
+                          className="p-1 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition"
+                          title="Open in card editor"
+                          aria-label="Open in card editor"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {meta && selectedDeckId === 'all' && (
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)]/40">
+                      <BookOpen className="h-3 w-3 opacity-70" />
+                      <span>{meta.deckName}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}

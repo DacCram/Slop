@@ -26,6 +26,7 @@ import { calculateStreak } from '../lib/stats';
 import { COURSE_COLORS, getCourseColor } from '../lib/courseColors';
 import { CountBadges } from '../components/CountBadges';
 import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
+import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { cx } from '../lib/util';
 
 interface LibraryViewProps {
@@ -36,6 +37,7 @@ interface LibraryViewProps {
   onImport: () => void;
   onSettings: (deckId: string) => void;
   onOpenStudyOptions?: (deck: Deck) => void;
+  onOpenWeakSpots?: () => void;
 }
 
 const streak = (days: Record<string, number>): number => calculateStreak(days);
@@ -78,6 +80,7 @@ export function LibraryView({
   onImport,
   onSettings,
   onOpenStudyOptions,
+  onOpenWeakSpots,
 }: LibraryViewProps) {
   const store = useStore();
   const toast = useToast();
@@ -349,6 +352,18 @@ export function LibraryView({
             <option value="cards">Total Cards</option>
             <option value="learned">Most Learned</option>
           </select>
+
+          {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
+            <button
+              type="button"
+              onClick={onOpenWeakSpots}
+              className="btn-secondary min-h-[40px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/30 flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500 shrink-0"
+              title="View memory leeches and hardest cards"
+            >
+              <Flame className="h-4 w-4 text-amber-500" />
+              <span className="hidden sm:inline">Weak spots</span>
+            </button>
+          )}
         </div>
       </div>
 

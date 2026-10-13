@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Brain,
   DatabaseBackup,
+  Flame,
   Folder,
   Layers,
   Moon,
@@ -29,6 +30,7 @@ interface CommandPaletteProps {
   onImport: () => void;
   onToggleTheme: () => void;
   isDarkTheme: boolean;
+  onOpenWeakSpots?: () => void;
 }
 
 interface PaletteAction {
@@ -53,6 +55,7 @@ export function CommandPalette({
   onImport,
   onToggleTheme,
   isDarkTheme,
+  onOpenWeakSpots,
 }: CommandPaletteProps) {
   const toast = useToast();
   const [query, setQuery] = useState('');
@@ -125,6 +128,18 @@ export function CommandPalette({
         onSelect: () => {
           onClose();
           onToggleTheme();
+        },
+      },
+      {
+        id: 'action-weak-spots',
+        category: 'Actions',
+        title: 'Study Weak Spots & Leeches',
+        subtitle: 'Review memory leeches and hardest accounting cards',
+        icon: <Flame className="h-4 w-4 text-amber-500" />,
+        badge: 'Diagnostic',
+        onSelect: () => {
+          onClose();
+          onOpenWeakSpots?.();
         },
       },
     ];

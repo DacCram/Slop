@@ -29,6 +29,7 @@ import { cx } from '../lib/util';
 import { addDays, srsToday } from '../lib/date';
 import { calculateStreak } from '../lib/stats';
 import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
+import { isFeatureEnabled } from '../lib/features/featureSettings';
 
 interface DashboardHomeProps {
   decks: Deck[];
@@ -43,6 +44,7 @@ interface DashboardHomeProps {
   onDeckSettings: (deckId: string) => void;
   onAssignFolder: (deck: Deck) => void;
   onOpenStudyOptions?: (deck: Deck) => void;
+  onOpenWeakSpots?: () => void;
 }
 
 export function DashboardHome({
@@ -58,6 +60,7 @@ export function DashboardHome({
   onDeckSettings,
   onAssignFolder,
   onOpenStudyOptions,
+  onOpenWeakSpots,
 }: DashboardHomeProps) {
   const now = Date.now();
   const todayKey = srsToday(now);
@@ -295,6 +298,18 @@ export function DashboardHome({
                 <span>Reviews only</span>
                 <span className="font-mono text-xs opacity-75">({reviewStats.toReviewCount})</span>
               </button>
+
+              {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
+                <button
+                  type="button"
+                  onClick={onOpenWeakSpots}
+                  className="btn-secondary min-h-[44px] px-3.5 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500"
+                  title="View memory leeches and hardest cards"
+                >
+                  <Flame className="h-4 w-4 text-amber-500" />
+                  <span>Weak spots</span>
+                </button>
+              )}
             </div>
           </div>
 
