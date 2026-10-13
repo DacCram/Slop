@@ -20,8 +20,8 @@
   - [x] Verify vertical breathing room for folders list
   - [x] Tests and typecheck green
   - [x] Commit 3: Sidebar status footer compaction
-- [ ] **4. Build & Deploy Live**
-  - [ ] Run full test suite (`npm test`), typecheck (`npm run typecheck`), and `compare.mjs`
-  - [ ] Run production build (`npm run build`)
-  - [ ] Deploy to Cloudflare Workers (`npx wrangler deploy`)
-  - [ ] Verify live URL: `https://recall.recall-flashcards.workers.dev`
+- [x] **4. Build & Deploy Live**
+  - [x] Run full test suite (`npm test`), typecheck (`npm run typecheck`), and `compare.mjs`
+  - [x] Run production build (`npm run build`)
+  - [x] Deploy to Cloudflare Workers (`npx wrangler deploy` - Version ID `9ec7bc68-9e28-4952-b7e2-e729332a6421`)
+  - [x] Verify live URL: `https://recall.recall-flashcards.workers.dev`
