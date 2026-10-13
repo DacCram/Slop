@@ -53,5 +53,6 @@
 - **Casual Mode Restyle**: Tokenized chrome, uppercase mono tags, 2px progress bar; wheel physics & 120ms flip preserved 100%.
 - **Library**: Generated gradient covers via non-state palette (`COURSE_COLORS`), search, 4-way sort, folder drag-and-drop, unified card counts.
 - **Statuses & Settings**: Calm indicators (`synced`, `syncing`, `offline`, `error`, `reconnect-needed`, `backup warning`); GFS & Drive settings restyled.
-- **Command Palette & Polish**: `⌘K` / `Ctrl K` universal launcher (actions, courses, decks, cards); skeleton loaders; toasts with undo; unified nomenclature (**Course** and **Deck**); WCAG 2.2 AA 100% pass across all screens.
-
+## 9. Feature UI & Comprehensive QA (Session 8)
+- **Features (Settings Toggles)**: Journal ledger renderer (balanced Dr/Cr table, raw toggle, card text immutable), Exam mode (course target date, daily pacing, readiness tooltip), Weak spots & leeches diagnostic session, Study history (12-week heatmap, 8-week retention), SRS-only reverse & type-in answer (casual mode untouched), Tags & filtered study (`src/lib/features/tags.ts`), Liquid glass specular reflection lines.
+- **QA Verification & Hardening**: Playwright sweeps across 1440/1024/768/390px in Dark & Light; 5,000-card stress deck hydrated in 725ms; DeckEditor bounded windowing ($O(1)$ index map, 251ms search); 0 regressions > 10% in `compare.mjs` against baseline; 59 test files / 684 unit & boundary tests green. Report: `docs/ux/qa.md`.

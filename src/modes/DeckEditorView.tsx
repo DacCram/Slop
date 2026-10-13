@@ -54,11 +54,18 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterKey>('all');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [displayLimit, setDisplayLimit] = useState(50);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [safeForSpreadsheets, setSafeForSpreadsheets] = useState(false);
   const [focusNewCardId, setFocusNewCardId] = useState<string | null>(initialFocusCardId ?? null);
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(initialFocusCardId ?? null);
+
+  const cardIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    deck.cards.forEach((c, idx) => map.set(c.id, idx));
+    return map;
+  }, [deck.cards]);
 
   const frontRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
 
@@ -116,6 +123,11 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
       ) {
         setFilter('all');
       }
+    }
+
+    const targetIdx = cardIndexMap.get(targetId) ?? -1;
+    if (targetIdx >= 0) {
+      setDisplayLimit((curr) => (curr <= targetIdx ? targetIdx + 25 : curr));
     }
 
     // Robust multi-pass scroll & center enforcement across the entire Framer Motion transition window (1000ms)
@@ -438,6 +450,16 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
       return true;
     });
   }, [deck.cards, filter, tagFilter, q, duplicateCardIds]);
+
+  // Reset display limit when filter/search changes
+  useEffect(() => {
+    setDisplayLimit(50);
+  }, [search, filter, tagFilter]);
+
+  // Sliced cards for performant DOM rendering (prevents rendering 5,000+ textareas simultaneously)
+  const visibleEditorCards = useMemo(() => {
+    return filteredCards.slice(0, displayLimit);
+  }, [filteredCards, displayLimit]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 pb-24">
@@ -766,42 +788,57 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
             )}
           </div>
         ) : (
-          filteredCards.map((card) => {
-            const actualIndex = deck.cards.findIndex((c) => c.id === card.id);
-            const isFirst = actualIndex === 0;
-            const isLast = actualIndex === deck.cards.length - 1;
+          <>
+            {visibleEditorCards.map((card) => {
+              const actualIndex = cardIndexMap.get(card.id) ?? 0;
+              const isFirst = actualIndex === 0;
+              const isLast = actualIndex === deck.cards.length - 1;
 
-            return (
-              <CardEditorRow
-                key={card.id}
-                card={card}
-                index={actualIndex + 1}
-                isFirst={isFirst}
-                isLast={isLast}
-                isHighlighted={highlightedCardId === card.id}
-                duplicateGroup={duplicateGroupMap.get(card.id)}
-                onKeepOnlyThis={() => handleKeepOnlyThisCard(card)}
-                frontRef={(el) => {
-                  if (el) frontRefs.current.set(card.id, el);
-                  else frontRefs.current.delete(card.id);
-                }}
-                onChange={(front, back) => {
-                  store.updateCard(deck.id, card.id, { front, back });
-                }}
-                onToggleHidden={() => handleToggleHidden(card)}
-                onDuplicate={() => handleDuplicate(card)}
-                onDelete={() => handleDelete(card.id)}
-                onMoveUp={() => handleMove(actualIndex, -1)}
-                onMoveDown={() => handleMove(actualIndex, 1)}
-                onEnterInBack={() => {
-                  handleAddCard();
-                }}
-                onUpdateTags={(tags) => {
-                  store.updateCard(deck.id, card.id, { tags });
-                }}
-              />
-            );
-          })
+              return (
+                <CardEditorRow
+                  key={card.id}
+                  card={card}
+                  index={actualIndex + 1}
+                  isFirst={isFirst}
+                  isLast={isLast}
+                  isHighlighted={highlightedCardId === card.id}
+                  duplicateGroup={duplicateGroupMap.get(card.id)}
+                  onKeepOnlyThis={() => handleKeepOnlyThisCard(card)}
+                  frontRef={(el) => {
+                    if (el) frontRefs.current.set(card.id, el);
+                    else frontRefs.current.delete(card.id);
+                  }}
+                  onChange={(front, back) => {
+                    store.updateCard(deck.id, card.id, { front, back });
+                  }}
+                  onToggleHidden={() => handleToggleHidden(card)}
+                  onDuplicate={() => handleDuplicate(card)}
+                  onDelete={() => handleDelete(card.id)}
+                  onMoveUp={() => handleMove(actualIndex, -1)}
+                  onMoveDown={() => handleMove(actualIndex, 1)}
+                  onEnterInBack={() => {
+                    handleAddCard();
+                  }}
+                  onUpdateTags={(tags) => {
+                    store.updateCard(deck.id, card.id, { tags });
+                  }}
+                />
+              );
+            })}
+
+            {/* Incremental Load More Control */}
+            {filteredCards.length > visibleEditorCards.length && (
+              <div className="flex justify-center pt-2 pb-1">
+                <button
+                  type="button"
+                  onClick={() => setDisplayLimit((prev) => prev + 50)}
+                  className="btn-secondary !px-5 !py-2 text-xs font-semibold shadow-xs"
+                >
+                  Showing {visibleEditorCards.length} of {filteredCards.length} cards · Load 50 more
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
 
