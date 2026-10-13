@@ -9,3 +9,4 @@ verification-record/
 .env
 .env.*
 !.env.example
+tunnel-url.txt
