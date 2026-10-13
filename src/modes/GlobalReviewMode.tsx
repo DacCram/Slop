@@ -57,34 +57,28 @@ function findNextGlobalItem(
 
 const RATING_STYLES: Record<Rating, { btn: string; badge: string; hoverRing: string; isPrimary?: boolean }> = {
   1: {
-    btn: 'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/15 dark:bg-rose-500/15 dark:hover:bg-rose-500/25',
+    btn: 'border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 active:bg-rose-500/25 hover:border-rose-500/40 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]',
     badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30',
-    hoverRing: 'focus-visible:ring-rose-500',
+    hoverRing: 'focus-visible:ring-rose-500/50',
   },
   2: {
-    btn: 'border-[var(--state-learning)]/30 bg-[var(--state-learning-subtle)] text-[var(--state-learning)] hover:bg-[var(--state-learning-subtle)]/80',
-    badge: 'bg-[var(--state-learning)]/15 text-[var(--state-learning)] border border-[var(--state-learning)]/30',
-    hoverRing: 'focus-visible:ring-[var(--state-learning)]',
+    btn: 'border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 active:bg-amber-500/25 hover:border-amber-500/40 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]',
+    badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30',
+    hoverRing: 'focus-visible:ring-amber-500/50',
   },
   3: {
-    btn: 'border-[var(--state-new)]/35 bg-[var(--state-new-subtle)] text-[var(--state-new)] hover:bg-[var(--state-new-subtle)]/80 ring-1 ring-[var(--state-new)]/20 shadow-xs font-bold',
-    badge: 'bg-[var(--state-new)]/15 text-[var(--state-new)] border border-[var(--state-new)]/30',
-    hoverRing: 'focus-visible:ring-[var(--state-new)]',
+    btn: 'border border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 active:bg-sky-500/25 hover:border-sky-500/50 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.18)] ring-1 ring-sky-500/20 font-bold',
+    badge: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30',
+    hoverRing: 'focus-visible:ring-sky-500/50',
     isPrimary: true,
   },
   4: {
-    btn: 'border-[var(--state-review)]/30 bg-[var(--state-review-subtle)] text-[var(--state-review)] hover:bg-[var(--state-review-subtle)]/80',
-    badge: 'bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30',
-    hoverRing: 'focus-visible:ring-[var(--state-review)]',
+    btn: 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 active:bg-emerald-500/25 hover:border-emerald-500/40 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]',
+    badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30',
+    hoverRing: 'focus-visible:ring-emerald-500/50',
   },
 };
 
-const RATING_EMOJIS: Record<Rating, string> = {
-  1: '😕',
-  2: '😐',
-  3: '🙂',
-  4: '😆',
-};
 
 const STATE_BADGE = {
   new: 'pill-new',
@@ -424,235 +418,233 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
   }, [activeFolder]);
 
   const renderFolderToggleBar = () => (
-    <div className="w-full shrink-0 border-b border-slate-200/80 dark:border-white/[0.08] bg-slate-100/60 dark:bg-zinc-950/40 px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+    <div className="w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md px-4 sm:px-6 py-1.5 flex items-center gap-2 overflow-x-auto scrollbar-none text-xs">
       {/* Folder Selection Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5 min-w-0 flex-1">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mr-1.5 flex items-center gap-1 shrink-0">
-          <FolderIcon className="h-3.5 w-3.5" />
-          Recap:
-        </span>
+      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] flex items-center gap-1 shrink-0">
+        <FolderIcon className="h-3.5 w-3.5" />
+        <span>Recap:</span>
+      </span>
 
-        {/* "All Folders" Pill */}
-        <button
-          type="button"
-          onClick={handleSelectAllFolders}
+      {/* "All Folders" Pill */}
+      <button
+        type="button"
+        onClick={handleSelectAllFolders}
+        className={cx(
+          'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition border shrink-0 cursor-pointer',
+          isAllSelected
+            ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] border-transparent shadow-xs font-bold'
+            : 'bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-subtle)]',
+        )}
+        title="Recap all folders and study sets"
+      >
+        <span>All Folders</span>
+        <span
           className={cx(
-            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition border shrink-0 cursor-pointer',
+            'rounded-md px-1.5 py-0.2 text-[10px] font-mono font-bold',
             isAllSelected
-              ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] border-transparent shadow-xs font-bold'
-              : 'bg-white/80 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:border-slate-300 dark:hover:border-white/20',
+              ? '!bg-current/15 !text-current'
+              : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
           )}
-          title="Recap all folders and study sets"
         >
-          <span>All Folders</span>
-          <span
-            className={cx(
-              'rounded-md px-1.5 py-0.2 text-[10px] font-mono font-bold',
-              isAllSelected
-                ? '!bg-current/15 !text-current'
-                : 'bg-slate-200/60 dark:bg-white/10 text-slate-500 dark:text-zinc-400',
-            )}
-          >
-            {folderCounts['all'] ?? 0}
-          </span>
-        </button>
+          {folderCounts['all'] ?? 0}
+        </span>
+      </button>
 
-        {/* Folder Pills */}
-        {folders.map((folder) => {
-          const isSelected = !isAllSelected && selectedFolderIds.includes(folder.id);
-          const dueCount = folderCounts[folder.id] ?? 0;
-          return (
-            <button
-              key={folder.id}
-              type="button"
-              onClick={() => handleToggleFolder(folder.id)}
-              className={cx(
-                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition border shrink-0 cursor-pointer',
-                isSelected
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] border-transparent shadow-xs font-bold'
-                  : 'bg-white/80 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:border-slate-300 dark:hover:border-white/20',
-              )}
-              title={`Toggle ${folder.name} (${dueCount} due)`}
-            >
-              <span className="truncate max-w-[140px]">{folder.name}</span>
-              <span
-                className={cx(
-                  'rounded-md px-1.5 py-0.2 text-[10px] font-mono font-bold',
-                  isSelected
-                    ? '!bg-current/15 !text-current'
-                    : 'bg-slate-200/60 dark:bg-white/10 text-slate-500 dark:text-zinc-400',
-                )}
-              >
-                {dueCount}
-              </span>
-            </button>
-          );
-        })}
-
-        {/* Unassigned Decks Pill */}
-        {hasUnassignedDecks && (
+      {/* Folder Pills */}
+      {folders.map((folder) => {
+        const isSelected = !isAllSelected && selectedFolderIds.includes(folder.id);
+        const dueCount = folderCounts[folder.id] ?? 0;
+        return (
           <button
+            key={folder.id}
             type="button"
-            onClick={() => handleToggleFolder('__unassigned__')}
+            onClick={() => handleToggleFolder(folder.id)}
             className={cx(
               'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition border shrink-0 cursor-pointer',
-              !isAllSelected && selectedFolderIds.includes('__unassigned__')
+              isSelected
                 ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] border-transparent shadow-xs font-bold'
-                : 'bg-white/80 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:border-slate-300 dark:hover:border-white/20',
+                : 'bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
             )}
-            title="Decks not assigned to any folder"
+            title={`Toggle ${folder.name} (${dueCount} due)`}
           >
-            <span>Other</span>
+            <span className="truncate max-w-[140px]">{folder.name}</span>
             <span
               className={cx(
                 'rounded-md px-1.5 py-0.2 text-[10px] font-mono font-bold',
-                !isAllSelected && selectedFolderIds.includes('__unassigned__')
+                isSelected
                   ? '!bg-current/15 !text-current'
-                  : 'bg-slate-200/60 dark:bg-white/10 text-slate-500 dark:text-zinc-400',
+                  : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
               )}
             >
-              {folderCounts['__unassigned__'] ?? 0}
+              {dueCount}
             </span>
           </button>
-        )}
+        );
+      })}
 
-        {/* Quick Reset action when filtered */}
-        {!isAllSelected && (
-          <button
-            type="button"
-            onClick={handleSelectAllFolders}
-            className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-200 flex items-center gap-1 shrink-0 transition ml-1 cursor-pointer"
+      {/* Unassigned Decks Pill */}
+      {hasUnassignedDecks && (
+        <button
+          type="button"
+          onClick={() => handleToggleFolder('__unassigned__')}
+          className={cx(
+            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition border shrink-0 cursor-pointer',
+            !isAllSelected && selectedFolderIds.includes('__unassigned__')
+              ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] border-transparent shadow-xs font-bold'
+              : 'bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+          )}
+          title="Decks not assigned to any folder"
+        >
+          <span>Other</span>
+          <span
+            className={cx(
+              'rounded-md px-1.5 py-0.2 text-[10px] font-mono font-bold',
+              !isAllSelected && selectedFolderIds.includes('__unassigned__')
+                ? '!bg-current/15 !text-current'
+                : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+            )}
           >
-            <RotateCcw className="h-3 w-3" />
-            <span>Show All Folders</span>
-          </button>
-        )}
+            {folderCounts['__unassigned__'] ?? 0}
+          </span>
+        </button>
+      )}
+
+      {/* Quick Reset action when filtered */}
+      {!isAllSelected && (
+        <button
+          type="button"
+          onClick={handleSelectAllFolders}
+          className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 shrink-0 transition ml-0.5 cursor-pointer"
+        >
+          <RotateCcw className="h-3 w-3" />
+          <span>Show All Folders</span>
+        </button>
+      )}
+
+      <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0 mx-1" aria-hidden="true" />
+
+      {/* State Filter Pills: All / Learned / New */}
+      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] flex items-center gap-1 shrink-0">
+        <Layers className="h-3.5 w-3.5" />
+        <span>Cards:</span>
+      </span>
+      <div className="inline-flex items-center rounded-lg bg-[var(--surface-card)] p-0.5 border border-[var(--border-subtle)] shadow-2xs shrink-0">
+        <button
+          type="button"
+          onClick={() => setCardFilter('all')}
+          className={cx(
+            'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
+            cardFilter === 'all'
+              ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+          )}
+          title="Study all cards (learned reviews + new cards)"
+        >
+          <span>All</span>
+          <span
+            className={cx(
+              'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
+              cardFilter === 'all'
+                ? 'bg-current/15 text-current'
+                : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+            )}
+          >
+            {aggregateCounts.allTotal}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setCardFilter('learned')}
+          className={cx(
+            'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
+            cardFilter === 'learned'
+              ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+          )}
+          title="Only recap cards that have already been learned (learning + due reviews)"
+        >
+          <span>Learned</span>
+          <span
+            className={cx(
+              'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
+              cardFilter === 'learned'
+                ? 'bg-current/15 text-current'
+                : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+            )}
+          >
+            {aggregateCounts.learned}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setCardFilter('new')}
+          className={cx(
+            'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
+            cardFilter === 'new'
+              ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+          )}
+          title="Only study new unseen cards"
+        >
+          <span>New</span>
+          <span
+            className={cx(
+              'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
+              cardFilter === 'new'
+                ? 'bg-current/15 text-current'
+                : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+            )}
+          >
+            {aggregateCounts.new}
+          </span>
+        </button>
       </div>
 
-      {/* SEPARATE TOGGLE: Learned vs New Cards */}
-      <div className="flex items-center gap-1.5 shrink-0 pl-2 sm:border-l sm:border-slate-300/80 sm:dark:border-white/15">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center gap-1 shrink-0">
-          <Layers className="h-3.5 w-3.5" />
-          Cards:
-        </span>
-        <div className="inline-flex items-center rounded-lg bg-slate-200/70 dark:bg-zinc-900 p-0.5 border border-slate-300/60 dark:border-white/10 shadow-2xs">
+      {/* SRS-Only Quick Toggles */}
+      {isFeatureEnabled('srsOptions') && (
+        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
           <button
             type="button"
-            onClick={() => setCardFilter('all')}
+            onClick={() => {
+              setIsReverse((prev) => {
+                const next = !prev;
+                setSrsReverseEnabled(next);
+                return next;
+              });
+            }}
             className={cx(
-              'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
-              cardFilter === 'all'
-                ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100',
+              'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition border border-[var(--border-subtle)] cursor-pointer',
+              isReverse
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
             )}
-            title="Study all cards (learned reviews + new cards)"
+            title="Reverse mode: Prompt with answer and recall question"
           >
-            <span>All</span>
-            <span
-              className={cx(
-                'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
-                cardFilter === 'all'
-                  ? 'bg-current/15 text-current'
-                  : 'bg-slate-300/60 dark:bg-white/10 text-slate-600 dark:text-zinc-400',
-              )}
-            >
-              {aggregateCounts.allTotal}
-            </span>
+            <ArrowLeftRight className="h-3 w-3" />
+            <span>Reverse</span>
           </button>
           <button
             type="button"
-            onClick={() => setCardFilter('learned')}
+            onClick={() => {
+              setIsTypeIn((prev) => {
+                const next = !prev;
+                setSrsTypeInEnabled(next);
+                return next;
+              });
+            }}
             className={cx(
-              'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
-              cardFilter === 'learned'
-                ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100',
+              'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition border border-[var(--border-subtle)] cursor-pointer',
+              isTypeIn
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
             )}
-            title="Only recap cards that have already been learned (learning + due reviews)"
+            title="Type-in answer mode: type your answer before flipping"
           >
-            <span>Learned</span>
-            <span
-              className={cx(
-                'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
-                cardFilter === 'learned'
-                  ? 'bg-current/15 text-current'
-                  : 'bg-slate-300/60 dark:bg-white/10 text-slate-600 dark:text-zinc-400',
-              )}
-            >
-              {aggregateCounts.learned}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCardFilter('new')}
-            className={cx(
-              'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
-              cardFilter === 'new'
-                ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100',
-            )}
-            title="Only study new unseen cards"
-          >
-            <span>New</span>
-            <span
-              className={cx(
-                'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
-                cardFilter === 'new'
-                  ? 'bg-current/15 text-current'
-                  : 'bg-slate-300/60 dark:bg-white/10 text-slate-600 dark:text-zinc-400',
-              )}
-            >
-              {aggregateCounts.new}
-            </span>
+            <Keyboard className="h-3 w-3" />
+            <span>Type-In</span>
           </button>
         </div>
-
-        {/* SRS-Only Quick Toggles */}
-        {isFeatureEnabled('srsOptions') && (
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-            <button
-              type="button"
-              onClick={() => {
-                setIsReverse((prev) => {
-                  const next = !prev;
-                  setSrsReverseEnabled(next);
-                  return next;
-                });
-              }}
-              className={cx(
-                'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition border border-[var(--border-subtle)] cursor-pointer',
-                isReverse
-                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
-              )}
-              title="Reverse mode: Prompt with answer and recall question"
-            >
-              <ArrowLeftRight className="h-3 w-3" />
-              <span>Reverse</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsTypeIn((prev) => {
-                  const next = !prev;
-                  setSrsTypeInEnabled(next);
-                  return next;
-                });
-              }}
-              className={cx(
-                'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition border border-[var(--border-subtle)] cursor-pointer',
-                isTypeIn
-                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
-              )}
-              title="Type-in answer mode: type your answer before flipping"
-            >
-              <Keyboard className="h-3 w-3" />
-              <span>Type-In</span>
-            </button>
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 
@@ -806,83 +798,67 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
       {/* 1. Top Session Bar (Hidden in Focus Mode) */}
       {!focusMode && (
         <>
-          <header className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-6 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/75 backdrop-blur-md z-10">
-            {/* Left: Clean Breadcrumb Link */}
-            <button
-              onClick={onExit}
-              className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
-              <span>Exit to {exitLabel}</span>
-            </button>
+          <header className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2.5 bg-[var(--surface-card)]/80 backdrop-blur-md z-10">
+            {/* Left: Clean Exit Link & Active Deck Title with room to breathe */}
+            <div className="flex items-center gap-2.5 min-w-0 flex-1 sm:flex-initial">
+              <button
+                onClick={onExit}
+                className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 shrink-0 cursor-pointer"
+                title={`Exit to ${exitLabel}`}
+              >
+                <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+                <span className="hidden sm:inline">Exit to {exitLabel}</span>
+                <span className="sm:hidden">Exit</span>
+              </button>
 
-            {/* Center: Interactive Segmented Session Pill alongside compact Card X of Y counter */}
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              <div className="flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-0.5 text-xs font-mono">
-                <button
-                  type="button"
-                  onClick={() => setCardFilter(cardFilter === 'new' ? 'all' : 'new')}
-                  className={cx(
-                    'flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition cursor-pointer',
-                    cardFilter === 'new'
-                      ? 'bg-[var(--state-new)] text-white shadow-xs font-bold'
-                      : 'text-[var(--state-new)] hover:bg-[var(--state-new-subtle)]',
-                  )}
-                  title="Click to toggle only New cards"
-                >
-                  <span className={cx('h-1.5 w-1.5 rounded-full', cardFilter === 'new' ? 'bg-white' : 'bg-[var(--state-new)]')} />
-                  {aggregateCounts.new} New
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCardFilter(cardFilter === 'learned' ? 'all' : 'learned')}
-                  className={cx(
-                    'flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition cursor-pointer',
-                    cardFilter === 'learned'
-                      ? 'bg-[var(--state-learning)] text-white shadow-xs font-bold'
-                      : 'text-[var(--state-learning)] hover:bg-[var(--state-learning-subtle)]',
-                  )}
-                  title="Click to toggle only Learned cards"
-                >
-                  <span className={cx('h-1.5 w-1.5 rounded-full', cardFilter === 'learned' ? 'bg-white' : 'bg-[var(--state-learning)]')} />
-                  {aggregateCounts.learning} Learn
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCardFilter(cardFilter === 'learned' ? 'all' : 'learned')}
-                  className={cx(
-                    'flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition cursor-pointer',
-                    cardFilter === 'learned'
-                      ? 'bg-[var(--state-review)] text-white shadow-xs font-bold'
-                      : 'text-[var(--state-review)] hover:bg-[var(--state-review-subtle)]',
-                  )}
-                  title="Click to toggle only Due review cards"
-                >
-                  <span className={cx('h-1.5 w-1.5 rounded-full', cardFilter === 'learned' ? 'bg-white' : 'bg-[var(--state-review)]')} />
-                  {aggregateCounts.review} Due
-                </button>
-              </div>
+              <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0" aria-hidden="true" />
 
-              <span className="text-xs font-mono font-medium text-[var(--text-secondary)] px-2 py-1 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-subtle)]">
-                Card {currentCardNum} of {totalCards}
+              <span
+                className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate max-w-[150px] sm:max-w-xs md:max-w-md font-serif"
+                title={currentItem.deck.name}
+              >
+                {currentItem.deck.name}
               </span>
             </div>
 
-            {/* Right: Focus Mode & Deck Name Context */}
-            <div className="flex items-center justify-end gap-2">
+            {/* Right: Live Queue Counts, Card Counter & Focus Mode */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              {/* Live Queue Counts Pill */}
+              <div className="flex items-center gap-1 sm:gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2 sm:px-2.5 py-1 text-xs font-mono font-medium">
+                <span className="inline-flex items-center gap-1 text-[var(--state-new)]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
+                  <span className="font-semibold">{aggregateCounts.new}</span>
+                  <span className="hidden sm:inline text-[11px]">New</span>
+                </span>
+                <span className="text-[var(--text-tertiary)] opacity-60">·</span>
+                <span className="inline-flex items-center gap-1 text-[var(--state-learning)]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-learning)]" />
+                  <span className="font-semibold">{aggregateCounts.learning}</span>
+                  <span className="hidden sm:inline text-[11px]">Learn</span>
+                </span>
+                <span className="text-[var(--text-tertiary)] opacity-60">·</span>
+                <span className="inline-flex items-center gap-1 text-[var(--state-review)]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-review)]" />
+                  <span className="font-semibold">{aggregateCounts.review}</span>
+                  <span className="hidden sm:inline text-[11px]">Due</span>
+                </span>
+              </div>
+
+              {/* Card X of Y Counter */}
+              <span className="text-xs font-mono font-medium text-[var(--text-secondary)] px-2 sm:px-2.5 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap">
+                <span className="hidden sm:inline">Card </span>{currentCardNum} of {totalCards}
+              </span>
+
+              {/* Focus Mode Button */}
               <button
                 onClick={() => setFocusMode(true)}
-                className="group inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)] transition cursor-pointer"
+                className="group inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 sm:px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)] transition cursor-pointer shrink-0"
                 title="Focus mode - hides chrome for distraction-free study (F)"
               >
                 <Maximize2 className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
-                <span className="hidden sm:inline">Focus</span>
+                <span className="hidden md:inline">Focus</span>
                 <span className={cx(kbdHintClass, 'text-[10px] !px-1')}>F</span>
               </button>
-
-              <span className="text-xs font-medium text-[var(--text-tertiary)] truncate max-w-[140px]" title={currentItem.deck.name}>
-                {currentItem.deck.name}
-              </span>
             </div>
           </header>
 
@@ -1145,7 +1121,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.15 }}
-                className="flex items-center gap-3"
+                className="flex items-center justify-center gap-3 w-full max-w-xl mx-auto"
               >
                 {historyTokens.length > 0 && (
                   <button
@@ -1159,12 +1135,12 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                 )}
 
                 <button
-                  className="flex-1 min-h-[48px] !h-14 text-sm sm:text-base font-bold shadow-xl flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-white text-black hover:bg-neutral-200"
+                  className="w-full max-w-[380px] min-h-[46px] h-12 text-sm sm:text-base font-bold shadow-md flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] border border-white/10 dark:border-white/10"
                   onClick={handleFlip}
                 >
                   <Eye className="h-4 w-4" />
                   <span>Show Answer</span>
-                  <span className={cx(kbdHintClass, '!border-black/20 !bg-black/10 !text-black !ml-2 text-xs font-bold hidden sm:inline-flex')}>
+                  <span className={cx(kbdHintClass, '!border-current/25 !bg-current/10 !text-current !ml-2 text-xs font-mono font-bold hidden sm:inline-flex')}>
                     Space
                   </span>
                 </button>
@@ -1176,11 +1152,11 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.15 }}
-                className="flex items-center gap-2 sm:gap-3"
+                className="flex items-center gap-2 sm:gap-3 w-full max-w-xl mx-auto"
               >
                 {historyTokens.length > 0 && (
                   <button
-                    className="btn-ghost !h-14 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
+                    className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
                     onClick={handleUndo}
                     title="Undo last rating (U or Z)"
                     aria-label="Undo last rating"
@@ -1195,21 +1171,20 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                       key={r}
                       onClick={() => handleAnswer(r)}
                       className={cx(
-                        'group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-2xl sm:rounded-full border py-2 sm:py-3 px-2 sm:px-4 font-semibold transition-all duration-150 active:scale-95 shadow-md min-h-[52px] touch-manipulation cursor-pointer backdrop-blur-xl',
+                        'relative group flex flex-col items-center justify-center rounded-2xl py-2 sm:py-3 px-1.5 sm:px-3 font-semibold transition-all duration-150 active:scale-95 shadow-sm min-h-[58px] sm:min-h-[64px] touch-manipulation cursor-pointer backdrop-blur-[12px]',
                         RATING_STYLES[r].btn,
                         RATING_STYLES[r].hoverRing,
                       )}
                     >
-                      <span className="text-sm sm:text-base leading-none" aria-hidden="true">{RATING_EMOJIS[r]}</span>
-                      <div className="flex flex-col sm:flex-row items-center sm:gap-1.5 leading-tight">
-                        <span className="text-[11px] sm:text-xs font-bold font-mono tabular-nums">
+                      <div className="flex flex-col items-center leading-tight">
+                        <span className="text-xs sm:text-sm font-bold font-mono tabular-nums tracking-tight">
                           {intervals?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
                         </span>
-                        <span className="text-[10px] sm:text-[11px] font-medium opacity-80 sm:hidden">
+                        <span className="text-[11px] sm:text-xs font-semibold mt-0.5 opacity-90">
                           {RATING_LABELS[r]}
                         </span>
                       </div>
-                      <span className={cx(kbdHintClass, '!border-current/30 !bg-current/10 !text-current !text-[9px] !px-1.5 !py-0 font-bold hidden sm:inline-flex')}>
+                      <span className={cx(kbdHintClass, 'absolute top-1.5 right-1.5 !border-current/25 !bg-current/10 !text-current !text-[9px] !px-1 !py-0 font-mono font-bold hidden sm:inline-flex')}>
                         {r}
                       </span>
                     </button>
