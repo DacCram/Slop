@@ -14,6 +14,9 @@ interface BeforeInstallPromptEvent extends Event {
 
 export function usePwa() {
   const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const hasPromptedUpdateRef = useRef(false);
   const [canInstall, setCanInstall] = useState(false);
   const [isOffline, setIsOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
   const deferredPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
@@ -24,9 +27,11 @@ export function usePwa() {
       isProduction: import.meta.env.PROD,
       callbacks: {
         onNeedRefresh: (updateFn) => {
-          toast.push('A new version of Recall is available.', {
+          if (hasPromptedUpdateRef.current) return;
+          hasPromptedUpdateRef.current = true;
+          toastRef.current.push('A new version of Recall is available.', {
             kind: 'info',
-            duration: 20000,
+            duration: 15000,
             action: {
               label: 'Reload',
               onClick: () => updateFn(),
@@ -34,7 +39,7 @@ export function usePwa() {
           });
         },
         onOfflineReady: () => {
-          toast.push('Recall is ready to use offline.', { kind: 'success', duration: 4000 });
+          toastRef.current.push('Recall is ready to use offline.', { kind: 'success', duration: 4000 });
         },
       },
     });
@@ -43,9 +48,9 @@ export function usePwa() {
     const unsubNetwork = subscribeNetworkStatus((status) => {
       setIsOffline(status === 'offline');
       if (status === 'offline') {
-        toast.push('You are offline. Studying from cached cards.', { kind: 'info', duration: 4000 });
+        toastRef.current.push('You are offline. Studying from cached cards.', { kind: 'info', duration: 4000 });
       } else {
-        toast.push('Back online.', { kind: 'success', duration: 3000 });
+        toastRef.current.push('Back online.', { kind: 'success', duration: 3000 });
       }
     });
 
@@ -59,7 +64,7 @@ export function usePwa() {
     const handleAppInstalled = () => {
       deferredPromptRef.current = null;
       setCanInstall(false);
-      toast.push('Recall installed to your home screen!', { kind: 'success' });
+      toastRef.current.push('Recall installed to your home screen!', { kind: 'success' });
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
@@ -71,7 +76,7 @@ export function usePwa() {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
-  }, [toast]);
+  }, []);
 
   const promptInstall = useCallback(async () => {
     const promptEvent = deferredPromptRef.current;

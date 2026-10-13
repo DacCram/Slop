@@ -87,7 +87,10 @@ export function setupServiceWorkerRegistration(options: SetupPwaOptions): {
 
   nav.serviceWorker.addEventListener('controllerchange', onControllerChange);
 
+  let hasNotified = false;
   const notifyUpdate = (waitingWorker: ServiceWorker) => {
+    if (hasNotified) return;
+    hasNotified = true;
     callbacks.onNeedRefresh?.(() => {
       try {
         waitingWorker.postMessage({ type: 'SKIP_WAITING' });
@@ -134,6 +137,9 @@ export function setupServiceWorkerRegistration(options: SetupPwaOptions): {
           trackInstallingWorker(reg.installing, reg);
         }
       });
+
+      // Proactively check for newer versions in background
+      reg.update?.().catch(() => {});
 
       return reg;
     })

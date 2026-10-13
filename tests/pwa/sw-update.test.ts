@@ -134,6 +134,40 @@ describe('Boundary Test: Service Worker Update & Cache Exclusion', () => {
       expect(callbacks.onNeedRefresh).toHaveBeenCalledTimes(1);
     });
 
+    it('de-duplicates onNeedRefresh notifications so the user is never spammed with toasts', async () => {
+      mockRegistration.waiting = mockWaitingWorker;
+      mockRegistration.installing = mockInstallingWorker;
+
+      const callbacks: PwaRegistrationCallbacks = {
+        onNeedRefresh: vi.fn(),
+        onOfflineReady: vi.fn(),
+      };
+
+      const mockNav = {
+        serviceWorker: {
+          controller: { state: 'activated' },
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          register: vi.fn().mockResolvedValue(mockRegistration),
+        },
+      };
+
+      const { readyPromise } = setupServiceWorkerRegistration({
+        navigatorObj: mockNav as any,
+        isProduction: true,
+        callbacks,
+      });
+
+      await readyPromise;
+
+      // Simulate a subsequent updatefound event with installing worker
+      mockRegistration._onUpdateFound?.();
+      mockInstallingWorker.state = 'installed';
+      mockInstallingWorker._onStateChange?.();
+
+      expect(callbacks.onNeedRefresh).toHaveBeenCalledTimes(1);
+    });
+
     it('triggers skipWaiting message to the waiting worker on user confirmation', async () => {
       mockRegistration.waiting = mockWaitingWorker;
 

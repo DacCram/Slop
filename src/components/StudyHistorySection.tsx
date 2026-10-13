@@ -158,13 +158,13 @@ export function StudyHistorySection({
                   <div key={week.weekIdx} className="flex flex-col gap-1.5">
                     {week.days.map((day) => {
                       const count = day.count;
-                      let bgClass = 'bg-black/[0.04] dark:bg-white/[0.07] border border-black/[0.08] dark:border-white/[0.09] hover:border-black/20 dark:hover:border-white/25';
+                      let bgClass = 'bg-zinc-200/70 dark:bg-zinc-800/80 border border-zinc-300/80 dark:border-zinc-700/70 hover:border-zinc-400 dark:hover:border-zinc-500';
                       if (count > 0 && count < 5) {
-                        bgClass = 'bg-emerald-500/35 border border-emerald-500/50 shadow-xs';
+                        bgClass = 'bg-emerald-500/40 border border-emerald-500/60 shadow-xs';
                       } else if (count >= 5 && count < 12) {
-                        bgClass = 'bg-emerald-500/60 border border-emerald-500/70 shadow-xs';
+                        bgClass = 'bg-emerald-500/70 border border-emerald-500/80 shadow-xs';
                       } else if (count >= 12 && count < 25) {
-                        bgClass = 'bg-emerald-500/85 border border-emerald-400 shadow-xs';
+                        bgClass = 'bg-emerald-500 border border-emerald-400 shadow-xs';
                       } else if (count >= 25) {
                         bgClass = 'bg-emerald-400 border border-emerald-300 shadow-sm ring-1 ring-emerald-400/40';
                       }
@@ -191,9 +191,9 @@ export function StudyHistorySection({
             <span className="font-mono text-[11px]">84-day history</span>
             <div className="flex items-center gap-1.5">
               <span className="text-[11px]">Less</span>
-              <div className="h-2.5 w-2.5 rounded-[2px] bg-black/[0.04] dark:bg-white/[0.07] border border-black/[0.08] dark:border-white/[0.09]" />
-              <div className="h-2.5 w-2.5 rounded-[2px] bg-emerald-500/35 border border-emerald-500/50" />
-              <div className="h-2.5 w-2.5 rounded-[2px] bg-emerald-500/60 border border-emerald-500/70" />
+              <div className="h-2.5 w-2.5 rounded-[2px] bg-zinc-200/70 dark:bg-zinc-800/80 border border-zinc-300/80 dark:border-zinc-700/70" />
+              <div className="h-2.5 w-2.5 rounded-[2px] bg-emerald-500/40 border border-emerald-500/60" />
+              <div className="h-2.5 w-2.5 rounded-[2px] bg-emerald-500/70 border border-emerald-500/80" />
               <div className="h-2.5 w-2.5 rounded-[2px] bg-emerald-500 border border-emerald-400" />
               <span className="text-[11px]">More</span>
             </div>

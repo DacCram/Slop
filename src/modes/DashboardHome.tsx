@@ -525,9 +525,9 @@ export function DashboardHome({
                       {week.days.map((day) => {
                         // Intensity levels
                         const count = day.count;
-                        let dotClass = 'bg-black/[0.04] dark:bg-white/[0.07] border border-black/[0.08] dark:border-white/[0.09]';
-                        if (count > 0 && count <= 5) dotClass = 'bg-emerald-500/40 border border-emerald-500/50';
-                        else if (count > 5 && count <= 15) dotClass = 'bg-emerald-500/75 border border-emerald-500/80';
+                        let dotClass = 'bg-zinc-200/70 dark:bg-zinc-800/80 border border-zinc-300/80 dark:border-zinc-700/70';
+                        if (count > 0 && count <= 5) dotClass = 'bg-emerald-500/40 border border-emerald-500/60';
+                        else if (count > 5 && count <= 15) dotClass = 'bg-emerald-500/70 border border-emerald-500/80';
                         else if (count > 15) dotClass = 'bg-emerald-400 border border-emerald-300 shadow-xs';
 
                         return (
