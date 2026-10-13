@@ -11,6 +11,8 @@ import {
   Download,
   Eye,
   EyeOff,
+  ImageIcon,
+  Paperclip,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -26,6 +28,7 @@ import { useToast } from '../store/ToastContext';
 import { FormattedCardText } from '../components/FormattedCardText';
 import { AutoResizeTextarea } from '../components/AutoResizeTextarea';
 import { BatchSyncModal, type SyncMode } from '../components/BatchSyncModal';
+import { compressImageFile } from '../lib/imageUpload';
 import { applySmartMerge } from '../lib/sync';
 import { cardsToAnkiTSV } from '../lib/csv';
 import { exportDeckToCsv, getDeckCsvFilename } from '../lib/backup/export';
@@ -516,7 +519,7 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
                     e.currentTarget.blur();
                   }
                 }}
-                className="w-full font-sans text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-zinc-100 bg-transparent border-b border-transparent hover:border-slate-300 dark:hover:border-white/20 focus:border-[var(--accent-primary)] focus:outline-none transition py-0.5"
+                className="min-w-[280px] sm:min-w-[360px] max-w-xl flex-1 font-sans text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] bg-transparent border-b border-transparent hover:border-[var(--border-subtle)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 focus:outline-none transition py-0.5 rounded-sm"
                 placeholder="Deck Title..."
                 aria-label="Deck title"
               />
@@ -822,6 +825,9 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
                   onUpdateTags={(tags) => {
                     store.updateCard(deck.id, card.id, { tags });
                   }}
+                  onUpdateImageUrl={(imageUrl) => {
+                    store.updateCard(deck.id, card.id, { imageUrl });
+                  }}
                 />
               );
             })}
@@ -881,6 +887,7 @@ interface CardEditorRowProps {
   onMoveDown: () => void;
   onEnterInBack: () => void;
   onUpdateTags?: (tags: string[]) => void;
+  onUpdateImageUrl?: (imageUrl: string | undefined) => void;
 }
 
 function CardEditorRow({
@@ -900,10 +907,14 @@ function CardEditorRow({
   onMoveDown,
   onEnterInBack,
   onUpdateTags,
+  onUpdateImageUrl,
 }: CardEditorRowProps) {
   const [front, setFront] = useState(card.front);
   const [back, setBack] = useState(card.back);
   const [showPreview, setShowPreview] = useState(false);
+  const [showImageInput, setShowImageInput] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setFront(card.front);
@@ -916,6 +927,55 @@ function CardEditorRow({
   const handleBlur = () => {
     if (front !== card.front || back !== card.back) {
       onChange(front, back);
+    }
+  };
+
+  const handlePasteImage = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const file = e.clipboardData?.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      e.preventDefault();
+      try {
+        const dataUrl = await compressImageFile(file);
+        onUpdateImageUrl?.(dataUrl);
+      } catch (err: unknown) {
+        alert(err instanceof Error ? err.message : 'Failed to compress image');
+      }
+    }
+  };
+
+  const handleKeyDownWithBold = (
+    e: React.KeyboardEvent<HTMLTextAreaElement>,
+    isBack: boolean,
+  ) => {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
+      const textarea = e.currentTarget;
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      if (start !== end) {
+        e.preventDefault();
+        const currentVal = isBack ? back : front;
+        const selected = currentVal.substring(start, end);
+        const wrapped = `**${selected}**`;
+        const nextVal = currentVal.substring(0, start) + wrapped + currentVal.substring(end);
+        if (isBack) {
+          setBack(nextVal);
+          onChange(front, nextVal);
+        } else {
+          setFront(nextVal);
+          onChange(nextVal, back);
+        }
+        setTimeout(() => {
+          textarea.focus();
+          textarea.setSelectionRange(start, start + wrapped.length);
+        }, 0);
+        return;
+      }
+    }
+
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      handleBlur();
+      onEnterInBack();
     }
   };
 
@@ -1032,15 +1092,10 @@ function CardEditorRow({
               value={front}
               onChange={(e) => setFront(e.target.value)}
               onBlur={handleBlur}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault();
-                  handleBlur();
-                  onEnterInBack();
-                }
-              }}
+              onKeyDown={(e) => handleKeyDownWithBold(e, false)}
+              onPaste={handlePasteImage}
               minRows={2}
-              placeholder="Question / Front... (Enter = newline, Ctrl+Enter = new card)"
+              placeholder="Question / Front... (Enter = newline, Ctrl+Enter = new card, Ctrl+B = bold)"
               className="w-full rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-base sm:text-sm text-slate-900 outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] caret-[var(--accent-primary)] dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-xs"
             />
           </div>
@@ -1119,60 +1174,172 @@ function CardEditorRow({
               value={back}
               onChange={(e) => setBack(e.target.value)}
               onBlur={handleBlur}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault();
-                  handleBlur();
-                  onEnterInBack();
-                }
-              }}
+              onKeyDown={(e) => handleKeyDownWithBold(e, true)}
+              onPaste={handlePasteImage}
               minRows={2}
-              placeholder="Answer / Back... (Enter = newline, Ctrl+Enter = new card)"
+              placeholder="Answer / Back... (Enter = newline, Ctrl+Enter = new card, Ctrl+B = bold)"
               className="w-full rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-base sm:text-sm text-slate-900 outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] caret-[var(--accent-primary)] dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-xs"
             />
           </div>
 
-          {/* Card Tags */}
-          {isFeatureEnabled('tags') && (
-            <div className="col-span-1 md:col-span-2 flex items-center gap-1.5 flex-wrap pt-0.5">
-              {(card.tags ?? []).map((t) => (
-                <span
-                  key={t}
-                  className="inline-flex items-center gap-1 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-mono text-[var(--text-secondary)]"
-                >
-                  <span>#{t}</span>
-                  {onUpdateTags && (
+          {/* Card Tags & Attached Image Row */}
+          <div className="col-span-1 md:col-span-2 flex items-center gap-2 flex-wrap pt-0.5">
+            {/* Attached 40x40 Image Thumbnail */}
+            {card.imageUrl && (
+              <div className="relative group/thumb shrink-0 inline-flex items-center">
+                <img
+                  src={card.imageUrl}
+                  alt="Card reference"
+                  className="w-10 h-10 rounded-lg object-cover border border-[var(--border-subtle)] bg-black/20 cursor-pointer shadow-2xs hover:scale-105 transition-transform"
+                  onClick={() => window.open(card.imageUrl, '_blank')}
+                  title="Click to view full image in new tab"
+                />
+                {onUpdateImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateImageUrl(undefined)}
+                    className="absolute -top-1 -right-1 p-0.5 rounded-full bg-black/80 hover:bg-rose-600 text-white shadow transition cursor-pointer"
+                    title="Remove image"
+                    aria-label="Remove image"
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {isFeatureEnabled('tags') && (
+              <>
+                {(card.tags ?? []).map((t) => (
+                  <span
+                    key={t}
+                    className="inline-flex items-center gap-1 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-mono text-[var(--text-secondary)]"
+                  >
+                    <span>#{t}</span>
+                    {onUpdateTags && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateTags(removeTagFromCard(card, t).tags ?? [])}
+                        className="hover:text-rose-500 transition cursor-pointer ml-0.5"
+                        title={`Remove #${t}`}
+                        aria-label={`Remove #${t}`}
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {onUpdateTags && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const input = window.prompt('Enter tag (e.g. accounting):');
+                      if (input) {
+                        const updated = addTagToCard(card, input);
+                        onUpdateTags(updated.tags ?? []);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
+                    title="Add tag to card"
+                  >
+                    <Plus className="h-2.5 w-2.5" />
+                    <span>Tag</span>
+                  </button>
+                )}
+              </>
+            )}
+
+            {/* + Image button & input pill */}
+            {!card.imageUrl && onUpdateImageUrl && (
+              <div className="relative inline-flex items-center">
+                {showImageInput ? (
+                  <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1 shadow-xs">
+                    <input
+                      type="url"
+                      value={imageUrlInput}
+                      onChange={(e) => setImageUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          if (imageUrlInput.trim()) {
+                            onUpdateImageUrl(imageUrlInput.trim());
+                            setShowImageInput(false);
+                            setImageUrlInput('');
+                          }
+                        } else if (e.key === 'Escape') {
+                          setShowImageInput(false);
+                        }
+                      }}
+                      placeholder="Paste image URL..."
+                      className="w-36 text-xs bg-transparent border-0 outline-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] px-1"
+                      autoFocus
+                    />
                     <button
                       type="button"
-                      onClick={() => onUpdateTags(removeTagFromCard(card, t).tags ?? [])}
-                      className="hover:text-rose-500 transition cursor-pointer ml-0.5"
-                      title={`Remove #${t}`}
-                      aria-label={`Remove #${t}`}
+                      onClick={() => {
+                        if (imageUrlInput.trim()) {
+                          onUpdateImageUrl(imageUrlInput.trim());
+                          setShowImageInput(false);
+                          setImageUrlInput('');
+                        }
+                      }}
+                      disabled={!imageUrlInput.trim()}
+                      className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] disabled:opacity-30 cursor-pointer"
                     >
-                      <X className="h-2.5 w-2.5" />
+                      Add
                     </button>
-                  )}
-                </span>
-              ))}
-              {onUpdateTags && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const input = window.prompt('Enter tag (e.g. accounting):');
-                    if (input) {
-                      const updated = addTagToCard(card, input);
-                      onUpdateTags(updated.tags ?? []);
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
+                      title="Upload image file"
+                      aria-label="Upload image file"
+                    >
+                      <Paperclip className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowImageInput(false)}
+                      className="p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                      title="Cancel"
+                      aria-label="Cancel"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowImageInput(true)}
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
+                    title="Add image to card"
+                  >
+                    <ImageIcon className="h-2.5 w-2.5" />
+                    <span>Image</span>
+                  </button>
+                )}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      try {
+                        const dataUrl = await compressImageFile(file);
+                        onUpdateImageUrl(dataUrl);
+                        setShowImageInput(false);
+                      } catch (err: unknown) {
+                        alert(err instanceof Error ? err.message : 'Failed to compress image');
+                      }
                     }
+                    if (e.target) e.target.value = '';
                   }}
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
-                  title="Add tag to card"
-                >
-                  <Plus className="h-2.5 w-2.5" />
-                  <span>Tag</span>
-                </button>
-              )}
-            </div>
-          )}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1193,12 +1360,30 @@ function CardEditorRow({
                 Question Front
               </span>
               <FormattedCardText text={front} isAnswer={false} />
+              {card.imageUrl && (
+                <div className="mt-2 flex justify-center">
+                  <img
+                    src={card.imageUrl}
+                    alt="Card preview"
+                    className="max-h-36 rounded-lg object-contain border border-[var(--border-subtle)]"
+                  />
+                </div>
+              )}
             </div>
             <div className="rounded-lg border border-slate-200/80 dark:border-white/[0.06] bg-white/90 dark:bg-zinc-900/60 p-3">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 block mb-1.5">
                 Answer Back
               </span>
               <FormattedCardText text={back} isAnswer={true} />
+              {card.imageUrl && (
+                <div className="mt-2 flex justify-center">
+                  <img
+                    src={card.imageUrl}
+                    alt="Card preview"
+                    className="max-h-36 rounded-lg object-contain border border-[var(--border-subtle)]"
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>

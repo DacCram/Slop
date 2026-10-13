@@ -418,6 +418,7 @@ export function FlashcardMode({
                           }
                           text={frontText}
                           isAnswer={backFirst}
+                          imageUrl={card.imageUrl}
                           topRight={renderTools(backFirst && showingBack)}
                         />
                       }
@@ -430,6 +431,7 @@ export function FlashcardMode({
                           }
                           text={backText}
                           isAnswer={!backFirst}
+                          imageUrl={card.imageUrl}
                           topRight={renderTools(!backFirst && showingBack)}
                         />
                       }

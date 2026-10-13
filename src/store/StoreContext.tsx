@@ -38,7 +38,7 @@ interface StoreApi {
   deleteFolder: (id: string) => void;
   assignDeckToFolder: (deckId: string, folderId?: string) => void;
   addCard: (deckId: string, front: string, back: string, tags?: string[]) => SRSCard;
-  updateCard: (deckId: string, cardId: string, patch: Partial<Pick<SRSCard, 'front' | 'back' | 'tags' | 'starred' | 'hidden'>>) => void;
+  updateCard: (deckId: string, cardId: string, patch: Partial<Pick<SRSCard, 'front' | 'back' | 'tags' | 'starred' | 'hidden' | 'imageUrl'>>) => void;
   updateCards: (deckId: string, ids: string[], patch: Partial<Pick<SRSCard, 'starred' | 'hidden'>>) => void;
   deleteCards: (deckId: string, ids: string[]) => SRSCard[];
   updateDeckCards: (deckId: string, cards: SRSCard[]) => void;

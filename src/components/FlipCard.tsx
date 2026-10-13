@@ -219,6 +219,20 @@ export function FaceContent({
   topRight,
   footer,
 }: FaceContentProps) {
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setLightboxOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightboxOpen]);
+
   return (
     <div className="flex h-full flex-col p-5 sm:p-7 justify-between overflow-hidden">
       {/* Header bar: Utility icons cleanly spaced in card corners */}
@@ -258,12 +272,16 @@ export function FaceContent({
         >
           <FormattedCardText text={text} isAnswer={isAnswer} />
           {imageUrl && (
-            <div className="mt-4 w-full max-w-sm sm:max-w-md overflow-hidden rounded-2xl border border-white/10 dark:border-white/10 bg-black/30 shadow-lg">
+            <div className="my-2 w-full flex justify-center">
               <img
                 src={imageUrl}
                 alt="Card visual reference"
-                className="max-h-48 sm:max-h-56 w-full object-cover transition-transform duration-300 hover:scale-105"
+                className="max-h-[220px] rounded-xl border border-[var(--border-subtle)] object-contain bg-black/20 my-2 cursor-zoom-in transition-transform duration-200 hover:scale-[1.02]"
                 loading="lazy"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxOpen(true);
+                }}
               />
             </div>
           )}
@@ -271,6 +289,38 @@ export function FaceContent({
       </div>
 
       {footer && <div className="mt-auto shrink-0 pt-2">{footer}</div>}
+
+      {/* Full-resolution Lightbox Modal */}
+      {lightboxOpen && imageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Image preview"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150 cursor-zoom-out"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLightboxOpen(false);
+          }}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightboxOpen(false);
+            }}
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer z-10"
+            aria-label="Close image preview"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={imageUrl}
+            alt="Full resolution visual reference"
+            className="max-h-[90vh] max-w-[90vw] object-contain rounded-xl shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }

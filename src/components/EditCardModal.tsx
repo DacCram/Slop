@@ -10,6 +10,7 @@ import {
 import { AutoResizeTextarea } from './AutoResizeTextarea';
 import type { SRSCard } from '../types';
 import { cx } from '../lib/util';
+import { compressImageFile } from '../lib/imageUpload';
 
 interface EditCardModalProps {
   open: boolean;
@@ -42,6 +43,8 @@ export function EditCardModal({
   const [urlInput, setUrlInput] = useState('');
   const [tags, setTags] = useState('');
   const [hidden, setHidden] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -60,6 +63,8 @@ export function EditCardModal({
       setHidden(!!card.hidden);
       setShowUrlInput(false);
       setUrlInput('');
+      setImageError(null);
+      setIsDraggingOver(false);
     } else if (open && !card) {
       setFrontTerm('');
       setFrontContext('');
@@ -70,6 +75,8 @@ export function EditCardModal({
       setHidden(false);
       setShowUrlInput(false);
       setUrlInput('');
+      setImageError(null);
+      setIsDraggingOver(false);
     }
   }, [open, card]);
 
@@ -111,16 +118,32 @@ export function EditCardModal({
     }
   };
 
+  const processImageFile = async (file: File) => {
+    setImageError(null);
+    try {
+      const dataUrl = await compressImageFile(file);
+      setImageUrl(dataUrl);
+    } catch (err: unknown) {
+      setImageError(err instanceof Error ? err.message : 'Failed to compress image');
+    }
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    if (file) {
+      processImageFile(file);
+    }
+    if (e.target) {
+      e.target.value = '';
+    }
+  };
+
+  const handleModalPaste = (e: React.ClipboardEvent) => {
+    const file = e.clipboardData?.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      e.preventDefault();
+      processImageFile(file);
+    }
   };
 
   return (
@@ -157,6 +180,7 @@ export function EditCardModal({
             handleOpenFullEditor();
           }
         }}
+        onPaste={handleModalPaste}
       >
         {/* Specular top light catch */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
@@ -238,7 +262,27 @@ export function EditCardModal({
           </div>
 
           {/* 3. Image / Media Upload Section */}
-          <div className="space-y-2 pt-2">
+          <div
+            className={cx(
+              'space-y-2 pt-2 p-3 rounded-2xl border transition',
+              isDraggingOver
+                ? 'border-[var(--accent)] bg-[var(--accent)]/10 ring-2 ring-[var(--accent)]/20'
+                : 'border-white/[0.06] bg-white/[0.02]',
+            )}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingOver(true);
+            }}
+            onDragLeave={() => setIsDraggingOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingOver(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) {
+                processImageFile(file);
+              }
+            }}
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
                 Image
@@ -248,18 +292,26 @@ export function EditCardModal({
               )}
             </div>
 
+            {imageError && (
+              <p className="text-[11px] text-rose-400 font-medium">{imageError}</p>
+            )}
+
             {imageUrl ? (
-              <div className="relative group rounded-2xl border border-white/10 bg-black/40 overflow-hidden max-h-48 flex items-center justify-center">
+              <div className="relative group rounded-2xl border border-white/10 bg-black/40 overflow-hidden max-h-48 flex items-center justify-center p-1">
                 <img
                   src={imageUrl}
                   alt="Card reference thumbnail"
-                  className="w-full max-h-48 object-cover rounded-2xl"
+                  className="w-full max-h-44 object-contain rounded-xl"
                 />
                 <button
                   type="button"
-                  onClick={() => setImageUrl('')}
+                  onClick={() => {
+                    setImageUrl('');
+                    setImageError(null);
+                  }}
                   title="Remove image"
-                  className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 hover:bg-rose-600 text-white transition shadow-lg"
+                  className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 hover:bg-rose-600 text-white transition shadow-lg cursor-pointer"
+                  aria-label="Remove image"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -270,7 +322,7 @@ export function EditCardModal({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] py-2.5 px-3 text-xs font-medium text-neutral-200 transition"
+                    className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] py-2.5 px-3 text-xs font-medium text-neutral-200 transition cursor-pointer"
                   >
                     <Upload className="h-3.5 w-3.5 text-neutral-400" />
                     <span>Upload image</span>
@@ -279,7 +331,7 @@ export function EditCardModal({
                   <button
                     type="button"
                     onClick={() => setShowUrlInput((v) => !v)}
-                    className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] py-2.5 px-3 text-xs font-medium text-neutral-200 transition"
+                    className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] py-2.5 px-3 text-xs font-medium text-neutral-200 transition cursor-pointer"
                   >
                     <Globe className="h-3.5 w-3.5 text-neutral-400" />
                     <span>Add from URL</span>
@@ -301,9 +353,10 @@ export function EditCardModal({
                         if (urlInput.trim()) {
                           setImageUrl(urlInput.trim());
                           setShowUrlInput(false);
+                          setImageError(null);
                         }
                       }}
-                      className="rounded-xl bg-white text-black font-semibold text-xs px-3 py-1.5 hover:bg-neutral-200 transition"
+                      className="rounded-xl bg-white text-black font-semibold text-xs px-3 py-1.5 hover:bg-neutral-200 transition cursor-pointer"
                     >
                       Attach
                     </button>
