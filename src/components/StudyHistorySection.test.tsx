@@ -93,5 +93,45 @@ describe('StudyHistorySection Component (Heatmap & Weekly Retention)', () => {
     const text = container.textContent || '';
     expect(text).toContain('Study History');
     expect(text).toContain('0 reviews');
+    expect(text).toContain('Best streak');
+    expect(text).toContain('Active days');
+    expect(text).toContain('Peak day');
+  });
+
+  it('renders 12-week bento stat strip, donut ring, and rating distribution metrics', () => {
+    act(() => {
+      root.render(
+        createElement(StudyHistorySection, {
+          cards: mockCards,
+          statsDays: { '2026-10-12': 5, '2026-10-13': 2 },
+          now,
+        })
+      );
+    });
+
+    const text = container.textContent || '';
+    // Bento stat strip items
+    expect(text).toContain('Best streak');
+    expect(text).toContain('Active days');
+    expect(text).toContain('Total reviews');
+    expect(text).toContain('Peak day');
+
+    // Button click rate bento metrics
+    expect(text).toContain('Easy (4)');
+    expect(text).toContain('Good (3)');
+    expect(text).toContain('Hard (2)');
+    expect(text).toContain('Again (1)');
+
+    // Donut SVG exists
+    const svg = container.querySelector('svg');
+    expect(svg).not.toBeNull();
+
+    // Check that there is no floating mid-air hyphen in retention rates
+    // (all empty weeks should not display '-' text in the retention grid)
+    const retentionGrid = container.querySelector('.grid-cols-8');
+    expect(retentionGrid).not.toBeNull();
+    if (retentionGrid) {
+      expect(retentionGrid.textContent).not.toContain('-');
+    }
   });
 });

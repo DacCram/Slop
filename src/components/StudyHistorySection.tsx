@@ -80,6 +80,24 @@ export function StudyHistorySection({
     return calculateStreak(mergedMap, srsToday(now));
   }, [statsDays, dailyHistory, now]);
 
+  const activeDays = useMemo(() => {
+    return dailyHistory.filter((d) => d.count > 0).length;
+  }, [dailyHistory]);
+
+  const bestStreak = useMemo(() => {
+    let max = 0;
+    let curr = 0;
+    for (const d of dailyHistory) {
+      if (d.count > 0) {
+        curr++;
+        if (curr > max) max = curr;
+      } else {
+        curr = 0;
+      }
+    }
+    return Math.max(max, streakDays);
+  }, [dailyHistory, streakDays]);
+
   // Chunk 12 weeks of daily reviews into 12 columns of 7 days
   const heatmapWeeks = useMemo(() => {
     const weeks: { weekIdx: number; days: { date: string; count: number; dayOfWeek: number }[] }[] = [];
@@ -107,6 +125,14 @@ export function StudyHistorySection({
   }, [retentionSeries]);
 
   if (!isEnabled) return null;
+
+  // Donut geometry for Button Click Rate
+  const totalClicks = ratingBreakdown.total;
+  const donutCirc = 213.63; // 2 * pi * 34
+  const easyLen = totalClicks > 0 ? (ratingBreakdown.counts[4] / totalClicks) * donutCirc : 0;
+  const goodLen = totalClicks > 0 ? (ratingBreakdown.counts[3] / totalClicks) * donutCirc : 0;
+  const hardLen = totalClicks > 0 ? (ratingBreakdown.counts[2] / totalClicks) * donutCirc : 0;
+  const againLen = totalClicks > 0 ? (ratingBreakdown.counts[1] / totalClicks) * donutCirc : 0;
 
   return (
     <section className={cx('space-y-5', className)}>
@@ -141,11 +167,39 @@ export function StudyHistorySection({
             </div>
           </div>
 
-          {/* Dot Matrix Heatmap Grid */}
-          <div className="flex items-center justify-center overflow-x-auto py-2">
-            <div className="flex items-start gap-2">
+          {/* Bento Stat Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="rounded-xl p-2.5 bg-[var(--surface-subtle)]/50 border border-[var(--border-subtle)]/70">
+              <div className="text-base sm:text-lg font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                {bestStreak}d
+              </div>
+              <span className="text-[11px] font-mono text-[var(--text-secondary)]">Best streak</span>
+            </div>
+            <div className="rounded-xl p-2.5 bg-[var(--surface-subtle)]/50 border border-[var(--border-subtle)]/70">
+              <div className="text-base sm:text-lg font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                {activeDays}d
+              </div>
+              <span className="text-[11px] font-mono text-[var(--text-secondary)]">Active days</span>
+            </div>
+            <div className="rounded-xl p-2.5 bg-[var(--surface-subtle)]/50 border border-[var(--border-subtle)]/70">
+              <div className="text-base sm:text-lg font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                {totalReviews12w}
+              </div>
+              <span className="text-[11px] font-mono text-[var(--text-secondary)]">Total reviews</span>
+            </div>
+            <div className="rounded-xl p-2.5 bg-[var(--surface-subtle)]/50 border border-[var(--border-subtle)]/70">
+              <div className="text-base sm:text-lg font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                {highestDay}
+              </div>
+              <span className="text-[11px] font-mono text-[var(--text-secondary)]">Peak day</span>
+            </div>
+          </div>
+
+          {/* Responsive Dot Matrix Heatmap Grid */}
+          <div className="overflow-x-auto py-1">
+            <div className="flex items-stretch gap-2 min-w-[280px]">
               {/* Day Labels */}
-              <div className="flex flex-col justify-between h-[116px] text-[11px] font-mono text-[var(--text-secondary)] pr-1 select-none">
+              <div className="flex flex-col justify-between text-[11px] font-mono text-[var(--text-secondary)] pr-1 select-none py-0.5 shrink-0">
                 <span>Mon</span>
                 <span>Wed</span>
                 <span>Fri</span>
@@ -153,9 +207,9 @@ export function StudyHistorySection({
               </div>
 
               {/* 12-Week Columns */}
-              <div className="grid grid-flow-col grid-cols-12 gap-1.5">
+              <div className="grid grid-flow-col grid-cols-12 gap-1 sm:gap-1.5 flex-1 w-full">
                 {heatmapWeeks.map((week) => (
-                  <div key={week.weekIdx} className="flex flex-col gap-1.5">
+                  <div key={week.weekIdx} className="flex flex-col gap-1 sm:gap-1.5 w-full">
                     {week.days.map((day) => {
                       const count = day.count;
                       let bgClass = 'bg-zinc-200/70 dark:bg-zinc-800/80 border border-zinc-300/80 dark:border-zinc-700/70 hover:border-zinc-400 dark:hover:border-zinc-500';
@@ -174,8 +228,8 @@ export function StudyHistorySection({
                           key={day.date}
                           title={`${day.date}: ${count} reviews`}
                           className={cx(
-                            'h-3.5 w-3.5 rounded-[4px] transition-all duration-150 hover:scale-125 cursor-pointer',
-                            bgClass
+                            'w-full aspect-square rounded-[4px] min-h-[10px] min-w-[10px] transition-all duration-150 hover:scale-125 cursor-pointer',
+                            bgClass,
                           )}
                         />
                       );
@@ -200,7 +254,7 @@ export function StudyHistorySection({
           </div>
         </div>
 
-        {/* CARD 2: WEEKLY RETENTION TRENDS (Apple Liquid Glass) */}
+        {/* CARD 2: WEEKLY RETENTION TRENDS & BUTTON CLICK RATE */}
         <div className="relative rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/90 backdrop-blur-md p-5 shadow-card space-y-4">
           {/* Specular highlight */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
@@ -223,12 +277,12 @@ export function StudyHistorySection({
             </div>
           </div>
 
-          {/* Weekly Retention Bar Chart */}
-          <div className="grid grid-cols-8 gap-2 items-end h-24 pt-2 border-b border-[var(--border-subtle)] pb-2">
+          {/* Weekly Retention Bar Chart with Full-Height Glass Tracks */}
+          <div className="grid grid-cols-8 gap-2 items-end h-28 pt-2 pb-2">
             {retentionSeries.map((w, idx) => {
               const rate = w.retentionPercentage;
               const hasReviews = rate !== null;
-              const heightPct = hasReviews ? Math.max(15, rate) : 8;
+              const heightPct = hasReviews ? Math.max(12, rate) : 0;
 
               return (
                 <div
@@ -238,25 +292,39 @@ export function StudyHistorySection({
                     hasReviews ? `${rate}% retention (${w.successfulReviews}/${w.totalReviews} good/easy)` : 'No reviews'
                   }`}
                 >
-                  <span className="text-[11px] font-mono font-bold text-[var(--text-primary)] tabular-nums">
-                    {hasReviews ? `${rate}%` : '-'}
+                  <span
+                    className={cx(
+                      'text-[11px] font-mono font-bold tabular-nums',
+                      hasReviews ? 'text-[var(--text-primary)]' : 'invisible',
+                    )}
+                  >
+                    {hasReviews ? `${rate}%` : '0%'}
                   </span>
-                  <div className="w-full max-w-[28px] h-14 flex items-end">
-                    <div
-                      style={{ height: `${heightPct}%` }}
-                      className={cx(
-                        'w-full rounded-md transition-all duration-300',
-                        hasReviews
-                          ? rate >= 80
+
+                  {/* Full-Height Subtle Glass Track */}
+                  <div className="relative w-full max-w-[28px] sm:max-w-[32px] h-16 sm:h-20 rounded-[8px] overflow-hidden flex items-end justify-center bg-[rgba(15,23,42,0.05)] dark:bg-[rgba(255,255,255,0.04)] border border-[rgba(15,23,42,0.04)] dark:border-[rgba(255,255,255,0.03)]">
+                    {hasReviews ? (
+                      <div
+                        style={{ height: `${heightPct}%` }}
+                        className={cx(
+                          'relative w-full rounded-md transition-all duration-300 flex flex-col justify-start',
+                          rate >= 80
                             ? 'bg-[var(--state-review)] shadow-xs'
                             : rate >= 60
                             ? 'bg-[var(--state-learning)] shadow-xs'
-                            : 'bg-rose-500 shadow-xs'
-                          : 'bg-[var(--surface-subtle)]/40'
-                      )}
-                    />
+                            : 'bg-rose-500 shadow-xs',
+                        )}
+                      >
+                        {/* 1px top specular highlight */}
+                        <div className="w-full h-[1px] bg-white/50 rounded-t-sm shrink-0" />
+                      </div>
+                    ) : (
+                      /* Grounded baseline marker for empty weeks instead of floating mid-air hyphen */
+                      <div className="w-full h-1 bg-[rgba(15,23,42,0.08)] dark:bg-[rgba(255,255,255,0.06)] rounded-b-[7px]" />
+                    )}
                   </div>
-                  <span className="text-[11px] font-mono text-[var(--text-secondary)]">
+
+                  <span className="text-[11px] font-mono text-[var(--text-secondary)] font-semibold">
                     W{idx + 1}
                   </span>
                 </div>
@@ -264,27 +332,160 @@ export function StudyHistorySection({
             })}
           </div>
 
-          {/* Rating click rate breakdown pills */}
-          <div className="space-y-1.5 pt-1">
+          {/* Rating Distribution (Button click rate) Bento Section */}
+          <div className="space-y-2.5 pt-3 border-t border-[var(--border-subtle)]">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Rating Distribution (Button click rate)
             </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
-              <div className="flex items-center justify-between p-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300">
-                <span className="font-semibold">Again (1)</span>
-                <span className="font-bold">{ratingBreakdown.percentages[1]}%</span>
+
+            <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
+              {/* Multi-Segment SVG Donut Ring */}
+              <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 flex items-center justify-center">
+                <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90">
+                  {/* Background Track */}
+                  <circle
+                    cx="44"
+                    cy="44"
+                    r="34"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="7"
+                    className="text-zinc-200/50 dark:text-zinc-800/80"
+                  />
+                  {/* Easy (4) Segment - Sage Green */}
+                  {easyLen > 0 && (
+                    <circle
+                      cx="44"
+                      cy="44"
+                      r="34"
+                      fill="none"
+                      stroke="var(--state-review)"
+                      strokeWidth="7"
+                      strokeDasharray={`${easyLen} ${donutCirc - easyLen}`}
+                      strokeDashoffset="0"
+                      className="transition-all duration-500"
+                    />
+                  )}
+                  {/* Good (3) Segment - Sky Blue */}
+                  {goodLen > 0 && (
+                    <circle
+                      cx="44"
+                      cy="44"
+                      r="34"
+                      fill="none"
+                      stroke="var(--state-new)"
+                      strokeWidth="7"
+                      strokeDasharray={`${goodLen} ${donutCirc - goodLen}`}
+                      strokeDashoffset={-easyLen}
+                      className="transition-all duration-500"
+                    />
+                  )}
+                  {/* Hard (2) Segment - Amber */}
+                  {hardLen > 0 && (
+                    <circle
+                      cx="44"
+                      cy="44"
+                      r="34"
+                      fill="none"
+                      stroke="var(--state-learning)"
+                      strokeWidth="7"
+                      strokeDasharray={`${hardLen} ${donutCirc - hardLen}`}
+                      strokeDashoffset={-(easyLen + goodLen)}
+                      className="transition-all duration-500"
+                    />
+                  )}
+                  {/* Again (1) Segment - Warm Coral */}
+                  {againLen > 0 && (
+                    <circle
+                      cx="44"
+                      cy="44"
+                      r="34"
+                      fill="none"
+                      stroke="#f43f5e"
+                      strokeWidth="7"
+                      strokeDasharray={`${againLen} ${donutCirc - againLen}`}
+                      strokeDashoffset={-(easyLen + goodLen + hardLen)}
+                      className="transition-all duration-500"
+                    />
+                  )}
+                </svg>
+
+                {/* Donut Center Label */}
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none">
+                  <span className="font-mono text-sm sm:text-base font-extrabold text-[var(--text-primary)] tabular-nums leading-none">
+                    {totalClicks}
+                  </span>
+                  <span className="text-[9px] font-sans font-medium uppercase tracking-wider text-[var(--text-secondary)] mt-0.5 leading-none">
+                    clicks
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center justify-between p-2 rounded-xl bg-[var(--state-learning-subtle)] border border-[var(--state-learning)]/25 text-[var(--state-learning)]">
-                <span className="font-semibold">Hard (2)</span>
-                <span className="font-bold">{ratingBreakdown.percentages[2]}%</span>
-              </div>
-              <div className="flex items-center justify-between p-2 rounded-xl bg-[var(--state-new-subtle)] border border-[var(--state-new)]/25 text-[var(--state-new)]">
-                <span className="font-semibold">Good (3)</span>
-                <span className="font-bold">{ratingBreakdown.percentages[3]}%</span>
-              </div>
-              <div className="flex items-center justify-between p-2 rounded-xl bg-[var(--state-review-subtle)] border border-[var(--state-review)]/25 text-[var(--state-review)]">
-                <span className="font-semibold">Easy (4)</span>
-                <span className="font-bold">{ratingBreakdown.percentages[4]}%</span>
+
+              {/* 4 Rating Bento Metric Items */}
+              <div className="grid grid-cols-2 gap-2 flex-1 w-full">
+                {/* Easy (4) */}
+                <div className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/50 flex flex-col justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-[var(--state-review)] shadow-[0_0_6px_var(--state-review)] shrink-0" />
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-sm sm:text-base font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                        {ratingBreakdown.counts[4]}
+                      </span>
+                      <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
+                        {ratingBreakdown.percentages[4]}%
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono text-[var(--text-secondary)] mt-1">Easy (4)</span>
+                </div>
+
+                {/* Good (3) */}
+                <div className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/50 flex flex-col justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-sm sm:text-base font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                        {ratingBreakdown.counts[3]}
+                      </span>
+                      <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
+                        {ratingBreakdown.percentages[3]}%
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono text-[var(--text-secondary)] mt-1">Good (3)</span>
+                </div>
+
+                {/* Hard (2) */}
+                <div className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/50 flex flex-col justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-sm sm:text-base font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                        {ratingBreakdown.counts[2]}
+                      </span>
+                      <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
+                        {ratingBreakdown.percentages[2]}%
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono text-[var(--text-secondary)] mt-1">Hard (2)</span>
+                </div>
+
+                {/* Again (1) */}
+                <div className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/50 flex flex-col justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.6)] shrink-0" />
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-sm sm:text-base font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                        {ratingBreakdown.counts[1]}
+                      </span>
+                      <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
+                        {ratingBreakdown.percentages[1]}%
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono text-[var(--text-secondary)] mt-1">Again (1)</span>
+                </div>
               </div>
             </div>
           </div>
