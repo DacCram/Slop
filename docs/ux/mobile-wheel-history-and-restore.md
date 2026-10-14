@@ -7,7 +7,7 @@
 - [x] **Step 4**: Fix iOS Safari Background Scroll-Bleed in Menus, Modals & Search (`src/hooks/useBodyScrollLock.ts`, `Modal.tsx`, `StudyOptionsModal.tsx`, `CommandPalette.tsx`, `Sidebar.tsx`)
 - [x] **Step 5**: Add Full Browser Back Button Support (`window.history.pushState` & `popstate` in `src/App.tsx`)
 - [x] **Step 6**: Fix Low-Res App Logo, Blank White Active Pill, and Replace Bottom `Search` Tab with `Stats`
-- [ ] **Step 7**: Playwright iPhone 12 (`390x664`) Verification, Perf Gate & Live Cloudflare Deploy
+- [x] **Step 7**: Playwright iPhone 12 (`390x664`) Verification, Perf Gate & Live Cloudflare Deploy
 
 ---
 
