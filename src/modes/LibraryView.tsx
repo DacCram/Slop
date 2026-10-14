@@ -451,7 +451,7 @@ export function LibraryView({
               className={cx(
                 'h-8 px-3 rounded-full text-xs shrink-0 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer',
                 activeFolderId === null || activeFolderId === undefined
-                  ? 'bg-[var(--accent)] text-white font-semibold shadow-xs'
+                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold shadow-xs'
                   : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-medium hover:text-[var(--text-primary)]',
               )}
             >
@@ -469,18 +469,18 @@ export function LibraryView({
                   className={cx(
                     'h-8 px-3 rounded-full text-xs shrink-0 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer',
                     isSelected
-                      ? 'bg-[var(--accent)] text-white font-semibold shadow-xs'
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold shadow-xs'
                       : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-medium hover:text-[var(--text-primary)]',
                   )}
                 >
                   <span
                     className="h-1.5 w-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: isSelected ? 'white' : courseColor.accent }}
+                    style={{ backgroundColor: isSelected ? 'currentColor' : courseColor.accent }}
                   />
                   <span>{folder.name}</span>
                   <span className="text-[10px] font-mono opacity-80">({decksCount})</span>
                   {totalDue > 0 && (
-                    <span className="text-[9px] font-mono font-bold text-amber-400">· {totalDue} due</span>
+                    <span className={cx("text-[9px] font-mono font-bold", isSelected ? "text-[var(--accent-foreground)]/90" : "text-amber-400")}>· {totalDue} due</span>
                   )}
                 </button>
               );

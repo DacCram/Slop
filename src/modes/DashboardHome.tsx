@@ -658,8 +658,10 @@ export function DashboardHome({
                 />
               </div>
 
-              {/* Course Study History & Retention */}
-              <StudyHistorySection cards={allCards} statsDays={statsDays} onOpenWeakSpots={onOpenWeakSpots} />
+              {/* Course Study History & Retention (hidden on mobile for instant load and ergonomics) */}
+              <div className="hidden md:block">
+                <StudyHistorySection cards={allCards} statsDays={statsDays} onOpenWeakSpots={onOpenWeakSpots} />
+              </div>
             </div>
           ) : (
             <div className="rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] p-3.5 sm:p-4 shadow-card space-y-2">
@@ -1007,8 +1009,10 @@ export function DashboardHome({
             />
           </section>
 
-          {/* 12-Week Activity Heatmap & Retention Trends */}
-          <StudyHistorySection cards={allCards} statsDays={statsDays} onOpenWeakSpots={onOpenWeakSpots} />
+          {/* 12-Week Activity Heatmap & Retention Trends (hidden on mobile for instant load and ergonomics) */}
+          <div className="hidden md:block">
+            <StudyHistorySection cards={allCards} statsDays={statsDays} onOpenWeakSpots={onOpenWeakSpots} />
+          </div>
         </div>
       ) : (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">

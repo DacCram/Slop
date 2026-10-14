@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
 import type { Deck, Folder, SRSCard, StudyMode } from './types';
@@ -22,6 +22,7 @@ import { StudyOptionsModal } from './components/StudyOptionsModal';
 import { RestoreModal } from './components/RestoreModal';
 import { CommandPalette } from './components/CommandPalette';
 import { WeakSpotsModal } from './components/WeakSpotsModal';
+import { StudyHistorySection } from './components/StudyHistorySection';
 import { DashboardHome } from './modes/DashboardHome';
 import { LibraryView } from './modes/LibraryView';
 import { GlobalReviewMode } from './modes/GlobalReviewMode';
@@ -45,18 +46,107 @@ const MODE_KEY = 'recall.mode';
 const VIEW_KEY = 'recall.view';
 const isMode = (m: string | null): m is StudyMode => m === 'review' || m === 'flashcards' || m === 'match' || m === 'browse';
 
+export type NavView = 'home' | 'library' | 'global-srs' | 'stats';
+
+export interface RouteState {
+  activeDeckId: string | null;
+  activeFolderId: string | null;
+  currentNavView: NavView;
+  mode: StudyMode;
+}
+
+export function computeHash(state: RouteState): string {
+  if (state.activeDeckId) {
+    if (state.mode === 'browse') {
+      return `#/deck/${encodeURIComponent(state.activeDeckId)}/edit`;
+    }
+    const studySub = state.mode === 'flashcards' ? 'flashcards' : state.mode === 'match' ? 'match' : 'review';
+    return `#/study/${encodeURIComponent(state.activeDeckId)}/${studySub}`;
+  }
+  if (state.currentNavView === 'global-srs') {
+    return '#/review';
+  }
+  if (state.currentNavView === 'stats') {
+    return '#/stats';
+  }
+  if (state.currentNavView === 'library') {
+    return state.activeFolderId ? `#/library/${encodeURIComponent(state.activeFolderId)}` : '#/library';
+  }
+  // home
+  return state.activeFolderId ? `#/course/${encodeURIComponent(state.activeFolderId)}` : '#/';
+}
+
+export function parseHash(hash: string): Partial<RouteState> | null {
+  const clean = hash.replace(/^#\/?/, '').trim();
+  if (!clean || clean === '') {
+    return { activeDeckId: null, activeFolderId: null, currentNavView: 'home' };
+  }
+  const parts = clean.split('/').map((s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  });
+
+  // #/course/:folderId
+  if (parts[0] === 'course' && parts[1]) {
+    return { activeDeckId: null, activeFolderId: parts[1], currentNavView: 'home' };
+  }
+  // #/library or #/library/:folderId
+  if (parts[0] === 'library') {
+    return {
+      activeDeckId: null,
+      activeFolderId: parts[1] || null,
+      currentNavView: 'library',
+    };
+  }
+  // #/stats
+  if (parts[0] === 'stats') {
+    return { activeDeckId: null, currentNavView: 'stats' };
+  }
+  // #/review
+  if (parts[0] === 'review') {
+    return { activeDeckId: null, currentNavView: 'global-srs' };
+  }
+  // #/study/:deckId/:mode
+  if (parts[0] === 'study' && parts[1]) {
+    const deckId = parts[1];
+    const subMode = parts[2];
+    const mode: StudyMode = subMode === 'flashcards' ? 'flashcards' : subMode === 'match' ? 'match' : 'review';
+    return { activeDeckId: deckId, mode };
+  }
+  // #/deck/:deckId/edit
+  if (parts[0] === 'deck' && parts[1]) {
+    const deckId = parts[1];
+    return { activeDeckId: deckId, mode: 'browse' };
+  }
+  return null;
+}
+
 export default function App() {
   const store = useStore();
   const toast = useToast();
   const [, , themeState] = useTheme();
 
-  const [activeDeckId, setActiveDeckId] = useState<string | null>(() => readSetting(ACTIVE_DECK_KEY));
-  const [activeFolderId, setActiveFolderId] = useState<string | null>(() => readSetting(ACTIVE_FOLDER_KEY));
-  const [currentNavView, setCurrentNavView] = useState<'home' | 'library' | 'global-srs'>(() => {
+  const hasInitialHash = typeof window !== 'undefined' && window.location.hash.length > 1;
+  const initialParsed = hasInitialHash ? parseHash(window.location.hash) : null;
+
+  const [activeDeckId, setActiveDeckId] = useState<string | null>(() => {
+    if (initialParsed?.activeDeckId !== undefined) return initialParsed.activeDeckId;
+    return readSetting(ACTIVE_DECK_KEY);
+  });
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(() => {
+    if (initialParsed?.activeFolderId !== undefined) return initialParsed.activeFolderId;
+    return readSetting(ACTIVE_FOLDER_KEY);
+  });
+  const [currentNavView, setCurrentNavView] = useState<NavView>(() => {
+    if (initialParsed?.currentNavView !== undefined) return initialParsed.currentNavView;
     const v = readSetting(VIEW_KEY);
-    return v === 'library' || v === 'global-srs' ? v : 'home';
+    return v === 'library' || v === 'global-srs' || v === 'stats' ? v : 'home';
   });
   const [mode, setMode] = useState<StudyMode>(() => {
+    if (initialParsed?.mode !== undefined) return initialParsed.mode;
     const m = readSetting(MODE_KEY);
     return isMode(m) ? m : 'review';
   });
@@ -83,6 +173,114 @@ export default function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [weakSpotsModalOpen, setWeakSpotsModalOpen] = useState(false);
 
+  // History and modal dismissal tracking
+  const isPopStateRef = useRef(false);
+  const anyModalOpenRef = useRef(false);
+  const currentStateRef = useRef({ activeDeckId, activeFolderId, currentNavView, mode });
+  currentStateRef.current = { activeDeckId, activeFolderId, currentNavView, mode };
+
+  const hasOpenModal =
+    importOpen ||
+    !!settingsDeckId ||
+    folderModalOpen ||
+    createDeckOpen ||
+    !!assigningDeck ||
+    shortcutsOpen ||
+    !!studyOptionsDeck ||
+    restoreModalOpen ||
+    sidebarMobileOpen ||
+    commandPaletteOpen ||
+    weakSpotsModalOpen;
+
+  anyModalOpenRef.current = hasOpenModal;
+
+  // Browser Back/Forward (popstate) listener
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handlePopState = () => {
+      if (anyModalOpenRef.current) {
+        // Dismiss any open modal/drawer first without navigating away
+        setImportOpen(false);
+        setSettingsDeckId(null);
+        setFolderModalOpen(false);
+        setCreateDeckOpen(false);
+        setAssigningDeck(null);
+        setShortcutsOpen(false);
+        setStudyOptionsDeck(null);
+        setRestoreModalOpen(false);
+        setSidebarMobileOpen(false);
+        setCommandPaletteOpen(false);
+        setWeakSpotsModalOpen(false);
+
+        // Re-push the current route so browser URL stays in sync
+        const currentHash = computeHash(currentStateRef.current);
+        window.history.pushState(null, '', currentHash);
+        return;
+      }
+
+      isPopStateRef.current = true;
+      const parsed = parseHash(window.location.hash);
+      if (parsed) {
+        if (parsed.activeDeckId !== undefined) {
+          setActiveDeckId(parsed.activeDeckId);
+        }
+        if (parsed.activeFolderId !== undefined) {
+          setActiveFolderId(parsed.activeFolderId);
+        }
+        if (parsed.currentNavView !== undefined) {
+          setCurrentNavView(parsed.currentNavView);
+        }
+        if (parsed.mode !== undefined) {
+          setMode(parsed.mode);
+        }
+      } else {
+        // Fallback to home
+        setActiveDeckId(null);
+        setCurrentNavView('home');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Sync state transitions to URL hash via pushState
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isPopStateRef.current) {
+      isPopStateRef.current = false;
+      return;
+    }
+    const targetHash = computeHash({
+      activeDeckId,
+      activeFolderId,
+      currentNavView,
+      mode,
+    });
+    if (window.location.hash !== targetHash) {
+      window.history.pushState(
+        { activeDeckId, activeFolderId, currentNavView, mode },
+        '',
+        targetHash,
+      );
+    }
+  }, [activeDeckId, activeFolderId, currentNavView, mode]);
+
+  // Replace state on mount if URL hash is empty
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const initialHash = computeHash({
+      activeDeckId,
+      activeFolderId,
+      currentNavView,
+      mode,
+    });
+    if (!window.location.hash || window.location.hash === '#' || window.location.hash === '#/') {
+      window.history.replaceState(null, '', initialHash);
+    }
+  }, []);
+
   // Global Cmd+K / Ctrl+K listener for Command Palette
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -104,6 +302,8 @@ export default function App() {
     return store.decks.reduce((acc, d) => acc + getDeckCounts(d).totalDue, 0);
   }, [store.decks]);
 
+  const allCards = useMemo(() => store.decks.flatMap((d) => d.cards), [store.decks]);
+
   const isStudyView =
     (!!activeDeck && (mode === 'review' || mode === 'flashcards' || mode === 'match')) ||
     (!activeDeck && currentNavView === 'global-srs');
@@ -119,10 +319,16 @@ export default function App() {
     } else if (activeFolderId) {
       const folder = store.getFolder(activeFolderId);
       document.title = folder ? `${folder.name} · Recall` : 'Recall';
+    } else if (currentNavView === 'stats') {
+      document.title = 'Stats & Activity · Recall';
+    } else if (currentNavView === 'library') {
+      document.title = 'Library · Recall';
+    } else if (currentNavView === 'global-srs') {
+      document.title = 'Study Due · Recall';
     } else {
       document.title = 'Recall · Spaced Repetition & Study Sets';
     }
-  }, [activeDeck, activeFolderId, store]);
+  }, [activeDeck, activeFolderId, currentNavView, store]);
 
   // Handle return from Google Cloud OAuth redirect
   useEffect(() => {
@@ -272,6 +478,8 @@ export default function App() {
     ? `global-srs:${activeFolderId ?? 'all'}`
     : currentNavView === 'library'
     ? `library:${activeFolderId ?? 'all'}`
+    : currentNavView === 'stats'
+    ? `stats:${activeFolderId ?? 'all'}`
     : `home:${activeFolderId ?? 'all'}`;
 
   return (
@@ -463,6 +671,20 @@ export default function App() {
                     onOpenStudyOptions={(deck) => setStudyOptionsDeck(deck)}
                     onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
                   />
+                ) : currentNavView === 'stats' ? (
+                  <div className="space-y-4 max-w-5xl mx-auto">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">Stats & Activity</h1>
+                        <p className="text-xs text-[var(--text-secondary)]">12-week review history, retention rate, and weak spots</p>
+                      </div>
+                    </div>
+                    <StudyHistorySection
+                      cards={allCards}
+                      statsDays={store.data.stats.days}
+                      onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
+                    />
+                  </div>
                 ) : (
                   <DashboardHome
                     decks={store.decks}
@@ -502,11 +724,18 @@ export default function App() {
               } else if (v === 'library') {
                 setActiveDeckId(null);
                 setCurrentNavView('library');
+              } else if (v === 'stats') {
+                setActiveDeckId(null);
+                setCurrentNavView('stats');
               } else {
                 goHome();
               }
             }}
             onQuickImport={() => openImport()}
+            onOpenStats={() => {
+              setActiveDeckId(null);
+              setCurrentNavView('stats');
+            }}
             onOpenSearch={() => setCommandPaletteOpen(true)}
             onToggleSidebar={() => setSidebarMobileOpen((v) => !v)}
             dueCount={totalDue}

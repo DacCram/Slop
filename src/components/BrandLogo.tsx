@@ -30,9 +30,6 @@ export function BrandLogo({ size = 28, className, ...props }: BrandLogoProps) {
           <stop offset="0%" stopColor="#ffffff" stopOpacity="0.75" />
           <stop offset="100%" stopColor="#ffffff" stopOpacity="0.15" />
         </linearGradient>
-        <filter id="brand-glow" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#6366f1" floodOpacity="0.35" />
-        </filter>
       </defs>
 
       {/* Back Glass Card (Tilted counter-clockwise) */}
@@ -52,8 +49,17 @@ export function BrandLogo({ size = 28, className, ...props }: BrandLogoProps) {
         <line x1="8.5" y1="15" x2="14.5" y2="15" stroke="#ffffff" strokeOpacity="0.2" strokeWidth="1" strokeLinecap="round" />
       </g>
 
-      {/* Front Glass Prism Card (Tilted clockwise) */}
-      <g transform="rotate(7 19 15)" filter="url(#brand-glow)">
+      {/* Front Glass Prism Card (Tilted clockwise) - Pure vector with zero raster blur */}
+      <g transform="rotate(7 19 15)">
+        <rect
+          x="11"
+          y="6"
+          width="16"
+          height="20"
+          rx="5"
+          fill="#312e81"
+          fillOpacity="0.3"
+        />
         <rect
           x="11"
           y="5"

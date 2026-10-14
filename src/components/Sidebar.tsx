@@ -42,9 +42,9 @@ import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 interface SidebarProps {
   decks: Deck[];
   folders: FolderType[];
-  currentView: 'home' | 'library' | 'global-srs' | 'deck';
+  currentView: 'home' | 'library' | 'global-srs' | 'deck' | 'stats';
   activeFolderId: string | null;
-  onNavigate: (view: 'home' | 'library' | 'global-srs') => void;
+  onNavigate: (view: 'home' | 'library' | 'global-srs' | 'stats') => void;
   onSelectFolder: (folderId: string | null) => void;
   onNewFolder: () => void;
   onEditFolder: (folder: FolderType) => void;

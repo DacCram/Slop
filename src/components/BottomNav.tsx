@@ -1,11 +1,12 @@
-import { Home, Library, Sparkles, Plus, Search, Menu } from 'lucide-react';
+import { Home, Library, Sparkles, Plus, Search, Menu, BarChart3 } from 'lucide-react';
 import { cx } from '../lib/util';
 
 interface BottomNavProps {
-  currentView: 'home' | 'library' | 'global-srs' | 'deck';
-  onNavigate: (view: 'home' | 'library' | 'global-srs') => void;
+  currentView: 'home' | 'library' | 'global-srs' | 'deck' | 'stats';
+  onNavigate: (view: 'home' | 'library' | 'global-srs' | 'stats') => void;
   onQuickImport?: () => void;
   onOpenSearch?: () => void;
+  onOpenStats?: () => void;
   onToggleSidebar: () => void;
   dueCount?: number;
 }
@@ -15,6 +16,7 @@ export function BottomNav({
   onNavigate,
   onQuickImport,
   onOpenSearch,
+  onOpenStats,
   onToggleSidebar,
   dueCount = 0,
 }: BottomNavProps) {
@@ -76,8 +78,22 @@ export function BottomNav({
         <span className="text-[10px] mt-0.5 tracking-tight">Study</span>
       </button>
 
-      {/* 4. Search or Quick Import */}
-      {onOpenSearch ? (
+      {/* 4. Stats, Search or Quick Import */}
+      {onOpenStats ? (
+        <button
+          onClick={onOpenStats}
+          className={cx(
+            'flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+            currentView === 'stats'
+              ? 'text-[var(--accent-primary)] font-bold'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+          )}
+          aria-label="Stats & Activity"
+        >
+          <BarChart3 className="h-5 w-5" />
+          <span className="text-[10px] mt-0.5 tracking-tight">Stats</span>
+        </button>
+      ) : onOpenSearch ? (
         <button
           onClick={onOpenSearch}
           className="flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation"
