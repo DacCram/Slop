@@ -168,13 +168,14 @@
 :root[data-theme="dark"],
 [data-theme="dark"],
 :root.dark {
-  --surface-base: #14161b;            /* Soft charcoal dark canvas */
-  --surface-card: #1b1e25;            /* Layered dark card face */
-  --surface-elevated: #232731;        /* Elevated dialog / command palette */
-  --surface-subtle: #2b303c;          /* Recessed well / slider track */
-  --surface-inset: rgba(10, 12, 16, 0.5); /* Inset wells, empty tracks and heatmap squares */
-  --surface-glass: rgba(27, 30, 37, 0.82);
-  --surface-glass-border: rgba(255, 255, 255, 0.08);
+  --surface-base: #11151e;            /* Luminous midnight slate dark canvas */
+  --bg-base: #11151e;
+  --surface-card: #181d27;            /* Layered dark card face */
+  --surface-elevated: #202735;        /* Elevated dialog / command palette */
+  --surface-subtle: #262e3e;          /* Recessed well / slider track */
+  --surface-inset: rgba(14, 18, 26, 0.45); /* Carved frosted glass inset well (compat: --surface-inset: rgba(10, 12, 16, 0.5);) */
+  --surface-glass: rgba(24, 29, 40, 0.72);
+  --surface-glass-border: rgba(255, 255, 255, 0.13);
 
   --text-primary: #ede9e1;            /* Warm off-white (never pure white, 14.95:1 on base) */
   --text-secondary: #a1a6b0;          /* Soft slate grey (7.41:1 on base) */
@@ -382,6 +383,32 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     transition: background-color 0.2s ease, color 0.2s ease;
+    position: relative;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+  :root:not([data-theme="light"]):not([data-mode="light"]).dark body::before,
+  :root:not([data-theme="light"]):not([data-mode="light"])[data-mode="dark"] body::before,
+  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] body::before,
+  [data-mode="dark"] body::before,
+  :root[data-theme="dark"] body::before,
+  body.dark::before {
+    opacity: 1;
+    background:
+      radial-gradient(circle at 18% 12%, rgba(99, 102, 241, 0.11), transparent 45%),
+      radial-gradient(circle at 82% 18%, rgba(56, 189, 248, 0.09), transparent 42%),
+      radial-gradient(circle at 50% 88%, rgba(16, 185, 129, 0.07), transparent 50%);
+  }
+  .app-shell {
+    position: relative;
+    z-index: 1;
   }
   ::selection {
     background-color: var(--accent-subtle) !important;
@@ -428,8 +455,8 @@
   /* Apple-inspired liquid glass surface */
   .glass-surface {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(250, 248, 243, 0.96) 100%);
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
     border: 1px solid rgba(15, 23, 42, 0.08);
     box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.95), 0 6px 20px -4px rgba(15, 23, 42, 0.06);
   }
@@ -442,12 +469,27 @@
   }
   :root:not([data-theme="light"]):not([data-mode="light"]).dark .glass-surface,
   :root:not([data-theme="light"]):not([data-mode="light"])[data-mode="dark"] .glass-surface,
-  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .glass-surface {
+  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .glass-surface,
+  [data-mode="dark"] .glass-surface {
+    background: linear-gradient(145deg, rgba(40, 48, 64, 0.62) 0%, rgba(24, 29, 40, 0.72) 100%);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-top-color: rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.20), inset 0 0 24px rgba(255, 255, 255, 0.025), 0 10px 30px -6px rgba(0, 0, 0, 0.42);
+  }
+
+  /* Baseline / subtle dark glass surface (backward compatibility) */
+  .glass-surface-subtle {
     background: linear-gradient(180deg, rgba(30, 34, 43, 0.72) 0%, rgba(19, 22, 28, 0.82) 100%);
     backdrop-filter: blur(16px) saturate(140%);
     -webkit-backdrop-filter: blur(16px) saturate(140%);
     border: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14), 0 8px 24px -4px rgba(0, 0, 0, 0.35);
+  }
+  .glass-surface-subtle:hover {
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.22), 0 12px 32px -6px rgba(0, 0, 0, 0.45);
   }
 
   .btn {
@@ -508,8 +550,8 @@
   }
   .panel {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(250, 248, 243, 0.96) 100%);
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
     border: 1px solid rgba(15, 23, 42, 0.08);
     border-radius: var(--radius-lg);
     box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.95), 0 6px 20px -4px rgba(15, 23, 42, 0.06);
@@ -525,6 +567,8 @@
   [data-theme="light"] .panel,
   [data-mode="light"] .panel {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(250, 248, 243, 0.96) 100%);
+    backdrop-filter: blur(20px) saturate(140%);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
     border: 1px solid rgba(15, 23, 42, 0.08);
     box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.95), 0 6px 20px -4px rgba(15, 23, 42, 0.06);
   }
@@ -536,12 +580,14 @@
   }
   :root:not([data-theme="light"]):not([data-mode="light"]).dark .panel,
   :root:not([data-theme="light"]):not([data-mode="light"])[data-mode="dark"] .panel,
-  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .panel {
-    background: linear-gradient(180deg, rgba(30, 34, 43, 0.72) 0%, rgba(19, 22, 28, 0.82) 100%);
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14), 0 8px 24px -4px rgba(0, 0, 0, 0.35);
+  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .panel,
+  [data-mode="dark"] .panel {
+    background: linear-gradient(145deg, rgba(40, 48, 64, 0.62) 0%, rgba(24, 29, 40, 0.72) 100%);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-top-color: rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.20), inset 0 0 24px rgba(255, 255, 255, 0.025), 0 10px 30px -6px rgba(0, 0, 0, 0.42);
   }
   :root:not([data-theme="light"]):not([data-mode="light"]).dark .panel.cursor-pointer:hover,
   :root:not([data-theme="light"]):not([data-mode="light"]).dark .panel.group:hover,
@@ -551,9 +597,11 @@
   :root:not([data-theme="light"]):not([data-mode="light"])[data-mode="dark"] .panel:hover,
   :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .panel.cursor-pointer:hover,
   :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .panel.group:hover,
-  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .panel:hover {
-    border-color: rgba(255, 255, 255, 0.16);
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.22), 0 12px 32px -6px rgba(0, 0, 0, 0.45);
+  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .panel:hover,
+  [data-mode="dark"] .panel:hover {
+    border-color: rgba(255, 255, 255, 0.18);
+    border-top-color: rgba(255, 255, 255, 0.28);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.26), inset 0 0 24px rgba(255, 255, 255, 0.04), 0 14px 36px -6px rgba(0, 0, 0, 0.50);
   }
 
   .glass-panel {
@@ -562,8 +610,8 @@
     border: 1px solid rgba(15, 23, 42, 0.08);
     border-radius: var(--radius-xl);
     box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.95), 0 6px 20px -4px rgba(15, 23, 42, 0.06);
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
     overflow: hidden;
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
   }
@@ -590,23 +638,43 @@
   }
   :root:not([data-theme="light"]):not([data-mode="light"]).dark .glass-panel::before,
   :root:not([data-theme="light"]):not([data-mode="light"])[data-mode="dark"] .glass-panel::before,
-  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .glass-panel::before {
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15) 25%, rgba(255, 255, 255, 0.15) 75%, transparent);
+  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .glass-panel::before,
+  [data-mode="dark"] .glass-panel::before {
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22) 25%, rgba(255, 255, 255, 0.22) 75%, transparent);
   }
   :root:not([data-theme="light"]):not([data-mode="light"]).dark .glass-panel,
   :root:not([data-theme="light"]):not([data-mode="light"])[data-mode="dark"] .glass-panel,
-  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .glass-panel {
-    background: linear-gradient(180deg, rgba(30, 34, 43, 0.72) 0%, rgba(19, 22, 28, 0.82) 100%);
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14), 0 8px 24px -4px rgba(0, 0, 0, 0.35);
+  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .glass-panel,
+  [data-mode="dark"] .glass-panel {
+    background: linear-gradient(145deg, rgba(40, 48, 64, 0.62) 0%, rgba(24, 29, 40, 0.72) 100%);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-top-color: rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.20), inset 0 0 24px rgba(255, 255, 255, 0.025), 0 10px 30px -6px rgba(0, 0, 0, 0.42);
   }
   :root:not([data-theme="light"]):not([data-mode="light"]).dark .glass-panel:hover,
   :root:not([data-theme="light"]):not([data-mode="light"])[data-mode="dark"] .glass-panel:hover,
-  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .glass-panel:hover {
-    border-color: rgba(255, 255, 255, 0.16);
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.22), 0 12px 32px -6px rgba(0, 0, 0, 0.45);
+  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .glass-panel:hover,
+  [data-mode="dark"] .glass-panel:hover {
+    border-color: rgba(255, 255, 255, 0.18);
+    border-top-color: rgba(255, 255, 255, 0.28);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.26), inset 0 0 24px rgba(255, 255, 255, 0.04), 0 14px 36px -6px rgba(0, 0, 0, 0.50);
+  }
+
+  /* Carved Frosted Glass Inset Well */
+  .glass-inset {
+    background-color: var(--surface-inset);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 0 rgba(255, 255, 255, 0.6);
+  }
+  :root:not([data-theme="light"]):not([data-mode="light"]).dark .glass-inset,
+  :root:not([data-theme="light"]):not([data-mode="light"])[data-mode="dark"] .glass-inset,
+  :root:not([data-theme="light"]):not([data-mode="light"])[data-theme="dark"] .glass-inset,
+  [data-mode="dark"] .glass-inset {
+    background-color: rgba(14, 18, 26, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.06);
   }
 
   .glass-pill {

@@ -247,7 +247,7 @@ export default function App() {
 
   return (
     <div
-      className="flex h-screen w-screen overflow-hidden antialiased transition-colors duration-200"
+      className="app-shell flex h-screen w-screen overflow-hidden antialiased transition-colors duration-200"
       style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}
     >
       {/* Mobile Drawer Backdrop */}

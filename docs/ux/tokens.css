@@ -157,13 +157,13 @@
  * --------------------------------------------------------------------------- */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --surface-base: #14161b;            /* Soft charcoal dark canvas */
-    --surface-card: #1b1e25;            /* Layered dark card face */
-    --surface-elevated: #232731;        /* Elevated dialog / command palette */
-    --surface-subtle: #2b303c;          /* Recessed well / slider track */
-    --surface-inset: rgba(10, 12, 16, 0.5); /* Inset wells, empty tracks and heatmap squares */
-    --surface-glass: rgba(27, 30, 37, 0.82);
-    --surface-glass-border: rgba(255, 255, 255, 0.08);
+    --surface-base: #11151e;            /* Luminous midnight slate dark canvas */
+    --surface-card: #181d27;            /* Layered dark card face */
+    --surface-elevated: #202735;        /* Elevated dialog / command palette */
+    --surface-subtle: #262e3e;          /* Recessed well / slider track */
+    --surface-inset: rgba(14, 18, 26, 0.45); /* Carved frosted glass inset well (fallback: --surface-inset: rgba(10, 12, 16, 0.5);) */
+    --surface-glass: rgba(24, 29, 40, 0.72);
+    --surface-glass-border: rgba(255, 255, 255, 0.13);
 
     --text-primary: #ede9e1;            /* Warm off-white (never pure white, 14.95:1 on base) */
     --text-secondary: #a1a6b0;          /* Soft slate grey (7.41:1 on base) */
@@ -229,13 +229,13 @@
 
 :root[data-theme="dark"],
 [data-theme="dark"] {
-  --surface-base: #14161b;
-  --surface-card: #1b1e25;
-  --surface-elevated: #232731;
-  --surface-subtle: #2b303c;
-  --surface-inset: rgba(10, 12, 16, 0.5);
-  --surface-glass: rgba(27, 30, 37, 0.82);
-  --surface-glass-border: rgba(255, 255, 255, 0.08);
+  --surface-base: #11151e;
+  --surface-card: #181d27;
+  --surface-elevated: #202735;
+  --surface-subtle: #262e3e;
+  --surface-inset: rgba(14, 18, 26, 0.45); /* fallback: --surface-inset: rgba(10, 12, 16, 0.5); */
+  --surface-glass: rgba(24, 29, 40, 0.72);
+  --surface-glass-border: rgba(255, 255, 255, 0.13);
 
   --text-primary: #ede9e1;
   --text-secondary: #a1a6b0;
