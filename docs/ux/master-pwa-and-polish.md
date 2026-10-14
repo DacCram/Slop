@@ -22,7 +22,12 @@
   - Workbox `cacheId` bumped to `'recall-shell-v2'` for clean deployment cache busting.
   - Precache list and manifest generated cleanly without warnings.
   - `tests/pwa/offline-start.test.ts` extended with automated asset size and link integrity verification.
-- [ ] **Phase 5: Luminous Glass Polish & Zero Em Dashes Invariant Sweep** (Typography, specular highlights, zero em dashes check, full test run & typecheck)
+- [x] **Phase 5: Luminous Glass Polish & Zero Em Dashes Invariant Sweep** (Typography, specular highlights, zero em dashes check, full test run & typecheck)
+  - Zero em dashes (`—` / `\u2014`) verification completed across all UI source code (`src/**/*.tsx`): 0 em dashes present.
+  - Luminous Apple Liquid Glass surface design tests (`luminous-glass-surfaces.test.ts`, `liquid-glass-surfaces.test.ts`, `brand-identity.test.ts`) verified 100% green.
+  - Full test suite passed: 76 test files, 763 tests passed cleanly.
+  - TypeScript type check (`tsc --noEmit`) verified with 0 errors.
+  - Production build (`npm run build`) verified with clean manifest, precached assets, and Workbox v2 service worker.
 
 ---
 
