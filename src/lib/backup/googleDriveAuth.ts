@@ -14,6 +14,7 @@ export const SETTING_DRIVE_ACCESS_TOKEN = 'recall.backup.drive_access_token';
 export const SETTING_DRIVE_EXPIRES_AT = 'recall.backup.drive_expires_at';
 export const SETTING_DRIVE_USER_EMAIL = 'recall.backup.drive_user_email';
 export const SETTING_DRIVE_FOLDER_ID = 'recall.backup.drive_folder_id';
+export const SETTING_DRIVE_CONNECTED = 'recall.backup.drive_connected';
 
 declare global {
   interface Window {
@@ -31,7 +32,7 @@ declare global {
             }) => void;
             error_callback?: (error: unknown) => void;
           }): {
-            requestAccessToken(overrideConfig?: { prompt?: string }): void;
+            requestAccessToken(overrideConfig?: { prompt?: string; hint?: string }): void;
           };
         };
       };
@@ -81,16 +82,31 @@ export function getDriveUserEmail(): string | null {
 }
 
 /**
- * Checks if Google Drive is actively connected with a valid token.
+ * Checks if Google Drive account is connected.
+ * Preserves connection state independently of 1-hour access_token expiry.
  */
 export function isDriveConnected(): boolean {
-  return !!getStoredDriveToken() && !!getDriveUserEmail();
+  const isMarked = readSetting(SETTING_DRIVE_CONNECTED) === 'true';
+  const email = getDriveUserEmail();
+  return isMarked || !!email;
+}
+
+/**
+ * Checks if token renewal is needed (expired or within 10 minutes of expiry).
+ */
+export function isDriveTokenRenewalNeeded(): boolean {
+  if (!isDriveConnected()) return false;
+  const token = readSetting(SETTING_DRIVE_ACCESS_TOKEN);
+  if (!token) return true;
+  const expiresAt = Number(readSetting(SETTING_DRIVE_EXPIRES_AT) || 0);
+  return expiresAt <= 0 || Date.now() >= expiresAt - 10 * 60 * 1000;
 }
 
 /**
  * Disconnects Google Drive and clears saved tokens and email.
  */
 export function disconnectGoogleDrive(): void {
+  writeSetting(SETTING_DRIVE_CONNECTED, 'false');
   writeSetting(SETTING_DRIVE_ACCESS_TOKEN, null);
   writeSetting(SETTING_DRIVE_EXPIRES_AT, null);
   writeSetting(SETTING_DRIVE_USER_EMAIL, null);
@@ -200,6 +216,7 @@ export async function connectGoogleDrive(clientIdOverride?: string): Promise<Goo
           } catch {}
 
           // Persist credentials
+          writeSetting(SETTING_DRIVE_CONNECTED, 'true');
           writeSetting(SETTING_DRIVE_ACCESS_TOKEN, accessToken);
           writeSetting(SETTING_DRIVE_EXPIRES_AT, String(expiresAt));
           writeSetting(SETTING_DRIVE_USER_EMAIL, email);
@@ -233,3 +250,74 @@ export async function connectGoogleDrive(clientIdOverride?: string): Promise<Goo
     }
   });
 }
+
+/**
+ * Silently renews Google Drive access token using hint: userEmail and prompt: ''.
+ * Never shows account chooser or full consent screen for already-connected accounts.
+ */
+export async function renewDriveTokenSilently(): Promise<boolean> {
+  const email = getDriveUserEmail();
+  const clientId = getStoredDriveClientId().trim();
+  if (!email || !clientId) return false;
+
+  const gisReady = await ensureGisScriptLoaded();
+  if (!gisReady || !window.google?.accounts?.oauth2) return false;
+
+  return new Promise((resolve) => {
+    try {
+      const client = window.google!.accounts!.oauth2!.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email',
+        callback: async (tokenResponse) => {
+          if (tokenResponse.error || !tokenResponse.access_token) {
+            resolve(false);
+            return;
+          }
+          const accessToken = tokenResponse.access_token;
+          const expiresInMs = (tokenResponse.expires_in || 3600) * 1000;
+          const expiresAt = Date.now() + expiresInMs;
+
+          writeSetting(SETTING_DRIVE_CONNECTED, 'true');
+          writeSetting(SETTING_DRIVE_ACCESS_TOKEN, accessToken);
+          writeSetting(SETTING_DRIVE_EXPIRES_AT, String(expiresAt));
+
+          resolve(true);
+        },
+        error_callback: () => {
+          resolve(false);
+        },
+      });
+
+      client.requestAccessToken({ prompt: '', hint: email });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+let gestureListenerAttached = false;
+
+/**
+ * Attaches a one-time gesture listener on pointerdown / keydown to trigger
+ * silent token renewal inside a trusted user gesture, bypassing iOS Safari popup blocks.
+ */
+export function setupGesturePiggybackedTokenRenewal(onSuccess?: () => void): void {
+  if (typeof window === 'undefined') return;
+  if (!isDriveConnected()) return;
+  if (!isDriveTokenRenewalNeeded()) return;
+  if (gestureListenerAttached) return;
+
+  gestureListenerAttached = true;
+
+  const triggerSilentTokenRefreshOnce = async () => {
+    gestureListenerAttached = false;
+    const ok = await renewDriveTokenSilently();
+    if (ok && onSuccess) {
+      onSuccess();
+    }
+  };
+
+  window.addEventListener('pointerdown', triggerSilentTokenRefreshOnce, { capture: true, once: true });
+  window.addEventListener('keydown', triggerSilentTokenRefreshOnce, { capture: true, once: true });
+}
+

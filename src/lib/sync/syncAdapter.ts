@@ -22,6 +22,7 @@ import type {
 } from '../sync-core/types';
 import { uid } from '../util';
 import { getApiEndpoint } from './endpoint';
+import { getTombstonedDemoDeckIds, repairFoldersAndDemoDeck } from '../repair';
 
 export type SyncStatusState = 'synced' | 'syncing' | 'offline' | 'error' | 'reconnect-needed';
 
@@ -142,8 +143,10 @@ export function appDataToSyncState(
   }
 
   // 2. Ingest Decks
+  const tombstonedIds = new Set(getTombstonedDemoDeckIds());
   const liveDeckIds = new Set<string>();
   for (const d of data.decks) {
+    if (tombstonedIds.has(d.id)) continue;
     liveDeckIds.add(d.id);
     const existing = decks.get(d.id);
     if (!existing) {
@@ -352,7 +355,7 @@ export function appDataToSyncState(
   // Tombstone deleted decks and their cards
   if (prevState) {
     for (const [id, d] of decks.entries()) {
-      if (!liveDeckIds.has(id) && !d.deleted) {
+      if ((!liveDeckIds.has(id) || tombstonedIds.has(id)) && !d.deleted) {
         clock = tickHLC(clock, wallTime);
         const delHlc = formatHLC(clock);
         decks.set(id, {
@@ -489,12 +492,13 @@ export function syncStateToAppData(state: SyncState, prevData?: AppData): AppDat
     }
   }
 
-  return {
+  const rawAppData: AppData = {
     version: 1,
     folders,
     decks,
     stats: prevData?.stats ?? { days: {} },
   };
+  return repairFoldersAndDemoDeck(rawAppData).data;
 }
 
 export const SETTING_SYNC_CURSOR = 'recall.sync.cursor';

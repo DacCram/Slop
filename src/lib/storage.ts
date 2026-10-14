@@ -15,22 +15,22 @@ export const DEFAULT_SETTINGS = { newPerDay: 20, reviewsPerDay: 200 };
 export const INITIAL_FOLDERS: Omit<Folder, 'deckIds'>[] = [
   {
     id: 'folder-fin-accounting',
-    name: 'Financial Accounting',
-    description: 'Accounting principles, financial statements, and balance sheet formulas.',
+    name: 'AC116',
+    description: 'Accounting Principles',
     color: 'indigo',
     createdAt: new Date().toISOString(),
   },
   {
     id: 'folder-commercial-law',
-    name: 'Commercial Law',
-    description: 'Contracts, corporate liability, intellectual property, and trade law.',
+    name: 'Law and Business',
+    description: 'Commercial & Business Law',
     color: 'amber',
     createdAt: new Date().toISOString(),
   },
   {
     id: 'folder-macro-econ',
-    name: 'Macroeconomics',
-    description: 'Fiscal policy, monetary theory, inflation, and global trade dynamics.',
+    name: 'AC113',
+    description: 'Management Accounting',
     color: 'emerald',
     createdAt: new Date().toISOString(),
   },
