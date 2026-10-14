@@ -283,7 +283,7 @@ export default function App() {
       {sidebarMobileOpen && (
         <div
           onClick={() => setSidebarMobileOpen(false)}
-          className="fixed inset-0 z-50 bg-black/60 md:hidden backdrop-blur-xs transition-opacity"
+          className="fixed inset-0 z-50 bg-black/60 md:hidden backdrop-blur-xs transition-opacity touch-none"
         />
       )}
 

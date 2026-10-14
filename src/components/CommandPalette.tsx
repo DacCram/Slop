@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { Deck, Folder as FolderType } from '../types';
 import { cx } from '../lib/util';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -44,6 +45,7 @@ export function CommandPalette({
   onSelectCourse,
   onSelectCard,
 }: CommandPaletteProps) {
+  useBodyScrollLock(open);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -173,7 +175,7 @@ export function CommandPalette({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm touch-none"
           />
 
           {/* Palette Dialog */}
@@ -214,7 +216,7 @@ export function CommandPalette({
             </div>
 
             {/* List of actions */}
-            <div className="flex-1 overflow-y-auto p-2 scrollbar-thin">
+            <div className="flex-1 overflow-y-auto overscroll-contain p-2 scrollbar-thin">
               {filteredItems.length === 0 ? (
                 <div className="py-12 text-center text-xs text-[var(--text-secondary)]">
                   No courses, decks, or cards match &ldquo;{query}&rdquo;

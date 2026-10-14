@@ -37,6 +37,7 @@ import { AccountModal } from './AccountModal';
 import { getBackupManager, type BackupStatus } from '../lib/backup';
 import { SettingsModal } from './SettingsModal';
 import { BrandLogo } from './BrandLogo';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface SidebarProps {
   decks: Deck[];
@@ -88,6 +89,7 @@ export function Sidebar({
   mobileOpen = false,
   onCloseMobile,
 }: SidebarProps) {
+  useBodyScrollLock(Boolean(mobileOpen));
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
 
   const store = useStore();
@@ -363,7 +365,7 @@ export function Sidebar({
       </div>
 
       {/* Dynamic Courses & Folders Section */}
-      <div className="flex-1 overflow-y-auto px-3 py-2 scrollbar-thin">
+      <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-2 scrollbar-thin">
         <div className="flex items-center justify-between px-2 py-1.5 mb-1">
           <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
             Your Folders

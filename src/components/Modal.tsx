@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { cx } from '../lib/util';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface ModalProps {
   open: boolean;
@@ -22,6 +23,8 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
     const prevFocus = document.activeElement as HTMLElement | null;
@@ -40,12 +43,9 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
         panel;
       el?.focus({ preventScroll: true });
     }, 50);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     return () => {
       window.removeEventListener('keydown', onKey);
       clearTimeout(t);
-      document.body.style.overflow = overflow;
       prevFocus?.focus?.();
     };
   }, [open]);
@@ -61,7 +61,7 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
           exit={{ opacity: 0, pointerEvents: 'none' }}
           transition={{ duration: 0.15 }}
         >
-          <div className="absolute inset-0 bg-black/60 dark:bg-black/80 backdrop-blur-sm" onClick={onClose} />
+          <div className="absolute inset-0 bg-black/60 dark:bg-black/80 backdrop-blur-sm touch-none" onClick={onClose} />
           <motion.div
             ref={panelRef}
             role="dialog"
@@ -101,7 +101,7 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
                 </button>
               </div>
             )}
-            <div className="scrollbar-thin flex-1 overflow-y-auto px-6 py-5">{children}</div>
+            <div className="scrollbar-thin flex-1 overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
             {footer && (
               <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-hover)]/40 px-6 py-4">
                 {footer}
