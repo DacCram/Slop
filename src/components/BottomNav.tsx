@@ -22,7 +22,7 @@ export function BottomNav({
     <nav
       aria-label="Bottom Navigation"
       className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 backdrop-blur-xl px-2 py-1 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] safe-bottom-padded transition-colors"
-      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.5rem)' }}
+      style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem)' }}
     >
       {/* 1. Home */}
       <button

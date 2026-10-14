@@ -21,6 +21,15 @@ import { StoreProvider } from './store/StoreContext';
 import { ToastProvider } from './store/ToastContext';
 import './index.css';
 
+if (typeof window !== 'undefined') {
+  const isStandalone =
+    (window.navigator && ('standalone' in window.navigator) && (window.navigator as unknown as { standalone?: boolean }).standalone === true) ||
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  if (isStandalone) {
+    document.documentElement.dataset.standalone = 'true';
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ToastProvider>

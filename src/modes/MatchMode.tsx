@@ -176,8 +176,8 @@ export function MatchMode({ deck }: { deck: Deck }) {
     <div
       className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-3 sm:px-6 box-border"
       style={{
-        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)',
-        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)',
+        paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
+        paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)',
       }}
     >
       {/* Top bar */}

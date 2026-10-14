@@ -777,7 +777,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
         {/* Header */}
         <header
           className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-6 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/75 backdrop-blur-md z-10 min-h-14"
-          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)', paddingBottom: '0.5rem' }}
+          style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.5rem' }}
         >
           <button
             onClick={onExit}
@@ -909,7 +909,10 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
 
       {/* Focus Mode Exit Floating Pill */}
       {focusMode && (
-        <div className="absolute top-3 right-4 z-40">
+        <div
+          className="absolute right-4 z-40"
+          style={{ top: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)' }}
+        >
           <button
             onClick={() => setFocusMode(false)}
             className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)]/90 backdrop-blur-md px-3 py-1 text-xs font-medium text-[var(--text-secondary)] shadow-sm hover:text-[var(--text-primary)] hover:border-[var(--accent)]/40 transition-all opacity-40 hover:opacity-100 cursor-pointer"
@@ -927,7 +930,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
         <>
           <header
             className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 box-border min-h-14"
-            style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)', paddingBottom: '0.5rem' }}
+            style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.5rem' }}
           >
             {/* Left: Clean Exit Link & Active Deck Title with room to breathe */}
             <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
@@ -1331,7 +1334,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
           {/* Docked Action Bar: directly below the flashcard (thumb-reachable on mobile) */}
           <div
             className="w-full max-w-3xl px-2 sticky bottom-0 z-20 pt-2 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors"
-            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)' }}
+            style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
           >
           <AnimatePresence mode="wait">
             {!flipped ? (

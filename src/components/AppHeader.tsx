@@ -165,7 +165,13 @@ export function AppHeader({
   }, [activeFolderId, folders]);
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between px-3 sm:px-6 lg:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/90 backdrop-blur-xl transition-colors duration-200 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-2.5 min-h-[calc(3.5rem+env(safe-area-inset-top,0px))] box-border">
+    <header
+      className="sticky top-0 z-30 flex items-center justify-between px-3 sm:px-6 lg:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/90 backdrop-blur-xl transition-colors duration-200 pb-2.5 box-border"
+      style={{
+        paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
+        minHeight: 'calc(3.5rem + var(--safe-top, env(safe-area-inset-top, 0px)))',
+      }}
+    >
       {/* ==================================================================== */}
       {/* Mobile Top Bar (< 1024px): Sleek Liquid Glass Bar */}
       {/* ==================================================================== */}

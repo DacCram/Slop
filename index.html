@@ -18,6 +18,11 @@
       // Apply theme before first paint to avoid flash of unstyled content
       (function () {
         try {
+          var isStandalone = (window.navigator && ('standalone' in window.navigator) && window.navigator.standalone === true) ||
+            (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+          if (isStandalone) {
+            document.documentElement.dataset.standalone = 'true';
+          }
           var mode = localStorage.getItem('recall.theme.mode');
           var preset = localStorage.getItem('recall.theme.preset') || 'editorial';
           var fontMode = localStorage.getItem('recall.theme.fontMode');

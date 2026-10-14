@@ -273,7 +273,7 @@ export function FlashcardMode({
       {/* 1. Top Session Bar (Pinned to Top) */}
       <header
         className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/80 backdrop-blur-md z-10 min-h-14"
-        style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)', paddingBottom: '0.5rem' }}
+        style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.5rem' }}
       >
         {/* Sleek 2px Animated Progress Line */}
         <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-[var(--surface-subtle)]">
@@ -454,7 +454,7 @@ export function FlashcardMode({
               {/* Navigation + progress directly below card */}
               <div
                 className="flex w-full max-w-full flex-col items-center gap-4 overflow-x-hidden"
-                style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)' }}
+                style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
               >
                 <div className="flex items-center justify-between sm:justify-center w-full max-w-[min(100%,22rem)] px-2 gap-4">
                   <button

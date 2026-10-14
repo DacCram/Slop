@@ -168,6 +168,25 @@
   --accent-primary: var(--accent);
 }
 
+@media (display-mode: standalone) and (max-width: 768px) {
+  :root {
+    --safe-top: max(env(safe-area-inset-top, 0px), 52px);
+    --safe-bottom: max(env(safe-area-inset-bottom, 0px), 24px);
+  }
+}
+
+:root[data-standalone="true"] {
+  --safe-top: max(env(safe-area-inset-top, 0px), 52px);
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), 24px);
+}
+
+@media (min-width: 769px) {
+  :root[data-standalone="true"] {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
 /* ---------------------------------------------------------------------------
  * DARK THEME (SOFT CHARCOAL)
  * --------------------------------------------------------------------------- */

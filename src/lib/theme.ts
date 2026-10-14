@@ -141,6 +141,16 @@ export function applyTheme(mode: ThemeMode, preset: ThemePreset, fontMode: FontM
   // Synchronize <meta name="theme-color"> for iOS status bar & PWA chrome
   updateThemeColorMeta(isDark);
 
+  // Set dataset.standalone if running as installed standalone PWA
+  if (typeof window !== 'undefined') {
+    const isStandalone =
+      (window.navigator && ('standalone' in window.navigator) && (window.navigator as unknown as { standalone?: boolean }).standalone === true) ||
+      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    if (isStandalone) {
+      root.dataset.standalone = 'true';
+    }
+  }
+
   // Font mode attribute
   if (fontMode === 'brutalist-mono') {
     root.setAttribute('data-font-mode', 'brutalist-mono');

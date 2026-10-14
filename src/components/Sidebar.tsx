@@ -263,7 +263,10 @@ export function Sidebar({
       )}
     >
       {/* Brand Header */}
-      <div className="min-h-[3.5rem] flex items-center justify-between px-4 border-b border-[var(--border-subtle)] gap-2 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] md:pt-0">
+      <div
+        className="min-h-[3.5rem] flex items-center justify-between px-4 border-b border-[var(--border-subtle)] gap-2 md:!pt-0"
+        style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)' }}
+      >
         <button
           onClick={() => {
             onSelectFolder(null);
