@@ -535,8 +535,8 @@ export default function App() {
       {/* Main Viewport Column */}
       {/* -------------------------------------------------------------------------------------- */}
       <div className="flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden relative">
-        {/* Top Navigation Header (hidden on mobile in study view so study screen gets 100% of viewport) */}
-        <div className={cx(isStudyView && 'hidden md:block', 'shrink-0')}>
+        {/* Top Navigation Header (hidden in study view so study screen gets full height) */}
+        <div className={cx(isStudyView ? 'hidden' : 'shrink-0')}>
           <AppHeader
             decks={store.decks}
             folders={store.folders}
@@ -587,7 +587,7 @@ export default function App() {
 
         {/* Dynamic Main Content Container: Full-height centered canvas for study sessions, scrollable shelves for dashboard/editor */}
         {isStudyView ? (
-          <main className="flex-1 flex flex-col h-full min-h-0 overflow-hidden bg-[var(--bg-app)]">
+          <main className="flex-1 min-w-0 h-dvh max-h-dvh overflow-hidden flex flex-col max-md:h-[100dvh] max-md:max-h-[100dvh] max-md:overflow-hidden bg-[var(--bg-app)]">
             <AnimatePresence mode="wait">
               <motion.div
                 key={viewKey}
@@ -611,7 +611,7 @@ export default function App() {
                       }}
                     />
                   ) : mode === 'match' ? (
-                    <MatchMode deck={activeDeck} />
+                    <MatchMode deck={activeDeck} onExit={goHome} />
                   ) : (
                     <FlashcardMode
                       deck={activeDeck}

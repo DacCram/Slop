@@ -502,8 +502,8 @@ export function ReviewMode({
 
   return (
     <div
-      className="fixed inset-0 z-40 w-full h-[100dvh] max-h-[100dvh] overflow-x-hidden overflow-y-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border"
-      style={{ height: 'var(--visual-viewport-height, 100dvh)', overscrollBehavior: 'none', touchAction: 'pan-y' }}
+      className="relative w-full h-full max-h-dvh overflow-x-hidden overflow-y-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border"
+      style={{ height: 'var(--visual-viewport-height, 100%)', overscrollBehavior: 'none', touchAction: 'pan-y' }}
     >
       {/* Sleek 2px Animated Progress Line spanning top of study stage (stays visible in focus mode) */}
       <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-slate-200 dark:bg-white/[0.08] z-30">
@@ -805,9 +805,9 @@ export function ReviewMode({
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
       <div className="flex-1 min-h-0 w-full px-3 py-1.5 flex flex-col items-center justify-center overflow-hidden box-border">
         {current ? (
-          <div className="w-full max-w-3xl h-full max-h-full flex-1 min-h-0 flex flex-col items-center justify-center overflow-hidden">
+          <div className="w-full max-w-3xl md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] max-sm:flex-1 max-sm:min-h-0 max-sm:max-h-[420px] max-sm:my-1 h-full max-h-full flex-1 min-h-0 mx-auto my-auto flex flex-col items-center justify-center overflow-hidden">
             {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
-            <div className="relative w-full max-w-3xl h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none' }}>
+            <div className="relative w-full max-w-3xl md:max-w-2xl h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none' }}>
               {/* Stacked Deep Under-Card (Physical Foundation Layer 3) */}
               <div
                 className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)]/40 dark:bg-[rgba(20,24,34,0.45)] backdrop-blur-md shadow-2xl pointer-events-none transition-transform duration-200"

@@ -2,7 +2,7 @@
 
 ## Status
 - [x] Step 1: Restore `src/modes/FlashcardMode.tsx` to its Golden Wheel Implementation
-- [ ] Step 2: Fix Desktop Sidebar Overlap & Card Proportions in `ReviewMode.tsx`, `GlobalReviewMode.tsx`, `MatchMode.tsx`, `FlipCard.tsx`, and `App.tsx`
+- [x] Step 2: Fix Desktop Sidebar Overlap & Card Proportions in `ReviewMode.tsx`, `GlobalReviewMode.tsx`, `MatchMode.tsx`, `FlipCard.tsx`, and `App.tsx`
 - [ ] Step 3: Fix `StudyOptionsModal.tsx`, `Modal.tsx`, and `MatchMode.tsx` on Desktop, plus Home Widgets sizing
 - [ ] Step 4: Restore Desktop `DashboardHome.tsx`, `LibraryView.tsx`, and `DeckGridCard.tsx`
 - [ ] Step 5: Dual-Viewport Playwright Verification (`1440x900` & `390x664`), Full Test/Typecheck Suite & Cloudflare Workers Live Deploy

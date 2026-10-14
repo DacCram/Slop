@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Crown, LayoutGrid, Play, RotateCcw, Timer, Trophy, X } from 'lucide-react';
+import { ArrowLeft, Crown, LayoutGrid, Play, RotateCcw, Timer, Trophy, X } from 'lucide-react';
 import type { Deck } from '../types';
 import { useStore } from '../store/StoreContext';
 import { Confetti } from '../components/Confetti';
@@ -36,7 +36,7 @@ function tileText(text: string): string {
   return 'text-sm font-semibold sm:text-base';
 }
 
-export function MatchMode({ deck }: { deck: Deck }) {
+export function MatchMode({ deck, onExit }: { deck: Deck; onExit?: () => void }) {
   const store = useStore();
   const [phase, setPhase] = useState<Phase>('idle');
   const [pairCount, setPairCount] = useState<6 | 8>(6);
@@ -185,19 +185,31 @@ export function MatchMode({ deck }: { deck: Deck }) {
 
   return (
     <div
-      className="fixed inset-0 z-40 w-full h-[100dvh] max-h-[100dvh] overflow-y-auto sm:overflow-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border p-3 sm:p-6"
+      className="relative w-full h-full max-h-dvh overflow-y-auto sm:overflow-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border p-3 sm:p-6"
       style={{
-        height: 'var(--visual-viewport-height, 100dvh)',
+        height: 'var(--visual-viewport-height, 100%)',
         overscrollBehavior: 'none',
         paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
         paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)',
       }}
     >
       {/* Top bar */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-slate-500 dark:text-slate-400">
-          <LayoutGrid className="h-4 w-4" />
-          {phase === 'playing' ? `${matched.size / 2} / ${tiles.length / 2} matched` : `Match · ${actualPairs} pairs`}
+      <div className="flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2">
+          {onExit && phase !== 'playing' && (
+            <button
+              onClick={onExit}
+              className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer mr-2"
+              title="Exit Match Game"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+              <span>Exit</span>
+            </button>
+          )}
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-500 dark:text-slate-400">
+            <LayoutGrid className="h-4 w-4" />
+            {phase === 'playing' ? `${matched.size / 2} / ${tiles.length / 2} matched` : `Match · ${actualPairs} pairs`}
+          </div>
         </div>
         <div className="relative">
           <div
@@ -235,7 +247,7 @@ export function MatchMode({ deck }: { deck: Deck }) {
       </div>
 
       {phase === 'playing' && (
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 max-w-4xl mx-auto w-full my-auto">
           {tiles.map((tile) => {
             const isMatched = matched.has(tile.id);
             const isSelected = selected === tile.id;
@@ -282,7 +294,7 @@ export function MatchMode({ deck }: { deck: Deck }) {
       )}
 
       {phase !== 'playing' && (
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="grid gap-5 md:grid-cols-[1.3fr,1fr]">
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="grid gap-5 md:grid-cols-[1.3fr,1fr] max-w-4xl mx-auto w-full my-auto">
           <div className="panel relative overflow-hidden px-6 py-10 text-center">
             {phase === 'done' && result?.newBest && <Confetti />}
             {phase === 'done' && result ? (
