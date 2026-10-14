@@ -96,7 +96,17 @@ export function FlashcardMode({
     }
   }, [initialCardId, focusNonce, order, deck.cards, starredOnly, shuffleSeed]);
 
-  useEffect(() => () => stopSpeaking(), []);
+  useEffect(() => {
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevDocOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevDocOverflow;
+      stopSpeaking();
+    };
+  }, []);
 
   const go = useCallback(
     (delta: number) => {
@@ -108,6 +118,37 @@ export function FlashcardMode({
       setSpeaking(false);
     },
     [total],
+  );
+
+  const lastWheelTime = useRef(0);
+  const handleWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const now = performance.now();
+      if (now - lastWheelTime.current < 260) return;
+      const absX = Math.abs(e.deltaX);
+      const absY = Math.abs(e.deltaY);
+      if (absX > 25 || absY > 25) {
+        if (absX > absY) {
+          if (e.deltaX > 25) {
+            lastWheelTime.current = now;
+            go(1);
+          } else if (e.deltaX < -25) {
+            lastWheelTime.current = now;
+            go(-1);
+          }
+        } else {
+          if (e.deltaY > 35) {
+            lastWheelTime.current = now;
+            go(1);
+          } else if (e.deltaY < -35) {
+            lastWheelTime.current = now;
+            go(-1);
+          }
+        }
+      }
+    },
+    [go],
   );
 
   const restart = (reshuffle = false) => {
@@ -267,13 +308,14 @@ export function FlashcardMode({
 
   return (
     <div
-      className="flex-1 flex flex-col h-full w-full max-w-full overflow-x-hidden overflow-y-hidden box-border bg-[var(--surface-base)]"
-      style={{ overscrollBehavior: 'none', touchAction: 'pan-y' }}
+      className="fixed inset-0 z-40 w-full h-[100dvh] max-h-[100dvh] overflow-x-hidden overflow-y-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border"
+      style={{ height: 'var(--visual-viewport-height, 100dvh)', overscrollBehavior: 'none', touchAction: 'pan-y' }}
+      onWheel={handleWheel}
     >
       {/* 1. Top Session Bar (Pinned to Top) */}
       <header
-        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/80 backdrop-blur-md z-10 min-h-14"
-        style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.5rem' }}
+        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-8 py-2 sm:py-3 flex items-center justify-between bg-[var(--surface-card)]/80 backdrop-blur-md z-10 h-11 sm:h-14 min-h-[44px]"
+        style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.25rem' }}
       >
         {/* Sleek 2px Animated Progress Line */}
         <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-[var(--surface-subtle)]">
@@ -345,8 +387,9 @@ export function FlashcardMode({
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
       <div
-        className="flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-4 sm:py-6 overflow-y-auto overflow-x-hidden no-scrollbar w-full max-w-full box-border"
+        className="flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-3 flex flex-col items-center justify-center overflow-hidden box-border"
         style={{ overscrollBehavior: 'none' }}
+        onWheel={handleWheel}
       >
         {total === 0 ? (
           <div className="panel w-full max-w-xl px-6 py-16 text-center text-sm font-medium text-[var(--text-secondary)]">No cards to show.</div>
@@ -382,9 +425,9 @@ export function FlashcardMode({
           </motion.div>
         ) : (
           card && (
-            <div className="w-full max-w-[min(100%,42rem)] mx-auto flex flex-col items-center gap-6 overflow-x-hidden box-border">
+            <div className="w-full max-w-[min(100%,42rem)] h-full max-h-full flex-1 min-h-0 mx-auto flex flex-col items-center justify-center overflow-hidden box-border">
               {/* Centered 3D Flashcard Canvas */}
-              <div className="relative w-full max-w-full flex justify-center overflow-hidden" style={{ touchAction: 'none', overscrollBehavior: 'none' }}>
+              <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none', overscrollBehavior: 'none' }}>
                 <AnimatePresence mode="popLayout" initial={false} custom={direction}>
                   <motion.div
                     key={card.id + (backFirst ? '-b' : '-f')}
@@ -409,7 +452,7 @@ export function FlashcardMode({
                       const delta = getSwipeNavigation(info.offset.x, SWIPE_THRESHOLD_PX);
                       if (delta !== 0) go(delta);
                     }}
-                    className="w-full max-w-full"
+                    className="w-full max-w-full h-full max-h-full flex flex-col justify-center will-change-transform transform-gpu"
                     data-swipeable-card="true"
                     style={{ touchAction: 'none' }}
                   >
@@ -419,7 +462,7 @@ export function FlashcardMode({
                         if (!dragged.current) setFlipped((f) => !f);
                       }}
                       onToggleHighlight={handleToggleHighlight}
-                      heightClass="min-h-[400px] sm:min-h-[460px] h-[500px] sm:h-[540px] md:h-[580px] max-h-[calc(100vh-13.5rem)]"
+                      heightClass="h-full max-h-full min-h-0 w-full"
                       front={
                         <FaceContent
                           label={
@@ -453,28 +496,28 @@ export function FlashcardMode({
 
               {/* Navigation + progress directly below card */}
               <div
-                className="flex w-full max-w-full flex-col items-center gap-4 overflow-x-hidden"
+                className="shrink-0 w-full max-w-full flex flex-col items-center gap-1.5 sm:gap-4 pt-1 pb-2 sm:pb-3 px-3 overflow-x-hidden"
                 style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
               >
-                <div className="flex items-center justify-between sm:justify-center w-full max-w-[min(100%,22rem)] px-2 gap-4">
+                <div className="flex items-center justify-between sm:justify-center w-full max-w-[min(100%,22rem)] px-2 gap-3 sm:gap-4">
                   <button
-                    className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0"
+                    className="btn-secondary !h-10 !w-10 sm:!h-12 sm:!w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0"
                     onClick={() => go(-1)}
                     disabled={index === 0}
                     aria-label="Previous card"
                   >
-                    <ChevronLeft className="h-5 w-5" />
+                    <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
                   </button>
                   <span className="flex-1 text-center font-mono text-xs sm:text-sm font-semibold tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                     {finished ? `${total} of ${total}` : `Card ${shownIndex + 1} of ${total}`}
                   </span>
                   <button
-                    className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0"
+                    className="btn-secondary !h-10 !w-10 sm:!h-12 sm:!w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0"
                     onClick={() => go(1)}
                     disabled={finished}
                     aria-label="Next card"
                   >
-                    <ChevronRight className="h-5 w-5" />
+                    <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
                   </button>
                 </div>
 

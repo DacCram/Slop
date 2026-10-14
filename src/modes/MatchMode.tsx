@@ -53,6 +53,17 @@ export function MatchMode({ deck }: { deck: Deck }) {
   const stopRef = useRef<number | null>(null);
   const matchedRef = useRef<Set<string>>(new Set());
 
+  useEffect(() => {
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevDocOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevDocOverflow;
+    };
+  }, []);
+
   // Cards with unique fronts/backs so every term has exactly one matching definition.
   const eligible = useMemo(() => {
     const fronts = new Set<string>();
@@ -174,8 +185,10 @@ export function MatchMode({ deck }: { deck: Deck }) {
 
   return (
     <div
-      className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-3 sm:px-6 box-border"
+      className="fixed inset-0 z-40 w-full h-[100dvh] max-h-[100dvh] overflow-y-auto sm:overflow-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border p-3 sm:p-6"
       style={{
+        height: 'var(--visual-viewport-height, 100dvh)',
+        overscrollBehavior: 'none',
         paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
         paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)',
       }}

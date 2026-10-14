@@ -250,6 +250,17 @@ export function ReviewMode({
     };
   }, []);
 
+  useEffect(() => {
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevDocOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevDocOverflow;
+    };
+  }, []);
+
   // SRS-Only card options (Reverse mode & Type-In answer)
   const [isReverse, setIsReverse] = useState(() => isSrsReverseEnabled());
   const [isTypeIn, setIsTypeIn] = useState(() => isSrsTypeInEnabled());
@@ -491,8 +502,8 @@ export function ReviewMode({
 
   return (
     <div
-      className="relative flex-1 flex flex-col h-full w-full max-w-full overflow-x-hidden overflow-y-hidden box-border bg-[var(--surface-base)]"
-      style={{ overscrollBehavior: 'none', touchAction: 'pan-y' }}
+      className="fixed inset-0 z-40 w-full h-[100dvh] max-h-[100dvh] overflow-x-hidden overflow-y-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border"
+      style={{ height: 'var(--visual-viewport-height, 100dvh)', overscrollBehavior: 'none', touchAction: 'pan-y' }}
     >
       {/* Sleek 2px Animated Progress Line spanning top of study stage (stays visible in focus mode) */}
       <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-slate-200 dark:bg-white/[0.08] z-30">
@@ -526,7 +537,7 @@ export function ReviewMode({
       {!focusMode && (
         <>
           <header
-            className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 box-border min-h-14"
+            className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 box-border h-11 sm:h-14 min-h-[44px]"
             style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.5rem' }}
           >
             {/* Left: Clean Exit Link & Active Deck Title with room to breathe */}
@@ -792,11 +803,11 @@ export function ReviewMode({
       )}
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-4 sm:py-6 overflow-y-auto overflow-x-hidden no-scrollbar w-full max-w-full box-border">
+      <div className="flex-1 min-h-0 w-full px-3 py-1.5 flex flex-col items-center justify-center overflow-hidden box-border">
         {current ? (
-          <div className="w-full max-w-3xl flex flex-col items-center gap-6 overflow-x-hidden">
+          <div className="w-full max-w-3xl h-full max-h-full flex-1 min-h-0 flex flex-col items-center justify-center overflow-hidden">
             {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
-            <div className="relative w-full max-w-3xl flex justify-center overflow-hidden" style={{ touchAction: 'none' }}>
+            <div className="relative w-full max-w-3xl h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none' }}>
               {/* Stacked Deep Under-Card (Physical Foundation Layer 3) */}
               <div
                 className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)]/40 dark:bg-[rgba(20,24,34,0.45)] backdrop-blur-md shadow-2xl pointer-events-none transition-transform duration-200"
@@ -823,7 +834,7 @@ export function ReviewMode({
                 <motion.div
                   ref={cardContainerRef}
                   key={`${current.id}-${shownAt}`}
-                  className="relative w-full flex justify-center cursor-grab active:cursor-grabbing touch-none z-10"
+                  className="relative w-full h-full max-h-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none z-10 will-change-transform transform-gpu"
                   data-swipeable-card="true"
                   style={{
                     touchAction: 'none',
@@ -1119,7 +1130,7 @@ export function ReviewMode({
 
             {/* Docked Action Bar: directly below the flashcard (thumb-reachable on mobile) */}
             <div
-              className="w-full max-w-3xl px-2 sticky bottom-0 z-20 pt-2 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors"
+              className="shrink-0 w-full max-w-3xl px-3 pt-1 pb-2 sm:pb-3 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors"
               style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
             >
               <AnimatePresence mode="wait">

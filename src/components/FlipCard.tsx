@@ -25,7 +25,7 @@ export function FlipCard({
   front,
   back,
   className,
-  heightClass = 'min-h-[400px] sm:min-h-[460px] h-[500px] sm:h-[540px] md:h-[580px] max-h-[calc(100vh-13.5rem)]',
+  heightClass = 'h-full max-h-full min-h-0 w-full',
   ariaLabel,
   onToggleHighlight,
 }: FlipCardProps) {
@@ -172,7 +172,7 @@ export function FlipCard({
             onFlip?.();
           }
         }}
-        className="preserve-3d group relative h-full w-full cursor-pointer rounded-2xl outline-none transition-[box-shadow,translate] duration-150 hover:-translate-y-0.5 hover:shadow-2xl"
+        className="preserve-3d group relative h-full w-full cursor-pointer rounded-2xl outline-none transition-[box-shadow,translate] duration-150 hover:-translate-y-0.5 hover:shadow-2xl will-change-transform transform-gpu"
         initial={false}
         animate={{ rotateY: flipped ? 180 : 0 }}
         transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
@@ -189,7 +189,7 @@ function Face({ children, back = false }: { children: ReactNode; back?: boolean 
     <div
       className={cx(
         'backface-hidden absolute inset-0 flex flex-col overflow-hidden rounded-2xl border transition-colors duration-200',
-        'border-[var(--border-subtle)] bg-[var(--surface-card)] backdrop-blur-md shadow-card',
+        'border-[var(--border-subtle)] bg-[var(--surface-card)] max-md:backdrop-blur-none md:backdrop-blur-md shadow-card will-change-transform transform-gpu',
         back && 'rotate-y-180',
       )}
     >
@@ -234,7 +234,7 @@ export function FaceContent({
   }, [lightboxOpen]);
 
   return (
-    <div className="flex h-full flex-col p-5 sm:p-7 justify-between overflow-hidden">
+    <div className="flex h-full max-h-full min-h-0 flex-col p-3.5 sm:p-6 justify-between overflow-hidden">
       {/* Header bar: Utility icons cleanly spaced in card corners */}
       <div className="flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2">
@@ -246,11 +246,11 @@ export function FaceContent({
         </div>
       </div>
 
-      {top && <div className="shrink-0 mt-2">{top}</div>}
+      {top && <div className="shrink-0 mt-1 sm:mt-2">{top}</div>}
 
-      {/* Main card body: ALWAYS vertically and horizontally centered */}
+      {/* Main card body: ALWAYS vertically and horizontally centered with internal overscroll-contain */}
       <div
-        className="scrollbar-thin flex-1 min-h-0 overflow-y-auto w-full px-2 sm:px-6 py-4 flex flex-col"
+        className="scrollbar-thin flex-1 min-h-0 overflow-y-auto overscroll-contain w-full px-2 sm:px-6 py-2 sm:py-4 flex flex-col"
         style={{ touchAction: 'pan-y' }}
         onMouseDown={(e) => {
           if (e.detail > 1) e.preventDefault();
