@@ -687,7 +687,7 @@ export function DashboardHome({
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] flex flex-col gap-3.5 sm:gap-4 py-2 sm:py-3 px-2 sm:px-4 pb-12 sm:pb-8">
+    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] lg:h-[calc(100vh-4.25rem)] lg:overflow-hidden lg:grid lg:grid-rows-[auto_auto_1fr] lg:gap-4 flex flex-col gap-3.5 sm:gap-4 py-2 sm:py-3 px-2 sm:px-4 pb-12 sm:pb-8">
       {/* -------------------------------------------------------------------------------------- */}
       {/* 1. FOCAL "TODAY" BLOCK IN PLAIN LANGUAGE (Single source, no repetition)                */}
       {/* -------------------------------------------------------------------------------------- */}

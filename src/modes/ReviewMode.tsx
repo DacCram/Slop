@@ -767,15 +767,27 @@ export function ReviewMode({
           <div className="w-full max-w-3xl flex flex-col items-center gap-6">
             {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
             <div className="relative w-full max-w-3xl flex justify-center">
-              {/* Stacked Under-Card (Physical Card Layer) */}
+              {/* Stacked Deep Under-Card (Physical Foundation Layer 3) */}
               <div
-                className="absolute inset-x-2 sm:inset-x-4 top-2 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/10 bg-[var(--surface-card)]/70 backdrop-blur-md shadow-lg pointer-events-none transition-transform duration-200"
+                className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)]/40 dark:bg-[rgba(20,24,34,0.45)] backdrop-blur-md shadow-2xl pointer-events-none transition-transform duration-200"
                 style={{
-                  transform: `translateY(${Math.max(6, 12 - Math.abs(dragOffset.x) * 0.04)}px) scale(${Math.min(1, 0.95 + Math.abs(dragOffset.x) * 0.0004)})`,
-                  opacity: Math.min(0.9, 0.5 + Math.abs(dragOffset.x) * 0.003),
+                  transform: `translateY(${Math.max(10, 18 - Math.abs(dragOffset.x) * 0.05)}px) scale(${Math.min(0.98, 0.92 + Math.abs(dragOffset.x) * 0.0003)})`,
+                  opacity: Math.min(0.7, 0.35 + Math.abs(dragOffset.x) * 0.002),
                 }}
                 aria-hidden="true"
               />
+
+              {/* Stacked Under-Card (Physical Glass Layer 2) */}
+              <div
+                className="absolute inset-x-2 sm:inset-x-4 top-1.5 bottom-0 rounded-2xl sm:rounded-3xl border border-white/15 dark:border-white/12 bg-[var(--surface-card)]/75 dark:bg-[rgba(32,38,52,0.68)] backdrop-blur-xl shadow-xl pointer-events-none transition-transform duration-200 overflow-hidden"
+                style={{
+                  transform: `translateY(${Math.max(5, 10 - Math.abs(dragOffset.x) * 0.03)}px) scale(${Math.min(1, 0.96 + Math.abs(dragOffset.x) * 0.0003)})`,
+                  opacity: Math.min(0.95, 0.6 + Math.abs(dragOffset.x) * 0.0025),
+                }}
+                aria-hidden="true"
+              >
+                <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/20 to-transparent" />
+              </div>
 
               <AnimatePresence mode="wait">
                 <motion.div
@@ -1109,7 +1121,7 @@ export function ReviewMode({
                     >
                       <Eye className="h-4 w-4" />
                       <span>Show Answer</span>
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white/10 dark:bg-white/15 text-[var(--text-primary)] border border-white/20 shadow-xs ml-2 hidden sm:inline-flex">
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-current/15 border border-current/25 text-current shadow-xs ml-2 hidden sm:inline-flex">
                         Space
                       </span>
                     </button>
