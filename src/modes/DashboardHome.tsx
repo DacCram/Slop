@@ -165,8 +165,8 @@ export function DashboardHome({
   // Filter decks if a course folder is actively selected
   const displayedDecks = useMemo(() => {
     if (!activeFolderId) return decks;
-    return decks.filter((d) => d.folderId === activeFolderId);
-  }, [decks, activeFolderId]);
+    return decks.filter((d) => d.folderId === activeFolderId || (activeFolder?.deckIds && activeFolder.deckIds.includes(d.id)));
+  }, [decks, activeFolderId, activeFolder]);
 
   const allCards = useMemo(() => {
     return displayedDecks.flatMap((d) => d.cards);
