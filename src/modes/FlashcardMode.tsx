@@ -308,8 +308,8 @@ export function FlashcardMode({
 
   return (
     <div
-      className="fixed inset-0 z-40 w-full h-[100dvh] max-h-[100dvh] overflow-x-hidden overflow-y-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border"
-      style={{ height: 'var(--visual-viewport-height, 100dvh)', overscrollBehavior: 'none', touchAction: 'pan-y' }}
+      className="relative w-full h-full max-h-dvh overflow-x-hidden overflow-y-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border"
+      style={{ height: 'var(--visual-viewport-height, 100%)', overscrollBehavior: 'none', touchAction: 'pan-y' }}
       onWheel={handleWheel}
     >
       {/* 1. Top Session Bar (Pinned to Top) */}
@@ -387,7 +387,7 @@ export function FlashcardMode({
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
       <div
-        className="flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-3 flex flex-col items-center justify-center overflow-hidden box-border"
+        className="flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-3 max-sm:py-1 max-sm:px-3 flex flex-col items-center justify-center overflow-hidden box-border"
         style={{ overscrollBehavior: 'none' }}
         onWheel={handleWheel}
       >
@@ -425,7 +425,7 @@ export function FlashcardMode({
           </motion.div>
         ) : (
           card && (
-            <div className="w-full max-w-[min(100%,42rem)] h-full max-h-full flex-1 min-h-0 mx-auto flex flex-col items-center justify-center overflow-hidden box-border">
+            <div className="w-full max-w-[min(100%,42rem)] md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] max-sm:flex-1 max-sm:min-h-0 max-sm:max-h-[420px] max-sm:my-1 h-full max-h-full flex-1 min-h-0 mx-auto my-auto flex flex-col items-center justify-center overflow-hidden box-border">
               {/* Centered 3D Flashcard Canvas */}
               <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none', overscrollBehavior: 'none' }}>
                 <AnimatePresence mode="popLayout" initial={false} custom={direction}>
@@ -521,9 +521,9 @@ export function FlashcardMode({
                   </button>
                 </div>
 
-                <div className="w-full max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar py-1 px-2 flex justify-center">
-                  {total <= 12 ? (
-                    <div className="flex flex-wrap justify-center gap-1.5 max-w-full overflow-hidden">
+                <div className="w-full max-w-xl max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar py-1 px-2 flex justify-center">
+                  {total <= TRACK_SLIDER_THRESHOLD ? (
+                    <div className="flex flex-wrap justify-center gap-1.5 max-w-full">
                       {order.map((c, i) => (
                         <button
                           key={c.id}
@@ -543,43 +543,18 @@ export function FlashcardMode({
                       ))}
                     </div>
                   ) : (
-                    <>
-                      {total <= TRACK_SLIDER_THRESHOLD && (
-                        <div className="hidden sm:flex flex-wrap justify-center gap-1.5 max-w-full overflow-hidden">
-                          {order.map((c, i) => (
-                            <button
-                              key={c.id}
-                              onClick={() => {
-                                setDirection(i >= index ? 1 : -1);
-                                setIndex(i);
-                                setFlipped(false);
-                              }}
-                              aria-label={`Go to card ${i + 1}`}
-                              className={cx(
-                                'h-2 rounded-full transition-all shrink-0',
-                                i === index ? 'w-6 bg-[var(--accent)]' : 'w-2',
-                                i !== index && (i < index ? 'bg-[var(--accent)]/40' : 'bg-[var(--surface-subtle)]'),
-                                i !== index && c.starred && '!bg-amber-500 dark:!bg-amber-400',
-                              )}
-                            />
-                          ))}
-                        </div>
-                      )}
-                      <div className={cx('w-full', total <= TRACK_SLIDER_THRESHOLD ? 'sm:hidden' : 'flex')}>
-                        <input
-                          type="range"
-                          min={1}
-                          max={total}
-                          value={Math.min(index + 1, total)}
-                          onChange={(e) => {
-                            setIndex(Number(e.target.value) - 1);
-                            setFlipped(false);
-                          }}
-                          className="w-full accent-[var(--accent)]"
-                          aria-label="Jump to card"
-                        />
-                      </div>
-                    </>
+                    <input
+                      type="range"
+                      min={1}
+                      max={total}
+                      value={Math.min(index + 1, total)}
+                      onChange={(e) => {
+                        setIndex(Number(e.target.value) - 1);
+                        setFlipped(false);
+                      }}
+                      className="w-full accent-[var(--accent)]"
+                      aria-label="Jump to card"
+                    />
                   )}
                 </div>
                 <p className="hidden text-xs text-[var(--text-secondary)] sm:flex items-center gap-1.5 font-mono">
