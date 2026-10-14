@@ -470,7 +470,7 @@ export function StudyHistorySection({
                       <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                         12-Week Summary
                       </span>
-                      <span className="text-[11px] font-mono font-semibold text-[var(--text-primary)]">
+                      <span className="text-[11px] font-mono font-semibold text-[var(--text-primary)] whitespace-nowrap">
                         Total reviews: <strong className="font-bold">{totalReviews12w}</strong>
                       </span>
                     </div>

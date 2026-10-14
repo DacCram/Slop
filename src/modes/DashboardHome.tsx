@@ -107,10 +107,10 @@ function ForecastBarChart({
                       ? 'bg-[var(--accent)] shadow-sm'
                       : isSelected
                       ? 'bg-sky-500 shadow-sm'
-                      : 'bg-gradient-to-b from-slate-700/30 to-slate-700/15 dark:from-white/28 dark:to-white/12 group-hover/col:brightness-125',
+                      : 'bg-gradient-to-b from-slate-600/40 to-slate-600/20 dark:from-white/45 dark:to-white/20 group-hover/col:brightness-125',
                   )}
                 >
-                  <div className="w-full h-[1px] bg-white/60 dark:bg-white/50 rounded-t-sm shrink-0" />
+                  <div className="w-full h-[1.5px] bg-white/80 dark:bg-white/70 rounded-t-sm shrink-0 shadow-xs" />
                 </div>
               ) : (
                 <div className="w-full h-1 bg-[var(--border-subtle)] rounded-b-[6px]" />
@@ -687,7 +687,7 @@ export function DashboardHome({
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] lg:h-[calc(100vh-4.25rem)] lg:overflow-hidden flex flex-col justify-between gap-2.5 sm:gap-3 py-2 sm:py-3 px-2 sm:px-4 pb-8 lg:pb-2">
+    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] flex flex-col gap-3.5 sm:gap-4 py-2 sm:py-3 px-2 sm:px-4 pb-12 sm:pb-8">
       {/* -------------------------------------------------------------------------------------- */}
       {/* 1. FOCAL "TODAY" BLOCK IN PLAIN LANGUAGE (Single source, no repetition)                */}
       {/* -------------------------------------------------------------------------------------- */}
