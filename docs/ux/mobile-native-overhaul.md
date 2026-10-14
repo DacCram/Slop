@@ -1,9 +1,9 @@
 # Mobile Native UX & Ergonomics Overhaul
 
 ## Status Section
-- **Phase 1: iOS Safe-Area Status Bar Overlap, Mobile Search Bar & BottomNav**: Completed (commit 1)
-- **Phase 2: Casual Mode & SRS Mobile Card Cutoff, Pagination Overflow & Fast-Swipe Scrollbars**: In Progress
-- **Phase 3: Mobile Home & Library Ergonomics Overhaul**: Pending
+- **Phase 1: iOS Safe-Area Status Bar Overlap, Mobile Search Bar & BottomNav**: Completed (commit `fd8a016`)
+- **Phase 2: Casual Mode & SRS Mobile Card Cutoff, Pagination Overflow & Fast-Swipe Scrollbars**: Completed (commit 2)
+- **Phase 3: Mobile Home & Library Ergonomics Overhaul**: In Progress
 - **Phase 4: Mobile Touch Performance & Viewport Audit**: Pending
 - **Phase 5: Verify, Build & Deploy Live**: Pending
 

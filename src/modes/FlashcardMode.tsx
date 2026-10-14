@@ -266,7 +266,10 @@ export function FlashcardMode({
   const pct = total ? ((finished ? total : index + 1) / total) * 100 : 0;
 
   return (
-    <div className="flex-1 flex flex-col h-full w-full overflow-hidden bg-[var(--surface-base)]">
+    <div
+      className="flex-1 flex flex-col h-full w-full max-w-full overflow-x-hidden overflow-y-hidden box-border bg-[var(--surface-base)]"
+      style={{ overscrollBehavior: 'none', touchAction: 'pan-y' }}
+    >
       {/* 1. Top Session Bar (Pinned to Top) */}
       <header className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/80 backdrop-blur-md z-10">
         {/* Sleek 2px Animated Progress Line */}
@@ -338,7 +341,7 @@ export function FlashcardMode({
       </header>
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8 overflow-y-auto scrollbar-thin">
+      <div className="flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-4 sm:py-6 overflow-y-auto overflow-x-hidden no-scrollbar w-full max-w-full box-border">
         {total === 0 ? (
           <div className="panel w-full max-w-xl px-6 py-16 text-center text-sm font-medium text-[var(--text-secondary)]">No cards to show.</div>
         ) : finished ? (
@@ -373,9 +376,9 @@ export function FlashcardMode({
           </motion.div>
         ) : (
           card && (
-            <div className="w-full max-w-3xl flex flex-col items-center gap-6">
+            <div className="w-full max-w-[min(100%,42rem)] mx-auto flex flex-col items-center gap-6 overflow-x-hidden box-border">
               {/* Centered 3D Flashcard Canvas */}
-              <div className="relative w-full flex justify-center">
+              <div className="relative w-full max-w-full flex justify-center overflow-hidden" style={{ touchAction: 'none' }}>
                 <AnimatePresence mode="popLayout" initial={false} custom={direction}>
                   <motion.div
                     key={card.id + (backFirst ? '-b' : '-f')}
@@ -400,7 +403,8 @@ export function FlashcardMode({
                       const delta = getSwipeNavigation(info.offset.x, SWIPE_THRESHOLD_PX);
                       if (delta !== 0) go(delta);
                     }}
-                    className="w-full"
+                    className="w-full max-w-full"
+                    style={{ touchAction: 'none' }}
                   >
                     <FlipCard
                       flipped={flipped}
@@ -441,21 +445,21 @@ export function FlashcardMode({
               </div>
 
               {/* Navigation + progress directly below card */}
-              <div className="flex w-full flex-col items-center gap-4">
-                <div className="flex items-center gap-6">
+              <div className="flex w-full max-w-full flex-col items-center gap-4 overflow-x-hidden">
+                <div className="flex items-center justify-between sm:justify-center w-full max-w-[min(100%,22rem)] px-2 gap-4">
                   <button
-                    className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none"
+                    className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0"
                     onClick={() => go(-1)}
                     disabled={index === 0}
                     aria-label="Previous card"
                   >
                     <ChevronLeft className="h-5 w-5" />
                   </button>
-                  <span className="min-w-[8rem] text-center font-mono text-xs sm:text-sm font-semibold tabular-nums text-[var(--text-secondary)]">
+                  <span className="flex-1 text-center font-mono text-xs sm:text-sm font-semibold tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                     {finished ? `${total} of ${total}` : `Card ${shownIndex + 1} of ${total}`}
                   </span>
                   <button
-                    className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none"
+                    className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0"
                     onClick={() => go(1)}
                     disabled={finished}
                     aria-label="Next card"
@@ -464,9 +468,9 @@ export function FlashcardMode({
                   </button>
                 </div>
 
-                <div className="w-full max-w-xl">
+                <div className="w-full max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar py-1 px-2 flex justify-center">
                   {total <= TRACK_SLIDER_THRESHOLD ? (
-                    <div className="flex flex-wrap justify-center gap-1.5">
+                    <div className="flex flex-wrap justify-center gap-1.5 max-w-full">
                       {order.map((c, i) => (
                         <button
                           key={c.id}
@@ -477,7 +481,7 @@ export function FlashcardMode({
                           }}
                           aria-label={`Go to card ${i + 1}`}
                           className={cx(
-                            'h-2 rounded-full transition-all',
+                            'h-2 rounded-full transition-all shrink-0',
                             i === index ? 'w-6 bg-[var(--accent)]' : 'w-2',
                             i !== index && (i < index ? 'bg-[var(--accent)]/40' : 'bg-[var(--surface-subtle)]'),
                             i !== index && c.starred && '!bg-amber-500 dark:!bg-amber-400',

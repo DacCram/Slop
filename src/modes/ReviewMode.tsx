@@ -485,12 +485,15 @@ export function ReviewMode({
   const progress = totalCards > 0 ? session.reviewed / totalCards : 1;
 
   const kbdHintClass = cx(
-    'kbd transition-opacity duration-200',
+    'kbd hidden sm:inline-flex transition-opacity duration-200',
     fadeHints ? 'opacity-25 hover:opacity-100 focus:opacity-100 group-hover:opacity-100' : 'opacity-90',
   );
 
   return (
-    <div className="relative flex-1 flex flex-col h-full w-full overflow-hidden bg-[var(--surface-base)]">
+    <div
+      className="relative flex-1 flex flex-col h-full w-full max-w-full overflow-x-hidden overflow-y-hidden box-border bg-[var(--surface-base)]"
+      style={{ overscrollBehavior: 'none', touchAction: 'pan-y' }}
+    >
       {/* Sleek 2px Animated Progress Line spanning top of study stage (stays visible in focus mode) */}
       <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-slate-200 dark:bg-white/[0.08] z-30">
         <motion.div
@@ -519,9 +522,9 @@ export function ReviewMode({
       {/* 1. Top Session Bar (Hidden in Focus Mode) */}
       {!focusMode && (
         <>
-          <header className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2.5 bg-[var(--surface-card)]/80 backdrop-blur-md z-10">
+          <header className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 box-border">
             {/* Left: Clean Exit Link & Active Deck Title with room to breathe */}
-            <div className="flex items-center gap-2.5 min-w-0 flex-1 sm:flex-initial">
+            <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
               <button
                 onClick={() => onSwitchMode('library')}
                 className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 shrink-0 cursor-pointer"
@@ -542,10 +545,10 @@ export function ReviewMode({
               </span>
             </div>
 
-            {/* Right: Live Queue Counts, Card Counter, Edit Set & Focus Mode */}
+            {/* Right: Live Queue Counts (Desktop), Card Counter, Edit Set & Focus Mode */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              {/* Live Queue Counts Pill */}
-              <div className="flex items-center gap-1 sm:gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2 sm:px-2.5 py-1 text-xs font-mono font-medium">
+              {/* Live Queue Counts Pill (Desktop) */}
+              <div className="hidden sm:flex items-center gap-1 sm:gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2 sm:px-2.5 py-1 text-xs font-mono font-medium">
                 <span className="inline-flex items-center gap-1 text-[var(--state-new)]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
                   <span className="font-semibold">{counts.new}</span>
@@ -567,13 +570,14 @@ export function ReviewMode({
 
               {/* Card X of Y Counter */}
               <span className="text-xs font-mono font-medium text-[var(--text-secondary)] px-2 sm:px-2.5 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap">
-                <span className="hidden sm:inline">Card </span>{currentCardNum} of {totalCards}
+                <span className="sm:hidden">{currentCardNum} / {totalCards}</span>
+                <span className="hidden sm:inline">Card {currentCardNum} of {totalCards}</span>
               </span>
 
               {/* Edit Set Action */}
               <button
                 onClick={() => onSwitchMode('browse')}
-                className="group inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 sm:px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--border-subtle)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                className="hidden sm:inline-flex group items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 sm:px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--border-subtle)] hover:text-[var(--text-primary)] transition cursor-pointer"
                 title="Open Deck Editor"
               >
                 <Pencil className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
@@ -594,7 +598,27 @@ export function ReviewMode({
           </header>
 
           {/* Secondary Sleek Horizontally Scrollable Glass Pill Bar */}
-          <div className="w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md px-4 sm:px-6 py-1.5 flex items-center gap-2 overflow-x-auto scrollbar-none text-xs">
+          <div className="w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md px-3 sm:px-6 py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs">
+            {/* Live Queue Counts Pill (Visible on mobile in pill strip) */}
+            <div className="sm:hidden flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 py-1 text-xs font-mono font-medium shrink-0">
+              <span className="inline-flex items-center gap-1 text-[var(--state-new)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
+                <span className="font-semibold">{counts.new}</span>
+                <span className="text-[10px]">New</span>
+              </span>
+              <span className="text-[var(--text-tertiary)] opacity-60">·</span>
+              <span className="inline-flex items-center gap-1 text-[var(--state-learning)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-learning)]" />
+                <span className="font-semibold">{counts.learning}</span>
+                <span className="text-[10px]">Learn</span>
+              </span>
+              <span className="text-[var(--text-tertiary)] opacity-60">·</span>
+              <span className="inline-flex items-center gap-1 text-[var(--state-review)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-review)]" />
+                <span className="font-semibold">{counts.review}</span>
+                <span className="text-[10px]">Due</span>
+              </span>
+            </div>
             {parentFolder && (
               <>
                 <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)] font-semibold shrink-0">
@@ -762,11 +786,11 @@ export function ReviewMode({
       )}
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8 overflow-y-auto scrollbar-thin">
+      <div className="flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-4 sm:py-6 overflow-y-auto overflow-x-hidden no-scrollbar w-full max-w-full box-border">
         {current ? (
-          <div className="w-full max-w-3xl flex flex-col items-center gap-6">
+          <div className="w-full max-w-3xl flex flex-col items-center gap-6 overflow-x-hidden">
             {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
-            <div className="relative w-full max-w-3xl flex justify-center">
+            <div className="relative w-full max-w-3xl flex justify-center overflow-hidden" style={{ touchAction: 'none' }}>
               {/* Stacked Deep Under-Card (Physical Foundation Layer 3) */}
               <div
                 className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)]/40 dark:bg-[rgba(20,24,34,0.45)] backdrop-blur-md shadow-2xl pointer-events-none transition-transform duration-200"
@@ -793,8 +817,9 @@ export function ReviewMode({
                 <motion.div
                   ref={cardContainerRef}
                   key={`${current.id}-${shownAt}`}
-                  className="relative w-full flex justify-center cursor-grab active:cursor-grabbing touch-pan-y z-10"
+                  className="relative w-full flex justify-center cursor-grab active:cursor-grabbing touch-none z-10"
                   style={{
+                    touchAction: 'none',
                     rotate: Math.min(Math.max(dragOffset.x * 0.07, -15), 15), // Tinder dynamic angular tilt (clamped)
                   }}
                   initial={{ opacity: 0, y: 16, scale: 0.98 }}
