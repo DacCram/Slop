@@ -8,7 +8,6 @@ import {
   FolderPlus,
   FolderSync,
   Home,
-  Layers,
   Library,
   MoreVertical,
   Plus,
@@ -37,6 +36,7 @@ import { getSyncAdapter, type SyncStatusInfo } from '../lib/sync/index';
 import { AccountModal } from './AccountModal';
 import { getBackupManager, type BackupStatus } from '../lib/backup';
 import { SettingsModal } from './SettingsModal';
+import { BrandLogo } from './BrandLogo';
 
 interface SidebarProps {
   decks: Deck[];
@@ -263,28 +263,26 @@ export function Sidebar({
       )}
     >
       {/* Brand Header */}
-      <div className="h-16 flex items-center justify-between px-5 border-b border-[var(--border-subtle)] gap-3">
+      <div className="h-14 flex items-center justify-between px-4 border-b border-[var(--border-subtle)] gap-2">
         <button
           onClick={() => {
             onSelectFolder(null);
             onNavigate('home');
             onCloseMobile?.();
           }}
-          className="group flex items-center gap-3 text-left min-w-0 flex-1 outline-none"
+          className="group flex items-center gap-2.5 text-left min-w-0 flex-1 outline-none"
         >
-          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-md shadow-[var(--accent-glow)] transition-transform duration-200 group-hover:scale-105">
-            <Layers className="h-5 w-5" />
-            <div className="absolute -inset-0.5 rounded-xl bg-[var(--accent-primary)] opacity-0 blur group-hover:opacity-40 transition-opacity" />
+          <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-b from-white/[0.08] to-transparent dark:from-white/[0.12] border border-white/20 shadow-xs transition-transform duration-200 group-hover:scale-105">
+            <BrandLogo size={22} />
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-base tracking-tight text-[var(--text-primary)] font-sans">
-                Recall
-              </span>
-            </div>
-            <p className="text-[11px] font-medium text-[var(--text-muted)] truncate">
-              SRS & Spaced Repetition
-            </p>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] font-sans">
+              Recall
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono font-medium text-[var(--text-secondary)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_6px_#10b981]" />
+              <span>Local-first</span>
+            </span>
           </div>
         </button>
 
@@ -307,14 +305,14 @@ export function Sidebar({
             onNavigate('home');
           }}
           className={cx(
-            'flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150',
+            'flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150 whitespace-nowrap',
             currentView === 'home' && !activeFolderId
               ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]',
           )}
         >
-          <Home className={cx('h-4 w-4', currentView === 'home' && !activeFolderId ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]')} />
-          <span>Home</span>
+          <Home className={cx('h-4 w-4 shrink-0', currentView === 'home' && !activeFolderId ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]')} />
+          <span className="whitespace-nowrap">Home</span>
         </button>
 
         <button
@@ -324,15 +322,15 @@ export function Sidebar({
             onCloseMobile?.();
           }}
           className={cx(
-            'flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150',
+            'flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150 whitespace-nowrap',
             currentView === 'library' && !activeFolderId
               ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]',
           )}
         >
-          <Library className={cx('h-4 w-4', currentView === 'library' && !activeFolderId ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]')} />
-          <span className="flex-1 text-left">Library</span>
-          <span className="text-xs text-[var(--text-muted)] font-mono font-medium">
+          <Library className={cx('h-4 w-4 shrink-0', currentView === 'library' && !activeFolderId ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]')} />
+          <span className="flex-1 text-left whitespace-nowrap">Library</span>
+          <span className="text-xs text-[var(--text-muted)] font-mono font-medium shrink-0">
             {decks.length} sets
           </span>
         </button>
@@ -343,20 +341,20 @@ export function Sidebar({
             onCloseMobile?.();
           }}
           className={cx(
-            'flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150 group',
+            'flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-150 group whitespace-nowrap',
             currentView === 'global-srs'
               ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]',
           )}
         >
-          <Brain className="h-4 w-4 text-[var(--accent-primary)] group-hover:scale-110 transition-transform" />
-          <span className="flex-1 text-left">Study / SRS Review</span>
+          <Brain className="h-4 w-4 text-[var(--accent-primary)] group-hover:scale-110 transition-transform shrink-0" />
+          <span className="flex-1 text-left whitespace-nowrap">Review Queue</span>
           {totalDueAcrossCourses > 0 ? (
-            <span className="flex items-center justify-center rounded-full bg-[var(--accent-primary)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent-foreground)] shadow-sm shadow-[var(--accent-glow)]">
+            <span className="flex items-center justify-center rounded-full bg-[var(--accent-primary)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent-foreground)] shadow-sm shadow-[var(--accent-glow)] shrink-0">
               {totalDueAcrossCourses}
             </span>
           ) : (
-            <Check className="h-3.5 w-3.5 text-emerald-500" />
+            <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
           )}
         </button>
       </div>

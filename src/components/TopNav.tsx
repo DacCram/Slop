@@ -8,7 +8,6 @@ import {
   DatabaseBackup,
   Download,
   Keyboard,
-  Layers,
   LayoutGrid,
   Moon,
   MoreHorizontal,
@@ -19,6 +18,7 @@ import {
 import type { Deck, StudyMode } from '../types';
 import type { Theme } from '../hooks/useTheme';
 import { cx } from '../lib/util';
+import { BrandLogo } from './BrandLogo';
 
 export const MODES: { key: StudyMode; label: string; icon: typeof Brain }[] = [
   { key: 'review', label: 'Review', icon: Brain },
@@ -52,10 +52,10 @@ export function TopNav(p: TopNavProps) {
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
         {/* Logo */}
         <button onClick={p.onHome} className="flex shrink-0 items-center gap-2.5" aria-label="Library">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-md shadow-[var(--accent-glow)]">
-            <Layers className="h-5 w-5" />
-          </span>
-          <span className="hidden text-lg font-extrabold tracking-tight sm:inline">Recall</span>
+          <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-b from-white/[0.08] to-transparent dark:from-white/[0.12] border border-white/20 shadow-xs">
+            <BrandLogo size={22} />
+          </div>
+          <span className="hidden text-[15px] font-semibold tracking-[-0.02em] sm:inline">Recall</span>
         </button>
 
         {/* Deck switcher */}
