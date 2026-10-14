@@ -264,19 +264,19 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                   type="button"
                   onClick={handleDriveBackupNow}
                   disabled={isBackingUpDrive}
-                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs px-4 py-2 hover:opacity-90 transition disabled:opacity-50"
+                  className="flex-1 min-h-[40px] h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs px-3 py-2 hover:opacity-90 transition disabled:opacity-50 whitespace-nowrap"
                 >
-                  <RefreshCw className={cx('h-4 w-4 text-[var(--accent-foreground)]', isBackingUpDrive && 'animate-spin')} />
-                  <span>{isBackingUpDrive ? 'Backing up to Drive...' : 'Back up to Google Drive now'}</span>
+                  <RefreshCw className={cx('h-3.5 w-3.5 text-[var(--accent-foreground)]', isBackingUpDrive && 'animate-spin')} />
+                  <span>{isBackingUpDrive ? 'Backing up...' : 'Back up now'}</span>
                 </button>
 
                 <a
                   href="https://drive.google.com"
                   target="_blank"
                   rel="noreferrer"
-                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)] font-semibold text-xs px-3.5 py-2 hover:bg-[var(--surface-subtle)] transition"
+                  className="min-h-[40px] h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)] font-semibold text-xs px-3.5 py-2 hover:bg-[var(--surface-subtle)] transition shrink-0 whitespace-nowrap"
                 >
-                  <ExternalLink className="h-4 w-4 opacity-70" />
+                  <ExternalLink className="h-3.5 w-3.5 opacity-70" />
                   <span>Open Drive</span>
                 </a>
               </div>

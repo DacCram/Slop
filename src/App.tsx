@@ -30,10 +30,13 @@ import { FlashcardMode } from './modes/FlashcardMode';
 import { MatchMode } from './modes/MatchMode';
 import { DeckEditorView } from './modes/DeckEditorView';
 import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile } from './lib/storage';
-import { readSetting, writeSetting } from './lib/repo';
+import { getRepository, readSetting, writeSetting } from './lib/repo';
 import { getDeckCounts } from './lib/counts';
 import { toDateStr } from './lib/date';
 import { getSyncAdapter, setSyncSession } from './lib/sync/index';
+import { repairFoldersAndDemoDeck } from './lib/repair';
+import { setupGesturePiggybackedTokenRenewal } from './lib/backup/googleDriveAuth';
+import { getBackupManager } from './lib/backup';
 import { cx } from './lib/util';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -141,6 +144,29 @@ export default function App() {
       window.history.replaceState({}, document.title, url.pathname + (url.search || '') + url.hash);
     }
   }, [toast]);
+
+  // Startup: Canonical Folder & Demo Deck Repair, Silent Token Renewal, Auto-Sync
+  useEffect(() => {
+    // 1. Repair canonical folders and remove/tombstone demo deck if real decks exist
+    const repo = getRepository();
+    const currentData = repo.getData();
+    const { data: repairedData, modified } = repairFoldersAndDemoDeck(currentData);
+    if (modified) {
+      repo.commit(repairedData);
+    }
+
+    // 2. Gesture-piggybacked silent token renewal for Google Drive
+    setupGesturePiggybackedTokenRenewal(() => {
+      const manager = getBackupManager();
+      manager.runBackup().catch(() => {});
+    });
+
+    // 3. Auto-sync with cloud worker on app startup if authenticated
+    const adapter = getSyncAdapter();
+    if (adapter.getAuthToken()) {
+      adapter.syncNow().catch(() => {});
+    }
+  }, []);
 
   const openDeck = useCallback((id: string, m?: StudyMode, cardId?: string) => {
     setActiveDeckId(id);
@@ -250,7 +276,7 @@ export default function App() {
 
   return (
     <div
-      className="app-shell flex h-screen w-screen overflow-hidden antialiased transition-colors duration-200"
+      className="app-shell flex h-screen h-[100dvh] w-screen overflow-hidden antialiased transition-colors duration-200"
       style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}
     >
       {/* Mobile Drawer Backdrop */}
@@ -300,9 +326,9 @@ export default function App() {
       {/* -------------------------------------------------------------------------------------- */}
       {/* Main Viewport Column */}
       {/* -------------------------------------------------------------------------------------- */}
-      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
+      <div className="flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden relative">
         {/* Top Navigation Header (hidden on mobile in study view so study screen gets 100% of viewport) */}
-        <div className={cx(isStudyView && 'hidden md:block')}>
+        <div className={cx(isStudyView && 'hidden md:block', 'shrink-0')}>
           <AppHeader
             decks={store.decks}
             folders={store.folders}

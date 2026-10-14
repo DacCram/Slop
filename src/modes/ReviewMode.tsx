@@ -827,7 +827,8 @@ export function ReviewMode({
                   data-swipeable-card="true"
                   style={{
                     touchAction: 'none',
-                    rotate: Math.min(Math.max(dragOffset.x * 0.07, -15), 15), // Tinder dynamic angular tilt (clamped)
+                    rotate: Math.min(Math.max(dragOffset.x * 0.035, -15), 15),
+                    y: Math.abs(dragOffset.x) * 0.08,
                   }}
                   initial={{ opacity: 0, y: 16, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -864,14 +865,15 @@ export function ReviewMode({
                       isDragging.current = false;
                     }, 100);
 
-                    if (!revealed) {
-                      if (info.offset.y < -50 || Math.abs(info.offset.x) > 60) {
+                    const rating = resolveSwipeRating(info.offset.x, info.offset.y, 80, info.velocity?.x);
+                    if (rating) {
+                      if (!revealed) {
                         reveal();
                       }
-                    } else {
-                      const rating = resolveSwipeRating(info.offset.x, info.offset.y);
-                      if (rating) {
-                        rate(rating);
+                      rate(rating);
+                    } else if (!revealed) {
+                      if (info.offset.y < -50 || Math.abs(info.offset.x) > 40) {
+                        reveal();
                       }
                     }
                   }}
@@ -926,50 +928,41 @@ export function ReviewMode({
                       </motion.div>
                     )}
                   </AnimatePresence>
-                  {/* Visual gesture feedback overlay when swiping a revealed card */}
-                  {revealed && (
-                    <AnimatePresence>
-                      {dragOffset.x < -40 && (
-                        <motion.div
-                          initial={{ opacity: 0, scale: 0.8 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0 }}
-                          className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-rose-600/95 text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
+
+                  {/* Floating luminous feedback badges while dragging */}
+                  {Math.abs(dragOffset.x) > 20 && (
+                    <>
+                      {dragOffset.x > 20 && (
+                        <div
+                          style={{ opacity: Math.min(1, (dragOffset.x - 20) / 60) }}
+                          className="pointer-events-none absolute top-4 left-4 z-30 rounded-2xl bg-emerald-500/90 text-white font-bold px-3.5 py-1.5 text-xs sm:text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md border border-white/20 whitespace-nowrap"
                         >
-                          <span>😕 Again (1)</span>
-                        </motion.div>
+                          <span>Know it · Good -&gt;</span>
+                        </div>
                       )}
-                      {dragOffset.x > 40 && (
-                        <motion.div
-                          initial={{ opacity: 0, scale: 0.8 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0 }}
-                          className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 z-30 rounded-2xl bg-[var(--state-new)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
+                      {dragOffset.x < -20 && (
+                        <div
+                          style={{ opacity: Math.min(1, (-dragOffset.x - 20) / 60) }}
+                          className="pointer-events-none absolute top-4 right-4 z-30 rounded-2xl bg-rose-500/90 text-white font-bold px-3.5 py-1.5 text-xs sm:text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md border border-white/20 whitespace-nowrap"
                         >
-                          <span>🙂 Good (3)</span>
-                        </motion.div>
+                          <span>&lt;- Still learning · Again</span>
+                        </div>
                       )}
-                      {dragOffset.y < -40 && Math.abs(dragOffset.x) <= 40 && (
-                        <motion.div
-                          initial={{ opacity: 0, scale: 0.8 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0 }}
-                          className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-review)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
-                        >
-                          <span>😆 Easy (4)</span>
-                        </motion.div>
+                    </>
+                  )}
+                  {revealed && Math.abs(dragOffset.x) <= 30 && (
+                    <>
+                      {dragOffset.y < -40 && (
+                        <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-review)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
+                          <span>Easy (4)</span>
+                        </div>
                       )}
-                      {dragOffset.y > 40 && Math.abs(dragOffset.x) <= 40 && (
-                        <motion.div
-                          initial={{ opacity: 0, scale: 0.8 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0 }}
-                          className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-learning)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md"
-                        >
-                          <span>😐 Hard (2)</span>
-                        </motion.div>
+                      {dragOffset.y > 40 && (
+                        <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-learning)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
+                          <span>Hard (2)</span>
+                        </div>
                       )}
-                    </AnimatePresence>
+                    </>
                   )}
 
                   <FlipCard

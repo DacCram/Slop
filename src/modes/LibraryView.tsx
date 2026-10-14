@@ -225,37 +225,50 @@ export function LibraryView({
       {/* 1. UNIFIED LIBRARY COMMAND HEADER                                                       */}
       {/* -------------------------------------------------------------------------------------- */}
       <div className="space-y-3">
-        {/* Top line: micro-label, title & right-aligned mono summary */}
-        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1.5 px-0.5">
-          <div className="flex items-baseline gap-2.5">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold">
-              Study Library
+        {/* Top line: title & right-aligned Import CSV on single row */}
+        <div className="flex items-center justify-between gap-2 px-0.5 mb-2.5">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold hidden sm:inline">
+              Study Library /
             </span>
-            <span className="text-[10px] text-[var(--text-tertiary)] font-mono">/</span>
-            <h1 className="font-sans text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
+            <h1 className="font-sans text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--text-primary)] truncate">
               {activeFolder ? activeFolder.name : 'All Decks'}
             </h1>
+            <span className="text-xs font-mono text-[var(--text-secondary)] shrink-0 tabular-nums">
+              ({displayedDecksCount})
+            </span>
           </div>
 
-          <div className="text-xs font-mono text-[var(--text-secondary)]">
-            <span className="tabular-nums font-semibold text-[var(--text-primary)]">
-              {displayedDecksCount}
-            </span>{' '}
-            {displayedDecksCount === 1 ? 'set' : 'sets'} ·{' '}
-            <span className="tabular-nums font-semibold text-[var(--text-primary)]">
-              {displayedCardsCount}
-            </span>{' '}
-            cards ·{' '}
-            <span className="tabular-nums font-semibold text-[var(--state-review)]">
-              {displayedDueCount}
-            </span>{' '}
-            due today
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden md:inline text-xs font-mono text-[var(--text-secondary)]">
+              <span className="tabular-nums font-semibold text-[var(--text-primary)]">
+                {displayedDecksCount}
+              </span>{' '}
+              {displayedDecksCount === 1 ? 'set' : 'sets'} ·{' '}
+              <span className="tabular-nums font-semibold text-[var(--text-primary)]">
+                {displayedCardsCount}
+              </span>{' '}
+              cards ·{' '}
+              <span className="tabular-nums font-semibold text-[var(--state-review)]">
+                {displayedDueCount}
+              </span>{' '}
+              due
+            </span>
+
+            <button
+              onClick={onImport}
+              className="inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/15 hover:bg-[var(--accent)]/25 px-2.5 sm:px-3 text-xs font-bold text-[var(--accent)] transition shrink-0 cursor-pointer"
+              title="Import cards from CSV or NotebookLM"
+            >
+              <FileUp className="h-3.5 w-3.5" />
+              <span>+ Import CSV</span>
+            </button>
           </div>
         </div>
 
-        {/* Course Bento Shelf Strip (Unified Course Selector with mobile snap-scroll & drag-and-drop) */}
+        {/* Course Bento Shelf Strip (Desktop Unified Course Selector with snap-scroll & drag-and-drop) */}
         {folders.length > 0 && (
-          <div className="flex items-center gap-3 overflow-x-auto snap-x no-scrollbar pb-1.5">
+          <div className="hidden sm:flex items-center gap-3 overflow-x-auto snap-x no-scrollbar pb-1.5">
             {/* All Courses / All Sets Bento Card */}
             <button
               type="button"
@@ -276,7 +289,7 @@ export function LibraryView({
                 handleDropOnFolder(null);
               }}
               className={cx(
-                'group relative flex items-center justify-between gap-3 min-w-[190px] sm:min-w-[210px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0 snap-start',
+                'group relative flex items-center justify-between gap-3 min-w-[190px] sm:min-w-[210px] max-w-[220px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0 snap-start',
                 activeFolderId === null || activeFolderId === undefined
                   ? 'border-[var(--accent)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)] shadow-md'
                   : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]',
@@ -337,7 +350,7 @@ export function LibraryView({
                     handleDropOnFolder(folder.id);
                   }}
                   className={cx(
-                    'group relative flex items-center justify-between gap-3 min-w-[210px] sm:min-w-[230px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0 snap-start',
+                    'group relative flex items-center justify-between gap-3 min-w-[210px] sm:min-w-[230px] max-w-[220px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0 snap-start',
                     isSelected
                       ? 'border-[var(--accent)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)] shadow-md'
                       : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]',
@@ -429,12 +442,106 @@ export function LibraryView({
           </div>
         )}
 
-        {/* Unified Glass Control Bar */}
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2.5 sm:p-3 shadow-card flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
+        {/* Mobile Horizontal Folder Pill Selector (< 640px) */}
+        {folders.length > 0 && (
+          <div className="flex sm:hidden items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            <button
+              type="button"
+              onClick={() => onSelectFolder?.(null)}
+              className={cx(
+                'h-8 px-3 rounded-full text-xs shrink-0 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer',
+                activeFolderId === null || activeFolderId === undefined
+                  ? 'bg-[var(--accent)] text-white font-semibold shadow-xs'
+                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-medium hover:text-[var(--text-primary)]',
+              )}
+            >
+              <span>All Decks</span>
+              <span className="text-[10px] font-mono opacity-80">({allDecks.length})</span>
+            </button>
+
+            {courseFolderMetrics.map(({ folder, decksCount, totalDue, courseColor }) => {
+              const isSelected = activeFolderId === folder.id;
+              return (
+                <button
+                  key={`mobile-pill-${folder.id}`}
+                  type="button"
+                  onClick={() => onSelectFolder?.(isSelected ? null : folder.id)}
+                  className={cx(
+                    'h-8 px-3 rounded-full text-xs shrink-0 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer',
+                    isSelected
+                      ? 'bg-[var(--accent)] text-white font-semibold shadow-xs'
+                      : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-medium hover:text-[var(--text-primary)]',
+                  )}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: isSelected ? 'white' : courseColor.accent }}
+                  />
+                  <span>{folder.name}</span>
+                  <span className="text-[10px] font-mono opacity-80">({decksCount})</span>
+                  {totalDue > 0 && (
+                    <span className="text-[9px] font-mono font-bold text-amber-400">· {totalDue} due</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Mobile Single-Row Search & Sort Bar (< 640px) */}
+        <div className="flex sm:hidden items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search decks & cards..."
+              className="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+              aria-label="Search study sets or cards"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer shrink-0"
+            aria-label="Sort study sets by"
+          >
+            <option value="due">Most Due</option>
+            <option value="mastery">Mastery %</option>
+            <option value="cards">Total Cards</option>
+            <option value="name">Alphabetical</option>
+          </select>
+
+          {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
+            <button
+              type="button"
+              onClick={onOpenWeakSpots}
+              className="h-9 w-9 shrink-0 flex items-center justify-center rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition cursor-pointer"
+              title="View memory leeches and hardest cards"
+              aria-label="View weak spots"
+            >
+              <Flame className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Desktop Unified Glass Control Bar (>= 640px) */}
+        <div className="hidden sm:flex relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2.5 sm:p-3 shadow-card items-center justify-between gap-3">
           {/* Liquid glass top specular line */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
 
-          {/* Search Input: 100% full-width on mobile */}
+          {/* Search Input */}
           <div className="relative flex-1 w-full sm:max-w-xs lg:max-w-sm min-w-0">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
             <input
@@ -457,7 +564,7 @@ export function LibraryView({
           </div>
 
           {/* Controls: Sort, View Toggle, Weak Spots, Import CSV */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between sm:justify-end shrink-0">
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-end shrink-0">
             {/* Sort Selector */}
             <div className="flex items-center gap-1 shrink-0">
               <select
@@ -622,7 +729,7 @@ export function LibraryView({
                     }
                   }}
                   className={cx(
-                    'group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] backdrop-blur-xl p-4 sm:p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated hover:border-[var(--border-strong)] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] select-none',
+                    'group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] backdrop-blur-xl p-3.5 sm:p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated hover:border-[var(--border-strong)] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] select-none',
                     isDraggingThis && 'ring-2 ring-[var(--accent)]',
                   )}
                 >
@@ -676,69 +783,93 @@ export function LibraryView({
                       </div>
                     </div>
 
-                    {/* Title + 1-line description */}
+                    {/* Title + 1-line description (hidden on mobile to reclaim 40px) */}
                     <div className="min-w-0 flex-1 my-1">
-                      <h3 className="font-sans text-base sm:text-lg font-bold text-left line-clamp-2 leading-snug group-hover:text-[var(--accent)] transition text-[var(--text-primary)] min-h-[2.5rem]">
+                      <h3 className="font-sans text-base sm:text-lg font-bold text-left line-clamp-2 leading-snug group-hover:text-[var(--accent)] transition text-[var(--text-primary)] sm:min-h-[2.5rem]">
                         {deck.name}
                       </h3>
-                      <p className="mt-0.5 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[1.125rem]">
+                      <p className="mt-0.5 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[1.125rem] hidden sm:block">
                         {deck.description || '\u00A0'}
                       </p>
                     </div>
 
-                    {/* Multi-segment progress bar: Learned & Learning ONLY (Unstarted is empty track) */}
-                    <div className="mt-3 space-y-1">
-                      <div className="h-1.5 w-full rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)] overflow-hidden flex">
-                        {learnedBarPct > 0 && (
-                          <div
-                            className="h-full bg-emerald-500 transition-all duration-300"
-                            style={{ width: `${learnedBarPct}%` }}
-                            title={`Learned: ${counts.learned}`}
-                          />
-                        )}
-                        {learningBarPct > 0 && (
-                          <div
-                            className="h-full bg-amber-500 transition-all duration-300"
-                            style={{ width: `${learningBarPct}%` }}
-                            title={`Learning: ${counts.learning}`}
-                          />
-                        )}
+                    {/* Mobile Inline 32px Pill Bar (< 640px) */}
+                    <div className="sm:hidden mt-2.5 flex items-center justify-between rounded-xl bg-[var(--surface-inset)] border border-[var(--border-subtle)] px-2.5 py-1.5 min-h-[32px]">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium text-[var(--text-secondary)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+                          {counts.new} New
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium text-[var(--text-secondary)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                          {counts.learning} Learn
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium text-[var(--text-secondary)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          {counts.review} Due
+                        </span>
                       </div>
+                      <span className="text-[10px] font-mono font-semibold text-[var(--text-secondary)] tabular-nums">
+                        {hasProgress ? (maturePct > 0 ? maturePct : learnedPct) : 0}%
+                      </span>
                     </div>
 
-                    {/* Inset Glass Well: 3 micro-metric columns (NEW | LEARN | DUE) */}
-                    <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2.5">
-                      <div className="grid grid-cols-3 gap-1 text-center font-mono">
-                        <div className="flex flex-col items-center">
-                          <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
-                            NEW
-                          </span>
-                          <span className="text-sm font-bold tabular-nums text-sky-500 dark:text-sky-400 mt-0.5">
-                            {counts.new}
-                          </span>
+                    {/* Desktop Progress Bar & Inset Glass Well (>= 640px) */}
+                    <div className="hidden sm:block">
+                      {/* Multi-segment progress bar: Learned & Learning ONLY (Unstarted is empty track) */}
+                      <div className="mt-3 space-y-1">
+                        <div className="h-1.5 w-full rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)] overflow-hidden flex">
+                          {learnedBarPct > 0 && (
+                            <div
+                              className="h-full bg-emerald-500 transition-all duration-300"
+                              style={{ width: `${learnedBarPct}%` }}
+                              title={`Learned: ${counts.learned}`}
+                            />
+                          )}
+                          {learningBarPct > 0 && (
+                            <div
+                              className="h-full bg-amber-500 transition-all duration-300"
+                              style={{ width: `${learningBarPct}%` }}
+                              title={`Learning: ${counts.learning}`}
+                            />
+                          )}
                         </div>
-                        <div className="flex flex-col items-center border-x border-[var(--border-subtle)]">
-                          <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
-                            LEARN
-                          </span>
-                          <span className="text-sm font-bold tabular-nums text-amber-500 dark:text-amber-400 mt-0.5">
-                            {counts.learning}
-                          </span>
-                        </div>
-                        <div className="flex flex-col items-center">
-                          <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
-                            DUE
-                          </span>
-                          <span className="text-sm font-bold tabular-nums text-emerald-500 dark:text-emerald-400 mt-0.5">
-                            {counts.review}
-                          </span>
+                      </div>
+
+                      {/* Inset Glass Well: 3 micro-metric columns (NEW | LEARN | DUE) */}
+                      <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2.5">
+                        <div className="grid grid-cols-3 gap-1 text-center font-mono">
+                          <div className="flex flex-col items-center">
+                            <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
+                              NEW
+                            </span>
+                            <span className="text-sm font-bold tabular-nums text-sky-500 dark:text-sky-400 mt-0.5">
+                              {counts.new}
+                            </span>
+                          </div>
+                          <div className="flex flex-col items-center border-x border-[var(--border-subtle)]">
+                            <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
+                              LEARN
+                            </span>
+                            <span className="text-sm font-bold tabular-nums text-amber-500 dark:text-amber-400 mt-0.5">
+                              {counts.learning}
+                            </span>
+                          </div>
+                          <div className="flex flex-col items-center">
+                            <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
+                              DUE
+                            </span>
+                            <span className="text-sm font-bold tabular-nums text-emerald-500 dark:text-emerald-400 mt-0.5">
+                              {counts.review}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* Clearly labelled liquid glass action pill buttons */}
-                  <div className="mt-4 flex items-center gap-1.5 sm:gap-2 pt-3 border-t border-[var(--border-subtle)] flex-wrap">
+                  {/* Clearly labelled liquid glass action pill buttons (4-column grid on mobile, whitespace-nowrap) */}
+                  <div className="mt-3 grid grid-cols-4 gap-1.5 pt-2.5 border-t border-[var(--border-subtle)]">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -746,10 +877,10 @@ export function LibraryView({
                         if (onOpenStudyOptions) onOpenStudyOptions(deck);
                         else onOpen(deck.id, 'review');
                       }}
-                      className="flex-1 min-w-[85px] min-h-[36px] py-1.5 px-3 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
+                      className="h-9 px-2 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer whitespace-nowrap"
                     >
-                      <Brain className="h-3.5 w-3.5 shrink-0" />
-                      <span>{due > 0 ? `Study ${due}` : 'Study'}</span>
+                      <Brain className="h-3.5 w-3.5 shrink-0 hidden xs:inline" />
+                      <span>{due > 0 ? `Study · ${due}` : 'Study'}</span>
                     </button>
 
                     <button
@@ -758,11 +889,11 @@ export function LibraryView({
                         e.stopPropagation();
                         onOpen(deck.id, 'flashcards');
                       }}
-                      className="min-h-[36px] py-1.5 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold"
+                      className="h-9 px-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold whitespace-nowrap"
                       title="Casual Flashcards (Space to flip)"
                       aria-label="Casual Flashcards"
                     >
-                      <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                      <BookOpen className="h-3.5 w-3.5 shrink-0 hidden xs:inline" />
                       <span>Cards</span>
                     </button>
 
@@ -772,11 +903,11 @@ export function LibraryView({
                         e.stopPropagation();
                         onOpen(deck.id, 'match');
                       }}
-                      className="min-h-[36px] py-1.5 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold"
+                      className="h-9 px-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold whitespace-nowrap"
                       title="Match Scatter Game"
                       aria-label="Match Scatter Game"
                     >
-                      <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+                      <LayoutGrid className="h-3.5 w-3.5 shrink-0 hidden xs:inline" />
                       <span>Match</span>
                     </button>
 
@@ -786,11 +917,11 @@ export function LibraryView({
                         e.stopPropagation();
                         onOpen(deck.id, 'browse');
                       }}
-                      className="min-h-[36px] py-1.5 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold"
+                      className="h-9 px-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold whitespace-nowrap"
                       title="Browse & Edit Cards"
                       aria-label="Browse & Edit Cards"
                     >
-                      <Table2 className="h-3.5 w-3.5 shrink-0" />
+                      <Table2 className="h-3.5 w-3.5 shrink-0 hidden xs:inline" />
                       <span>Edit</span>
                     </button>
                   </div>

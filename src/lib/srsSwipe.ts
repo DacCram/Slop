@@ -17,9 +17,20 @@ export function resolveSwipeRating(
   offsetX: number,
   offsetY: number,
   threshold = SRS_SWIPE_THRESHOLD_PX,
+  velocityX?: number,
 ): Rating | null {
   const absX = Math.abs(offsetX);
   const absY = Math.abs(offsetY);
+
+  // Velocity-assisted horizontal swipe (> 400px/s with at least 30px displacement in same direction)
+  if (
+    velocityX !== undefined &&
+    Math.abs(velocityX) > 400 &&
+    absX >= 30 &&
+    ((velocityX > 0 && offsetX > 0) || (velocityX < 0 && offsetX < 0))
+  ) {
+    return offsetX < 0 ? 1 : 3;
+  }
 
   if (absX < threshold && absY < threshold) {
     return null;

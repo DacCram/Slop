@@ -282,7 +282,7 @@ export function Sidebar({
             <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] font-sans">
               Recall
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono font-medium text-[var(--text-secondary)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
+            <span className="hidden sm:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono font-medium text-[var(--text-secondary)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_6px_#10b981]" />
               <span>Local-first</span>
             </span>
@@ -460,8 +460,8 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Watched Folder Sync Section */}
-        <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
+        {/* Watched Folder Sync Section (Desktop only - File System Access API) */}
+        <div className="hidden md:block mt-3 pt-3 border-t border-[var(--border-subtle)]">
           {watchedFolder ? (
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-xs space-y-2">
               <div className="flex items-start justify-between gap-1">

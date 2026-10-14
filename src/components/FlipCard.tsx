@@ -150,7 +150,7 @@ export function FlipCard({
             dragDistance = Math.hypot(e.clientX - pointerStart.current.x, e.clientY - pointerStart.current.y);
           }
 
-          if (dragDistance < 6) {
+          if (dragDistance < 12) {
             // A tap or rapid click: clear any stray selection and flip immediately every time!
             window.getSelection()?.removeAllRanges();
             setSelectedText('');
@@ -251,6 +251,7 @@ export function FaceContent({
       {/* Main card body: ALWAYS vertically and horizontally centered */}
       <div
         className="scrollbar-thin flex-1 min-h-0 overflow-y-auto w-full px-2 sm:px-6 py-4 flex flex-col"
+        style={{ touchAction: 'pan-y' }}
         onMouseDown={(e) => {
           if (e.detail > 1) e.preventDefault();
         }}
@@ -288,7 +289,15 @@ export function FaceContent({
         </div>
       </div>
 
-      {footer && <div className="mt-auto shrink-0 pt-2">{footer}</div>}
+      {footer ? (
+        <div className="mt-auto shrink-0 pt-2">{footer}</div>
+      ) : !isAnswer ? (
+        <div className="mt-auto shrink-0 pt-2 text-center sm:hidden">
+          <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)]">
+            Tap card to flip · Swipe left/right to rate
+          </span>
+        </div>
+      ) : null}
 
       {/* Full-resolution Lightbox Modal */}
       {lightboxOpen && imageUrl && (

@@ -180,6 +180,12 @@
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), 24px);
 }
 
+@media (max-width: 768px) {
+  :root:not([data-standalone="true"]) {
+    --safe-top: 0px;
+  }
+}
+
 @media (min-width: 769px) {
   :root[data-standalone="true"] {
     --safe-top: env(safe-area-inset-top, 0px);
