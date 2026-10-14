@@ -639,7 +639,12 @@ export default function App() {
             </AnimatePresence>
           </main>
         ) : (
-          <main className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-4 pb-20 md:pb-8 scrollbar-thin bg-[var(--bg-app)]">
+          <main className={cx(
+            "flex-1 px-4 py-4 sm:px-6 sm:py-5 lg:px-8 scrollbar-thin bg-[var(--bg-app)]",
+            !activeDeck && currentNavView === 'home'
+              ? "overflow-y-auto lg:overflow-hidden lg:py-3 pb-20 lg:pb-0"
+              : "overflow-y-auto lg:py-4 pb-20 md:pb-8"
+          )}>
             <AnimatePresence mode="wait">
               <motion.div
                 key={viewKey}

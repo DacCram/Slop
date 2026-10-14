@@ -185,7 +185,7 @@ export function MatchMode({ deck, onExit }: { deck: Deck; onExit?: () => void })
 
   return (
     <div
-      className="relative w-full h-full max-h-dvh overflow-y-auto sm:overflow-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border p-3 sm:p-6"
+      className="relative w-full h-full max-h-dvh overflow-y-auto overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border p-3 sm:p-6"
       style={{
         height: 'var(--visual-viewport-height, 100%)',
         overscrollBehavior: 'none',
@@ -196,7 +196,7 @@ export function MatchMode({ deck, onExit }: { deck: Deck; onExit?: () => void })
       {/* Top bar */}
       <div className="flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2">
-          {onExit && phase !== 'playing' && (
+          {onExit && (
             <button
               onClick={onExit}
               className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer mr-2"
@@ -247,13 +247,13 @@ export function MatchMode({ deck, onExit }: { deck: Deck; onExit?: () => void })
       </div>
 
       {phase === 'playing' && (
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 max-w-4xl mx-auto w-full my-auto">
+        <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5 sm:grid-cols-4 max-w-4xl mx-auto w-full my-auto py-2">
           {tiles.map((tile) => {
             const isMatched = matched.has(tile.id);
             const isSelected = selected === tile.id;
             const f = flash?.ids.includes(tile.id) ? flash.kind : null;
             return (
-              <div key={tile.id} className="min-h-[7.5rem] sm:min-h-[8.5rem]">
+              <div key={tile.id} className="min-h-[5.5rem] sm:min-h-[6.5rem] lg:min-h-[7.5rem] max-h-[140px]">
                 <AnimatePresence>
                   {!isMatched && (
                     <motion.div
@@ -271,7 +271,7 @@ export function MatchMode({ deck, onExit }: { deck: Deck; onExit?: () => void })
                         onClick={() => onTile(tile)}
                         title={tile.text}
                         className={cx(
-                          'flex h-full min-h-[7.5rem] w-full items-center justify-center overflow-hidden rounded-2xl border-2 p-3 text-center shadow-sm transition-colors duration-150 sm:min-h-[8.5rem]',
+                          'flex h-full min-h-[5.5rem] sm:min-h-[6.5rem] lg:min-h-[7.5rem] w-full items-center justify-center overflow-hidden rounded-2xl border-2 p-2.5 sm:p-3 text-center shadow-sm transition-colors duration-150',
                           f === 'good' && 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200',
                           f === 'bad' && 'animate-shake border-rose-400 bg-rose-50 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200',
                           !f &&

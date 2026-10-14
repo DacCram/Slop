@@ -158,8 +158,8 @@ export function StudyOptionsModal({
         initial={{ opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 10 }}
-        className="relative z-10 flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl"
-        style={{ maxHeight: 'min(520px, 92dvh, calc(var(--visual-viewport-height, 100dvh) - 1.5rem))' }}
+        className="relative z-10 flex w-full max-w-lg sm:max-w-[540px] flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl sm:max-h-[90vh]"
+        style={{ maxHeight: 'min(92dvh, calc(var(--visual-viewport-height, 100dvh) - 1.5rem))' }}
       >
         {/* Liquid Glass Specular Highlight Line */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/15 to-transparent z-20" />
@@ -227,7 +227,7 @@ export function StudyOptionsModal({
               <div
                 onClick={() => setSelectedMode('review')}
                 className={cx(
-                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5 sm:gap-3',
+                  'group relative rounded-xl border p-2.5 sm:p-4 cursor-pointer transition-all flex items-center sm:items-start gap-2.5 sm:gap-3',
                   selectedMode === 'review'
                     ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
                     : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
@@ -250,7 +250,7 @@ export function StudyOptionsModal({
                       Retention
                     </span>
                   </div>
-                  <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-1 leading-normal">
+                  <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-relaxed">
                     Scheduled reviews with Again, Hard, Good, and Easy rating buttons to build long-term memory.
                   </p>
                 </div>
@@ -260,7 +260,7 @@ export function StudyOptionsModal({
               <div
                 onClick={() => setSelectedMode('flashcards')}
                 className={cx(
-                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5 sm:gap-3',
+                  'group relative rounded-xl border p-2.5 sm:p-4 cursor-pointer transition-all flex items-center sm:items-start gap-2.5 sm:gap-3',
                   selectedMode === 'flashcards'
                     ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
                     : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
@@ -283,7 +283,7 @@ export function StudyOptionsModal({
                       Free Study
                     </span>
                   </div>
-                  <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-1 leading-normal">
+                  <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-relaxed">
                     Free study with 3D flips, shuffle, flip direction, audio pronunciation, and no rating pressure.
                   </p>
                 </div>
@@ -293,7 +293,7 @@ export function StudyOptionsModal({
               <div
                 onClick={() => setSelectedMode('match')}
                 className={cx(
-                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5 sm:gap-3',
+                  'group relative rounded-xl border p-2.5 sm:p-4 cursor-pointer transition-all flex items-center sm:items-start gap-2.5 sm:gap-3',
                   selectedMode === 'match'
                     ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
                     : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
@@ -316,7 +316,7 @@ export function StudyOptionsModal({
                       Speed
                     </span>
                   </div>
-                  <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-1 leading-normal">
+                  <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-relaxed">
                     Timed scatter challenge to match terms and definitions as fast as possible.
                   </p>
                 </div>

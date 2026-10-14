@@ -91,13 +91,8 @@ function ForecastBarChart({
               {d.label} - {d.count} cards due
             </div>
 
-            {/* Top Count Numeral */}
-            <span className="text-[11px] sm:text-xs font-mono font-bold text-[var(--text-primary)] tabular-nums">
-              {d.count}{isOverCap ? '+' : ''}
-            </span>
-
-            {/* Crisp 48px Glass Track (h-12 = 48px) with Specular Highlight */}
-            <div className="relative w-full max-w-[28px] sm:max-w-[32px] h-12 rounded-[7px] overflow-hidden flex items-end justify-center bg-[var(--surface-inset)] border border-[var(--border-subtle)]">
+            {/* Crisp Glass Track with Specular Highlight */}
+            <div className="relative w-full max-w-[32px] sm:max-w-[38px] lg:max-w-[42px] h-14 sm:h-16 rounded-[7px] overflow-hidden flex items-end justify-center bg-[var(--surface-inset)] border border-[var(--border-subtle)]">
               {d.count > 0 ? (
                 <div
                   style={{ height: `${heightPct}%` }}
@@ -692,7 +687,7 @@ export function DashboardHome({
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] lg:h-[calc(100vh-4.25rem)] lg:overflow-hidden lg:grid lg:grid-rows-[auto_auto_1fr] lg:gap-4 flex flex-col gap-3.5 sm:gap-4 py-2 sm:py-3 px-2 sm:px-4 pb-24 sm:pb-8">
+    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1600px] lg:h-[calc(100vh-4.25rem)] lg:overflow-hidden flex flex-col gap-3.5 sm:gap-4 lg:gap-5 py-2 sm:py-3 px-2 sm:px-4 pb-24 lg:pb-0">
       {/* -------------------------------------------------------------------------------------- */}
       {/* 1. FOCAL "TODAY" BLOCK IN PLAIN LANGUAGE (Single source, no repetition)                */}
       {/* -------------------------------------------------------------------------------------- */}
@@ -700,7 +695,7 @@ export function DashboardHome({
         <motion.div
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 sm:p-3.5 shadow-card space-y-2.5"
+          className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5 sm:p-5 lg:p-5.5 shadow-card space-y-3"
         >
           {/* Subtle liquid glass ambient light reflection */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[var(--border-subtle)] to-transparent" />
@@ -803,7 +798,7 @@ export function DashboardHome({
             const reviewPct = queueTotal > 0 ? Math.round((reviewStats.reviewCount / queueTotal) * 100) : 0;
 
             return (
-              <div className="grid grid-cols-3 gap-2 sm:gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-2.5 border-t border-[var(--border-subtle)]">
                 {/* 1. New Cards */}
                 <div
                   tabIndex={0}
@@ -816,7 +811,7 @@ export function DashboardHome({
                       onOpenGlobalSRS('new');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2 sm:px-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-new)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-new)] outline-none"
+                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2.5 sm:px-3.5 lg:py-3 lg:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-new)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-new)] outline-none"
                   title="Click to study new cards only"
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-new)]/10 blur-xl group-hover:bg-[var(--state-new)]/20 transition" />
@@ -831,7 +826,7 @@ export function DashboardHome({
                       New cards
                     </span>
                     <div className="flex items-baseline gap-1.5 sm:gap-2 mt-0.5">
-                      <span className="text-base sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                      <span className="text-base sm:text-2xl lg:text-[26px] font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
                         {reviewStats.newCount}
                       </span>
                       <span className="text-[10px] sm:text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
@@ -857,7 +852,7 @@ export function DashboardHome({
                       onOpenGlobalSRS('learned');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2 sm:px-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-learning)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-learning)] outline-none"
+                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2.5 sm:px-3.5 lg:py-3 lg:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-learning)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-learning)] outline-none"
                   title="Click to study learning cards"
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-learning)]/10 blur-xl group-hover:bg-[var(--state-learning)]/20 transition" />
@@ -872,7 +867,7 @@ export function DashboardHome({
                       Learning
                     </span>
                     <div className="flex items-baseline gap-1.5 sm:gap-2 mt-0.5">
-                      <span className="text-base sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                      <span className="text-base sm:text-2xl lg:text-[26px] font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
                         {reviewStats.learningCount}
                       </span>
                       <span className="text-[10px] sm:text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
@@ -898,7 +893,7 @@ export function DashboardHome({
                       onOpenGlobalSRS('learned');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2 sm:px-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-review)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-review)] outline-none"
+                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2.5 sm:px-3.5 lg:py-3 lg:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-review)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-review)] outline-none"
                   title="Click to study due review cards"
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-review)]/10 blur-xl group-hover:bg-[var(--state-review)]/20 transition" />
@@ -913,7 +908,7 @@ export function DashboardHome({
                       Due review
                     </span>
                     <div className="flex items-baseline gap-1.5 sm:gap-2 mt-0.5">
-                      <span className="text-base sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                      <span className="text-base sm:text-2xl lg:text-[26px] font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
                         {reviewStats.reviewCount}
                       </span>
                       <span className="text-[10px] sm:text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
@@ -937,15 +932,15 @@ export function DashboardHome({
       {/* -------------------------------------------------------------------------------------- */}
       {isFeatureEnabled('studyHistory') ? (
         <div className="space-y-2.5 sm:space-y-3">
-          {/* Compact Forecast Chart with Capped Scale & 48px Track */}
-          <section className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 sm:p-3.5 shadow-card space-y-1.5">
+          {/* 7-Day Forecast Chart with Capped Scale */}
+          <section className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5 sm:p-4 lg:p-5 shadow-card space-y-2">
             {/* Liquid Glass Specular Line */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[var(--border-subtle)] to-transparent" />
 
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
               <div className="flex items-center gap-2">
                 <CalendarCheck className="h-4 w-4 text-[var(--accent)]" />
-                <h3 className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)] font-mono">
+                <h3 className="font-sans text-xs sm:text-sm lg:text-base font-bold text-[var(--text-primary)] font-mono">
                   7-Day Forecast
                 </h3>
               </div>
