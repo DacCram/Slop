@@ -1,6 +1,17 @@
 # Master PWA, Mobile 390px Ergonomics & Luminous Glass Overhaul
 
-- [x] **Phase 1: iOS Standalone PWA Safe-Area Architecture** (`index.html`, `src/index.css`, `theme.ts`, `GlobalReviewMode`, `ReviewMode`, `FlashcardMode`, `MatchMode`, `App.tsx`)
+## CURRENT LIVE STATUS (October 2026)
+- **Live Worker URL**: `https://recall.recall-flashcards.workers.dev`
+- **Deployed Worker Version ID**: `173cd75c-bc81-4e7b-a3de-d91461e80b64`
+- **Workbox Cache ID**: `recall-shell-v4` (NetworkFirst navigation fallback + instant skipWaiting/clientsClaim)
+- **Test Suite Status**: 79 test files, 774 tests passed (100% green)
+- **Performance Baseline**: 0% regression against `scripts/perf/baseline.json`
+- **Bug 1 (Home Screen Icons Artwork & ?v=4)**: Resolved. `public/icon.svg` scaled from `favicon.svg` with full-bleed `#11151e` midnight slate background; PNGs regenerated; link and manifest query strings bumped to `?v=4`.
+- **Bug 2 (iOS Standalone Status Bar Overlap)**: Resolved. Inline startup script + `main.tsx` + `theme.ts` set `document.documentElement.dataset.standalone = 'true'`; `:root` defines `--safe-top: max(env(safe-area-inset-top, 0px), 52px)` fallback for standalone mode on mobile; `GlobalReviewMode`, `ReviewMode`, `FlashcardMode`, `MatchMode`, and `AppHeader` consume `var(--safe-top)` & `var(--safe-bottom)`.
+- **Bug 3 (Duplicate Mobile Search Bar)**: Resolved. In `AppHeader.tsx` on `< 640px`, search trigger renders as a compact circular/squircle icon button (`icon-btn`) on the right next to the theme toggle, leaving full room for `BrandLogo + Recall` on the left and preventing duplicate full-width search input with `LibraryView.tsx`.
+- **Bug 4 (Deploy to Cloudflare Workers)**: Completed live. `npx wrangler deploy` succeeded.
+
+---
   - Safe-area tokens (`--safe-top`, `--safe-bottom`, `--safe-left`, `--safe-right`) and utility classes (`.pt-safe`, `.pb-safe`, `.pt-safe-offset`, `.pb-safe-offset`) added to `:root`.
   - `html, body, #root` set to `min-height: 100dvh` with `--bg-base: #f6f5f0` (light) and `#11151e` (dark).
   - Dynamic `<meta name="theme-color">` synchronization before paint and on theme changes via `updateThemeColorMeta()`.
