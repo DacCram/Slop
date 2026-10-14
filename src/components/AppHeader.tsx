@@ -212,36 +212,50 @@ export function AppHeader({
           )}
         </div>
 
-        {/* Center / Right: Glass Search Pill */}
-        <button
-          type="button"
-          onClick={onOpenCommandPalette}
-          className="flex-1 mx-1.5 flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)] transition cursor-pointer min-w-0 touch-manipulation"
-          aria-label="Search decks & cards"
-        >
-          <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
-          <span className="truncate font-medium text-[var(--text-muted)]">Search decks & cards...</span>
-        </button>
+        {/* Right Action Cluster: Mobile Icon Trigger (< 640px) or Tablet Pill (640-1023px) + Theme Toggle */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Mobile Search Icon Button (< 640px) - gives BrandLogo/Recall breathing room and eliminates duplicate search box */}
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="sm:hidden icon-btn !h-9 !w-9 shrink-0"
+            aria-label="Search decks & cards"
+            title="Search or command palette (Cmd+K)"
+          >
+            <Search className="h-4 w-4 text-[var(--text-secondary)]" />
+          </button>
 
-        {/* Compact Appearance (Light/Dark) toggle button */}
-        <button
-          onClick={() => {
-            if (onToggleTheme) {
-              onToggleTheme();
-            } else {
-              onSelectThemeMode(themeMode === 'dark' ? 'light' : 'dark');
-            }
-          }}
-          className="icon-btn !h-9 !w-9 shrink-0"
-          aria-label="Toggle theme appearance"
-          title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-        >
-          {themeMode === 'dark' ? (
-            <Sun className="h-4 w-4 text-amber-300" />
-          ) : (
-            <Moon className="h-4 w-4 text-slate-700" />
-          )}
-        </button>
+          {/* Tablet Search Pill (640px - 1023px) */}
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="hidden sm:flex flex-1 max-w-xs mx-1.5 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)] transition cursor-pointer min-w-0 touch-manipulation"
+            aria-label="Search decks & cards"
+          >
+            <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
+            <span className="truncate font-medium text-[var(--text-muted)]">Search decks & cards...</span>
+          </button>
+
+          {/* Compact Appearance (Light/Dark) toggle button */}
+          <button
+            onClick={() => {
+              if (onToggleTheme) {
+                onToggleTheme();
+              } else {
+                onSelectThemeMode(themeMode === 'dark' ? 'light' : 'dark');
+              }
+            }}
+            className="icon-btn !h-9 !w-9 shrink-0"
+            aria-label="Toggle theme appearance"
+            title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            {themeMode === 'dark' ? (
+              <Sun className="h-4 w-4 text-amber-300" />
+            ) : (
+              <Moon className="h-4 w-4 text-slate-700" />
+            )}
+          </button>
+        </div>
       </div>
 
       {/* ==================================================================== */}
