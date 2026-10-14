@@ -220,7 +220,7 @@ export function LibraryView({
   };
 
   return (
-    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] space-y-4 pb-16">
+    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] space-y-4 pb-24 sm:pb-16">
       {/* -------------------------------------------------------------------------------------- */}
       {/* 1. UNIFIED LIBRARY COMMAND HEADER                                                       */}
       {/* -------------------------------------------------------------------------------------- */}
@@ -253,18 +253,34 @@ export function LibraryView({
           </div>
         </div>
 
-        {/* Course Bento Shelf Strip */}
+        {/* Course Bento Shelf Strip (Unified Course Selector with mobile snap-scroll & drag-and-drop) */}
         {folders.length > 0 && (
-          <div className="flex items-center gap-3 overflow-x-auto pb-1.5 scrollbar-thin">
+          <div className="flex items-center gap-3 overflow-x-auto snap-x no-scrollbar pb-1.5">
             {/* All Courses / All Sets Bento Card */}
             <button
               type="button"
               onClick={() => onSelectFolder?.(null)}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+              }}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                setDragOverFolderId('all');
+              }}
+              onDragLeave={() => {
+                if (dragOverFolderId === 'all') setDragOverFolderId(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                handleDropOnFolder(null);
+              }}
               className={cx(
-                'group relative flex items-center justify-between gap-3 min-w-[190px] sm:min-w-[210px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0',
+                'group relative flex items-center justify-between gap-3 min-w-[190px] sm:min-w-[210px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0 snap-start',
                 activeFolderId === null || activeFolderId === undefined
                   ? 'border-[var(--accent)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)] shadow-md'
                   : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]',
+                dragOverFolderId === 'all' && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
               )}
             >
               <div className="flex flex-col min-w-0">
@@ -295,6 +311,7 @@ export function LibraryView({
             {/* Individual Course Bento Cards */}
             {courseFolderMetrics.map(({ folder, decksCount, totalCards, totalDue, masteryPct, courseColor }) => {
               const isSelected = activeFolderId === folder.id;
+              const isDropTarget = dragOverFolderId === folder.id;
               const radius = 13;
               const circumference = 2 * Math.PI * radius;
               const strokeDashoffset = circumference * (1 - masteryPct / 100);
@@ -304,11 +321,27 @@ export function LibraryView({
                   key={folder.id}
                   type="button"
                   onClick={() => onSelectFolder?.(isSelected ? null : folder.id)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    setDragOverFolderId(folder.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverFolderId === folder.id) setDragOverFolderId(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleDropOnFolder(folder.id);
+                  }}
                   className={cx(
-                    'group relative flex items-center justify-between gap-3 min-w-[210px] sm:min-w-[230px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0',
+                    'group relative flex items-center justify-between gap-3 min-w-[210px] sm:min-w-[230px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0 snap-start',
                     isSelected
                       ? 'border-[var(--accent)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)] shadow-md'
                       : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]',
+                    isDropTarget && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
                   )}
                 >
                   <div className="flex flex-col min-w-0 flex-1">
@@ -376,129 +409,55 @@ export function LibraryView({
                 </button>
               );
             })}
+
+            {/* + New Course button at end of shelf */}
+            {onNewFolder && (
+              <button
+                type="button"
+                onClick={onNewFolder}
+                className="group relative flex flex-col items-center justify-center gap-1 min-w-[120px] sm:min-w-[130px] rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-[var(--accent)] p-3 transition-all text-center cursor-pointer shrink-0 snap-start"
+                title="Create a new course folder"
+              >
+                <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[var(--surface-card)] text-[var(--text-secondary)] group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)] transition shadow-xs">
+                  <Plus className="h-4 w-4" />
+                </div>
+                <span className="text-[11px] font-bold text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
+                  New Course
+                </span>
+              </button>
+            )}
           </div>
         )}
 
         {/* Unified Glass Control Bar */}
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2.5 sm:p-3 shadow-card flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2.5 sm:p-3 shadow-card flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
           {/* Liquid glass top specular line */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
 
-          {/* Left: Segmented Course filter pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 scrollbar-none shrink-0">
-            {/* All Sets Pill */}
-            <button
-              onClick={() => onSelectFolder?.(null)}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = 'move';
-              }}
-              onDragEnter={(e) => {
-                e.preventDefault();
-                setDragOverFolderId('all');
-              }}
-              onDragLeave={() => {
-                if (dragOverFolderId === 'all') setDragOverFolderId(null);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                handleDropOnFolder(null);
-              }}
-              className={cx(
-                'inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-semibold transition shrink-0 cursor-pointer',
-                activeFolderId === null || activeFolderId === undefined
-                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
-                  : 'border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]',
-                dragOverFolderId === 'all' && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
-              )}
-            >
-              <span>All Sets</span>
-              <span className="font-mono text-[11px] tabular-nums opacity-80">
-                ({allDecks.length})
-              </span>
-            </button>
-
-            {/* Individual Folder Pills */}
-            {folders.map((f) => {
-              const fColor = getCourseColor(f.color);
-              const count = allDecks.filter((d) => d.folderId === f.id).length;
-              const isSelected = activeFolderId === f.id;
-              const isDropTarget = dragOverFolderId === f.id;
-
-              return (
-                <button
-                  key={f.id}
-                  onClick={() => onSelectFolder?.(isSelected ? null : f.id)}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                  }}
-                  onDragEnter={(e) => {
-                    e.preventDefault();
-                    setDragOverFolderId(f.id);
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverFolderId === f.id) setDragOverFolderId(null);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    handleDropOnFolder(f.id);
-                  }}
-                  className={cx(
-                    'inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-semibold transition shrink-0 cursor-pointer',
-                    isSelected
-                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]',
-                    isDropTarget && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
-                  )}
-                >
-                  <span
-                    className="h-2 w-2 rounded-full shrink-0"
-                    style={{ backgroundColor: fColor.accent }}
-                  />
-                  <span>{f.name}</span>
-                  <span className="font-mono text-[11px] tabular-nums opacity-80">({count})</span>
-                </button>
-              );
-            })}
-
-            {/* + New Course button */}
-            {onNewFolder && (
+          {/* Search Input: 100% full-width on mobile */}
+          <div className="relative flex-1 w-full sm:max-w-xs lg:max-w-sm min-w-0">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search decks & cards..."
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-1.5 pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] min-h-[34px]"
+              aria-label="Search study sets or cards"
+            />
+            {searchQuery && (
               <button
-                onClick={onNewFolder}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-dashed border-[var(--border-subtle)] bg-transparent hover:bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition shrink-0 cursor-pointer"
-                title="Create a new course folder"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                aria-label="Clear search"
               >
-                <Plus className="h-3 w-3" />
-                <span>New Course</span>
+                <X className="h-3 w-3" />
               </button>
             )}
           </div>
 
-          {/* Right: Instant Search, Sort, View Toggle, Weak Spots, Import CSV */}
-          <div className="flex items-center gap-2 flex-wrap lg:flex-nowrap justify-between lg:justify-end">
-            {/* Search Input */}
-            <div className="relative flex-1 lg:w-56 min-w-[160px]">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search decks & cards..."
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-1.5 pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] min-h-[34px]"
-                aria-label="Search study sets or cards"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition"
-                  aria-label="Clear search"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-            </div>
-
+          {/* Controls: Sort, View Toggle, Weak Spots, Import CSV */}
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between sm:justify-end shrink-0">
             {/* Sort Selector */}
             <div className="flex items-center gap-1 shrink-0">
               <select
@@ -555,7 +514,7 @@ export function LibraryView({
                 title="View memory leeches and hardest cards"
               >
                 <Flame className="h-3.5 w-3.5 text-amber-400" />
-                <span className="hidden sm:inline">Weak spots</span>
+                <span className="inline">Weak spots</span>
               </button>
             )}
 
@@ -778,8 +737,8 @@ export function LibraryView({
                     </div>
                   </div>
 
-                  {/* Translucent Liquid Glass Action Buttons at bottom of card */}
-                  <div className="mt-4 flex items-center gap-2 pt-3 border-t border-[var(--border-subtle)]">
+                  {/* Clearly labelled liquid glass action pill buttons */}
+                  <div className="mt-4 flex items-center gap-1.5 sm:gap-2 pt-3 border-t border-[var(--border-subtle)] flex-wrap">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -787,9 +746,9 @@ export function LibraryView({
                         if (onOpenStudyOptions) onOpenStudyOptions(deck);
                         else onOpen(deck.id, 'review');
                       }}
-                      className="flex-1 min-h-[38px] py-1.5 px-3 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
+                      className="flex-1 min-w-[85px] min-h-[36px] py-1.5 px-3 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
                     >
-                      <Brain className="h-3.5 w-3.5" />
+                      <Brain className="h-3.5 w-3.5 shrink-0" />
                       <span>{due > 0 ? `Study ${due}` : 'Study'}</span>
                     </button>
 
@@ -799,11 +758,12 @@ export function LibraryView({
                         e.stopPropagation();
                         onOpen(deck.id, 'flashcards');
                       }}
-                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition cursor-pointer"
+                      className="min-h-[36px] py-1.5 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold"
                       title="Casual Flashcards (Space to flip)"
                       aria-label="Casual Flashcards"
                     >
-                      <BookOpen className="h-3.5 w-3.5" />
+                      <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                      <span>Cards</span>
                     </button>
 
                     <button
@@ -812,11 +772,12 @@ export function LibraryView({
                         e.stopPropagation();
                         onOpen(deck.id, 'match');
                       }}
-                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition cursor-pointer"
+                      className="min-h-[36px] py-1.5 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold"
                       title="Match Scatter Game"
                       aria-label="Match Scatter Game"
                     >
-                      <LayoutGrid className="h-3.5 w-3.5" />
+                      <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+                      <span>Match</span>
                     </button>
 
                     <button
@@ -825,11 +786,12 @@ export function LibraryView({
                         e.stopPropagation();
                         onOpen(deck.id, 'browse');
                       }}
-                      className="icon-btn !min-h-[38px] !h-[38px] !w-[38px] !rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition cursor-pointer"
+                      className="min-h-[36px] py-1.5 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold"
                       title="Browse & Edit Cards"
                       aria-label="Browse & Edit Cards"
                     >
-                      <Table2 className="h-3.5 w-3.5" />
+                      <Table2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Edit</span>
                     </button>
                   </div>
                 </motion.div>

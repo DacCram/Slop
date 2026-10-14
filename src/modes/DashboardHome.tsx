@@ -314,7 +314,7 @@ export function DashboardHome({
     const courseColor = getCourseColor(activeFolder.color);
 
     return (
-      <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] space-y-3 sm:space-y-4 lg:space-y-3.5 pb-8 lg:pb-0">
+      <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] space-y-3 sm:space-y-4 lg:space-y-3.5 pb-24 lg:pb-0">
         {/* ROW 1: Compact Course Command Bar */}
         <motion.div
           initial={{ opacity: 0, y: -4 }}
@@ -536,16 +536,16 @@ export function DashboardHome({
                   </div>
 
                   {/* Actions */}
-                  <div className="mt-3 flex items-center gap-1.5">
+                  <div className="mt-3 flex items-center gap-1.5 flex-wrap">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         if (onOpenStudyOptions) onOpenStudyOptions(deck);
                         else onOpenDeck(deck.id, 'review');
                       }}
-                      className="flex-1 min-h-[36px] py-1 px-2.5 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] touch-manipulation"
+                      className="flex-1 min-w-[80px] min-h-[36px] py-1 px-2.5 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] touch-manipulation cursor-pointer"
                     >
-                      <Brain className="h-3.5 w-3.5" />
+                      <Brain className="h-3.5 w-3.5 shrink-0" />
                       <span>{due > 0 ? `Study ${due}` : 'Study'}</span>
                     </button>
 
@@ -554,11 +554,12 @@ export function DashboardHome({
                         e.stopPropagation();
                         onOpenDeck(deck.id, 'flashcards');
                       }}
-                      className="icon-btn !h-8 !w-8 border border-white/[0.08] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="min-h-[36px] py-1 px-2.5 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                       title="Casual Flipcards (Space to flip)"
                       aria-label="Casual Flipcards"
                     >
-                      <BookOpen className="h-3.5 w-3.5" />
+                      <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                      <span>Cards</span>
                     </button>
 
                     <button
@@ -566,11 +567,12 @@ export function DashboardHome({
                         e.stopPropagation();
                         onOpenDeck(deck.id, 'match');
                       }}
-                      className="icon-btn !h-8 !w-8 border border-white/[0.08] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="min-h-[36px] py-1 px-2.5 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                       title="Match Scatter Game"
                       aria-label="Match Scatter Game"
                     >
-                      <LayoutGrid className="h-3.5 w-3.5" />
+                      <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+                      <span>Match</span>
                     </button>
 
                     <button
@@ -578,11 +580,12 @@ export function DashboardHome({
                         e.stopPropagation();
                         onOpenDeck(deck.id, 'browse');
                       }}
-                      className="icon-btn !h-8 !w-8 border border-white/[0.08] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="min-h-[36px] py-1 px-2.5 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                       title="Browse & Edit Cards"
                       aria-label="Browse & Edit Cards"
                     >
-                      <Table2 className="h-3.5 w-3.5" />
+                      <Table2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Edit</span>
                     </button>
                   </div>
                 </div>
@@ -687,7 +690,7 @@ export function DashboardHome({
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] lg:h-[calc(100vh-4.25rem)] lg:overflow-hidden lg:grid lg:grid-rows-[auto_auto_1fr] lg:gap-4 flex flex-col gap-3.5 sm:gap-4 py-2 sm:py-3 px-2 sm:px-4 pb-12 sm:pb-8">
+    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] lg:h-[calc(100vh-4.25rem)] lg:overflow-hidden lg:grid lg:grid-rows-[auto_auto_1fr] lg:gap-4 flex flex-col gap-3.5 sm:gap-4 py-2 sm:py-3 px-2 sm:px-4 pb-24 sm:pb-8">
       {/* -------------------------------------------------------------------------------------- */}
       {/* 1. FOCAL "TODAY" BLOCK IN PLAIN LANGUAGE (Single source, no repetition)                */}
       {/* -------------------------------------------------------------------------------------- */}
@@ -753,38 +756,40 @@ export function DashboardHome({
               </p>
             </div>
 
-            {/* Action Buttons Right Beside It */}
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {/* Action Buttons: thumb-friendly row on mobile */}
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 w-full sm:w-auto">
               <button
                 onClick={() => onOpenGlobalSRS('all')}
                 disabled={reviewStats.totalDue === 0}
-                className="btn-primary min-h-[38px] px-5 text-xs font-bold shadow-card flex items-center justify-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="btn-primary w-full sm:w-auto min-h-[38px] px-5 text-xs font-bold shadow-card flex items-center justify-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <Brain className="h-4 w-4" />
                 <span>{reviewStats.totalDue > 0 ? 'Study today' : 'Caught up'}</span>
               </button>
 
-              <button
-                onClick={() => onOpenGlobalSRS('learned')}
-                disabled={reviewStats.toReviewCount === 0}
-                className="btn-secondary min-h-[38px] px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                title="Review due cards only, skipping new unseen cards"
-              >
-                <span>Reviews only</span>
-                <span className="font-mono text-xs opacity-75">({reviewStats.toReviewCount})</span>
-              </button>
-
-              {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
+              <div className="flex items-center gap-2 w-full sm:w-auto flex-1">
                 <button
-                  type="button"
-                  onClick={onOpenWeakSpots}
-                  className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500"
-                  title="View memory leeches and hardest cards"
+                  onClick={() => onOpenGlobalSRS('learned')}
+                  disabled={reviewStats.toReviewCount === 0}
+                  className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  title="Review due cards only, skipping new unseen cards"
                 >
-                  <Flame className="h-4 w-4 text-amber-500" />
-                  <span>Weak spots</span>
+                  <span>Reviews only</span>
+                  <span className="font-mono text-xs opacity-75">({reviewStats.toReviewCount})</span>
                 </button>
-              )}
+
+                {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
+                  <button
+                    type="button"
+                    onClick={onOpenWeakSpots}
+                    className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500"
+                    title="View memory leeches and hardest cards"
+                  >
+                    <Flame className="h-4 w-4 text-amber-500" />
+                    <span>Weak spots</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -796,7 +801,7 @@ export function DashboardHome({
             const reviewPct = queueTotal > 0 ? Math.round((reviewStats.reviewCount / queueTotal) * 100) : 0;
 
             return (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+              <div className="grid grid-cols-3 gap-2 sm:gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
                 {/* 1. New Cards */}
                 <div
                   tabIndex={0}
@@ -809,24 +814,30 @@ export function DashboardHome({
                       onOpenGlobalSRS('new');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-2 px-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-new)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-new)] outline-none"
+                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2 sm:px-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-new)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-new)] outline-none"
                   title="Click to study new cards only"
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-new)]/10 blur-xl group-hover:bg-[var(--state-new)]/20 transition" />
                   <div className="relative z-10 min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--state-new)] font-mono">
+                    <div className="flex items-center gap-1 sm:hidden">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--state-new)] font-mono truncate">
+                        New
+                      </span>
+                    </div>
+                    <span className="hidden sm:block text-[10px] font-bold uppercase tracking-wider text-[var(--state-new)] font-mono">
                       New cards
                     </span>
-                    <div className="flex items-baseline gap-2 mt-0.5">
-                      <span className="text-xl sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                    <div className="flex items-baseline gap-1.5 sm:gap-2 mt-0.5">
+                      <span className="text-base sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
                         {reviewStats.newCount}
                       </span>
-                      <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
+                      <span className="text-[10px] sm:text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
                         {newPct}%
                       </span>
                     </div>
                   </div>
-                  <span className="pill-new relative z-10 inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold font-mono shrink-0 shadow-xs">
+                  <span className="pill-new relative z-10 hidden sm:inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold font-mono shrink-0 shadow-xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
                     <span>New</span>
                   </span>
@@ -844,24 +855,30 @@ export function DashboardHome({
                       onOpenGlobalSRS('learned');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-2 px-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-learning)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-learning)] outline-none"
+                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2 sm:px-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-learning)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-learning)] outline-none"
                   title="Click to study learning cards"
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-learning)]/10 blur-xl group-hover:bg-[var(--state-learning)]/20 transition" />
                   <div className="relative z-10 min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--state-learning)] font-mono">
+                    <div className="flex items-center gap-1 sm:hidden">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--state-learning)] font-mono truncate">
+                        Learn
+                      </span>
+                    </div>
+                    <span className="hidden sm:block text-[10px] font-bold uppercase tracking-wider text-[var(--state-learning)] font-mono">
                       Learning
                     </span>
-                    <div className="flex items-baseline gap-2 mt-0.5">
-                      <span className="text-xl sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                    <div className="flex items-baseline gap-1.5 sm:gap-2 mt-0.5">
+                      <span className="text-base sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
                         {reviewStats.learningCount}
                       </span>
-                      <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
+                      <span className="text-[10px] sm:text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
                         {learningPct}%
                       </span>
                     </div>
                   </div>
-                  <span className="pill-learning relative z-10 inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold font-mono shrink-0 shadow-xs">
+                  <span className="pill-learning relative z-10 hidden sm:inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold font-mono shrink-0 shadow-xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
                     <span>Learning</span>
                   </span>
@@ -879,24 +896,30 @@ export function DashboardHome({
                       onOpenGlobalSRS('learned');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-2 px-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-review)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-review)] outline-none"
+                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2 sm:px-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-review)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-review)] outline-none"
                   title="Click to study due review cards"
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-review)]/10 blur-xl group-hover:bg-[var(--state-review)]/20 transition" />
                   <div className="relative z-10 min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--state-review)] font-mono">
+                    <div className="flex items-center gap-1 sm:hidden">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_6px_var(--state-review)] shrink-0" />
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--state-review)] font-mono truncate">
+                        Due
+                      </span>
+                    </div>
+                    <span className="hidden sm:block text-[10px] font-bold uppercase tracking-wider text-[var(--state-review)] font-mono">
                       Due review
                     </span>
-                    <div className="flex items-baseline gap-2 mt-0.5">
-                      <span className="text-xl sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                    <div className="flex items-baseline gap-1.5 sm:gap-2 mt-0.5">
+                      <span className="text-base sm:text-2xl font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
                         {reviewStats.reviewCount}
                       </span>
-                      <span className="text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
+                      <span className="text-[10px] sm:text-xs font-mono font-medium text-[var(--text-secondary)] tabular-nums">
                         {reviewPct}%
                       </span>
                     </div>
                   </div>
-                  <span className="pill-review relative z-10 inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold font-mono shrink-0 shadow-xs">
+                  <span className="pill-review relative z-10 hidden sm:inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold font-mono shrink-0 shadow-xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_8px_var(--state-review)] shrink-0" />
                     <span>Due</span>
                   </span>
