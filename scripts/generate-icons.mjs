@@ -34,8 +34,18 @@ async function generateIcons() {
     await page.close();
   }
 
+  // Generate 180x180 Apple Touch Icon (iOS Add to Home Screen)
+  {
+    const page = await browser.newPage({ viewport: { width: 180, height: 180, deviceScaleFactor: 1 } });
+    await page.setContent(`<!DOCTYPE html><html><body style="margin:0;padding:0;overflow:hidden;background:transparent;">
+      <div style="width:180px;height:180px;">${svgContent.replace('width="512" height="512"', 'width="180" height="180"')}</div>
+    </body></html>`);
+    await page.screenshot({ path: 'public/apple-touch-icon.png', omitBackground: false });
+    await page.close();
+  }
+
   await browser.close();
-  console.log('✓ Successfully generated icon-192.png, icon-512.png, and icon-512-maskable.png');
+  console.log('✓ Successfully generated apple-touch-icon.png, icon-192.png, icon-512.png, and icon-512-maskable.png');
 }
 
 generateIcons().catch((err) => {

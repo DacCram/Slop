@@ -13,8 +13,15 @@
   - `StudyOptionsModal.tsx` upgraded with mobile bottom-sheet ergonomics, `min(92dvh)` viewport constraint, flex-wrapped count breakdown pills, and safe-area padded footer.
   - `BottomNav.tsx` explicit `paddingBottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem)` inline style added.
   - `tests/design/mobile-ergonomics.test.tsx` expanded and verified 100% green.
-- [ ] **Phase 3: High-Res Luminous Glass PNG App Icons & Apple Touch Icon** (`icon.svg`, `generate-icons.mjs`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `vite.config.ts`)
-- [ ] **Phase 4: Service Worker Cache Busting & PWA Asset Caching** (`vite.config.ts`, Workbox cache bump, PWA test suite)
+- [x] **Phase 3: High-Res Luminous Glass PNG App Icons & Apple Touch Icon** (`icon.svg`, `generate-icons.mjs`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `vite.config.ts`)
+  - `public/icon.svg` upgraded to authentic 512x512 Luminous Glass vector master with `#11151e` midnight slate background, specular highlights, and intersection spark node.
+  - Headless browser generator `scripts/generate-icons.mjs` expanded to output `apple-touch-icon.png` (180x180), `icon-192.png`, `icon-512.png`, and `icon-512-maskable.png`.
+  - `index.html` updated with `<link rel="apple-touch-icon" href="/apple-touch-icon.png" />` for iOS Add to Home Screen.
+  - `vite.config.ts` manifest updated with `theme_color: #11151e`, `background_color: #11151e`, and new icon entries.
+- [x] **Phase 4: Service Worker Cache Busting & PWA Asset Caching** (`vite.config.ts`, Workbox cache bump, PWA test suite)
+  - Workbox `cacheId` bumped to `'recall-shell-v2'` for clean deployment cache busting.
+  - Precache list and manifest generated cleanly without warnings.
+  - `tests/pwa/offline-start.test.ts` extended with automated asset size and link integrity verification.
 - [ ] **Phase 5: Luminous Glass Polish & Zero Em Dashes Invariant Sweep** (Typography, specular highlights, zero em dashes check, full test run & typecheck)
 
 ---

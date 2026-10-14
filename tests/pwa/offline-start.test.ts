@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as fs from 'fs';
+import * as path from 'path';
 import {
   getNetworkStatus,
   subscribeNetworkStatus,
@@ -56,5 +58,33 @@ describe('Boundary Test: Offline Start & Network State Detection', () => {
 
     unsubscribe();
     expect(mockWin.removeEventListener).toHaveBeenCalled();
+  });
+
+  it('verifies high-resolution PNG icon assets and iOS Apple Touch Icon links', () => {
+    const publicDir = path.resolve(__dirname, '../../public');
+    const appleTouchIconPath = path.join(publicDir, 'apple-touch-icon.png');
+    const icon192Path = path.join(publicDir, 'icon-192.png');
+    const icon512Path = path.join(publicDir, 'icon-512.png');
+    const iconSvgPath = path.join(publicDir, 'icon.svg');
+
+    expect(fs.existsSync(appleTouchIconPath)).toBe(true);
+    expect(fs.statSync(appleTouchIconPath).size).toBeGreaterThan(1000);
+
+    expect(fs.existsSync(icon192Path)).toBe(true);
+    expect(fs.statSync(icon192Path).size).toBeGreaterThan(1000);
+
+    expect(fs.existsSync(icon512Path)).toBe(true);
+    expect(fs.statSync(icon512Path).size).toBeGreaterThan(5000);
+
+    // icon.svg features Luminous Glass midnight branding
+    const svgContent = fs.readFileSync(iconSvgPath, 'utf8');
+    expect(svgContent).toContain('#11151e');
+    expect(svgContent).toContain('brand-specular');
+
+    // index.html contains apple-touch-icon links
+    const htmlPath = path.resolve(__dirname, '../../index.html');
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    expect(html).toContain('rel="apple-touch-icon"');
+    expect(html).toContain('apple-touch-icon.png');
   });
 });

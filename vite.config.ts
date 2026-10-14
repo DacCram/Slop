@@ -15,10 +15,15 @@ export default defineConfig({
         description: 'Quizlet-style UX + Anki SM-2 spaced repetition + Gemini Notebook CSV import',
         start_url: '/',
         display: 'standalone',
-        background_color: '#09090b',
-        theme_color: '#4f46e5',
+        background_color: '#11151e',
+        theme_color: '#11151e',
         orientation: 'portrait-primary',
         icons: [
+          {
+            src: '/apple-touch-icon.png',
+            sizes: '180x180',
+            type: 'image/png',
+          },
           {
             src: '/icon-192.png',
             sizes: '192x192',
@@ -44,7 +49,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: 'recall-shell-v1',
+        cacheId: 'recall-shell-v2',
         skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
