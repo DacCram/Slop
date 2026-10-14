@@ -110,6 +110,20 @@ export function resolveEffectiveDark(mode: ThemeMode): boolean {
   return true;
 }
 
+export function updateThemeColorMeta(isDark: boolean): void {
+  if (typeof document === 'undefined') return;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const color = isDark ? '#11151e' : '#f6f5f0';
+  if (meta) {
+    meta.setAttribute('content', color);
+  } else {
+    const newMeta = document.createElement('meta');
+    newMeta.name = 'theme-color';
+    newMeta.content = color;
+    document.head.appendChild(newMeta);
+  }
+}
+
 export function applyTheme(mode: ThemeMode, preset: ThemePreset, fontMode: FontMode = 'default'): void {
   if (typeof document === 'undefined') return;
 
@@ -123,6 +137,9 @@ export function applyTheme(mode: ThemeMode, preset: ThemePreset, fontMode: FontM
 
   // Toggle standard Tailwind dark class
   root.classList.toggle('dark', isDark);
+
+  // Synchronize <meta name="theme-color"> for iOS status bar & PWA chrome
+  updateThemeColorMeta(isDark);
 
   // Font mode attribute
   if (fontMode === 'brutalist-mono') {
@@ -149,6 +166,7 @@ export function applyTheme(mode: ThemeMode, preset: ThemePreset, fontMode: FontM
         const darkNow = e.matches;
         root.setAttribute('data-mode', darkNow ? 'dark' : 'light');
         root.classList.toggle('dark', darkNow);
+        updateThemeColorMeta(darkNow);
       };
       mq.addEventListener('change', systemMediaListener);
     }

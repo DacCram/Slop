@@ -541,7 +541,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
       </div>
 
       {/* Folder Selection Pills */}
-      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] flex items-center gap-1 shrink-0">
+      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] hidden min-[420px]:inline-flex items-center gap-1 shrink-0">
         <FolderIcon className="h-3.5 w-3.5" />
         <span>Recap:</span>
       </span>
@@ -775,7 +775,10 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
     return (
       <div className="flex-1 flex flex-col h-full w-full overflow-hidden bg-[var(--surface-base)]">
         {/* Header */}
-        <header className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-6 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/75 backdrop-blur-md z-10">
+        <header
+          className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-6 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/75 backdrop-blur-md z-10 min-h-14"
+          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)', paddingBottom: '0.5rem' }}
+        >
           <button
             onClick={onExit}
             className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer"
@@ -922,7 +925,10 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
       {/* 1. Top Session Bar (Hidden in Focus Mode) */}
       {!focusMode && (
         <>
-          <header className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 box-border">
+          <header
+            className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 box-border min-h-14"
+            style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)', paddingBottom: '0.5rem' }}
+          >
             {/* Left: Clean Exit Link & Active Deck Title with room to breathe */}
             <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
               <button
@@ -977,7 +983,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
               {/* Focus Mode Button */}
               <button
                 onClick={() => setFocusMode(true)}
-                className="group inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 sm:px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)] transition cursor-pointer shrink-0"
+                className="hidden sm:inline-flex group items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 sm:px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)] transition cursor-pointer shrink-0"
                 title="Focus mode - hides chrome for distraction-free study (F)"
               >
                 <Maximize2 className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
@@ -1323,7 +1329,10 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
           </div>
 
           {/* Docked Action Bar: directly below the flashcard (thumb-reachable on mobile) */}
-          <div className="w-full max-w-3xl px-2 sticky bottom-0 z-20 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors">
+          <div
+            className="w-full max-w-3xl px-2 sticky bottom-0 z-20 pt-2 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors"
+            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)' }}
+          >
           <AnimatePresence mode="wait">
             {!flipped ? (
               <motion.div

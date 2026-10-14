@@ -353,7 +353,7 @@ export default function App() {
 
         {/* Dynamic Main Content Container: Full-height centered canvas for study sessions, scrollable shelves for dashboard/editor */}
         {isStudyView ? (
-          <main className="flex-1 flex flex-col h-[calc(100vh-4rem)] overflow-hidden bg-[var(--bg-app)]">
+          <main className="flex-1 flex flex-col h-full min-h-0 overflow-hidden bg-[var(--bg-app)]">
             <AnimatePresence mode="wait">
               <motion.div
                 key={viewKey}
@@ -376,6 +376,8 @@ export default function App() {
                         setMode('browse');
                       }}
                     />
+                  ) : mode === 'match' ? (
+                    <MatchMode deck={activeDeck} />
                   ) : (
                     <FlashcardMode
                       deck={activeDeck}
@@ -413,17 +415,13 @@ export default function App() {
                 transition={{ duration: 0.15 }}
               >
                 {activeDeck ? (
-                  mode === 'match' ? (
-                    <MatchMode deck={activeDeck} />
-                  ) : (
-                    <DeckEditorView
-                      deck={activeDeck}
-                      folders={store.folders}
-                      onDone={() => setMode('review')}
-                      initialFocusCardId={focusEditorCardId}
-                      focusNonce={focusNonce}
-                    />
-                  )
+                  <DeckEditorView
+                    deck={activeDeck}
+                    folders={store.folders}
+                    onDone={() => setMode('review')}
+                    initialFocusCardId={focusEditorCardId}
+                    focusNonce={focusNonce}
+                  />
                 ) : currentNavView === 'library' ? (
                   <LibraryView
                     data={store.data}

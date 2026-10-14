@@ -10,6 +10,8 @@
   /* Safe-area insets for iOS notch, Dynamic Island, and home indicator */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 
   /* -------------------------------------------------------------------------
    * FONT FAMILIES (Self-hosted via Fontsource)
@@ -115,6 +117,7 @@
    * DEFAULT THEME: LIGHT (WARM PAPER)
    * ------------------------------------------------------------------------- */
   --surface-base: #f6f4ef;              /* Warm paper desk canvas */
+  --bg-base: #f6f5f0;                   /* Warm paper base viewport canvas */
   --surface-card: #fcfbfa;              /* Elevated ivory card surface (never pure white) */
   --surface-elevated: #ede9e0;          /* Layered flyout / modal sheet */
   --surface-subtle: #e7e2d7;            /* Recessed track, input well */
@@ -379,9 +382,13 @@
     font-family: var(--font-ui);
     color-scheme: light dark;
   }
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+    background-color: var(--bg-base);
+  }
   body {
-    min-height: 100vh;
-    background-color: var(--surface-base);
     color: var(--text-primary);
     font-family: var(--font-ui);
     -webkit-font-smoothing: antialiased;
@@ -831,6 +838,12 @@
   background: radial-gradient(circle, var(--accent), transparent 70%);
   opacity: 0.05;
 }
+
+/* Safe-area utility classes */
+.pt-safe { padding-top: var(--safe-top); }
+.pb-safe { padding-bottom: var(--safe-bottom); }
+.pt-safe-offset { padding-top: calc(var(--safe-top) + 0.5rem); }
+.pb-safe-offset { padding-bottom: calc(var(--safe-bottom) + 0.75rem); }
 
 /* Mobile Touch & Glass Performance Optimizations */
 @media (max-width: 768px) {

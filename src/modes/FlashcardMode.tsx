@@ -271,7 +271,10 @@ export function FlashcardMode({
       style={{ overscrollBehavior: 'none', touchAction: 'pan-y' }}
     >
       {/* 1. Top Session Bar (Pinned to Top) */}
-      <header className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/80 backdrop-blur-md z-10">
+      <header
+        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-8 py-3 flex items-center justify-between bg-[var(--surface-card)]/80 backdrop-blur-md z-10 min-h-14"
+        style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)', paddingBottom: '0.5rem' }}
+      >
         {/* Sleek 2px Animated Progress Line */}
         <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-[var(--surface-subtle)]">
           <motion.div
@@ -341,7 +344,10 @@ export function FlashcardMode({
       </header>
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-4 sm:py-6 overflow-y-auto overflow-x-hidden no-scrollbar w-full max-w-full box-border">
+      <div
+        className="flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-4 sm:py-6 overflow-y-auto overflow-x-hidden no-scrollbar w-full max-w-full box-border"
+        style={{ overscrollBehavior: 'none' }}
+      >
         {total === 0 ? (
           <div className="panel w-full max-w-xl px-6 py-16 text-center text-sm font-medium text-[var(--text-secondary)]">No cards to show.</div>
         ) : finished ? (
@@ -378,7 +384,7 @@ export function FlashcardMode({
           card && (
             <div className="w-full max-w-[min(100%,42rem)] mx-auto flex flex-col items-center gap-6 overflow-x-hidden box-border">
               {/* Centered 3D Flashcard Canvas */}
-              <div className="relative w-full max-w-full flex justify-center overflow-hidden" style={{ touchAction: 'none' }}>
+              <div className="relative w-full max-w-full flex justify-center overflow-hidden" style={{ touchAction: 'none', overscrollBehavior: 'none' }}>
                 <AnimatePresence mode="popLayout" initial={false} custom={direction}>
                   <motion.div
                     key={card.id + (backFirst ? '-b' : '-f')}
@@ -446,7 +452,10 @@ export function FlashcardMode({
               </div>
 
               {/* Navigation + progress directly below card */}
-              <div className="flex w-full max-w-full flex-col items-center gap-4 overflow-x-hidden">
+              <div
+                className="flex w-full max-w-full flex-col items-center gap-4 overflow-x-hidden"
+                style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)' }}
+              >
                 <div className="flex items-center justify-between sm:justify-center w-full max-w-[min(100%,22rem)] px-2 gap-4">
                   <button
                     className="btn-secondary !h-12 !w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0"
@@ -470,8 +479,8 @@ export function FlashcardMode({
                 </div>
 
                 <div className="w-full max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar py-1 px-2 flex justify-center">
-                  {total <= TRACK_SLIDER_THRESHOLD ? (
-                    <div className="flex flex-wrap justify-center gap-1.5 max-w-full">
+                  {total <= 12 ? (
+                    <div className="flex flex-wrap justify-center gap-1.5 max-w-full overflow-hidden">
                       {order.map((c, i) => (
                         <button
                           key={c.id}
@@ -491,18 +500,43 @@ export function FlashcardMode({
                       ))}
                     </div>
                   ) : (
-                    <input
-                      type="range"
-                      min={1}
-                      max={total}
-                      value={Math.min(index + 1, total)}
-                      onChange={(e) => {
-                        setIndex(Number(e.target.value) - 1);
-                        setFlipped(false);
-                      }}
-                      className="w-full accent-[var(--accent)]"
-                      aria-label="Jump to card"
-                    />
+                    <>
+                      {total <= TRACK_SLIDER_THRESHOLD && (
+                        <div className="hidden sm:flex flex-wrap justify-center gap-1.5 max-w-full overflow-hidden">
+                          {order.map((c, i) => (
+                            <button
+                              key={c.id}
+                              onClick={() => {
+                                setDirection(i >= index ? 1 : -1);
+                                setIndex(i);
+                                setFlipped(false);
+                              }}
+                              aria-label={`Go to card ${i + 1}`}
+                              className={cx(
+                                'h-2 rounded-full transition-all shrink-0',
+                                i === index ? 'w-6 bg-[var(--accent)]' : 'w-2',
+                                i !== index && (i < index ? 'bg-[var(--accent)]/40' : 'bg-[var(--surface-subtle)]'),
+                                i !== index && c.starred && '!bg-amber-500 dark:!bg-amber-400',
+                              )}
+                            />
+                          ))}
+                        </div>
+                      )}
+                      <div className={cx('w-full', total <= TRACK_SLIDER_THRESHOLD ? 'sm:hidden' : 'flex')}>
+                        <input
+                          type="range"
+                          min={1}
+                          max={total}
+                          value={Math.min(index + 1, total)}
+                          onChange={(e) => {
+                            setIndex(Number(e.target.value) - 1);
+                            setFlipped(false);
+                          }}
+                          className="w-full accent-[var(--accent)]"
+                          aria-label="Jump to card"
+                        />
+                      </div>
+                    </>
                   )}
                 </div>
                 <p className="hidden text-xs text-[var(--text-secondary)] sm:flex items-center gap-1.5 font-mono">

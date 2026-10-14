@@ -173,7 +173,13 @@ export function MatchMode({ deck }: { deck: Deck }) {
   const displayMs = phase === 'done' && result ? result.ms : elapsed + penalty;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
+    <div
+      className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-3 sm:px-6 box-border"
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)',
+      }}
+    >
       {/* Top bar */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-slate-500 dark:text-slate-400">
