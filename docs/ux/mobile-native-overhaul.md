@@ -3,9 +3,9 @@
 ## Status Section
 - **Phase 1: iOS Safe-Area Status Bar Overlap, Mobile Search Bar & BottomNav**: Completed (commit `fd8a016`)
 - **Phase 2: Casual Mode & SRS Mobile Card Cutoff, Pagination Overflow & Fast-Swipe Scrollbars**: Completed (commit `50fd846`)
-- **Phase 3: Mobile Home & Library Ergonomics Overhaul**: Completed (commit 3)
-- **Phase 4: Mobile Touch Performance & Viewport Audit**: In Progress
-- **Phase 5: Verify, Build & Deploy Live**: Pending
+- **Phase 3: Mobile Home & Library Ergonomics Overhaul**: Completed (commit `d59991f`)
+- **Phase 4: Mobile Touch Performance & Viewport Audit**: Completed (commit 4)
+- **Phase 5: Verify, Build & Deploy Live**: In Progress
 
 ---
 

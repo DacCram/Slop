@@ -404,6 +404,7 @@ export function FlashcardMode({
                       if (delta !== 0) go(delta);
                     }}
                     className="w-full max-w-full"
+                    data-swipeable-card="true"
                     style={{ touchAction: 'none' }}
                   >
                     <FlipCard

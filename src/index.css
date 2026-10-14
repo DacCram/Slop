@@ -832,6 +832,25 @@
   opacity: 0.05;
 }
 
+/* Mobile Touch & Glass Performance Optimizations */
+@media (max-width: 768px) {
+  .panel,
+  .glass-surface,
+  .liquid-glass-panel,
+  .liquid-glass-elevated,
+  .panel-glass {
+    backdrop-filter: blur(12px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+  }
+
+  /* GPU layer promotion for 60fps lag-free card swiping on mobile */
+  [data-swipeable-card="true"],
+  .swipeable-card,
+  .study-card-motion {
+    will-change: transform;
+  }
+}
+
 /* Reduced motion preference */
 @media (prefers-reduced-motion: reduce) {
   :root {

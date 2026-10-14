@@ -1024,6 +1024,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                 ref={cardContainerRef}
                 key={`${currentItem.card.id}-${shownAt}`}
                 className="relative w-full flex justify-center cursor-grab active:cursor-grabbing touch-none z-10"
+                data-swipeable-card="true"
                 style={{
                   touchAction: 'none',
                   rotate: Math.min(Math.max(dragOffset.x * 0.07, -15), 15), // Tinder dynamic angular tilt (clamped)
