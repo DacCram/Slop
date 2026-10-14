@@ -138,7 +138,7 @@ export function StudyOptionsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6">
       {/* Backdrop */}
       <motion.div
         initial={{ opacity: 0 }}
@@ -156,7 +156,8 @@ export function StudyOptionsModal({
         initial={{ opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 10 }}
-        className="relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl"
+        className="relative z-10 flex w-full max-w-xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl"
+        style={{ maxHeight: 'min(92dvh, calc(var(--visual-viewport-height, 100dvh) - 1.5rem))' }}
       >
         {/* Liquid Glass Specular Highlight Line */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/15 to-transparent z-20" />
@@ -192,7 +193,7 @@ export function StudyOptionsModal({
           </div>
 
           {/* Quick Breakdown Pills */}
-          <div className="mt-3.5 flex items-center gap-2 text-xs font-mono">
+          <div className="mt-3.5 flex items-center gap-2 flex-wrap text-xs font-mono">
             <span className="flex items-center gap-1.5 rounded-lg border border-[var(--state-new)]/30 bg-[var(--state-new-subtle)] px-2.5 py-0.5 font-semibold text-[var(--state-new)]">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
               {counts.new} New
@@ -477,14 +478,18 @@ export function StudyOptionsModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)]/40 px-6 py-4">
+        <div
+          data-modal-footer="true"
+          className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)]/40 px-4 sm:px-6 py-3.5 sm:py-4"
+          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)' }}
+        >
           <button
             type="button"
             onClick={() => {
               onClose();
               onOpenEditor(deck.id);
             }}
-            className="group flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+            className="group flex items-center justify-center sm:justify-start gap-1.5 py-2 sm:py-0 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
           >
             <Pencil className="h-3.5 w-3.5 transition-transform group-hover:scale-110" />
             <span>Open in Deck Editor</span>
@@ -500,7 +505,7 @@ export function StudyOptionsModal({
                 selectedTags.length > 0 ? selectedTags : undefined,
               )
             }
-            className="btn-primary !px-5 !py-2.5 text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
+            className="btn-primary !px-5 !py-3 sm:!py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
             <span>Start Session ({effectiveLimit} Cards)</span>
             <ArrowRight className="h-4 w-4" />

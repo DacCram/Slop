@@ -8,7 +8,11 @@
   - `FlashcardMode.tsx`: Safe-area header and footer padding applied, card stage `overscrollBehavior: 'none'` configured, and pagination dots strip adapts to compact range slider on mobile when `total > 12` to prevent 390px overflow.
   - `MatchMode.tsx`: Safe-area padding top and bottom applied.
   - `App.tsx`: Resolved MatchMode routing inside `isStudyView` and eliminated 4rem height cutoff on mobile study view.
-- [ ] **Phase 2: Mobile 390px Ergonomics & Modal Safe-Area Hardening** (`Modal.tsx`, `BottomNav.tsx`, `StudyOptionsModal.tsx`, etc.)
+- [x] **Phase 2: Mobile 390px Ergonomics & Modal Safe-Area Hardening** (`Modal.tsx`, `BottomNav.tsx`, `StudyOptionsModal.tsx`, etc.)
+  - `Modal.tsx` dynamic viewport height updated to `min(92dvh, calc(var(--visual-viewport-height, 100dvh) - 1.5rem))` for responsive bottom sheet behavior across all modal dialogs.
+  - `StudyOptionsModal.tsx` upgraded with mobile bottom-sheet ergonomics, `min(92dvh)` viewport constraint, flex-wrapped count breakdown pills, and safe-area padded footer.
+  - `BottomNav.tsx` explicit `paddingBottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem)` inline style added.
+  - `tests/design/mobile-ergonomics.test.tsx` expanded and verified 100% green.
 - [ ] **Phase 3: High-Res Luminous Glass PNG App Icons & Apple Touch Icon** (`icon.svg`, `generate-icons.mjs`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `vite.config.ts`)
 - [ ] **Phase 4: Service Worker Cache Busting & PWA Asset Caching** (`vite.config.ts`, Workbox cache bump, PWA test suite)
 - [ ] **Phase 5: Luminous Glass Polish & Zero Em Dashes Invariant Sweep** (Typography, specular highlights, zero em dashes check, full test run & typecheck)

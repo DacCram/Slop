@@ -5,6 +5,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import { BottomNav } from '../../src/components/BottomNav';
+import { Modal } from '../../src/components/Modal';
+import { StudyOptionsModal } from '../../src/components/StudyOptionsModal';
 import { LibraryView } from '../../src/modes/LibraryView';
 import { FlashcardMode } from '../../src/modes/FlashcardMode';
 import { GlobalReviewMode } from '../../src/modes/GlobalReviewMode';
@@ -279,5 +281,43 @@ describe('Mobile Ergonomics & Viewport Native Overhaul', () => {
     });
 
     expect(container.textContent).not.toMatch(/[\u2014]/);
+  });
+
+  it('verifies Modal and StudyOptionsModal responsive bottom-sheet safe-area architecture', () => {
+    act(() => {
+      root.render(
+        createElement(Modal, {
+          open: true,
+          onClose: vi.fn(),
+          title: 'Test Modal',
+          children: createElement('p', null, 'Content'),
+        }),
+      );
+    });
+
+    const modalDialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(modalDialog).toBeTruthy();
+    expect(modalDialog.style.maxHeight).toContain('92dvh');
+
+    // StudyOptionsModal has bottom-sheet styling and safe-area padding on footer
+    act(() => {
+      root.render(
+        createElement(StudyOptionsModal, {
+          open: true,
+          deck: sampleDeck,
+          folder: sampleFolder,
+          onClose: vi.fn(),
+          onStartSession: vi.fn(),
+          onOpenEditor: vi.fn(),
+        }),
+      );
+    });
+
+    const studyModal = document.querySelector('[data-modal="study-options"]') as HTMLElement;
+    expect(studyModal).toBeTruthy();
+    expect(studyModal.style.maxHeight).toContain('92dvh');
+    const footer = studyModal.querySelector('[data-modal-footer="true"]') as HTMLElement;
+    expect(footer).toBeTruthy();
+    expect(footer.style.paddingBottom).toContain('safe-area-inset-bottom');
   });
 });
