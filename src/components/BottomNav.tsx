@@ -1,10 +1,11 @@
-import { Home, Library, Sparkles, Plus, Menu } from 'lucide-react';
+import { Home, Library, Sparkles, Plus, Search, Menu } from 'lucide-react';
 import { cx } from '../lib/util';
 
 interface BottomNavProps {
   currentView: 'home' | 'library' | 'global-srs' | 'deck';
   onNavigate: (view: 'home' | 'library' | 'global-srs') => void;
-  onQuickImport: () => void;
+  onQuickImport?: () => void;
+  onOpenSearch?: () => void;
   onToggleSidebar: () => void;
   dueCount?: number;
 }
@@ -13,13 +14,14 @@ export function BottomNav({
   currentView,
   onNavigate,
   onQuickImport,
+  onOpenSearch,
   onToggleSidebar,
   dueCount = 0,
 }: BottomNavProps) {
   return (
     <nav
       aria-label="Bottom Navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 backdrop-blur-xl px-2 py-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-colors"
+      className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 backdrop-blur-xl px-2 py-1 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] transition-colors"
     >
       {/* 1. Home */}
       <button
@@ -65,7 +67,7 @@ export function BottomNav({
         <div className="relative">
           <Sparkles className="h-5 w-5" />
           {dueCount > 0 && (
-            <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[9px] font-bold text-[var(--accent-foreground)] shadow-xs">
+            <span className="absolute -top-1.5 -right-3 min-w-[18px] h-[18px] px-1 text-[10px] leading-none flex items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] font-mono font-bold shadow-sm">
               {dueCount > 99 ? '99+' : dueCount}
             </span>
           )}
@@ -73,15 +75,26 @@ export function BottomNav({
         <span className="text-[10px] mt-0.5 tracking-tight">Study</span>
       </button>
 
-      {/* 4. Import / Add */}
-      <button
-        onClick={onQuickImport}
-        className="flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation"
-        aria-label="Import or create"
-      >
-        <Plus className="h-5 w-5" />
-        <span className="text-[10px] mt-0.5 tracking-tight">Import</span>
-      </button>
+      {/* 4. Search or Quick Import */}
+      {onOpenSearch ? (
+        <button
+          onClick={onOpenSearch}
+          className="flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation"
+          aria-label="Search decks & cards"
+        >
+          <Search className="h-5 w-5" />
+          <span className="text-[10px] mt-0.5 tracking-tight">Search</span>
+        </button>
+      ) : (
+        <button
+          onClick={onQuickImport}
+          className="flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation"
+          aria-label="Import or create"
+        >
+          <Plus className="h-5 w-5" />
+          <span className="text-[10px] mt-0.5 tracking-tight">Import</span>
+        </button>
+      )}
 
       {/* 5. Mobile Sidebar Menu */}
       <button

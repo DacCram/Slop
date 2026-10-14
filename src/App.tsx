@@ -34,6 +34,7 @@ import { readSetting, writeSetting } from './lib/repo';
 import { getDeckCounts } from './lib/counts';
 import { toDateStr } from './lib/date';
 import { getSyncAdapter, setSyncSession } from './lib/sync/index';
+import { cx } from './lib/util';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const TEXT_EXT = /\.(csv|tsv|txt|tab)$/i;
@@ -100,7 +101,9 @@ export default function App() {
     return store.decks.reduce((acc, d) => acc + getDeckCounts(d).totalDue, 0);
   }, [store.decks]);
 
-  const isStudyView = (!!activeDeck && (mode === 'review' || mode === 'flashcards')) || (!activeDeck && currentNavView === 'global-srs');
+  const isStudyView =
+    (!!activeDeck && (mode === 'review' || mode === 'flashcards' || mode === 'match')) ||
+    (!activeDeck && currentNavView === 'global-srs');
 
   useEffect(() => writeSetting(ACTIVE_DECK_KEY, activeDeck ? activeDeck.id : null), [activeDeck]);
   useEffect(() => writeSetting(ACTIVE_FOLDER_KEY, activeFolderId), [activeFolderId]);
@@ -254,7 +257,7 @@ export default function App() {
       {sidebarMobileOpen && (
         <div
           onClick={() => setSidebarMobileOpen(false)}
-          className="fixed inset-0 z-40 bg-black/60 md:hidden backdrop-blur-xs transition-opacity"
+          className="fixed inset-0 z-50 bg-black/60 md:hidden backdrop-blur-xs transition-opacity"
         />
       )}
 
@@ -298,40 +301,48 @@ export default function App() {
       {/* Main Viewport Column */}
       {/* -------------------------------------------------------------------------------------- */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
-        {/* Top Navigation Header */}
-        <AppHeader
-          decks={store.decks}
-          folders={store.folders}
-          activeDeck={activeDeck}
-          mode={mode}
-          themeMode={themeState.mode}
-          themePreset={themeState.preset}
-          fontMode={themeState.fontMode}
-          canInstall={canInstall}
-          onInstallApp={promptInstall}
-          onSelectThemeMode={themeState.setMode}
-          onSelectThemePreset={themeState.setPreset}
-          onSelectFontMode={themeState.setFontMode}
-          onHome={goHome}
-          onSelectDeck={(id, m, cardId) => openDeck(id, m, cardId)}
-          onSelectFolder={(folderId) => {
-            setActiveFolderId(folderId);
-            setActiveDeckId(null);
-            setCurrentNavView('home');
-          }}
-          onModeChange={setMode}
-          onQuickImport={() => openImport()}
-          onNewDeck={() => setCreateDeckOpen(true)}
-          onNewFolder={() => {
-            setEditingFolder(null);
-            setFolderModalOpen(true);
-          }}
-          onExportBackup={exportBackup}
-          onRestoreBackup={handleFile}
-          onShortcuts={() => setShortcutsOpen(true)}
-          onToggleMobileSidebar={() => setSidebarMobileOpen((v) => !v)}
-          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        />
+        {/* Top Navigation Header (hidden on mobile in study view so study screen gets 100% of viewport) */}
+        <div className={cx(isStudyView && 'hidden md:block')}>
+          <AppHeader
+            decks={store.decks}
+            folders={store.folders}
+            activeDeck={activeDeck}
+            activeFolderId={activeFolderId}
+            mode={mode}
+            themeMode={themeState.mode}
+            themePreset={themeState.preset}
+            fontMode={themeState.fontMode}
+            canInstall={canInstall}
+            onInstallApp={promptInstall}
+            onSelectThemeMode={themeState.setMode}
+            onSelectThemePreset={themeState.setPreset}
+            onSelectFontMode={themeState.setFontMode}
+            onToggleTheme={() => {
+              const nextMode = themeState.mode === 'dark' ? 'light' : 'dark';
+              themeState.setMode(nextMode);
+              toast.push(`Theme switched to ${nextMode === 'dark' ? 'Soft Charcoal dark' : 'Warm Paper light'}`);
+            }}
+            onHome={goHome}
+            onSelectDeck={(id, m, cardId) => openDeck(id, m, cardId)}
+            onSelectFolder={(folderId) => {
+              setActiveFolderId(folderId);
+              setActiveDeckId(null);
+              setCurrentNavView('home');
+            }}
+            onModeChange={setMode}
+            onQuickImport={() => openImport()}
+            onNewDeck={() => setCreateDeckOpen(true)}
+            onNewFolder={() => {
+              setEditingFolder(null);
+              setFolderModalOpen(true);
+            }}
+            onExportBackup={exportBackup}
+            onRestoreBackup={handleFile}
+            onShortcuts={() => setShortcutsOpen(true)}
+            onToggleMobileSidebar={() => setSidebarMobileOpen((v) => !v)}
+            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          />
+        </div>
 
         {store.saveError && (
           <div className="flex items-center justify-center gap-2 bg-amber-100 px-4 py-2 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">
@@ -472,6 +483,7 @@ export default function App() {
               }
             }}
             onQuickImport={() => openImport()}
+            onOpenSearch={() => setCommandPaletteOpen(true)}
             onToggleSidebar={() => setSidebarMobileOpen((v) => !v)}
             dueCount={totalDue}
           />

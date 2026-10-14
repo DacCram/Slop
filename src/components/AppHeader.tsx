@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowLeft,
   ChevronRight,
   DatabaseBackup,
   Download,
@@ -9,16 +10,19 @@ import {
   Keyboard,
   Layers,
   Menu,
+  Moon,
   MoreHorizontal,
   Plus,
   Search,
   Smartphone,
+  Sun,
   Upload,
   X,
 } from 'lucide-react';
 import type { Deck, Folder as FolderType, StudyMode } from '../types';
 import type { FontMode, ThemeMode, ThemePreset } from '../lib/theme';
 import { ThemePicker } from './ThemePicker';
+import { BrandLogo } from './BrandLogo';
 import { cx } from '../lib/util';
 import { MODES } from './TopNav';
 
@@ -26,6 +30,7 @@ interface AppHeaderProps {
   decks: Deck[];
   folders: FolderType[];
   activeDeck?: Deck;
+  activeFolderId?: string | null;
   mode?: StudyMode;
   themeMode: ThemeMode;
   themePreset: ThemePreset;
@@ -37,7 +42,7 @@ interface AppHeaderProps {
   onSelectFontMode?: (fontMode: FontMode) => void;
   onHome: () => void;
   onSelectDeck: (deckId: string, mode?: StudyMode, cardId?: string) => void;
-  onSelectFolder: (folderId: string) => void;
+  onSelectFolder: (folderId: string | null) => void;
   onModeChange?: (mode: StudyMode) => void;
   onQuickImport: () => void;
   onNewDeck: () => void;
@@ -54,6 +59,7 @@ export function AppHeader({
   decks,
   folders,
   activeDeck,
+  activeFolderId,
   mode,
   themeMode,
   themePreset,
@@ -70,6 +76,7 @@ export function AppHeader({
   onQuickImport,
   onNewDeck,
   onNewFolder,
+  onToggleTheme,
   onExportBackup,
   onRestoreBackup,
   onShortcuts,
@@ -152,8 +159,89 @@ export function AppHeader({
     return folders.find((f) => f.id === activeDeck.folderId);
   }, [activeDeck, folders]);
 
+  const currentActiveFolder = useMemo(() => {
+    if (!activeFolderId) return null;
+    return folders.find((f) => f.id === activeFolderId) || null;
+  }, [activeFolderId, folders]);
+
   return (
-    <header className="sticky top-0 z-40 h-16 flex items-center justify-between px-4 sm:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/90 backdrop-blur-xl transition-colors duration-200">
+    <header className="sticky top-0 z-30 flex items-center justify-between px-3 sm:px-6 lg:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/90 backdrop-blur-xl transition-colors duration-200 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-2.5 min-h-[calc(3.5rem+env(safe-area-inset-top,0px))] box-border">
+      {/* ==================================================================== */}
+      {/* Mobile Top Bar (< 1024px): Sleek Liquid Glass Bar */}
+      {/* ==================================================================== */}
+      <div className="flex lg:hidden items-center justify-between w-full gap-2 min-w-0">
+        {/* Left: Brand or Active Course or Back Chevron */}
+        <div className="flex items-center gap-1.5 shrink-0 min-w-0">
+          {activeDeck ? (
+            <button
+              onClick={onHome}
+              className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition shrink-0 max-w-[120px] sm:max-w-[160px] cursor-pointer"
+              title="Back to Dashboard"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span className="truncate">{activeDeck.name}</span>
+            </button>
+          ) : currentActiveFolder ? (
+            <button
+              onClick={() => onSelectFolder(null)}
+              className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition shrink-0 max-w-[130px] sm:max-w-[160px] cursor-pointer"
+              title="Back to All Courses"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span className="truncate">{currentActiveFolder.name}</span>
+            </button>
+          ) : (
+            <button
+              onClick={onHome}
+              className="group flex items-center gap-2 text-left shrink-0 cursor-pointer outline-none"
+              aria-label="Recall Home"
+            >
+              <div className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-b from-white/[0.08] to-transparent dark:from-white/[0.12] border border-white/20 shadow-2xs transition-transform duration-150 group-hover:scale-105">
+                <BrandLogo size={18} />
+              </div>
+              <span className="text-sm font-bold tracking-tight text-[var(--text-primary)] font-sans">
+                Recall
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* Center / Right: Glass Search Pill */}
+        <button
+          type="button"
+          onClick={onOpenCommandPalette}
+          className="flex-1 mx-1.5 flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)] transition cursor-pointer min-w-0 touch-manipulation"
+          aria-label="Search decks & cards"
+        >
+          <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
+          <span className="truncate font-medium text-[var(--text-muted)]">Search decks & cards...</span>
+        </button>
+
+        {/* Compact Appearance (Light/Dark) toggle button */}
+        <button
+          onClick={() => {
+            if (onToggleTheme) {
+              onToggleTheme();
+            } else {
+              onSelectThemeMode(themeMode === 'dark' ? 'light' : 'dark');
+            }
+          }}
+          className="icon-btn !h-9 !w-9 shrink-0"
+          aria-label="Toggle theme appearance"
+          title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+        >
+          {themeMode === 'dark' ? (
+            <Sun className="h-4 w-4 text-amber-300" />
+          ) : (
+            <Moon className="h-4 w-4 text-slate-700" />
+          )}
+        </button>
+      </div>
+
+      {/* ==================================================================== */}
+      {/* Desktop Top Bar (>= 1024px): Full Breadcrumbs, Launcher & Actions */}
+      {/* ==================================================================== */}
+      <div className="hidden lg:flex items-center justify-between w-full min-w-0">
       {/* Left Breadcrumbs (when deck active) OR Mobile Brand */}
       <div className="flex items-center gap-2 min-w-0 mr-4">
         {onToggleMobileSidebar && (
@@ -590,6 +678,7 @@ export function AppHeader({
             }}
           />
         </div>
+      </div>
       </div>
     </header>
   );
