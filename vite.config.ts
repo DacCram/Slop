@@ -49,7 +49,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: 'recall-shell-v2',
+        cacheId: 'recall-shell-v4',
         skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
@@ -63,6 +63,15 @@ export default defineConfig({
               url.pathname.startsWith('/sync') ||
               url.hostname.includes('supabase'),
             handler: 'NetworkOnly',
+          },
+          {
+            // Network-first for HTML navigations so installed PWA immediately picks up fresh releases when online
+            urlPattern: ({ request }) => request.mode === 'navigate',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'recall-html-cache-v4',
+              networkTimeoutSeconds: 3,
+            },
           },
           {
             // Google Fonts stylesheets

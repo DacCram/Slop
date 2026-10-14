@@ -54,4 +54,14 @@ describe('Bug 1: App Icons Artwork & Cache Busting (?v=4)', () => {
     expect(config).toContain("src: '/icon-512-maskable.png?v=4'");
     expect(config).toContain("src: '/icon.svg?v=4'");
   });
+
+  it('verifies vite.config.ts configures Workbox with recall-shell-v4, skipWaiting and clientsClaim', () => {
+    const configPath = path.resolve(__dirname, '../../vite.config.ts');
+    const config = fs.readFileSync(configPath, 'utf8');
+
+    expect(config).toContain("cacheId: 'recall-shell-v4'");
+    expect(config).toContain('skipWaiting: true');
+    expect(config).toContain('clientsClaim: true');
+    expect(config).toContain("handler: 'NetworkFirst'");
+  });
 });
