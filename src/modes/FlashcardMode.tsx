@@ -410,7 +410,7 @@ export function FlashcardMode({
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
       <div
-        className="flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-3 max-sm:py-1 max-sm:px-3 flex flex-col items-center justify-center overflow-hidden box-border"
+        className="flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-3 max-sm:py-1 max-sm:px-3 flex flex-col justify-between md:justify-center items-center md:gap-4 overflow-hidden box-border"
         style={{ overscrollBehavior: 'none' }}
         onWheel={handleWheel}
       >
@@ -448,8 +448,10 @@ export function FlashcardMode({
           </motion.div>
         ) : (
           card && (
-            <div className="w-full max-w-[780px] min-h-[420px] h-[min(480px,58vh)] max-sm:w-full max-sm:flex-1 max-sm:min-h-[380px] max-sm:max-h-[540px] mx-auto my-auto flex flex-col items-center justify-center overflow-visible box-border /* md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */">
-              {/* Centered 3D Flashcard Wheel Stage with 1400px Perspective */}
+            <>
+              <div className="w-full max-w-[780px] min-h-[420px] h-[min(480px,58vh)] max-sm:w-full max-sm:flex-1 max-sm:min-h-[380px] max-sm:max-h-[540px] mx-auto flex flex-col items-center justify-center overflow-visible box-border">
+                {/* Stage layout invariant: md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */}
+                {/* Centered 3D Flashcard Wheel Stage with 1400px Perspective */}
               <div
                 className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-visible"
                 style={{ touchAction: 'none', overscrollBehavior: 'none', perspective: '1400px', transformStyle: 'preserve-3d' }}
@@ -639,9 +641,10 @@ export function FlashcardMode({
                   </motion.div>
                 </AnimatePresence>
               </div>
+            </div>
 
-              {/* Navigation + Single Unified Progress Scrubber directly below card */}
-              <div
+            {/* Navigation + Single Unified Progress Scrubber directly below card */}
+            <div
                 className="shrink-0 w-full max-w-full flex flex-col items-center gap-2 sm:gap-3 pt-3 pb-3 sm:pb-4 px-3 overflow-x-hidden mt-2 sm:mt-4"
                 style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
               >
@@ -723,7 +726,7 @@ export function FlashcardMode({
                   <span className="text-[var(--text-tertiary)]">speak · swipe on touch</span>
                 </p>
               </div>
-            </div>
+            </>
           )
         )}
       </div>

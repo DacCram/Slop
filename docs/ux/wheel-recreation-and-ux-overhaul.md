@@ -6,7 +6,7 @@
 - [x] Phase 3: Fix Desktop SRS Study Mode Card Size & Button Spacing (`ReviewMode.tsx`, `GlobalReviewMode.tsx`, `FlipCard.tsx`)
 - [x] Phase 4: Fix Desktop Library UX & Sidebar Top Header (`Sidebar.tsx`, `LibraryView.tsx`, `DeckGridCard.tsx`)
 - [x] Phase 5: Fix Mobile Full-Screen Viewport, Sliced Top AppHeader, BottomNav & Quizlet-Style Vertical Mobile Flashcards (`App.tsx`, `AppHeader.tsx`, `BottomNav.tsx`, `FlipCard.tsx`, etc.)
-- [ ] Phase 6: Dual-Viewport Playwright Verification (1440x900 & 390x664), Full Test Suite & Live Deploy to Cloudflare Workers
+- [x] Phase 6: Dual-Viewport Playwright Verification (1440x900 & 390x664), Full Test Suite & Live Deploy to Cloudflare Workers
 
 ---
 

@@ -31,6 +31,7 @@ export function FlipCard({
   onToggleHighlight,
   onHighlightSelection,
 }: FlipCardProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
@@ -58,10 +59,15 @@ export function FlipCard({
         const focusNode = sel.focusNode;
         const anchorEl = anchorNode instanceof HTMLElement ? anchorNode : anchorNode?.parentElement;
         const focusEl = focusNode instanceof HTMLElement ? focusNode : focusNode?.parentElement;
-        if (
-          anchorEl?.closest('[data-selectable-text="true"]') ||
-          focusEl?.closest('[data-selectable-text="true"]')
-        ) {
+        const isInsideCard =
+          (anchorEl && cardRef.current?.contains(anchorEl)) ||
+          (focusEl && cardRef.current?.contains(focusEl)) ||
+          Boolean(anchorEl?.closest('[data-selectable-text="true"]')) ||
+          Boolean(focusEl?.closest('[data-selectable-text="true"]')) ||
+          Boolean(anchorEl?.closest('.perspective')) ||
+          Boolean(focusEl?.closest('.perspective'));
+
+        if (isInsideCard) {
           setSelectedText(text);
           return;
         }
@@ -89,6 +95,7 @@ export function FlipCard({
 
   return (
     <div
+      ref={cardRef}
       className={cx(
         'perspective relative mx-auto w-full max-w-[780px]',
         heightClass,
