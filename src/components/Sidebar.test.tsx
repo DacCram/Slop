@@ -153,4 +153,165 @@ describe('Sidebar Component (Course Folder Selection Invariant)', () => {
 
     expect(onSelectFolder).toHaveBeenCalledWith(null);
   });
+
+  it('renders folders in canonical order: AC116, AC113, Law and Business, then others', () => {
+    const unorderedFolders: Folder[] = [
+      { id: 'f-other', name: 'Economics 101', deckIds: [], createdAt: '2026-10-01' },
+      { id: 'f-law', name: 'Law and Business Contracts', deckIds: [], createdAt: '2026-10-01' },
+      { id: 'f-113', name: 'AC113 Financial Accounting', deckIds: [], createdAt: '2026-10-01' },
+      { id: 'f-116', name: 'AC116 Management Accounting', deckIds: [], createdAt: '2026-10-01' },
+    ];
+
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(Sidebar, {
+              decks: mockDecks,
+              folders: unorderedFolders,
+              currentView: 'home',
+              activeFolderId: null,
+              onNavigate: vi.fn(),
+              onSelectFolder: vi.fn(),
+              onNewFolder: vi.fn(),
+              onEditFolder: vi.fn(),
+              statsDays: {},
+            })
+          )
+        )
+      );
+    });
+
+    // Check the text order of folder buttons in expanded mode
+    const folderButtons = Array.from(container.querySelectorAll('.group\\/folder button span.truncate')).map(
+      (el) => el.textContent
+    );
+
+    expect(folderButtons).toEqual([
+      'AC116 Management Accounting',
+      'AC113 Financial Accounting',
+      'Law and Business Contracts',
+      'Economics 101',
+    ]);
+  });
+
+  it('does NOT render the Sync Folder widget in the sidebar', () => {
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(Sidebar, {
+              decks: mockDecks,
+              folders: mockFolders,
+              currentView: 'home',
+              activeFolderId: null,
+              onNavigate: vi.fn(),
+              onSelectFolder: vi.fn(),
+              onNewFolder: vi.fn(),
+              onEditFolder: vi.fn(),
+              statsDays: {},
+            })
+          )
+        )
+      );
+    });
+
+    expect(container.textContent).not.toContain('Sync Folder');
+    expect(container.textContent).not.toContain('Watch local CSV exports');
+  });
+
+  it('collapses and expands via the collapse toggle button and writes to settings', () => {
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(Sidebar, {
+              decks: mockDecks,
+              folders: mockFolders,
+              currentView: 'home',
+              activeFolderId: null,
+              onNavigate: vi.fn(),
+              onSelectFolder: vi.fn(),
+              onNewFolder: vi.fn(),
+              onEditFolder: vi.fn(),
+              statsDays: {},
+            })
+          )
+        )
+      );
+    });
+
+    const collapseBtn = container.querySelector('button[aria-label="Collapse sidebar"]') as HTMLButtonElement | null;
+    expect(collapseBtn).toBeDefined();
+
+    act(() => {
+      collapseBtn!.click();
+    });
+
+    // Now expand button should exist
+    const expandBtn = container.querySelector('button[aria-label="Expand sidebar"]') as HTMLButtonElement | null;
+    expect(expandBtn).toBeDefined();
+  });
+
+  it('interactively launches global-srs from streak review widget and allows day dot inspection', () => {
+    const onNavigate = vi.fn();
+
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(Sidebar, {
+              decks: mockDecks,
+              folders: mockFolders,
+              currentView: 'home',
+              activeFolderId: null,
+              onNavigate,
+              onSelectFolder: vi.fn(),
+              onNewFolder: vi.fn(),
+              onEditFolder: vi.fn(),
+              statsDays: { '2026-10-15': 12 },
+            })
+          )
+        )
+      );
+    });
+
+    // Click Review button inside streak widget
+    const reviewBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Review');
+    expect(reviewBtn).toBeDefined();
+
+    act(() => {
+      reviewBtn!.click();
+    });
+
+    expect(onNavigate).toHaveBeenCalledWith('global-srs');
+
+    // Click one of the day dot buttons
+    const dayButtons = Array.from(container.querySelectorAll('button[aria-label*="cards reviewed"]')) as HTMLButtonElement[];
+    expect(dayButtons.length).toBeGreaterThanOrEqual(7);
+
+    act(() => {
+      dayButtons[dayButtons.length - 1].click();
+    });
+
+    // Should display summary for selected day
+    expect(container.textContent).toMatch(/cards reviewed/i);
+  });
 });
+

@@ -9,11 +9,11 @@
 - [x] **Phase 2**: Fix Desktop Study Mode Spacing, Clipped Top-Bar Items & Card Stage Proportions
   - [x] Fix clipped top/secondary filter bar items in `GlobalReviewMode.tsx`, `ReviewMode.tsx`, `FlashcardMode.tsx` (`min-h-[48px]`, `py-1 -my-1` on scrollable strips, `h-8` pills)
   - [x] Fix desktop card stage and action footer proportions (`max-w-[720px] min-h-[360px] h-[min(460px,56vh)]`, 20px-24px separation)
-- [ ] **Phase 3**: Desktop & Mobile Sidebar Overhaul (`src/components/Sidebar.tsx` & `src/App.tsx`)
-  - [ ] Remove `Sync Folder` widget from `Sidebar.tsx` on desktop and mobile
-  - [ ] Remove folder drag-and-drop / reordering handlers; preserve canonical order (`AC116`, `AC113`, `Law and Business`)
-  - [ ] Add collapsible sidebar toggle (`PanelLeftClose`/`PanelLeftOpen`, shortcut `Ctrl+\` or `[`, persisted in `localStorage`) with 68px rail state
-  - [ ] Make streak review widget interactive: clicking Review launches `GlobalReviewMode`, hovering/tapping day dots displays inline micro-summary
+- [x] **Phase 3**: Desktop & Mobile Sidebar Overhaul (`src/components/Sidebar.tsx` & `src/App.tsx`)
+  - [x] Remove `Sync Folder` widget from `Sidebar.tsx` on desktop and mobile
+  - [x] Remove folder drag-and-drop / reordering handlers; preserve canonical order (`AC116`, `AC113`, `Law and Business`)
+  - [x] Add collapsible sidebar toggle (`PanelLeftClose`/`PanelLeftOpen`, shortcut `Ctrl+\` or `[`, persisted in `localStorage`) with 68px rail state
+  - [x] Make streak review widget interactive: clicking Review launches `GlobalReviewMode`, hovering/tapping day dots displays inline micro-summary
 - [ ] **Phase 4**: Fix Mobile White Top/Bottom Bars, Restore Stats to Mobile Homepage, Replace Bottom Stats Tab, and Implement Quizlet-Grade Vertical Mobile Flashcards
   - [ ] Eliminate iPhone Safari white status/URL bars: sync `colorScheme = 'dark'`, `theme-color` meta tags, and root backgrounds
   - [ ] Restore `StudyHistorySection` to mobile homepage in `DashboardHome.tsx`
