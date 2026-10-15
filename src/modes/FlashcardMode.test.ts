@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { SRSCard } from '../types';
 import {
+  ENTER_ARC_DROP_Y,
+  ENTER_ROTATION_DEG,
+  EXIT_ARC_LIFT_Y,
+  EXIT_OFFSET_X,
+  EXIT_ROTATION_DEG,
   FLIP_DURATION_MS,
   getNextCardIndex,
   getSwipeNavigation,
   SWIPE_THRESHOLD_PX,
   TRACK_SLIDER_THRESHOLD,
+  WHEEL_LOCK_MS,
 } from './FlashcardMode';
 import { mulberry32, shuffle } from '../lib/util';
 
@@ -71,6 +77,14 @@ describe('Casual Flashcard Mode: Navigation & Input Spec Regression', () => {
 
     // Spec section 3.3: Small decks (<=60) use dots, large decks switch to slider
     expect(TRACK_SLIDER_THRESHOLD).toBe(60);
+
+    // Circular Wheel Physics constants (Phase 1)
+    expect(WHEEL_LOCK_MS).toBe(165);
+    expect(EXIT_OFFSET_X).toBe(290);
+    expect(EXIT_ARC_LIFT_Y).toBe(34);
+    expect(EXIT_ROTATION_DEG).toBe(8.5);
+    expect(ENTER_ARC_DROP_Y).toBe(22);
+    expect(ENTER_ROTATION_DEG).toBe(5.5);
   });
 
   it('shuffle determinism: preserves raw card data without mutation', () => {

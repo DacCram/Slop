@@ -23,6 +23,12 @@ interface FlashcardModeProps {
 
 export const SWIPE_THRESHOLD_PX = 90;
 export const FLIP_DURATION_MS = 120;
+export const WHEEL_LOCK_MS = 165;
+export const EXIT_OFFSET_X = 290;
+export const EXIT_ARC_LIFT_Y = 34;
+export const EXIT_ROTATION_DEG = 8.5;
+export const ENTER_ARC_DROP_Y = 22;
+export const ENTER_ROTATION_DEG = 5.5;
 export const TRACK_SLIDER_THRESHOLD = 60;
 
 export function getSwipeNavigation(offsetX: number, threshold = SWIPE_THRESHOLD_PX): number {
@@ -125,7 +131,7 @@ export function FlashcardMode({
     (e: React.WheelEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const now = performance.now();
-      if (now - lastWheelTime.current < 260) return;
+      if (now - lastWheelTime.current < WHEEL_LOCK_MS) return;
       const absX = Math.abs(e.deltaX);
       const absY = Math.abs(e.deltaY);
       if (absX > 25 || absY > 25) {
@@ -314,8 +320,8 @@ export function FlashcardMode({
     >
       {/* 1. Top Session Bar (Pinned to Top) */}
       <header
-        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-8 py-2 sm:py-3 flex items-center justify-between bg-[var(--surface-card)]/80 backdrop-blur-md z-10 h-11 sm:h-14 min-h-[44px]"
-        style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.25rem' }}
+        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-6 py-2 flex items-center justify-between gap-3 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 min-h-[48px]"
+        style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.5rem' }}
       >
         {/* Sleek 2px Animated Progress Line */}
         <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-[var(--surface-subtle)]">
@@ -331,7 +337,7 @@ export function FlashcardMode({
         {onSwitchMode && (
           <button
             onClick={() => onSwitchMode('library')}
-            className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150"
+            className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer shrink-0"
           >
             <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
             <span className="hidden sm:inline">Exit to Library</span>
@@ -340,7 +346,7 @@ export function FlashcardMode({
         )}
 
         {/* Center: Toolbar chips */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 -my-1">
           <ToggleChip active={shuffleSeed !== null} onClick={toggleShuffle} icon={<Shuffle className="h-3.5 w-3.5" />} label="Shuffle" hint="R" />
           <ToggleChip
             active={starredOnly}
@@ -368,11 +374,11 @@ export function FlashcardMode({
         </div>
 
         {/* Right: Edit Set & Deck Name */}
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-2 shrink-0">
           {onSwitchMode && (
             <button
               onClick={() => onSwitchMode('browse')}
-              className="group inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] shadow-xs hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] transition"
+              className="group inline-flex h-8 px-3 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-secondary)] shadow-xs hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] transition cursor-pointer"
               title="Open Deck Editor & Batch Sync"
             >
               <Pencil className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
@@ -425,22 +431,73 @@ export function FlashcardMode({
           </motion.div>
         ) : (
           card && (
-            <div className="w-full max-w-[min(100%,42rem)] md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] max-sm:flex-1 max-sm:min-h-0 max-sm:max-h-[420px] max-sm:my-1 h-full max-h-full flex-1 min-h-0 mx-auto my-auto flex flex-col items-center justify-center overflow-hidden box-border">
-              {/* Centered 3D Flashcard Canvas */}
+            <div className="w-full max-w-[min(100%,45rem)] md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] max-sm:flex-1 max-sm:min-h-0 max-sm:max-h-[520px] max-sm:aspect-[3/4] max-sm:my-1 h-full max-h-full flex-1 min-h-0 mx-auto my-auto flex flex-col items-center justify-center overflow-hidden box-border">
+              {/* Centered 3D Flashcard Canvas with Circular Wheel Transition */}
               <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none', overscrollBehavior: 'none' }}>
+                {/* Stacked wheel depth card +2 */}
+                {index + 2 < total && (
+                  <div
+                    className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)]/40 dark:bg-[rgba(20,24,34,0.45)] backdrop-blur-md shadow-2xl pointer-events-none transition-transform duration-200"
+                    style={{
+                      transform: 'translateY(14px) scale(0.93)',
+                      opacity: 0.4,
+                    }}
+                    aria-hidden="true"
+                  />
+                )}
+                {/* Stacked wheel depth card +1 */}
+                {index + 1 < total && (
+                  <div
+                    className="absolute inset-x-2 sm:inset-x-4 top-1.5 bottom-0 rounded-2xl sm:rounded-3xl border border-white/15 dark:border-white/12 bg-[var(--surface-card)]/75 dark:bg-[rgba(32,38,52,0.68)] backdrop-blur-xl shadow-xl pointer-events-none transition-transform duration-200 overflow-hidden"
+                    style={{
+                      transform: 'translateY(7px) scale(0.965)',
+                      opacity: 0.7,
+                    }}
+                    aria-hidden="true"
+                  >
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/20 to-transparent" />
+                  </div>
+                )}
+
                 <AnimatePresence mode="popLayout" initial={false} custom={direction}>
                   <motion.div
                     key={card.id + (backFirst ? '-b' : '-f')}
                     custom={direction}
                     variants={{
-                      enter: (d: number) => ({ x: d > 0 ? 120 : -120, opacity: 0, rotate: d > 0 ? 3 : -3 }),
-                      center: { x: 0, opacity: 1, rotate: 0 },
-                      exit: (d: number) => ({ x: d > 0 ? -120 : 120, opacity: 0, rotate: d > 0 ? -3 : 3 }),
+                      enter: (d: number) => ({
+                        x: d > 0 ? 220 : -220,
+                        y: ENTER_ARC_DROP_Y,
+                        scale: 0.94,
+                        opacity: 0,
+                        rotate: d > 0 ? ENTER_ROTATION_DEG : -ENTER_ROTATION_DEG,
+                      }),
+                      center: {
+                        x: 0,
+                        y: 0,
+                        scale: 1,
+                        opacity: 1,
+                        rotate: 0,
+                        transition: {
+                          duration: 0.165,
+                          ease: [0.22, 1, 0.36, 1],
+                        },
+                      },
+                      exit: (d: number) => ({
+                        x: d > 0 ? -EXIT_OFFSET_X : EXIT_OFFSET_X,
+                        y: -EXIT_ARC_LIFT_Y,
+                        scale: 0.92,
+                        opacity: 0,
+                        rotate: d > 0 ? -EXIT_ROTATION_DEG : EXIT_ROTATION_DEG,
+                        pointerEvents: 'none' as const,
+                        transition: {
+                          duration: 0.165,
+                          ease: [0.22, 1, 0.36, 1],
+                        },
+                      }),
                     }}
                     initial="enter"
                     animate="center"
                     exit="exit"
-                    transition={{ type: 'spring', stiffness: 300, damping: 30 }}
                     drag="x"
                     dragConstraints={{ left: 0, right: 0 }}
                     dragElastic={0.6}
@@ -496,12 +553,12 @@ export function FlashcardMode({
 
               {/* Navigation + progress directly below card */}
               <div
-                className="shrink-0 w-full max-w-full flex flex-col items-center gap-1.5 sm:gap-4 pt-1 pb-2 sm:pb-3 px-3 overflow-x-hidden"
+                className="shrink-0 w-full max-w-full flex flex-col items-center gap-2 sm:gap-3 pt-3 pb-3 sm:pb-4 px-3 overflow-x-hidden mt-4"
                 style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
               >
-                <div className="flex items-center justify-between sm:justify-center w-full max-w-[min(100%,22rem)] px-2 gap-3 sm:gap-4">
+                <div className="flex items-center justify-between sm:justify-center w-full max-w-[min(100%,24rem)] px-2 gap-3 sm:gap-4">
                   <button
-                    className="btn-secondary !h-10 !w-10 sm:!h-12 sm:!w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0"
+                    className="btn-secondary !h-10 !w-10 sm:!h-11 sm:!w-11 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0 cursor-pointer"
                     onClick={() => go(-1)}
                     disabled={index === 0}
                     aria-label="Previous card"
@@ -509,10 +566,10 @@ export function FlashcardMode({
                     <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
                   </button>
                   <span className="flex-1 text-center font-mono text-xs sm:text-sm font-semibold tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
-                    {finished ? `${total} of ${total}` : `Card ${shownIndex + 1} of ${total}`}
+                    {finished ? `${total} of ${total} (100% progress)` : `Card ${shownIndex + 1} of ${total} (${Math.round(pct)}% progress)`}
                   </span>
                   <button
-                    className="btn-secondary !h-10 !w-10 sm:!h-12 sm:!w-12 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0"
+                    className="btn-secondary !h-10 !w-10 sm:!h-11 sm:!w-11 !rounded-full !p-0 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] shadow-card transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none shrink-0 cursor-pointer"
                     onClick={() => go(1)}
                     disabled={finished}
                     aria-label="Next card"
@@ -521,6 +578,17 @@ export function FlashcardMode({
                   </button>
                 </div>
 
+                {/* Sleek continuous horizontal progress bar */}
+                <div className="w-full max-w-md mx-auto h-1.5 rounded-full bg-[var(--bg-inset)] overflow-hidden shadow-inner my-1">
+                  <motion.div
+                    className="h-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow)] rounded-full"
+                    initial={false}
+                    animate={{ width: `${pct}%` }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  />
+                </div>
+
+                {/* Wheel track: Interactive pagination dots or range scrubber */}
                 <div className="w-full max-w-xl max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar py-1 px-2 flex justify-center">
                   {total <= TRACK_SLIDER_THRESHOLD ? (
                     <div className="flex flex-wrap justify-center gap-1.5 max-w-full">
@@ -534,7 +602,7 @@ export function FlashcardMode({
                           }}
                           aria-label={`Go to card ${i + 1}`}
                           className={cx(
-                            'h-2 rounded-full transition-all shrink-0',
+                            'h-2 rounded-full transition-all shrink-0 cursor-pointer',
                             i === index ? 'w-6 bg-[var(--accent)]' : 'w-2',
                             i !== index && (i < index ? 'bg-[var(--accent)]/40' : 'bg-[var(--surface-subtle)]'),
                             i !== index && c.starred && '!bg-amber-500 dark:!bg-amber-400',
@@ -549,10 +617,12 @@ export function FlashcardMode({
                       max={total}
                       value={Math.min(index + 1, total)}
                       onChange={(e) => {
-                        setIndex(Number(e.target.value) - 1);
+                        const nextIdx = Number(e.target.value) - 1;
+                        setDirection(nextIdx >= index ? 1 : -1);
+                        setIndex(nextIdx);
                         setFlipped(false);
                       }}
-                      className="w-full accent-[var(--accent)]"
+                      className="w-full accent-[var(--accent)] cursor-pointer"
                       aria-label="Jump to card"
                     />
                   )}
@@ -603,7 +673,7 @@ function ToggleChip({ active, onClick, icon, label, hint }: { active: boolean; o
       onClick={onClick}
       aria-pressed={active}
       className={cx(
-        'inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition active:scale-95',
+        'inline-flex h-8 px-3 items-center gap-1.5 rounded-full border text-xs font-medium leading-none transition active:scale-95 cursor-pointer shrink-0',
         active
           ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
           : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:border-[var(--text-secondary)]/30 hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]',
