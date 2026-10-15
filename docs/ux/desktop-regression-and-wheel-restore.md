@@ -22,8 +22,14 @@ A previous mobile optimization pass introduced mobile-first layout rules that ac
 1. **Casual Wheel Mode**: Golden wheel physics, tilt angle, transition spring (`stiffness: 300, damping: 30`), 60-card pagination dot threshold, and desktop proportions were restored in `src/modes/FlashcardMode.tsx` with 0% regression against the performance baseline (`compare.mjs`).
 2. **Desktop Sidebar Non-Overlap**: Removed `fixed inset-0 z-40` from `ReviewMode.tsx`, `FlashcardMode.tsx`, `GlobalReviewMode.tsx`, and `MatchMode.tsx`. Configured `<main>` in `App.tsx` to sit cleanly to the right of `<Sidebar />` on desktop (`>= 768px`) with `h-dvh max-h-dvh overflow-hidden`.
 3. **Card Stage Proportions**: Applied balanced desktop proportions `md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] w-full mx-auto my-auto` across all study modes while preserving responsive mobile heights (`max-sm:flex-1 max-sm:max-h-[420px]`).
-4. **StudyOptionsModal & Dialogs**: Removed the hardcoded `520px` clamp that forced internal desktop scrollbars, applied `sm:max-w-[540px] sm:max-h-[90vh]`, and restored full untruncated descriptions (`sm:line-clamp-none`, `sm:text-[13px]`, `sm:p-4`).
-5. **DashboardHome & MatchMode**: Removed artificial fixed-height grid constraints on `DashboardHome`, scaled forecast bars (`h-14 sm:h-16`, track max-w `32px` to `42px`), enlarged queue pills, added dedicated `onExit` support to `MatchMode` with responsive tile sizing, and eliminated duplicate padding.
+4. **StudyOptionsModal & Dialogs**: Removed the hardcoded `520px` clamp that forced internal desktop scrollbars, applied `sm:max-w-[540px] sm:max-h-[90vh]` to both `StudyOptionsModal.tsx` and base `Modal.tsx`, and restored full untruncated descriptions (`sm:line-clamp-none`, `sm:text-[13px]`, `sm:p-4`).
+5. **DashboardHome & LibraryView**: Removed artificial fixed-height grid constraints on `DashboardHome`, scaled forecast bars (`h-14 sm:h-16`, track max-w `32px` to `42px`), enlarged queue pills, added dedicated `onExit` support to `MatchMode` with responsive tile sizing, preserved desktop Grid/Table toggles and spacious `sm:mb-6` spacing on `LibraryView.tsx`, and maintained compact mobile layouts strictly under `< 640px`.
 6. **Zero Em Dashes**: Verified all UI copy adheres strictly to the zero em dash invariant.
-7. **Verification**: 82 test files (786 tests) passing, `npm run typecheck` clean, 0% performance regression.
-8. **Live Deployment**: Deployed live to Cloudflare Workers (`https://recall.recall-flashcards.workers.dev`, Version ID: `11da237d-b676-4eec-9f17-0ea4d5bf547e`).
+7. **Verification**:
+   - Automated Dual-Viewport Playwright Suite (`tests/e2e/desktop-and-mobile-regression.spec.ts` & `scripts/verify-desktop-and-mobile-regression.mjs`): 100% passing across Desktop 1440x900 and Mobile iPhone 12 390x664.
+   - Vitest: 82 test files (786 tests) passing cleanly.
+   - TypeScript: `npm run typecheck` passing cleanly with 0 errors.
+   - Performance: `scripts/perf/compare.mjs` passing with 0% regression against golden baseline.
+   - Build: `npm run build` production bundle generated cleanly.
+8. **Live Deployment**: Deployed live to Cloudflare Workers (`https://recall.recall-flashcards.workers.dev`, Version ID: `f0fa95e6-91f6-4e23-a1f7-8b9a70997f83`).
+
