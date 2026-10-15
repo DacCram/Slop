@@ -407,6 +407,17 @@
     font-family: var(--font-ui);
     color-scheme: light dark;
   }
+  :root.dark,
+  :root[data-mode="dark"],
+  html.dark {
+    color-scheme: dark;
+    background-color: #11151e;
+  }
+  :root[data-mode="light"],
+  html:not(.dark) {
+    color-scheme: light;
+    background-color: #f6f5f0;
+  }
   html,
   body,
   #root {

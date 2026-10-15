@@ -653,8 +653,8 @@ export function DashboardHome({
                 />
               </div>
 
-              {/* Course Study History & Retention (hidden on mobile for instant load and ergonomics) */}
-              <div className="hidden md:block">
+              {/* Course Study History & Retention */}
+              <div>
                 <StudyHistorySection cards={allCards} statsDays={statsDays} onOpenWeakSpots={onOpenWeakSpots} />
               </div>
             </div>
@@ -1004,8 +1004,8 @@ export function DashboardHome({
             />
           </section>
 
-          {/* 12-Week Activity Heatmap & Retention Trends (hidden on mobile for instant load and ergonomics) */}
-          <div className="hidden md:block">
+          {/* 12-Week Activity Heatmap & Retention Trends */}
+          <div>
             <StudyHistorySection cards={allCards} statsDays={statsDays} onOpenWeakSpots={onOpenWeakSpots} />
           </div>
         </div>

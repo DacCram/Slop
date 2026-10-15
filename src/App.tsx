@@ -33,7 +33,7 @@ import { DeckEditorView } from './modes/DeckEditorView';
 import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile } from './lib/storage';
 import { getRepository, readSetting, writeSetting } from './lib/repo';
 import { getDeckCounts } from './lib/counts';
-import { toDateStr } from './lib/date';
+import { toDateStr, srsToday } from './lib/date';
 import { getSyncAdapter, setSyncSession } from './lib/sync/index';
 import { repairFoldersAndDemoDeck } from './lib/repair';
 import { setupGesturePiggybackedTokenRenewal } from './lib/backup/googleDriveAuth';
@@ -722,6 +722,7 @@ export default function App() {
         {!isStudyView && (
           <BottomNav
             currentView={activeDeck ? 'deck' : currentNavView}
+            isMatchActive={Boolean(activeDeck && mode === 'match')}
             onNavigate={(v) => {
               if (v === 'global-srs') {
                 setActiveDeckId(null);
@@ -734,6 +735,23 @@ export default function App() {
                 setCurrentNavView('stats');
               } else {
                 goHome();
+              }
+            }}
+            onOpenMatch={() => {
+              if (activeDeck) {
+                setMode('match');
+              } else if (store.decks.length > 0) {
+                const today = srsToday(Date.now());
+                const sorted = [...store.decks].sort((a, b) => {
+                  const dueA = a.cards.filter((c) => c.reps === 0 || c.dueDate <= today).length;
+                  const dueB = b.cards.filter((c) => c.reps === 0 || c.dueDate <= today).length;
+                  if (dueA !== dueB) return dueB - dueA;
+                  return b.cards.length - a.cards.length;
+                });
+                setActiveDeckId(sorted[0].id);
+                setMode('match');
+              } else {
+                setCurrentNavView('library');
               }
             }}
             onQuickImport={() => openImport()}

@@ -1345,7 +1345,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
       {/* 3. Docked Action Bar: separated by 20px-24px (mt-4 sm:mt-5) below the card stage */}
       <div
         className="shrink-0 w-full max-w-3xl mx-auto px-4 pt-2 pb-3 sm:pb-5 mt-4 sm:mt-5 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors flex flex-col items-center justify-center"
-        style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 1rem)' }}
+        style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
       >
         <AnimatePresence mode="wait">
           {!flipped ? (

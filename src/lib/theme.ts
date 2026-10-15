@@ -112,10 +112,10 @@ export function resolveEffectiveDark(mode: ThemeMode): boolean {
 
 export function updateThemeColorMeta(isDark: boolean): void {
   if (typeof document === 'undefined') return;
-  const meta = document.querySelector('meta[name="theme-color"]');
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
   const color = isDark ? '#11151e' : '#f6f5f0';
-  if (meta) {
-    meta.setAttribute('content', color);
+  if (metas.length > 0) {
+    metas.forEach((m) => m.setAttribute('content', color));
   } else {
     const newMeta = document.createElement('meta');
     newMeta.name = 'theme-color';
@@ -129,11 +129,20 @@ export function applyTheme(mode: ThemeMode, preset: ThemePreset, fontMode: FontM
 
   const root = document.documentElement;
   const isDark = resolveEffectiveDark(mode);
+  const bgColor = isDark ? '#11151e' : '#f6f5f0';
 
   // Set data-mode ('dark' or 'light' for CSS selectors and test assertions)
   root.setAttribute('data-mode', isDark ? 'dark' : 'light');
   root.setAttribute('data-theme', preset);
   root.setAttribute('data-theme-setting', mode);
+
+  // Set color-scheme and background colors directly to kill white bars on iOS Safari
+  root.style.colorScheme = isDark ? 'dark' : 'light';
+  root.style.backgroundColor = bgColor;
+  if (document.body) {
+    document.body.style.backgroundColor = bgColor;
+    document.body.style.colorScheme = isDark ? 'dark' : 'light';
+  }
 
   // Toggle standard Tailwind dark class
   root.classList.toggle('dark', isDark);

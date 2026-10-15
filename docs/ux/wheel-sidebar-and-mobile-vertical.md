@@ -14,11 +14,11 @@
   - [x] Remove folder drag-and-drop / reordering handlers; preserve canonical order (`AC116`, `AC113`, `Law and Business`)
   - [x] Add collapsible sidebar toggle (`PanelLeftClose`/`PanelLeftOpen`, shortcut `Ctrl+\` or `[`, persisted in `localStorage`) with 68px rail state
   - [x] Make streak review widget interactive: clicking Review launches `GlobalReviewMode`, hovering/tapping day dots displays inline micro-summary
-- [ ] **Phase 4**: Fix Mobile White Top/Bottom Bars, Restore Stats to Mobile Homepage, Replace Bottom Stats Tab, and Implement Quizlet-Grade Vertical Mobile Flashcards
-  - [ ] Eliminate iPhone Safari white status/URL bars: sync `colorScheme = 'dark'`, `theme-color` meta tags, and root backgrounds
-  - [ ] Restore `StudyHistorySection` to mobile homepage in `DashboardHome.tsx`
-  - [ ] Replace 4th bottom nav tab with `Match` (Quick Match Game) in `BottomNav.tsx` and `App.tsx`
-  - [ ] Implement Quizlet-style vertical mobile flashcard ergonomics (`aspect-[3/4]` or tall `flex-1` vertical stage, 44px top bar, stacked Dr/Cr, thumb-zone controls)
+- [x] **Phase 4**: Fix Mobile White Top/Bottom Bars, Restore Stats to Mobile Homepage, Replace Bottom Stats Tab, and Implement Quizlet-Grade Vertical Mobile Flashcards
+  - [x] Eliminate iPhone Safari white status/URL bars: sync `colorScheme = 'dark'`, `theme-color` meta tags, and root backgrounds
+  - [x] Restore `StudyHistorySection` to mobile homepage in `DashboardHome.tsx`
+  - [x] Replace 4th bottom nav tab with `Match` (Quick Match Game) in `BottomNav.tsx` and `App.tsx`
+  - [x] Implement Quizlet-style vertical mobile flashcard ergonomics (`aspect-[3/4]` or tall `flex-1` vertical stage, 44px top bar, stacked Dr/Cr, thumb-zone controls)
 - [ ] **Phase 5**: Dual-Viewport Verification & Cloudflare Live Deployment
   - [ ] Automated regression tests passing (`npm test`, `npm run typecheck`, `compare.mjs`, `npm run build`)
   - [ ] Deploy live via `npx wrangler deploy` to `https://recall.recall-flashcards.workers.dev`

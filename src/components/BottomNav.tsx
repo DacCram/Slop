@@ -1,9 +1,11 @@
-import { Home, Library, Sparkles, Plus, Search, Menu, BarChart3 } from 'lucide-react';
+import { Home, Library, Sparkles, Plus, Search, Menu, BarChart3, Zap } from 'lucide-react';
 import { cx } from '../lib/util';
 
 interface BottomNavProps {
   currentView: 'home' | 'library' | 'global-srs' | 'deck' | 'stats';
+  isMatchActive?: boolean;
   onNavigate: (view: 'home' | 'library' | 'global-srs' | 'stats') => void;
+  onOpenMatch?: () => void;
   onQuickImport?: () => void;
   onOpenSearch?: () => void;
   onOpenStats?: () => void;
@@ -13,7 +15,9 @@ interface BottomNavProps {
 
 export function BottomNav({
   currentView,
+  isMatchActive = false,
   onNavigate,
+  onOpenMatch,
   onQuickImport,
   onOpenSearch,
   onOpenStats,
@@ -78,8 +82,22 @@ export function BottomNav({
         <span className="text-[10px] mt-0.5 tracking-tight">Study</span>
       </button>
 
-      {/* 4. Stats, Search or Quick Import */}
-      {onOpenStats ? (
+      {/* 4. Match Quick Game (or fallback Stats / Search / Import) */}
+      {onOpenMatch ? (
+        <button
+          onClick={onOpenMatch}
+          className={cx(
+            'flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+            isMatchActive
+              ? 'text-[var(--accent-primary)] font-bold'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+          )}
+          aria-label="Match Game"
+        >
+          <Zap className="h-5 w-5" />
+          <span className="text-[10px] mt-0.5 tracking-tight">Match</span>
+        </button>
+      ) : onOpenStats ? (
         <button
           onClick={onOpenStats}
           className={cx(

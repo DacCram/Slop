@@ -330,8 +330,8 @@ export function FormattedCardText({
 
   const blocks = useMemo(() => parseCardBlocks(trimmed, isAnswer), [trimmed, isAnswer]);
 
-  // Check if answer parses as accounting journal entry
-  if (isAnswer && isFeatureEnabled('journalRenderer') && parseJournalEntry(trimmed)) {
+  // Check if text parses as accounting journal entry
+  if (isFeatureEnabled('journalRenderer') && parseJournalEntry(trimmed)) {
     return <JournalTable text={trimmed} className={className} />;
   }
 
@@ -495,6 +495,9 @@ export function FormattedCardText({
 
           case 'p':
           default:
+            if (isFeatureEnabled('journalRenderer') && parseJournalEntry(block.text)) {
+              return <JournalTable key={idx} text={block.text} className="my-2" />;
+            }
             return (
               <p key={idx} className="leading-relaxed w-full max-w-2xl mx-auto text-center">
                 {parseInlineFormatting(block.text)}

@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="description" content="Recall: beautiful flashcards with Anki-grade spaced repetition and one-drop Gemini Notebook CSV import." />
+    <meta name="theme-color" content="#11151e" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f6f5f0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#11151e" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -36,17 +38,24 @@
             var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
             isDark = mq ? mq.matches : true;
           }
+          var bgColor = isDark ? '#11151e' : '#f6f5f0';
           document.documentElement.classList.toggle('dark', isDark);
           document.documentElement.setAttribute('data-mode', isDark ? 'dark' : 'light');
           document.documentElement.setAttribute('data-theme', preset);
           document.documentElement.setAttribute('data-theme-setting', mode || 'system');
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+          document.documentElement.style.backgroundColor = bgColor;
+          if (document.body) {
+            document.body.style.backgroundColor = bgColor;
+            document.body.style.colorScheme = isDark ? 'dark' : 'light';
+          }
           if (fontMode === 'brutalist-mono') {
             document.documentElement.setAttribute('data-font-mode', 'brutalist-mono');
           }
-          var metaTheme = document.querySelector('meta[name="theme-color"]');
-          if (metaTheme) {
-            metaTheme.setAttribute('content', isDark ? '#11151e' : '#f6f5f0');
-          }
+          var metaThemes = document.querySelectorAll('meta[name="theme-color"]');
+          metaThemes.forEach(function(m) {
+            m.setAttribute('content', bgColor);
+          });
         } catch (e) {}
       })();
     </script>

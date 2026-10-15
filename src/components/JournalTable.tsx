@@ -77,8 +77,61 @@ export function JournalTable({ text, className, fallbackRenderer }: JournalTable
         </div>
       ) : (
         <div className="p-4 space-y-3 font-sans">
-          {/* Table */}
-          <div className="overflow-x-auto">
+          {/* Mobile View (< 640px / 390px screens): Vertically Stacked Debit & Credit Cards */}
+          <div className="sm:hidden space-y-2.5 font-mono">
+            {/* Debit Lines */}
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-bold tracking-wider text-[var(--text-tertiary)] uppercase font-sans">
+                Debit Entries (Dr)
+              </div>
+              {journal.debits.map((d, i) => (
+                <div
+                  key={`mob-dr-${i}`}
+                  className="flex items-center justify-between p-2 rounded-xl bg-sky-500/10 border border-sky-500/20 text-xs"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 text-sky-700 dark:text-sky-300">
+                      Dr
+                    </span>{' '}
+                    <span className="font-semibold truncate text-[var(--text-primary)] font-sans">
+                      {d.account}
+                    </span>
+                  </div>
+                  <span className="font-bold tabular-nums text-sky-700 dark:text-sky-300 shrink-0 ml-2">
+                    {formatAmount(d.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Credit Lines */}
+            <div className="space-y-1.5 pt-1">
+              <div className="text-[10px] font-bold tracking-wider text-[var(--text-tertiary)] uppercase font-sans pl-2">
+                Credit Entries (Cr)
+              </div>
+              {journal.credits.map((c, i) => (
+                <div
+                  key={`mob-cr-${i}`}
+                  className="flex items-center justify-between p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs pl-3 sm:pl-4"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                      Cr
+                    </span>{' '}
+                    <span className="font-semibold truncate text-[var(--text-primary)] font-sans">
+                      {c.account}
+                    </span>
+                  </div>
+                  <span className="font-bold tabular-nums text-amber-700 dark:text-amber-300 shrink-0 ml-2">
+                    {formatAmount(c.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Desktop/Tablet Table (>= 640px) */}
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
               <thead>
                 <tr className="border-b border-[var(--border-subtle)] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
@@ -95,7 +148,7 @@ export function JournalTable({ text, className, fallbackRenderer }: JournalTable
                       <div className="flex items-center gap-2">
                         <span className="inline-block px-1.5 py-0.5 rounded text-[11px] font-bold font-mono bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
                           Dr
-                        </span>
+                        </span>{' '}
                         <span className="font-semibold text-[var(--text-primary)] select-text">
                           {d.account}
                         </span>
@@ -115,7 +168,7 @@ export function JournalTable({ text, className, fallbackRenderer }: JournalTable
                       <div className="flex items-center gap-2">
                         <span className="inline-block px-1.5 py-0.5 rounded text-[11px] font-bold font-mono bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
                           Cr
-                        </span>
+                        </span>{' '}
                         <span className="font-semibold text-[var(--text-primary)] select-text">
                           {c.account}
                         </span>

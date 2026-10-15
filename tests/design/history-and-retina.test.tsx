@@ -60,6 +60,34 @@ describe('Step 5 & Step 6: History Navigation, BottomNav Stats Tab, and Retina B
     expect(onOpenStats).toHaveBeenCalledTimes(1);
   });
 
+  it('renders BottomNav with dedicated Match tab when onOpenMatch is provided', () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const onOpenMatch = vi.fn();
+    const onNavigate = vi.fn();
+    const onToggleSidebar = vi.fn();
+
+    act(() => {
+      root.render(
+        createElement(BottomNav, {
+          currentView: 'home',
+          onNavigate,
+          onOpenMatch,
+          onToggleSidebar,
+        }),
+      );
+    });
+
+    const matchBtn = container.querySelector('button[aria-label="Match Game"]') as HTMLButtonElement;
+    expect(matchBtn).toBeTruthy();
+    expect(matchBtn.textContent).toContain('Match');
+
+    act(() => {
+      matchBtn.click();
+    });
+    expect(onOpenMatch).toHaveBeenCalledTimes(1);
+  });
+
   it('renders active folder pill in LibraryView with high-contrast text-[var(--accent-foreground)]', () => {
     const container = document.createElement('div');
     const root = createRoot(container);
