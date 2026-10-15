@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { Highlighter, Copy, Check, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { FormattedCardText } from './FormattedCardText';
 import { cx } from '../lib/util';
 
@@ -13,6 +13,7 @@ export interface FlipCardProps {
   heightClass?: string;
   ariaLabel?: string;
   onToggleHighlight?: (selectedText: string) => void;
+  onHighlightSelection?: (selectedText: string) => void;
 }
 
 /**
@@ -28,17 +29,51 @@ export function FlipCard({
   heightClass = 'h-full max-h-full min-h-0 w-full',
   ariaLabel,
   onToggleHighlight,
+  onHighlightSelection,
 }: FlipCardProps) {
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
 
+  const highlightHandler = onHighlightSelection ?? onToggleHighlight;
+
   const handleHighlight = useCallback(() => {
     if (!selectedText) return;
-    onToggleHighlight?.(selectedText);
+    highlightHandler?.(selectedText);
     window.getSelection()?.removeAllRanges();
     setSelectedText('');
-  }, [selectedText, onToggleHighlight]);
+  }, [selectedText, highlightHandler]);
+
+  // Selection change listener scoped to selectable text within the card
+  useEffect(() => {
+    const handleSelectionChange = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) {
+        setSelectedText('');
+        return;
+      }
+      const text = sel.toString().trim();
+      if (text.length > 0) {
+        const anchorNode = sel.anchorNode;
+        const focusNode = sel.focusNode;
+        const anchorEl = anchorNode instanceof HTMLElement ? anchorNode : anchorNode?.parentElement;
+        const focusEl = focusNode instanceof HTMLElement ? focusNode : focusNode?.parentElement;
+        if (
+          anchorEl?.closest('[data-selectable-text="true"]') ||
+          focusEl?.closest('[data-selectable-text="true"]')
+        ) {
+          setSelectedText(text);
+          return;
+        }
+      }
+      setSelectedText('');
+    };
+
+    document.addEventListener('selectionchange', handleSelectionChange);
+    return () => {
+      document.removeEventListener('selectionchange', handleSelectionChange);
+    };
+  }, []);
 
   useEffect(() => {
     if (!selectedText) return;
@@ -67,49 +102,39 @@ export function FlipCard({
         aria-hidden
       />
 
-      {/* Floating selection pill with Highlight Key Term (Ctrl+B) and Copy */}
+      {/* Phase 2: Single Unified Floating Selection Pill Bar at bottom-center of card */}
       {selectedText && (
         <div
-          className="absolute top-3 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/20 dark:border-white/15 bg-[var(--surface-elevated)]/95 backdrop-blur-xl shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1 p-1 rounded-full bg-[#161b26]/95 border border-white/20 shadow-xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-150"
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          {onToggleHighlight && (
+          {highlightHandler && (
             <button
               type="button"
               onClick={handleHighlight}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-subtle)] transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-subtle)] transition active:scale-95 cursor-pointer"
               title="Highlight Key Term (Ctrl+B)"
             >
-              <Highlighter className="h-3.5 w-3.5" />
-              <span>Highlight Key Term</span>
-              <span className="kbd text-[9px] !px-1 !py-0 ml-0.5">Ctrl+B</span>
+              <span>✨</span>
+              <span>Highlight<span className="hidden sm:inline"> Key Term</span></span>
+              <span className="kbd text-[9px] !px-1 !py-0 ml-0.5 hidden sm:inline">Ctrl+B</span>
             </button>
           )}
+          {highlightHandler && <div className="w-px h-3.5 bg-white/15" />}
           <button
             type="button"
             onClick={() => {
               navigator.clipboard?.writeText(selectedText);
               setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
+              setTimeout(() => setCopied(false), 1200);
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium text-[var(--text-secondary)] hover:text-white transition active:scale-95 cursor-pointer"
             title="Copy selected text"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copied ? '✓' : '📋'}</span>
             <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              window.getSelection()?.removeAllRanges();
-              setSelectedText('');
-            }}
-            className="p-1 rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
-            title="Dismiss selection"
-            aria-label="Dismiss selection"
-          >
-            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}

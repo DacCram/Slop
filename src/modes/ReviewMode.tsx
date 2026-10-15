@@ -4,12 +4,9 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   BookOpen,
-  Check,
   Clock,
-  Copy,
   Eye,
   Folder,
-  Highlighter,
   Keyboard,
   Layers,
   Library,
@@ -181,8 +178,6 @@ export function ReviewMode({
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const dragControls = useDragControls();
   const cardContainerRef = useRef<HTMLDivElement>(null);
-  const [selectedText, setSelectedText] = useState('');
-  const [copiedSelection, setCopiedSelection] = useState(false);
 
   // Safety reset: whenever active card changes or card flips, reset drag state immediately
   useEffect(() => {
@@ -217,38 +212,6 @@ export function ReviewMode({
       window.removeEventListener('selectstart', handleGlobalRelease);
     };
   }, [dragOffset.x, dragOffset.y]);
-
-  // Floating selection pill: detect text selection inside card container
-  useEffect(() => {
-    const handleSelectionChange = () => {
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) {
-        setSelectedText('');
-        return;
-      }
-      const text = sel.toString().trim();
-      if (text.length > 0) {
-        const anchorNode = sel.anchorNode;
-        const focusNode = sel.focusNode;
-        const cardEl = cardContainerRef.current;
-        if (
-          cardEl &&
-          anchorNode &&
-          focusNode &&
-          (cardEl.contains(anchorNode) || cardEl.contains(focusNode))
-        ) {
-          setSelectedText(text);
-          return;
-        }
-      }
-      setSelectedText('');
-    };
-
-    document.addEventListener('selectionchange', handleSelectionChange);
-    return () => {
-      document.removeEventListener('selectionchange', handleSelectionChange);
-    };
-  }, []);
 
   useEffect(() => {
     const prevBodyOverflow = document.body.style.overflow;
@@ -299,18 +262,6 @@ export function ReviewMode({
     },
     [current, deck.id, revealed, isReverse, store, toast],
   );
-
-  useEffect(() => {
-    if (!selectedText) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
-        e.preventDefault();
-        handleToggleHighlight(selectedText);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedText, handleToggleHighlight]);
 
   // Record session completion once when user finishes queue
   useEffect(() => {
@@ -891,56 +842,7 @@ export function ReviewMode({
                     }
                   }}
                 >
-                  {/* Floating glass Copy text pill when text is selected */}
-                  <AnimatePresence>
-                    {selectedText && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -6, scale: 0.95 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -4, scale: 0.95 }}
-                        className="absolute top-3 right-3 z-40 pointer-events-auto flex items-center gap-1.5"
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleHighlight(selectedText);
-                          }}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/80 backdrop-blur-md px-3 py-1 text-xs font-semibold text-[var(--accent)] shadow-xl hover:bg-black/95 transition cursor-pointer"
-                          title="Highlight key term (Ctrl+B)"
-                        >
-                          <Highlighter className="h-3.5 w-3.5" />
-                          <span>Highlight Key Term</span>
-                          <span className="kbd text-[9px] !px-1 !py-0 ml-0.5">Ctrl+B</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigator.clipboard?.writeText(selectedText);
-                            setCopiedSelection(true);
-                            setTimeout(() => setCopiedSelection(false), 1500);
-                          }}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/80 backdrop-blur-md px-3 py-1 text-xs font-semibold text-white shadow-xl hover:bg-black/95 transition cursor-pointer"
-                          title="Copy selected text to clipboard"
-                        >
-                          {copiedSelection ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-emerald-400" />
-                              <span className="text-emerald-400 font-bold">Copied!</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3.5 w-3.5 text-white/80" />
-                              <span>Copy text</span>
-                            </>
-                          )}
-                        </button>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  {/* Centralized selection toolbar in FlipCard: Copy text and Copied! bridge */}
 
                   {/* Floating luminous feedback badges while dragging */}
                   {Math.abs(dragOffset.x) > 20 && (
