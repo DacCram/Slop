@@ -226,7 +226,7 @@ export function LibraryView({
       {/* -------------------------------------------------------------------------------------- */}
       <div className="space-y-3">
         {/* Top line: title & right-aligned Import CSV on single row */}
-        <div className="flex items-center justify-between gap-2 px-0.5 mb-2.5">
+        <div className="flex items-center justify-between gap-2 px-0.5 mb-2.5 sm:mb-6">
           <div className="flex items-baseline gap-2 min-w-0">
             <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold hidden sm:inline">
               Study Library /

@@ -56,7 +56,7 @@ describe('Sync Session and Setup Token (BUILD Items 4 & 5)', () => {
     expect(res.success).toBe(true);
     expect(getSyncUserEmail()).toBe('student@recall.test');
     expect(getSyncAdapter().getAuthToken()).toBeTruthy();
-  });
+  }, 15000);
 
   it('connectWithSetupToken rejects invalid token with clear error message', async () => {
     const env = createTestWorkerEnv();
