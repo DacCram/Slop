@@ -6,9 +6,9 @@
   - [x] Render subtle stacked wheel depth cards (±1 / ±2 peek edges) behind active card
   - [x] Restore continuous progress bar fill + interactive pagination dots / range scrubber
   - [x] Verify `node scripts/perf/compare.mjs` passes with 0 regressions
-- [ ] **Phase 2**: Fix Desktop Study Mode Spacing, Clipped Top-Bar Items & Card Stage Proportions
-  - [ ] Fix clipped top/secondary filter bar items in `GlobalReviewMode.tsx`, `ReviewMode.tsx`, `FlashcardMode.tsx` (`min-h-[48px]`, `py-1 -my-1` on scrollable strips, `h-8` pills)
-  - [ ] Fix desktop card stage and action footer proportions (`max-w-[720px] min-h-[360px] h-[min(460px,56vh)]`, 20px-24px separation)
+- [x] **Phase 2**: Fix Desktop Study Mode Spacing, Clipped Top-Bar Items & Card Stage Proportions
+  - [x] Fix clipped top/secondary filter bar items in `GlobalReviewMode.tsx`, `ReviewMode.tsx`, `FlashcardMode.tsx` (`min-h-[48px]`, `py-1 -my-1` on scrollable strips, `h-8` pills)
+  - [x] Fix desktop card stage and action footer proportions (`max-w-[720px] min-h-[360px] h-[min(460px,56vh)]`, 20px-24px separation)
 - [ ] **Phase 3**: Desktop & Mobile Sidebar Overhaul (`src/components/Sidebar.tsx` & `src/App.tsx`)
   - [ ] Remove `Sync Folder` widget from `Sidebar.tsx` on desktop and mobile
   - [ ] Remove folder drag-and-drop / reordering handlers; preserve canonical order (`AC116`, `AC113`, `Law and Business`)

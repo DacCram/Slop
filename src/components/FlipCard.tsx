@@ -234,7 +234,7 @@ export function FaceContent({
   }, [lightboxOpen]);
 
   return (
-    <div className="flex h-full max-h-full min-h-0 flex-col p-3.5 sm:p-6 justify-between overflow-hidden">
+    <div className="flex h-full max-h-full min-h-0 flex-col p-4 sm:p-7 md:p-8 justify-between overflow-hidden">
       {/* Header bar: Utility icons cleanly spaced in card corners */}
       <div className="flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2">

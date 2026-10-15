@@ -594,7 +594,7 @@ export function ReviewMode({
               {/* Edit Set Action */}
               <button
                 onClick={() => onSwitchMode('browse')}
-                className="hidden sm:inline-flex group items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 sm:px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--border-subtle)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                className="hidden sm:inline-flex h-8 px-3 rounded-full group items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--border-subtle)] hover:text-[var(--text-primary)] transition cursor-pointer leading-none"
                 title="Open Deck Editor"
               >
                 <Pencil className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
@@ -604,10 +604,10 @@ export function ReviewMode({
               {/* Focus Mode Button */}
               <button
                 onClick={() => setFocusMode(true)}
-                className="hidden sm:inline-flex group items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 sm:px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)] transition cursor-pointer shrink-0"
+                className="hidden sm:inline-flex h-8 px-3 rounded-full group items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)] transition cursor-pointer shrink-0 leading-none"
                 title="Focus mode - hides chrome for distraction-free study (F)"
               >
-                <Maximize2 className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
+                <Maximize2 className="h-3.5 w-3.5 text-[var(--accent)] transition-transform group-hover:scale-110" />
                 <span className="hidden md:inline">Focus</span>
                 <span className={cx(kbdHintClass, 'text-[10px] !px-1')}>F</span>
               </button>
@@ -615,197 +615,199 @@ export function ReviewMode({
           </header>
 
           {/* Secondary Sleek Horizontally Scrollable Glass Pill Bar */}
-          <div className="w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md px-3 sm:px-6 py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs">
-            {/* Live Queue Counts Pill (Visible on mobile in pill strip) */}
-            <div className="sm:hidden flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 py-1 text-xs font-mono font-medium shrink-0">
-              <span className="inline-flex items-center gap-1 text-[var(--state-new)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
-                <span className="font-semibold">{counts.new}</span>
-                <span className="text-[10px]">New</span>
-              </span>
-              <span className="text-[var(--text-tertiary)] opacity-60">·</span>
-              <span className="inline-flex items-center gap-1 text-[var(--state-learning)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-learning)]" />
-                <span className="font-semibold">{counts.learning}</span>
-                <span className="text-[10px]">Learn</span>
-              </span>
-              <span className="text-[var(--text-tertiary)] opacity-60">·</span>
-              <span className="inline-flex items-center gap-1 text-[var(--state-review)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-review)]" />
-                <span className="font-semibold">{counts.review}</span>
-                <span className="text-[10px]">Due</span>
-              </span>
-            </div>
-            {parentFolder && (
-              <>
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)] font-semibold shrink-0">
-                  <Folder className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  <span className="truncate max-w-[140px]">{parentFolder.name}</span>
+          <div className="w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md px-4 sm:px-6 py-2 min-h-[48px] flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 -my-1 w-full">
+              {/* Live Queue Counts Pill (Visible on mobile in pill strip) */}
+              <div className="sm:hidden flex items-center gap-1.5 h-8 px-3 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-mono font-medium shrink-0 leading-none">
+                <span className="inline-flex items-center gap-1 text-[var(--state-new)]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
+                  <span className="font-semibold">{counts.new}</span>
+                  <span className="text-[10px]">New</span>
                 </span>
-                <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0 mx-0.5" aria-hidden="true" />
-              </>
-            )}
+                <span className="text-[var(--text-tertiary)] opacity-60">·</span>
+                <span className="inline-flex items-center gap-1 text-[var(--state-learning)]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-learning)]" />
+                  <span className="font-semibold">{counts.learning}</span>
+                  <span className="text-[10px]">Learn</span>
+                </span>
+                <span className="text-[var(--text-tertiary)] opacity-60">·</span>
+                <span className="inline-flex items-center gap-1 text-[var(--state-review)]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-review)]" />
+                  <span className="font-semibold">{counts.review}</span>
+                  <span className="text-[10px]">Due</span>
+                </span>
+              </div>
+              {parentFolder && (
+                <>
+                  <span className="inline-flex h-8 px-3 rounded-full items-center gap-1.5 bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] font-semibold shrink-0 leading-none">
+                    <Folder className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <span className="truncate max-w-[140px]">{parentFolder.name}</span>
+                  </span>
+                  <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0 mx-0.5" aria-hidden="true" />
+                </>
+              )}
 
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] flex items-center gap-1 shrink-0">
-              <Layers className="h-3.5 w-3.5" />
-              <span>Cards:</span>
-            </span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] flex items-center gap-1 shrink-0">
+                <Layers className="h-3.5 w-3.5" />
+                <span>Cards:</span>
+              </span>
 
-            <div className="inline-flex items-center rounded-lg bg-[var(--surface-card)] p-0.5 border border-[var(--border-subtle)] shadow-2xs shrink-0">
-              <button
-                type="button"
-                onClick={() => setCardFilter('all')}
-                className={cx(
-                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
-                  cardFilter === 'all'
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-                )}
-                title="Study all cards (learned reviews + new cards)"
-              >
-                <span>All</span>
-                <span
+              <div className="inline-flex items-center rounded-full bg-[var(--surface-card)] p-0.5 border border-[var(--border-subtle)] shadow-2xs shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setCardFilter('all')}
                   className={cx(
-                    'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
+                    'inline-flex h-7 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition cursor-pointer',
                     cardFilter === 'all'
-                      ? 'bg-current/15 text-current'
-                      : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                   )}
+                  title="Study all cards (learned reviews + new cards)"
                 >
-                  {allTotal}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCardFilter('learned')}
-                className={cx(
-                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
-                  cardFilter === 'learned'
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-                )}
-                title="Only recap cards that have already been learned (learning + due reviews)"
-              >
-                <span>Learned</span>
-                <span
+                  <span>All</span>
+                  <span
+                    className={cx(
+                      'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
+                      cardFilter === 'all'
+                        ? 'bg-current/15 text-current'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                    )}
+                  >
+                    {allTotal}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCardFilter('learned')}
                   className={cx(
-                    'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
+                    'inline-flex h-7 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition cursor-pointer',
                     cardFilter === 'learned'
-                      ? 'bg-current/15 text-current'
-                      : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                   )}
+                  title="Only recap cards that have already been learned (learning + due reviews)"
                 >
-                  {learnedCount}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCardFilter('new')}
-                className={cx(
-                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
-                  cardFilter === 'new'
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-                )}
-                title="Only study new unseen cards"
-              >
-                <span>New</span>
-                <span
+                  <span>Learned</span>
+                  <span
+                    className={cx(
+                      'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
+                      cardFilter === 'learned'
+                        ? 'bg-current/15 text-current'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                    )}
+                  >
+                    {learnedCount}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCardFilter('new')}
                   className={cx(
-                    'rounded px-1.5 py-0.2 text-[10px] font-mono font-bold',
+                    'inline-flex h-7 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition cursor-pointer',
                     cardFilter === 'new'
-                      ? 'bg-current/15 text-current'
-                      : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                   )}
+                  title="Only study new unseen cards"
                 >
-                  {counts.new}
-                </span>
-              </button>
+                  <span>New</span>
+                  <span
+                    className={cx(
+                      'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
+                      cardFilter === 'new'
+                        ? 'bg-current/15 text-current'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                    )}
+                  >
+                    {counts.new}
+                  </span>
+                </button>
+              </div>
+
+              {cardFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setCardFilter('all')}
+                  className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 shrink-0 transition ml-0.5 cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Show All Cards</span>
+                </button>
+              )}
+
+              {activeTagFilter && activeTagFilter.length > 0 && (
+                <div
+                  data-testid="active-tag-filter-pill"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-subtle)] border border-[var(--accent)]/30 px-3 py-1 text-xs text-[var(--accent)] font-mono shrink-0"
+                >
+                  <Tag className="h-3 w-3 shrink-0" />
+                  <span className="font-semibold">{activeTagFilter.map((t) => '#' + t).join(', ')}</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTagFilter(undefined)}
+                    className="p-0.5 rounded hover:bg-[var(--accent)]/20 transition cursor-pointer"
+                    title="Remove tag filter"
+                    aria-label="Remove tag filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+
+              {/* SRS-Only Quick Toggles */}
+              {isFeatureEnabled('srsOptions') && (
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsReverse((prev) => {
+                        const next = !prev;
+                        setSrsReverseEnabled(next);
+                        return next;
+                      });
+                    }}
+                    className={cx(
+                      'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+                      isReverse
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                        : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+                    )}
+                    title="Reverse mode: Prompt with answer and recall question"
+                  >
+                    <ArrowLeftRight className="h-3 w-3" />
+                    <span>Reverse</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsTypeIn((prev) => {
+                        const next = !prev;
+                        setSrsTypeInEnabled(next);
+                        return next;
+                      });
+                    }}
+                    className={cx(
+                      'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+                      isTypeIn
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                        : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+                    )}
+                    title="Type-in answer mode: type your answer before flipping"
+                  >
+                    <Keyboard className="h-3 w-3" />
+                    <span>Type-In</span>
+                  </button>
+                </div>
+              )}
             </div>
-
-            {cardFilter !== 'all' && (
-              <button
-                type="button"
-                onClick={() => setCardFilter('all')}
-                className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 shrink-0 transition ml-0.5 cursor-pointer"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>Show All Cards</span>
-              </button>
-            )}
-
-            {activeTagFilter && activeTagFilter.length > 0 && (
-              <div
-                data-testid="active-tag-filter-pill"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-subtle)] border border-[var(--accent)]/30 px-2.5 py-1 text-xs text-[var(--accent)] font-mono shrink-0"
-              >
-                <Tag className="h-3 w-3 shrink-0" />
-                <span className="font-semibold">{activeTagFilter.map((t) => '#' + t).join(', ')}</span>
-                <button
-                  type="button"
-                  onClick={() => setActiveTagFilter(undefined)}
-                  className="p-0.5 rounded hover:bg-[var(--accent)]/20 transition cursor-pointer"
-                  title="Remove tag filter"
-                  aria-label="Remove tag filter"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            )}
-
-            {/* SRS-Only Quick Toggles */}
-            {isFeatureEnabled('srsOptions') && (
-              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsReverse((prev) => {
-                      const next = !prev;
-                      setSrsReverseEnabled(next);
-                      return next;
-                    });
-                  }}
-                  className={cx(
-                    'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition border border-[var(--border-subtle)] cursor-pointer',
-                    isReverse
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                      : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
-                  )}
-                  title="Reverse mode: Prompt with answer and recall question"
-                >
-                  <ArrowLeftRight className="h-3 w-3" />
-                  <span>Reverse</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsTypeIn((prev) => {
-                      const next = !prev;
-                      setSrsTypeInEnabled(next);
-                      return next;
-                    });
-                  }}
-                  className={cx(
-                    'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition border border-[var(--border-subtle)] cursor-pointer',
-                    isTypeIn
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                      : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
-                  )}
-                  title="Type-in answer mode: type your answer before flipping"
-                >
-                  <Keyboard className="h-3 w-3" />
-                  <span>Type-In</span>
-                </button>
-              </div>
-            )}
           </div>
         </>
       )}
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="flex-1 min-h-0 w-full px-3 py-1.5 flex flex-col items-center justify-center overflow-hidden box-border">
+      <div className="flex-1 min-h-0 w-full px-3 py-2 sm:px-6 sm:py-4 flex flex-col items-center justify-center overflow-hidden box-border">
         {current ? (
-          <div className="w-full max-w-3xl md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] max-sm:flex-1 max-sm:min-h-0 max-sm:max-h-[420px] max-sm:my-1 h-full max-h-full flex-1 min-h-0 mx-auto my-auto flex flex-col items-center justify-center overflow-hidden">
+          <div className="w-full max-w-[min(100%,45rem)] md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] max-sm:flex-1 max-sm:min-h-0 max-sm:max-h-[520px] max-sm:aspect-[3/4] max-sm:my-1 h-full max-h-full flex-1 min-h-0 mx-auto my-auto flex flex-col items-center justify-center overflow-hidden">
             {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
             <div className="relative w-full max-w-3xl md:max-w-2xl h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none' }}>
               {/* Stacked Deep Under-Card (Physical Foundation Layer 3) */}
@@ -1127,93 +1129,6 @@ export function ReviewMode({
                 </motion.div>
               </AnimatePresence>
             </div>
-
-            {/* Docked Action Bar: directly below the flashcard (thumb-reachable on mobile) */}
-            <div
-              className="shrink-0 w-full max-w-3xl px-3 pt-1 pb-2 sm:pb-3 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors"
-              style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
-            >
-              <AnimatePresence mode="wait">
-                {!revealed ? (
-                  <motion.div
-                    key="unrevealed"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.15 }}
-                    className="flex items-center justify-center gap-3 w-full max-w-xl mx-auto"
-                  >
-                    {undoStack.current.length > 0 && (
-                      <button
-                        className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
-                        onClick={undo}
-                        title="Undo last rating (U or Z)"
-                        aria-label="Undo last rating"
-                      >
-                        <Undo2 className="h-4 w-4" />
-                      </button>
-                    )}
-
-                    <button
-                      className="w-full max-w-[380px] min-h-[46px] h-12 text-sm sm:text-base font-bold shadow-md flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] border border-white/10 dark:border-white/10"
-                      onClick={reveal}
-                    >
-                      <Eye className="h-4 w-4" />
-                      <span>Show Answer</span>
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-current/15 border border-current/25 text-current shadow-xs ml-2 hidden sm:inline-flex">
-                        Space
-                      </span>
-                    </button>
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="revealed"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.15 }}
-                    className="flex items-center gap-2 sm:gap-3 w-full max-w-xl mx-auto"
-                  >
-                    {undoStack.current.length > 0 && (
-                      <button
-                        className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
-                        onClick={undo}
-                        title="Undo last rating (U or Z)"
-                        aria-label="Undo last rating"
-                      >
-                        <Undo2 className="h-4 w-4" />
-                      </button>
-                    )}
-
-                    <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
-                      {([1, 2, 3, 4] as Rating[]).map((r) => (
-                        <button
-                          key={r}
-                          onClick={() => rate(r)}
-                          className={cx(
-                            'relative group flex flex-col items-center justify-center rounded-2xl py-2 sm:py-3 px-1.5 sm:px-3 font-semibold transition-all duration-150 active:scale-95 shadow-sm min-h-[58px] sm:min-h-[64px] touch-manipulation cursor-pointer backdrop-blur-[12px]',
-                            RATING_STYLES[r].btn,
-                            RATING_STYLES[r].hoverRing,
-                          )}
-                        >
-                          <div className="flex flex-col items-center leading-tight">
-                            <span className="text-xs sm:text-sm font-bold font-mono tabular-nums tracking-tight">
-                              {labels?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
-                            </span>
-                            <span className="text-[11px] sm:text-xs font-semibold mt-0.5 opacity-90">
-                              {RATING_LABELS[r]}
-                            </span>
-                          </div>
-                          <span className={cx(kbdHintClass, 'absolute top-1.5 right-1.5 !border-current/25 !bg-current/10 !text-current !text-[9px] !px-1 !py-0 font-mono font-bold hidden sm:inline-flex')}>
-                            {r}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
           </div>
         ) : (
           <div className="w-full max-w-3xl">
@@ -1229,6 +1144,95 @@ export function ReviewMode({
           </div>
         )}
       </div>
+
+      {/* 3. Docked Action Bar: separated by 20px-24px (mt-4 sm:mt-5) below the card stage */}
+      {current && (
+        <div
+          className="shrink-0 w-full max-w-3xl mx-auto px-4 pt-2 pb-3 sm:pb-5 mt-4 sm:mt-5 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors flex flex-col items-center justify-center"
+          style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 1rem)' }}
+        >
+          <AnimatePresence mode="wait">
+            {!revealed ? (
+              <motion.div
+                key="unrevealed"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.15 }}
+                className="flex items-center justify-center gap-3 w-full max-w-xl mx-auto"
+              >
+                {undoStack.current.length > 0 && (
+                  <button
+                    className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
+                    onClick={undo}
+                    title="Undo last rating (U or Z)"
+                    aria-label="Undo last rating"
+                  >
+                    <Undo2 className="h-4 w-4" />
+                  </button>
+                )}
+
+                <button
+                  className="w-full max-w-[380px] min-h-[46px] h-12 text-sm sm:text-base font-bold shadow-md flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] border border-white/10 dark:border-white/10"
+                  onClick={reveal}
+                >
+                  <Eye className="h-4 w-4" />
+                  <span>Show Answer</span>
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-current/15 border border-current/25 text-current shadow-xs ml-2 hidden sm:inline-flex">
+                    Space
+                  </span>
+                </button>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="revealed"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.15 }}
+                className="flex items-center gap-2 sm:gap-3 w-full max-w-xl mx-auto"
+              >
+                {undoStack.current.length > 0 && (
+                  <button
+                    className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
+                    onClick={undo}
+                    title="Undo last rating (U or Z)"
+                    aria-label="Undo last rating"
+                  >
+                    <Undo2 className="h-4 w-4" />
+                  </button>
+                )}
+
+                <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
+                  {([1, 2, 3, 4] as Rating[]).map((r) => (
+                    <button
+                      key={r}
+                      onClick={() => rate(r)}
+                      className={cx(
+                        'relative group flex flex-col items-center justify-center rounded-2xl py-2 sm:py-3 px-1.5 sm:px-3 font-semibold transition-all duration-150 active:scale-95 shadow-sm min-h-[58px] sm:min-h-[64px] touch-manipulation cursor-pointer backdrop-blur-[12px]',
+                        RATING_STYLES[r].btn,
+                        RATING_STYLES[r].hoverRing,
+                      )}
+                    >
+                      <div className="flex flex-col items-center leading-tight">
+                        <span className="text-xs sm:text-sm font-bold font-mono tabular-nums tracking-tight">
+                          {labels?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
+                        </span>
+                        <span className="text-[11px] sm:text-xs font-semibold mt-0.5 opacity-90">
+                          {RATING_LABELS[r]}
+                        </span>
+                      </div>
+                      <span className={cx(kbdHintClass, 'absolute top-1.5 right-1.5 !border-current/25 !bg-current/10 !text-current !text-[9px] !px-1 !py-0 font-mono font-bold hidden sm:inline-flex')}>
+                        {r}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
 
       <EditCardModal
         open={editing}
