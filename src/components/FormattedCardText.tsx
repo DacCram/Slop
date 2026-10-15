@@ -4,6 +4,11 @@ import { cx } from '../lib/util';
 import { JournalTable } from './JournalTable';
 import { parseJournalEntry } from '../lib/features/journal';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
+import {
+  parseCardBlocks,
+  hasStructuredCardFormatting,
+  type CardBlock,
+} from '../lib/cardContentFormatter';
 
 interface FormattedCardTextProps {
   text: string;
@@ -11,17 +16,7 @@ interface FormattedCardTextProps {
   className?: string;
 }
 
-type CardBlock =
-  | { type: 'table'; headers: string[]; rows: string[][] }
-  | { type: 'code'; lang: string; code: string }
-  | { type: 'quote'; text: string; alertType?: 'note' | 'tip' | 'important' | 'warning' }
-  | { type: 'header'; level: number; text: string }
-  | { type: 'hr' }
-  | { type: 'numbered'; num: string; text: string; indent: number }
-  | { type: 'bullet'; text: string; indent: number }
-  | { type: 'key-value'; key: string; val: string }
-  | { type: 'p'; text: string }
-  | { type: 'spacer' };
+export { parseCardBlocks, hasStructuredCardFormatting, type CardBlock };
 
 /**
  * Toggles bold/key-term markers (**...**) around a selected phrase within fullText.
@@ -117,169 +112,9 @@ export function parseInlineFormatting(str: string): React.ReactNode[] {
 }
 
 /**
- * Parses multi-line card text into structured semantic blocks (tables, code, lists, headers, etc.).
- */
-function parseCardBlocks(text: string, isAnswer: boolean): CardBlock[] {
-  const rawLines = text.trim().split('\n');
-  const blocks: CardBlock[] = [];
-  let i = 0;
-
-  while (i < rawLines.length) {
-    const rawLine = rawLines[i];
-    const trimmed = rawLine.trim();
-
-    if (!trimmed) {
-      // Avoid stacking duplicate empty spacer blocks
-      if (blocks.length > 0 && blocks[blocks.length - 1].type !== 'spacer') {
-        blocks.push({ type: 'spacer' });
-      }
-      i++;
-      continue;
-    }
-
-    // 1. Fenced code block (```lang ... ```)
-    if (trimmed.startsWith('```')) {
-      const lang = trimmed.slice(3).trim();
-      const codeLines: string[] = [];
-      i++;
-      while (i < rawLines.length && !rawLines[i].trim().startsWith('```')) {
-        codeLines.push(rawLines[i]);
-        i++;
-      }
-      if (i < rawLines.length && rawLines[i].trim().startsWith('```')) {
-        i++; // skip closing ```
-      }
-      blocks.push({ type: 'code', lang, code: codeLines.join('\n') });
-      continue;
-    }
-
-    // 2. Markdown Table (with or without outer pipes)
-    if (trimmed.includes('|') && !trimmed.startsWith('```')) {
-      const tableDelimiterRegex = new RegExp('^\\s*\\|?[-:\\s|]+\\|?\\s*$');
-      if (i + 1 < rawLines.length && tableDelimiterRegex.test(rawLines[i + 1])) {
-        const parseRow = (line: string) => {
-          let s = line.trim();
-          if (s.startsWith('|')) s = s.slice(1);
-          if (s.endsWith('|')) s = s.slice(0, -1);
-          return s.split('|').map((c) => c.trim());
-        };
-
-        const headers = parseRow(trimmed);
-        i += 2; // skip header and divider row
-        const rows: string[][] = [];
-        while (i < rawLines.length && rawLines[i].trim().includes('|')) {
-          rows.push(parseRow(rawLines[i]));
-          i++;
-        }
-        blocks.push({ type: 'table', headers, rows });
-        continue;
-      }
-    }
-
-    // 3. Horizontal Rule (--- or === or ___)
-    if (/^[-=_]{3,}$/.test(trimmed)) {
-      blocks.push({ type: 'hr' });
-      i++;
-      continue;
-    }
-
-    // 4. Blockquote (> Note... or > [!NOTE]...)
-    if (trimmed.startsWith('>')) {
-      let quoteText = trimmed.replace(/^>\s*/, '');
-      let alertType: 'note' | 'tip' | 'important' | 'warning' | undefined;
-      if (quoteText.startsWith('[!NOTE]')) {
-        alertType = 'note';
-        quoteText = quoteText.replace(/^\[!NOTE\]\s*/, '');
-      } else if (quoteText.startsWith('[!TIP]')) {
-        alertType = 'tip';
-        quoteText = quoteText.replace(/^\[!TIP\]\s*/, '');
-      } else if (quoteText.startsWith('[!IMPORTANT]')) {
-        alertType = 'important';
-        quoteText = quoteText.replace(/^\[!IMPORTANT\]\s*/, '');
-      } else if (quoteText.startsWith('[!WARNING]')) {
-        alertType = 'warning';
-        quoteText = quoteText.replace(/^\[!WARNING\]\s*/, '');
-      }
-      blocks.push({ type: 'quote', text: quoteText, alertType });
-      i++;
-      continue;
-    }
-
-    // 5. Header (#, ##, ###, ####)
-    const headerMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
-    if (headerMatch) {
-      blocks.push({
-        type: 'header',
-        level: headerMatch[1].length,
-        text: headerMatch[2],
-      });
-      i++;
-      continue;
-    }
-
-    // Detect indentation level (2 spaces or 1 tab = level 1, 4 spaces = level 2)
-    const indentMatch = rawLine.match(/^(\s*)/);
-    const indentSpaces = indentMatch ? indentMatch[1].replace(/\t/g, '  ').length : 0;
-    const indentLevel = Math.min(3, Math.floor(indentSpaces / 2));
-
-    // 6. Numbered list item (e.g. 1. Item, 1) Item, (1) Item, a) Item, i. Item)
-    const numMatch =
-      trimmed.match(/^(\d+|[a-zA-Z]|[ivxlcdmIVXLCDM]+)[.)]\s+(.+)$/) ||
-      trimmed.match(/^\((\d+|[a-zA-Z]|[ivxlcdmIVXLCDM]+)\)\s+(.+)$/);
-    if (numMatch) {
-      blocks.push({
-        type: 'numbered',
-        num: numMatch[1],
-        text: numMatch[2],
-        indent: indentLevel,
-      });
-      i++;
-      continue;
-    }
-
-    // 7. Bullet list item (e.g. - Item, * Item, • Item, + Item, ▪ Item, ▫ Item, ‣ Item, – Item)
-    const bulletMatch = trimmed.match(/^([-*•+▪▫‣–\u2014])\s+(.+)$/);
-    if (bulletMatch) {
-      blocks.push({
-        type: 'bullet',
-        text: bulletMatch[2],
-        indent: indentLevel,
-      });
-      i++;
-      continue;
-    }
-
-    // 8. Key-Value Definition (e.g. "**Definition:** ...", "**Why it matters**: ...", or "Definition: ...")
-    const kvMatch = trimmed.match(/^(\*\*[^*]+(?::\*\*|\*\*:)|\*\*[^*]+\*\*|[A-Za-z0-9\s\u2014–_-]{2,32}:)\s*(.*)$/);
-    if (kvMatch) {
-      const rawKey = kvMatch[1].replace(/^\*\*|\*\*$/g, '').replace(/:$/, '').trim();
-      const rawVal = kvMatch[2].trim();
-      if (rawKey && (rawVal || isAnswer || trimmed.length > 40)) {
-        blocks.push({
-          type: 'key-value',
-          key: rawKey,
-          val: rawVal,
-        });
-        i++;
-        continue;
-      }
-    }
-
-    // 9. Standard paragraph
-    blocks.push({
-      type: 'p',
-      text: trimmed,
-    });
-    i++;
-  }
-
-  return blocks;
-}
-
-/**
  * Intelligent Flashcard Text Renderer:
  * - Automatically adapts typography scale based on length & structure.
- * - Supports multi-line lists (numbered & bulleted with nesting), headers, tables, code blocks, dividers, callouts, and definitions.
+ * - Supports inline & multi-line lists (numbered & bulleted with nesting), headers, tables, code blocks, dividers, callouts, and definitions.
  * - Eliminates flexbox centering clipping traps on long/complex flashcards.
  */
 export function FormattedCardText({
@@ -293,42 +128,38 @@ export function FormattedCardText({
   const isMultiLine = lines.length > 1;
   const charCount = trimmed.length;
 
-  // Detect whether content contains structured markdown elements
   const hasStructuredFormatting = useMemo(() => {
-    return (
-      lines.some((l) => /^\s*(\d+[.)]|\([a-zA-Z0-9]+\)|[-*•+▪▫‣–\u2014]|#{1,4}|>|\|)\s+/.test(l)) ||
-      trimmed.includes('```') ||
-      trimmed.includes('---') ||
-      trimmed.includes('===')
-    );
-  }, [lines, trimmed]);
+    return hasStructuredCardFormatting(trimmed);
+  }, [trimmed]);
+
+  const blocks = useMemo(() => parseCardBlocks(trimmed, isAnswer), [trimmed, isAnswer]);
+
+  const blockCount = useMemo(
+    () => blocks.filter((b) => b.type !== 'spacer').length,
+    [blocks],
+  );
 
   // Determine size & alignment scale dynamically based on text length and structural complexity
   const typographyClass = useMemo(() => {
-    if (!hasStructuredFormatting) {
+    if (!hasStructuredFormatting && blockCount <= 1) {
       if (charCount < 100) {
-        // Short question or definition (< 100 chars)
         return 'text-[clamp(1.45rem,2.5vw,1.95rem)] text-center font-normal tracking-tight leading-snug';
       }
       if (charCount <= 240) {
-        // Standard definition or 1-2 sentence explanation (100 - 240 chars)
         return 'text-[clamp(1.25rem,2.1vw,1.6rem)] text-center font-normal leading-relaxed';
       }
-      // Long card prose (> 240 chars)
       return 'text-[clamp(1.08rem,1.6vw,1.32rem)] text-center font-normal leading-relaxed';
     }
 
-    // Cards with structured markdown (lists, tables, code blocks, callouts)
-    if (charCount < 160 && lines.length <= 4) {
-      return 'text-[clamp(1.12rem,1.7vw,1.35rem)] leading-relaxed font-normal';
+    // Cards with structured markdown or multi-item lists
+    if (charCount < 160 && blockCount <= 4) {
+      return 'text-[clamp(1.08rem,1.6vw,1.3rem)] leading-relaxed font-normal';
     }
-    if (charCount < 360) {
-      return 'text-[clamp(1.02rem,1.4vw,1.18rem)] leading-relaxed font-normal';
+    if (charCount < 380) {
+      return 'text-[clamp(0.98rem,1.35vw,1.14rem)] leading-relaxed font-normal';
     }
     return 'text-sm sm:text-base leading-relaxed font-normal';
-  }, [charCount, lines.length, hasStructuredFormatting]);
-
-  const blocks = useMemo(() => parseCardBlocks(trimmed, isAnswer), [trimmed, isAnswer]);
+  }, [charCount, blockCount, hasStructuredFormatting]);
 
   // Check if text parses as accounting journal entry
   if (isFeatureEnabled('journalRenderer') && parseJournalEntry(trimmed)) {
@@ -336,7 +167,7 @@ export function FormattedCardText({
   }
 
   // Fast path for simple one-line cards with no special markup
-  if (!isMultiLine && !hasStructuredFormatting && !trimmed.includes('**') && !trimmed.includes('`') && !trimmed.includes('*') && !trimmed.includes('~~') && !trimmed.includes('==')) {
+  if (!isMultiLine && !hasStructuredFormatting && blockCount <= 1 && !trimmed.includes('**') && !trimmed.includes('`') && !trimmed.includes('*') && !trimmed.includes('~~') && !trimmed.includes('==')) {
     return (
       <div
         className={cx(
@@ -353,7 +184,7 @@ export function FormattedCardText({
   return (
     <div
       className={cx(
-        'font-card break-words [overflow-wrap:anywhere] select-text w-full max-w-3xl px-2 sm:px-4 text-[var(--text-primary)] space-y-3 flex flex-col items-center justify-center text-center',
+        'font-card break-words [overflow-wrap:anywhere] select-text w-full max-w-3xl px-2 sm:px-4 text-[var(--text-primary)] space-y-2 flex flex-col items-center justify-center text-center',
         typographyClass,
         className,
       )}
@@ -460,11 +291,17 @@ export function FormattedCardText({
           case 'numbered': {
             const indentClass = block.indent === 1 ? 'ml-4' : block.indent === 2 ? 'ml-8' : block.indent >= 3 ? 'ml-12' : '';
             return (
-              <div key={idx} className={cx('flex items-start gap-2.5 my-1 text-left max-w-xl mx-auto w-full', indentClass)}>
-                <span className="font-mono text-xs sm:text-sm font-bold px-1.5 py-0.5 rounded-md bg-[var(--accent-subtle)] text-[var(--accent-primary)] border border-[var(--border-subtle)] shrink-0 mt-0.5 select-none min-w-[1.5rem] text-center">
+              <div
+                key={idx}
+                className={cx(
+                  'flex items-start gap-3 text-left max-w-2xl mx-auto w-full py-0.5',
+                  indentClass,
+                )}
+              >
+                <span className="font-mono text-xs font-bold tabular-nums px-2 py-0.5 rounded-full bg-[var(--accent-subtle)] text-[var(--accent-primary)] border border-[var(--border-subtle)] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] shrink-0 mt-0.5 select-none min-w-[1.65rem] text-center">
                   {block.num}
                 </span>
-                <span className="flex-1 leading-relaxed">
+                <span className="flex-1 leading-relaxed text-[var(--text-primary)]">
                   {parseInlineFormatting(block.text)}
                 </span>
               </div>
@@ -474,9 +311,15 @@ export function FormattedCardText({
           case 'bullet': {
             const indentClass = block.indent === 1 ? 'ml-4' : block.indent === 2 ? 'ml-8' : block.indent >= 3 ? 'ml-12' : '';
             return (
-              <div key={idx} className={cx('flex items-start gap-2.5 my-1 text-left max-w-xl mx-auto w-full', indentClass)}>
-                <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] shrink-0 mt-2.5 ml-1 select-none" />
-                <span className="flex-1 leading-relaxed">
+              <div
+                key={idx}
+                className={cx(
+                  'flex items-start gap-3 text-left max-w-2xl mx-auto w-full py-0.5',
+                  indentClass,
+                )}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-glow)] shrink-0 mt-2.5 ml-1.5 select-none" />
+                <span className="flex-1 leading-relaxed text-[var(--text-primary)]">
                   {parseInlineFormatting(block.text)}
                 </span>
               </div>
