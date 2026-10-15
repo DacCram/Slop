@@ -969,10 +969,10 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
       )}
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="flex-1 min-h-0 w-full px-3 py-2 sm:px-6 sm:py-4 flex flex-col items-center justify-center overflow-hidden box-border">
-        <div className="w-full max-w-[min(100%,45rem)] md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] max-sm:flex-1 max-sm:min-h-0 max-sm:max-h-[520px] max-sm:aspect-[3/4] max-sm:my-1 h-full max-h-full flex-1 min-h-0 mx-auto my-auto flex flex-col items-center justify-center overflow-hidden">
+      <div className="flex-1 min-h-0 w-full px-3 py-2 sm:px-6 sm:py-4 flex flex-col justify-between md:justify-center items-center md:gap-6 overflow-hidden box-border">
+        <div className="w-full max-w-[780px] min-h-[420px] h-[min(470px,56vh)] max-sm:w-full max-sm:flex-1 max-sm:min-h-0 max-sm:max-h-[520px] max-sm:aspect-[3/4] max-sm:my-1 mx-auto flex flex-col items-center justify-center overflow-hidden box-border /* md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */">
           {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
-          <div className="relative w-full max-w-3xl md:max-w-2xl h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none' }}>
+          <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none' }}>
             {/* Stacked Deep Under-Card (Physical Foundation Layer 3) */}
             <div
               className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)]/40 dark:bg-[rgba(20,24,34,0.45)] backdrop-blur-md shadow-2xl pointer-events-none transition-transform duration-200"
@@ -1242,93 +1242,93 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
             </AnimatePresence>
           </div>
         </div>
-      </div>
 
-      {/* 3. Docked Action Bar: separated by 20px-24px (mt-4 sm:mt-5) below the card stage */}
-      <div
-        className="shrink-0 w-full max-w-3xl mx-auto px-4 pt-2 pb-3 sm:pb-5 mt-4 sm:mt-5 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors flex flex-col items-center justify-center"
-        style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
-      >
-        <AnimatePresence mode="wait">
-          {!flipped ? (
-            <motion.div
-              key="unrevealed"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.15 }}
-              className="flex items-center justify-center gap-3 w-full max-w-xl mx-auto"
-            >
-              {historyTokens.length > 0 && (
-                <button
-                  className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
-                  onClick={handleUndo}
-                  title="Undo last rating (U or Z)"
-                  aria-label="Undo last rating"
-                >
-                  <Undo2 className="h-4 w-4" />
-                </button>
-              )}
-
-              <button
-                className="w-full max-w-[380px] min-h-[46px] h-12 text-sm sm:text-base font-bold shadow-md flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] border border-white/10 dark:border-white/10"
-                onClick={handleFlip}
+        {/* 3. Docked Action Bar: grouped directly below the card on desktop */}
+        <div
+          className="shrink-0 w-full max-w-[620px] mx-auto px-4 pt-1 pb-3 sm:pb-2 md:pb-0 mt-0 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors flex flex-col items-center justify-center max-sm:w-full"
+          style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem)' }}
+        >
+          <AnimatePresence mode="wait">
+            {!flipped ? (
+              <motion.div
+                key="unrevealed"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.15 }}
+                className="flex items-center justify-center gap-3 w-full max-w-xl mx-auto"
               >
-                <Eye className="h-4 w-4" />
-                <span>Show Answer</span>
-                <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-current/15 border border-current/25 text-current shadow-xs ml-2 hidden sm:inline-flex">
-                  Space
-                </span>
-              </button>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="revealed"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.15 }}
-              className="flex items-center gap-2 sm:gap-3 w-full max-w-xl mx-auto"
-            >
-              {historyTokens.length > 0 && (
-                <button
-                  className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
-                  onClick={handleUndo}
-                  title="Undo last rating (U or Z)"
-                  aria-label="Undo last rating"
-                >
-                  <Undo2 className="h-4 w-4" />
-                </button>
-              )}
-
-              <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
-                {([1, 2, 3, 4] as Rating[]).map((r) => (
+                {historyTokens.length > 0 && (
                   <button
-                    key={r}
-                    onClick={() => handleAnswer(r)}
-                    className={cx(
-                      'relative group flex flex-col items-center justify-center rounded-2xl py-2 sm:py-3 px-1.5 sm:px-3 font-semibold transition-all duration-150 active:scale-95 shadow-sm min-h-[58px] sm:min-h-[64px] touch-manipulation cursor-pointer backdrop-blur-[12px]',
-                      RATING_STYLES[r].btn,
-                      RATING_STYLES[r].hoverRing,
-                    )}
+                    className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
+                    onClick={handleUndo}
+                    title="Undo last rating (U or Z)"
+                    aria-label="Undo last rating"
                   >
-                    <div className="flex flex-col items-center leading-tight">
-                      <span className="text-xs sm:text-sm font-bold font-mono tabular-nums tracking-tight">
-                        {intervals?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
-                      </span>
-                      <span className="text-[11px] sm:text-xs font-semibold mt-0.5 opacity-90">
-                        {RATING_LABELS[r]}
-                      </span>
-                    </div>
-                    <span className={cx(kbdHintClass, 'absolute top-1.5 right-1.5 !border-current/25 !bg-current/10 !text-current !text-[9px] !px-1 !py-0 font-mono font-bold hidden sm:inline-flex')}>
-                      {r}
-                    </span>
+                    <Undo2 className="h-4 w-4" />
                   </button>
-                ))}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                )}
+
+                <button
+                  className="w-full max-w-[380px] min-h-[46px] h-12 text-sm sm:text-base font-bold shadow-md flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] border border-white/10 dark:border-white/10"
+                  onClick={handleFlip}
+                >
+                  <Eye className="h-4 w-4" />
+                  <span>Show Answer</span>
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-current/15 border border-current/25 text-current shadow-xs ml-2 hidden sm:inline-flex">
+                    Space
+                  </span>
+                </button>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="revealed"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.15 }}
+                className="flex items-center gap-2 sm:gap-3 w-full max-w-xl mx-auto"
+              >
+                {historyTokens.length > 0 && (
+                  <button
+                    className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
+                    onClick={handleUndo}
+                    title="Undo last rating (U or Z)"
+                    aria-label="Undo last rating"
+                  >
+                    <Undo2 className="h-4 w-4" />
+                  </button>
+                )}
+
+                <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
+                  {([1, 2, 3, 4] as Rating[]).map((r) => (
+                    <button
+                      key={r}
+                      onClick={() => handleAnswer(r)}
+                      className={cx(
+                        'relative group flex flex-col items-center justify-center rounded-2xl py-2 sm:py-3 px-1.5 sm:px-3 font-semibold transition-all duration-150 active:scale-95 shadow-sm min-h-[58px] sm:min-h-[64px] touch-manipulation cursor-pointer backdrop-blur-[12px]',
+                        RATING_STYLES[r].btn,
+                        RATING_STYLES[r].hoverRing,
+                      )}
+                    >
+                      <div className="flex flex-col items-center leading-tight">
+                        <span className="text-xs sm:text-sm font-bold font-mono tabular-nums tracking-tight">
+                          {intervals?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
+                        </span>
+                        <span className="text-[11px] sm:text-xs font-semibold mt-0.5 opacity-90">
+                          {RATING_LABELS[r]}
+                        </span>
+                      </div>
+                      <span className={cx(kbdHintClass, 'absolute top-1.5 right-1.5 !border-current/25 !bg-current/10 !text-current !text-[9px] !px-1 !py-0 font-mono font-bold hidden sm:inline-flex')}>
+                        {r}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
 
       <EditCardModal

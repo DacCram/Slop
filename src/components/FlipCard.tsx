@@ -90,7 +90,7 @@ export function FlipCard({
   return (
     <div
       className={cx(
-        'perspective relative mx-auto w-full max-w-3xl',
+        'perspective relative mx-auto w-full max-w-[780px]',
         heightClass,
         className,
       )}
