@@ -484,8 +484,8 @@ export default function App() {
 
   return (
     <div
-      className="app-shell flex h-screen h-[100dvh] w-screen overflow-hidden antialiased transition-colors duration-200"
-      style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}
+      className="app-shell flex min-h-[100dvh] h-[100dvh] w-full overflow-hidden antialiased transition-colors duration-200 text-[var(--text-primary)]"
+      style={{ backgroundColor: 'var(--bg-base)', color: 'var(--text-primary)' }}
     >
       {/* Mobile Drawer Backdrop */}
       {sidebarMobileOpen && (
@@ -536,7 +536,7 @@ export default function App() {
       {/* -------------------------------------------------------------------------------------- */}
       <div className="flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden relative">
         {/* Top Navigation Header (hidden in study view so study screen gets full height) */}
-        <div className={cx(isStudyView ? 'hidden' : 'shrink-0')}>
+        <div className={cx(isStudyView ? 'hidden' : 'sticky top-0 z-30 shrink-0')}>
           <AppHeader
             decks={store.decks}
             folders={store.folders}
@@ -587,7 +587,7 @@ export default function App() {
 
         {/* Dynamic Main Content Container: Full-height centered canvas for study sessions, scrollable shelves for dashboard/editor */}
         {isStudyView ? (
-          <main className="flex-1 min-w-0 h-dvh max-h-dvh overflow-hidden flex flex-col max-md:h-[100dvh] max-md:max-h-[100dvh] max-md:overflow-hidden bg-[var(--bg-app)]">
+          <main className="fixed inset-0 z-40 h-[100dvh] w-full overflow-hidden flex flex-col justify-between bg-[var(--bg-base)] md:relative md:inset-auto md:z-auto md:h-full md:flex-1">
             <AnimatePresence mode="wait">
               <motion.div
                 key={viewKey}
@@ -642,8 +642,8 @@ export default function App() {
           <main className={cx(
             "flex-1 px-4 py-4 sm:px-6 sm:py-5 lg:px-8 scrollbar-thin bg-[var(--bg-app)]",
             !activeDeck && currentNavView === 'home'
-              ? "overflow-y-auto lg:overflow-hidden lg:py-3 pb-20 lg:pb-0"
-              : "overflow-y-auto lg:py-4 pb-20 md:pb-8"
+              ? "overflow-y-auto lg:overflow-hidden lg:py-3 pb-[68px] lg:pb-0"
+              : "overflow-y-auto lg:py-4 pb-[68px] md:pb-8"
           )}>
             <AnimatePresence mode="wait">
               <motion.div

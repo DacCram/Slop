@@ -759,7 +759,7 @@ export function ReviewMode({
       <div className="flex-1 min-h-0 w-full px-3 py-2 sm:px-6 sm:py-4 flex flex-col justify-between md:justify-center items-center md:gap-6 overflow-hidden box-border">
         {current ? (
           <>
-            <div className="w-full max-w-[780px] min-h-[420px] h-[min(470px,56vh)] max-sm:w-full max-sm:flex-1 max-sm:min-h-0 max-sm:max-h-[520px] max-sm:aspect-[3/4] max-sm:my-1 mx-auto flex flex-col items-center justify-center overflow-hidden box-border /* md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */">
+            <div className="w-full max-w-[780px] min-h-[420px] h-[min(470px,56vh)] max-sm:w-full max-sm:flex-1 max-sm:min-h-[380px] max-sm:max-h-[540px] max-sm:my-1 mx-auto flex flex-col items-center justify-center overflow-hidden box-border /* md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */">
               {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
               <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none' }}>
               {/* Stacked Deep Under-Card (Physical Foundation Layer 3) */}
@@ -1037,7 +1037,7 @@ export function ReviewMode({
             {/* 3. Docked Action Bar: grouped directly below the card on desktop */}
             <div
               className="shrink-0 w-full max-w-[620px] mx-auto px-4 pt-1 pb-3 sm:pb-2 md:pb-0 mt-0 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors flex flex-col items-center justify-center max-sm:w-full"
-              style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem)' }}
+              style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
             >
               <AnimatePresence mode="wait">
                 {!revealed ? (

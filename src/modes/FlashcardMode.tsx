@@ -448,7 +448,7 @@ export function FlashcardMode({
           </motion.div>
         ) : (
           card && (
-            <div className="w-full max-w-[780px] min-h-[420px] h-[min(480px,58vh)] max-sm:w-full max-sm:flex-1 max-sm:min-h-[360px] max-sm:max-h-[520px] mx-auto my-auto flex flex-col items-center justify-center overflow-visible box-border /* md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */">
+            <div className="w-full max-w-[780px] min-h-[420px] h-[min(480px,58vh)] max-sm:w-full max-sm:flex-1 max-sm:min-h-[380px] max-sm:max-h-[540px] mx-auto my-auto flex flex-col items-center justify-center overflow-visible box-border /* md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */">
               {/* Centered 3D Flashcard Wheel Stage with 1400px Perspective */}
               <div
                 className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-visible"

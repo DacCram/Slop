@@ -166,7 +166,7 @@ export function AppHeader({
 
   return (
     <header
-      className="sticky top-0 z-30 flex items-center justify-between px-3.5 sm:px-6 lg:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/90 backdrop-blur-xl transition-colors duration-200 box-border shrink-0 h-12 lg:h-14"
+      className="sticky top-0 z-30 flex items-center justify-between px-3.5 sm:px-6 lg:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-base)]/95 backdrop-blur-md transition-colors duration-200 box-border shrink-0 min-h-[48px] lg:min-h-[56px]"
       style={{
         paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
         minHeight: 'calc(3rem + var(--safe-top, env(safe-area-inset-top, 0px)))',

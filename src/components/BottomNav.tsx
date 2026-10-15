@@ -27,8 +27,11 @@ export function BottomNav({
   return (
     <nav
       aria-label="Bottom Navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 backdrop-blur-xl px-2 py-1 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] safe-bottom-padded transition-colors"
-      style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem)' }}
+      className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 backdrop-blur-xl px-2 h-[58px] safe-bottom-padded transition-colors"
+      style={{
+        height: 'calc(58px + var(--safe-bottom, 0px))',
+        paddingBottom: 'var(--safe-bottom, 0px)',
+      }}
     >
       {/* 1. Home */}
       <button
@@ -71,10 +74,10 @@ export function BottomNav({
         )}
         aria-label={`Study Due Cards (${dueCount} due)`}
       >
-        <div className="relative">
+        <div className="relative flex items-center justify-center">
           <Sparkles className="h-5 w-5" />
           {dueCount > 0 && (
-            <span className="absolute -top-1.5 -right-3 sm:-right-4 min-w-[16px] h-[15px] px-1.5 text-[9px] font-bold leading-none flex items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] font-mono shadow-sm border-[1.5px] border-[var(--bg-sidebar)]">
+            <span className="absolute -top-1 -top-1.5 left-[calc(50%+6px)] -right-3 min-w-[16px] h-[15px] px-1 text-[9px] font-bold leading-none flex items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] font-mono shadow-sm border-[1.5px] border-[var(--bg-sidebar)] z-10 whitespace-nowrap">
               {dueCount > 99 ? '99+' : dueCount}
             </span>
           )}
