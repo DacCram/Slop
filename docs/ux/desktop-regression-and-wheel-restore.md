@@ -31,5 +31,5 @@ A previous mobile optimization pass introduced mobile-first layout rules that ac
    - TypeScript: `npm run typecheck` passing cleanly with 0 errors.
    - Performance: `scripts/perf/compare.mjs` passing with 0% regression against golden baseline.
    - Build: `npm run build` production bundle generated cleanly.
-8. **Live Deployment**: Deployed live to Cloudflare Workers (`https://recall.recall-flashcards.workers.dev`, Version ID: `f0fa95e6-91f6-4e23-a1f7-8b9a70997f83`).
+8. **Live Deployment**: Deployed live to Cloudflare Workers (`https://recall.recall-flashcards.workers.dev`, Version ID: `7a026153-22d3-49a9-b6e3-f3477a420209`).
 
