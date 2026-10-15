@@ -249,10 +249,6 @@ export function Sidebar({
             <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] font-sans">
               Recall
             </span>
-            <span className="hidden sm:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono font-medium text-[var(--text-secondary)] border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_6px_#10b981]" />
-              <span>Local-first</span>
-            </span>
           </div>
         </button>
 

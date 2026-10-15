@@ -4,7 +4,7 @@
 - [x] Phase 1: Recreate True 3D Circular Wheel Carousel & Single Unified Progress Bar in Casual Mode (`src/modes/FlashcardMode.tsx`)
 - [x] Phase 2: Fix Triple Overlapping Highlight Prompts When Selecting Text (`FlipCard.tsx`, `ReviewMode.tsx`, `GlobalReviewMode.tsx`, `FlashcardMode.tsx`)
 - [x] Phase 3: Fix Desktop SRS Study Mode Card Size & Button Spacing (`ReviewMode.tsx`, `GlobalReviewMode.tsx`, `FlipCard.tsx`)
-- [ ] Phase 4: Fix Desktop Library UX & Sidebar Top Header (`Sidebar.tsx`, `LibraryView.tsx`, `DeckGridCard.tsx`)
+- [x] Phase 4: Fix Desktop Library UX & Sidebar Top Header (`Sidebar.tsx`, `LibraryView.tsx`, `DeckGridCard.tsx`)
 - [ ] Phase 5: Fix Mobile Full-Screen Viewport, Sliced Top AppHeader, BottomNav & Quizlet-Style Vertical Mobile Flashcards (`App.tsx`, `AppHeader.tsx`, `BottomNav.tsx`, `FlipCard.tsx`, etc.)
 - [ ] Phase 6: Dual-Viewport Playwright Verification (1440x900 & 390x664), Full Test Suite & Live Deploy to Cloudflare Workers
 

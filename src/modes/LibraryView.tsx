@@ -266,9 +266,9 @@ export function LibraryView({
           </div>
         </div>
 
-        {/* Course Bento Shelf Strip (Desktop Unified Course Selector with snap-scroll & drag-and-drop) */}
+        {/* Course Bento Shelf Strip (Desktop Unified Course Selector Grid) */}
         {folders.length > 0 && (
-          <div className="hidden sm:flex items-center gap-3 overflow-x-auto snap-x no-scrollbar pb-1.5">
+          <div className="hidden sm:grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
             {/* All Courses / All Sets Bento Card */}
             <button
               type="button"
@@ -289,35 +289,47 @@ export function LibraryView({
                 handleDropOnFolder(null);
               }}
               className={cx(
-                'group relative flex items-center justify-between gap-3 min-w-[190px] sm:min-w-[210px] max-w-[220px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0 snap-start',
+                'group relative flex flex-col justify-between rounded-2xl border p-3.5 transition-all text-left cursor-pointer w-full',
                 activeFolderId === null || activeFolderId === undefined
                   ? 'border-[var(--accent)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)] shadow-md'
                   : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]',
                 dragOverFolderId === 'all' && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
               )}
             >
-              <div className="flex flex-col min-w-0">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-bold">
-                  All Courses
-                </span>
-                <span className="font-sans text-sm font-bold text-[var(--text-primary)] truncate mt-0.5">
-                  All Sets
-                </span>
-                <span className="text-[11px] font-mono text-[var(--text-secondary)] mt-1 tabular-nums">
-                  {allDecks.length} decks · {allDecks.reduce((s, d) => s + d.cards.length, 0)} cards
+              {/* Top row: Colored dot + bold Course Name + mastery indicator */}
+              <div className="flex items-center justify-between gap-2 w-full">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="h-2 w-2 rounded-full shrink-0 bg-[var(--accent)]" />
+                  <span className="text-sm font-bold text-[var(--text-primary)] truncate font-sans">
+                    All Courses
+                  </span>
+                </div>
+                <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--surface-subtle)] text-[var(--accent)] border border-[var(--border-subtle)] shrink-0">
+                  All
                 </span>
               </div>
-              <div className="flex flex-col items-end gap-1.5 shrink-0">
-                <span
-                  className={cx(
-                    'rounded-full px-2 py-0.5 text-[10px] font-bold font-mono',
-                    displayedDueCount > 0
-                      ? 'bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30'
-                      : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
-                  )}
-                >
-                  {displayedDueCount} due
+
+              {/* Middle row: Clean 1-line subtitle */}
+              <div className="w-full mt-1 min-h-[18px]">
+                <span className="text-xs text-[var(--text-secondary)] truncate block">
+                  All Sets
                 </span>
+              </div>
+
+              {/* Bottom row: X decks · Y cards and due pill */}
+              <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-white/[0.06] whitespace-nowrap w-full">
+                <span className="text-[11px] font-mono text-[var(--text-secondary)] whitespace-nowrap tabular-nums">
+                  {allDecks.length} {allDecks.length === 1 ? 'deck' : 'decks'} · {allDecks.reduce((s, d) => s + d.cards.length, 0)} cards
+                </span>
+                {displayedDueCount > 0 ? (
+                  <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30 shrink-0 whitespace-nowrap">
+                    {displayedDueCount} due
+                  </span>
+                ) : (
+                  <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--surface-subtle)] text-[var(--text-tertiary)] shrink-0 whitespace-nowrap">
+                    0 due
+                  </span>
+                )}
               </div>
             </button>
 
@@ -325,7 +337,7 @@ export function LibraryView({
             {courseFolderMetrics.map(({ folder, decksCount, totalCards, totalDue, masteryPct, courseColor }) => {
               const isSelected = activeFolderId === folder.id;
               const isDropTarget = dragOverFolderId === folder.id;
-              const radius = 13;
+              const radius = 12;
               const circumference = 2 * Math.PI * radius;
               const strokeDashoffset = circumference * (1 - masteryPct / 100);
 
@@ -350,74 +362,84 @@ export function LibraryView({
                     handleDropOnFolder(folder.id);
                   }}
                   className={cx(
-                    'group relative flex items-center justify-between gap-3 min-w-[210px] sm:min-w-[230px] max-w-[220px] rounded-2xl border p-3.5 transition-all text-left cursor-pointer shrink-0 snap-start',
+                    'group relative flex flex-col justify-between rounded-2xl border p-3.5 transition-all text-left cursor-pointer w-full',
                     isSelected
                       ? 'border-[var(--accent)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)] shadow-md'
                       : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]',
                     isDropTarget && '!border-[var(--accent)] !bg-[var(--accent-subtle)] ring-2 ring-[var(--accent)]',
                   )}
                 >
-                  <div className="flex flex-col min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
+                  {/* Top row: Colored dot + bold Course Name + circular SVG mastery % */}
+                  <div className="flex items-center justify-between gap-2 w-full">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className="h-2 w-2 rounded-full shrink-0"
                         style={{ backgroundColor: courseColor.accent }}
                       />
-                      <span className="text-[10px] font-mono uppercase tracking-wider font-bold truncate" style={{ color: courseColor.accent }}>
+                      <span
+                        className="text-sm font-bold text-[var(--text-primary)] truncate font-sans"
+                        title={folder.name}
+                      >
                         {folder.name}
                       </span>
                     </div>
-                    <span className="font-sans text-sm font-bold text-[var(--text-primary)] truncate mt-0.5" title={folder.description || folder.name}>
-                      {folder.description || folder.name}
-                    </span>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
-                        {decksCount} {decksCount === 1 ? 'deck' : 'decks'} · {totalCards} cards
+
+                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)] shrink-0">
+                      {/* Circular SVG Mastery Progress Ring */}
+                      <div className="relative flex items-center justify-center">
+                        <svg className="w-5 h-5 -rotate-90 shrink-0" viewBox="0 0 32 32">
+                          <circle
+                            cx="16"
+                            cy="16"
+                            r={radius}
+                            className="stroke-[var(--surface-subtle)]"
+                            strokeWidth="3.5"
+                            fill="none"
+                          />
+                          <circle
+                            cx="16"
+                            cy="16"
+                            r={radius}
+                            className="transition-all duration-500"
+                            stroke={masteryPct > 0 ? courseColor.accent : 'transparent'}
+                            strokeWidth="3.5"
+                            strokeDasharray={circumference}
+                            strokeDashoffset={strokeDashoffset}
+                            strokeLinecap="round"
+                            fill="none"
+                          />
+                        </svg>
+                      </div>
+                      <span className="font-mono text-[10px] font-bold text-[var(--text-primary)] tabular-nums">
+                        {masteryPct}%
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
-                    {/* Circular SVG Mastery Progress Ring */}
-                    <div className="relative flex items-center justify-center">
-                      <svg className="w-8 h-8 -rotate-90 shrink-0" viewBox="0 0 32 32">
-                        <circle
-                          cx="16"
-                          cy="16"
-                          r={radius}
-                          className="stroke-[var(--surface-inset)]"
-                          strokeWidth="3"
-                          fill="none"
-                        />
-                        <circle
-                          cx="16"
-                          cy="16"
-                          r={radius}
-                          className="transition-all duration-500"
-                          stroke={masteryPct > 0 ? courseColor.accent : 'transparent'}
-                          strokeWidth="3"
-                          strokeDasharray={circumference}
-                          strokeDashoffset={strokeDashoffset}
-                          strokeLinecap="round"
-                          fill="none"
-                        />
-                      </svg>
-                      <span className="absolute font-mono text-[9px] font-bold text-[var(--text-primary)]">
-                        {masteryPct}%
-                      </span>
-                    </div>
-
-                    {/* Due count pill */}
+                  {/* Middle row: Clean 1-line subtitle */}
+                  <div className="w-full mt-1 min-h-[18px]">
                     <span
-                      className={cx(
-                        'rounded-full px-2 py-0.5 text-[10px] font-bold font-mono',
-                        totalDue > 0
-                          ? 'bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30'
-                          : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
-                      )}
+                      className="text-xs text-[var(--text-secondary)] truncate block"
+                      title={folder.description || folder.name}
                     >
-                      {totalDue} due
+                      {folder.description || folder.name}
                     </span>
+                  </div>
+
+                  {/* Bottom row: X decks · Y cards and due pill */}
+                  <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-white/[0.06] whitespace-nowrap w-full">
+                    <span className="text-[11px] font-mono text-[var(--text-secondary)] whitespace-nowrap tabular-nums">
+                      {decksCount} {decksCount === 1 ? 'deck' : 'decks'} · {totalCards} cards
+                    </span>
+                    {totalDue > 0 ? (
+                      <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30 shrink-0 whitespace-nowrap">
+                        {totalDue} due
+                      </span>
+                    ) : (
+                      <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--surface-subtle)] text-[var(--text-tertiary)] shrink-0 whitespace-nowrap">
+                        0 due
+                      </span>
+                    )}
                   </div>
                 </button>
               );
@@ -428,13 +450,13 @@ export function LibraryView({
               <button
                 type="button"
                 onClick={onNewFolder}
-                className="group relative flex flex-col items-center justify-center gap-1 min-w-[120px] sm:min-w-[130px] rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-[var(--accent)] p-3 transition-all text-center cursor-pointer shrink-0 snap-start"
+                className="group relative flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-[var(--accent)] p-3.5 transition-all text-center cursor-pointer min-h-[92px] w-full"
                 title="Create a new course folder"
               >
                 <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[var(--surface-card)] text-[var(--text-secondary)] group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)] transition shadow-xs">
                   <Plus className="h-4 w-4" />
                 </div>
-                <span className="text-[11px] font-bold text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
+                <span className="text-xs font-bold text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
                   New Course
                 </span>
               </button>
@@ -624,16 +646,6 @@ export function LibraryView({
                 <span className="inline">Weak spots</span>
               </button>
             )}
-
-            {/* + Import CSV button */}
-            <button
-              onClick={onImport}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/15 hover:bg-[var(--accent)]/25 px-3 py-1 text-xs font-bold text-[var(--accent)] transition shrink-0 cursor-pointer"
-              title="Import cards from CSV or NotebookLM"
-            >
-              <FileUp className="h-3.5 w-3.5" />
-              <span>Import CSV</span>
-            </button>
           </div>
         </div>
 
@@ -683,7 +695,7 @@ export function LibraryView({
         </div>
       ) : viewMode === 'grid' ? (
         /* GRID VIEW */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           <AnimatePresence>
             {sortedRows.map(({ deck, parentFolder, counts }, i) => {
               const due = counts.totalDue;
@@ -788,8 +800,10 @@ export function LibraryView({
                       <h3 className="font-sans text-base sm:text-lg font-bold text-left line-clamp-2 leading-snug group-hover:text-[var(--accent)] transition text-[var(--text-primary)] sm:min-h-[2.5rem]">
                         {deck.name}
                       </h3>
-                      <p className="mt-0.5 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[1.125rem] hidden sm:block">
-                        {deck.description || '\u00A0'}
+                      <p className="mt-0.5 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[20px] hidden sm:block">
+                        {deck.description?.trim()
+                          ? deck.description
+                          : `${parentFolder ? `${parentFolder.name} · ` : ''}${counts.total} Spaced Repetition Cards`}
                       </p>
                     </div>
 
