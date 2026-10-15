@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion';
 import { ArrowLeft, ArrowLeftRight, ChevronLeft, ChevronRight, PartyPopper, Pencil, RotateCcw, Shuffle, Sparkles, Star, Volume2, VolumeX } from 'lucide-react';
 import type { Deck, StudyMode } from '../types';
 import { useStore } from '../store/StoreContext';
@@ -62,6 +62,9 @@ export function FlashcardMode({
   const [editing, setEditing] = useState(false);
   const [geminiModalOpen, setGeminiModalOpen] = useState(false);
   const dragged = useRef(false);
+  const dragX = useMotionValue(0);
+  const dragY = useTransform(dragX, (x) => Math.abs(x) * 0.12);
+  const dragRotate = useTransform(dragX, (x) => x * 0.035);
 
   const parentFolder = deck.folderId ? store.folders.find((f) => f.id === deck.folderId) : null;
   const starredCount = useMemo(() => deck.cards.filter((c) => c.starred).length, [deck.cards]);
@@ -205,6 +208,20 @@ export function FlashcardMode({
     if (!card) return;
     setGeminiModalOpen(true);
   }, [card]);
+
+  const handleScrubberChange = useCallback(
+    (e: React.PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) => {
+      if (total <= 1) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const clickX = clamp(e.clientX - rect.left, 0, rect.width);
+      const targetIdx = clamp(Math.round((clickX / rect.width) * (total - 1)), 0, total - 1);
+      setDirection(targetIdx >= index ? 1 : -1);
+      setIndex(targetIdx);
+      setFlipped(false);
+    },
+    [total, index],
+  );
 
   useHotkeys((e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -431,66 +448,129 @@ export function FlashcardMode({
           </motion.div>
         ) : (
           card && (
-            <div className="w-full max-w-[min(100%,45rem)] md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] max-sm:flex-1 max-sm:min-h-0 max-sm:max-h-[520px] max-sm:aspect-[3/4] max-sm:my-1 h-full max-h-full flex-1 min-h-0 mx-auto my-auto flex flex-col items-center justify-center overflow-hidden box-border">
-              {/* Centered 3D Flashcard Canvas with Circular Wheel Transition */}
-              <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none', overscrollBehavior: 'none' }}>
-                {/* Stacked wheel depth card +2 */}
-                {index + 2 < total && (
+            <div className="w-full max-w-[780px] min-h-[420px] h-[min(480px,58vh)] max-sm:w-full max-sm:flex-1 max-sm:min-h-[360px] max-sm:max-h-[520px] mx-auto my-auto flex flex-col items-center justify-center overflow-visible box-border /* md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */">
+              {/* Centered 3D Flashcard Wheel Stage with 1400px Perspective */}
+              <div
+                className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-visible"
+                style={{ touchAction: 'none', overscrollBehavior: 'none', perspective: '1400px', transformStyle: 'preserve-3d' }}
+              >
+                {/* Left Wheel Peek Card (currentIndex - 1) */}
+                {index > 0 && !finished && order[index - 1] && (
                   <div
-                    className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)]/40 dark:bg-[rgba(20,24,34,0.45)] backdrop-blur-md shadow-2xl pointer-events-none transition-transform duration-200"
-                    style={{
-                      transform: 'translateY(14px) scale(0.93)',
-                      opacity: 0.4,
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Previous card in wheel"
+                    onClick={() => go(-1)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        go(-1);
+                      }
                     }}
-                    aria-hidden="true"
-                  />
-                )}
-                {/* Stacked wheel depth card +1 */}
-                {index + 1 < total && (
-                  <div
-                    className="absolute inset-x-2 sm:inset-x-4 top-1.5 bottom-0 rounded-2xl sm:rounded-3xl border border-white/15 dark:border-white/12 bg-[var(--surface-card)]/75 dark:bg-[rgba(32,38,52,0.68)] backdrop-blur-xl shadow-xl pointer-events-none transition-transform duration-200 overflow-hidden"
+                    className="absolute inset-0 pointer-events-auto cursor-pointer select-none hidden sm:flex items-center justify-center z-0 transition-opacity duration-200 hover:opacity-60"
                     style={{
-                      transform: 'translateY(7px) scale(0.965)',
-                      opacity: 0.7,
+                      transform: 'translate3d(-56%, 32px, -140px) scale(0.82) rotateZ(-8deg) rotateY(16deg)',
+                      opacity: 0.38,
+                      filter: 'brightness(0.75)',
+                      transformStyle: 'preserve-3d',
                     }}
-                    aria-hidden="true"
                   >
-                    <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/20 to-transparent" />
+                    <div className="w-full h-full rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)] backdrop-blur-md shadow-2xl p-6 flex flex-col justify-between overflow-hidden">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-xs uppercase tracking-wider font-semibold text-[var(--text-tertiary)] bg-[var(--surface-subtle)] px-2.5 py-1 rounded-md border border-[var(--border-subtle)]">
+                          {backFirst ? 'Definition' : 'Term'}
+                        </span>
+                        <span className="font-mono text-xs text-[var(--text-tertiary)]">Card {index} of {total}</span>
+                      </div>
+                      <div className="my-auto text-center font-serif text-lg text-[var(--text-secondary)] line-clamp-4 px-4 select-none">
+                        {backFirst ? order[index - 1].back : order[index - 1].front}
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)]">
+                        <span>Click to spin back</span>
+                        <span>←</span>
+                      </div>
+                    </div>
                   </div>
                 )}
 
+                {/* Right Wheel Peek Card (currentIndex + 1) */}
+                {index < total - 1 && !finished && order[index + 1] && (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Next card in wheel"
+                    onClick={() => go(1)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        go(1);
+                      }
+                    }}
+                    className="absolute inset-0 pointer-events-auto cursor-pointer select-none hidden sm:flex items-center justify-center z-0 transition-opacity duration-200 hover:opacity-60"
+                    style={{
+                      transform: 'translate3d(56%, 32px, -140px) scale(0.82) rotateZ(8deg) rotateY(-16deg)',
+                      opacity: 0.38,
+                      filter: 'brightness(0.75)',
+                      transformStyle: 'preserve-3d',
+                    }}
+                  >
+                    <div className="w-full h-full rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)] backdrop-blur-md shadow-2xl p-6 flex flex-col justify-between overflow-hidden">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-xs uppercase tracking-wider font-semibold text-[var(--text-tertiary)] bg-[var(--surface-subtle)] px-2.5 py-1 rounded-md border border-[var(--border-subtle)]">
+                          {backFirst ? 'Definition' : 'Term'}
+                        </span>
+                        <span className="font-mono text-xs text-[var(--text-tertiary)]">Card {index + 2} of {total}</span>
+                      </div>
+                      <div className="my-auto text-center font-serif text-lg text-[var(--text-secondary)] line-clamp-4 px-4 select-none">
+                        {backFirst ? order[index + 1].back : order[index + 1].front}
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)]">
+                        <span>→</span>
+                        <span>Click to spin next</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Center Active Card with True 3D Circular Arc Motion */}
                 <AnimatePresence mode="popLayout" initial={false} custom={direction}>
                   <motion.div
                     key={card.id + (backFirst ? '-b' : '-f')}
                     custom={direction}
                     variants={{
                       enter: (d: number) => ({
-                        x: d > 0 ? 220 : -220,
-                        y: ENTER_ARC_DROP_Y,
-                        scale: 0.94,
+                        x: d * 340,
+                        y: 42,
+                        z: -160,
+                        scale: 0.82,
+                        rotateZ: d * 10,
+                        rotateY: -d * 18,
                         opacity: 0,
-                        rotate: d > 0 ? ENTER_ROTATION_DEG : -ENTER_ROTATION_DEG,
                       }),
                       center: {
                         x: 0,
                         y: 0,
+                        z: 0,
                         scale: 1,
+                        rotateZ: 0,
+                        rotateY: 0,
                         opacity: 1,
-                        rotate: 0,
                         transition: {
-                          duration: 0.165,
+                          duration: 0.18,
                           ease: [0.22, 1, 0.36, 1],
                         },
                       },
                       exit: (d: number) => ({
-                        x: d > 0 ? -EXIT_OFFSET_X : EXIT_OFFSET_X,
-                        y: -EXIT_ARC_LIFT_Y,
-                        scale: 0.92,
+                        x: -d * 340,
+                        y: 42,
+                        z: -160,
+                        scale: 0.82,
+                        rotateZ: -d * 10,
+                        rotateY: d * 18,
                         opacity: 0,
-                        rotate: d > 0 ? -EXIT_ROTATION_DEG : EXIT_ROTATION_DEG,
                         pointerEvents: 'none' as const,
                         transition: {
-                          duration: 0.165,
+                          duration: 0.18,
                           ease: [0.22, 1, 0.36, 1],
                         },
                       }),
@@ -504,56 +584,65 @@ export function FlashcardMode({
                     onDragStart={() => {
                       dragged.current = true;
                     }}
+                    onDrag={(_, info) => {
+                      dragX.set(info.offset.x);
+                    }}
                     onDragEnd={(_, info) => {
                       setTimeout(() => (dragged.current = false), 80);
+                      dragX.set(0);
                       const delta = getSwipeNavigation(info.offset.x, SWIPE_THRESHOLD_PX);
                       if (delta !== 0) go(delta);
                     }}
-                    className="w-full max-w-full h-full max-h-full flex flex-col justify-center will-change-transform transform-gpu"
+                    className="relative z-10 w-full max-w-full h-full max-h-full flex flex-col justify-center will-change-transform transform-gpu"
                     data-swipeable-card="true"
                     style={{ touchAction: 'none' }}
                   >
-                    <FlipCard
-                      flipped={flipped}
-                      onFlip={() => {
-                        if (!dragged.current) setFlipped((f) => !f);
-                      }}
-                      onToggleHighlight={handleToggleHighlight}
-                      heightClass="h-full max-h-full min-h-0 w-full"
-                      front={
-                        <FaceContent
-                          label={
-                            <span className="font-mono text-xs uppercase tracking-wider font-semibold text-[var(--text-tertiary)] bg-[var(--surface-subtle)] px-2.5 py-1 rounded-md border border-[var(--border-subtle)]">
-                              {backFirst ? 'Definition' : 'Term'}
-                            </span>
-                          }
-                          text={frontText}
-                          isAnswer={backFirst}
-                          imageUrl={card.imageUrl}
-                          topRight={renderTools(backFirst && showingBack)}
-                        />
-                      }
-                      back={
-                        <FaceContent
-                          label={
-                            <span className="font-mono text-xs uppercase tracking-wider font-semibold text-[var(--text-tertiary)] bg-[var(--surface-subtle)] px-2.5 py-1 rounded-md border border-[var(--border-subtle)]">
-                              {backFirst ? 'Term' : 'Definition'}
-                            </span>
-                          }
-                          text={backText}
-                          isAnswer={!backFirst}
-                          imageUrl={card.imageUrl}
-                          topRight={renderTools(!backFirst && showingBack)}
-                        />
-                      }
-                    />
+                    <motion.div
+                      style={{ y: dragY, rotateZ: dragRotate }}
+                      className="w-full h-full max-h-full min-h-0 flex flex-col justify-center"
+                    >
+                      <FlipCard
+                        flipped={flipped}
+                        onFlip={() => {
+                          if (!dragged.current) setFlipped((f) => !f);
+                        }}
+                        onToggleHighlight={handleToggleHighlight}
+                        heightClass="h-full max-h-full min-h-0 w-full"
+                        front={
+                          <FaceContent
+                            label={
+                              <span className="font-mono text-xs uppercase tracking-wider font-semibold text-[var(--text-tertiary)] bg-[var(--surface-subtle)] px-2.5 py-1 rounded-md border border-[var(--border-subtle)]">
+                                {backFirst ? 'Definition' : 'Term'}
+                              </span>
+                            }
+                            text={frontText}
+                            isAnswer={backFirst}
+                            imageUrl={card.imageUrl}
+                            topRight={renderTools(backFirst && showingBack)}
+                          />
+                        }
+                        back={
+                          <FaceContent
+                            label={
+                              <span className="font-mono text-xs uppercase tracking-wider font-semibold text-[var(--text-tertiary)] bg-[var(--surface-subtle)] px-2.5 py-1 rounded-md border border-[var(--border-subtle)]">
+                                {backFirst ? 'Term' : 'Definition'}
+                              </span>
+                            }
+                            text={backText}
+                            isAnswer={!backFirst}
+                            imageUrl={card.imageUrl}
+                            topRight={renderTools(!backFirst && showingBack)}
+                          />
+                        }
+                      />
+                    </motion.div>
                   </motion.div>
                 </AnimatePresence>
               </div>
 
-              {/* Navigation + progress directly below card */}
+              {/* Navigation + Single Unified Progress Scrubber directly below card */}
               <div
-                className="shrink-0 w-full max-w-full flex flex-col items-center gap-2 sm:gap-3 pt-3 pb-3 sm:pb-4 px-3 overflow-x-hidden mt-4"
+                className="shrink-0 w-full max-w-full flex flex-col items-center gap-2 sm:gap-3 pt-3 pb-3 sm:pb-4 px-3 overflow-x-hidden mt-2 sm:mt-4"
                 style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
               >
                 <div className="flex items-center justify-between sm:justify-center w-full max-w-[min(100%,24rem)] px-2 gap-3 sm:gap-4">
@@ -578,55 +667,50 @@ export function FlashcardMode({
                   </button>
                 </div>
 
-                {/* Sleek continuous horizontal progress bar */}
-                <div className="w-full max-w-md mx-auto h-1.5 rounded-full bg-[var(--bg-inset)] overflow-hidden shadow-inner my-1">
-                  <motion.div
-                    className="h-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow)] rounded-full"
-                    initial={false}
-                    animate={{ width: `${pct}%` }}
-                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                  />
+                {/* Single Unified Interactive Wheel Progress Scrubber */}
+                <div className="w-full max-w-[440px] max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar py-1 px-2 flex justify-center mx-auto">
+                  <div
+                    role="slider"
+                    aria-label="Jump to card"
+                    aria-valuemin={1}
+                    aria-valuemax={total}
+                    aria-valuenow={Math.min(index + 1, total)}
+                    tabIndex={0}
+                    onClick={handleScrubberChange}
+                    onPointerDown={(e) => {
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // ignore in environments without capture
+                      }
+                      handleScrubberChange(e);
+                    }}
+                    onPointerMove={(e) => {
+                      if (e.buttons === 1) {
+                        handleScrubberChange(e);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        go(1);
+                      } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        go(-1);
+                      }
+                    }}
+                    className="w-full h-2 rounded-full bg-[var(--bg-inset)] border border-[var(--border-subtle)] relative cursor-pointer overflow-hidden shadow-inner select-none focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+                  >
+                    <div
+                      className="h-full bg-gradient-to-r from-[var(--accent)] to-[var(--accent-glow,var(--accent))] shadow-[0_0_8px_var(--accent-glow)] rounded-full"
+                      style={{
+                        width: `${total ? (Math.min(index + 1, total) / total) * 100 : 0}%`,
+                        transition: 'width 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      }}
+                    />
+                  </div>
                 </div>
 
-                {/* Wheel track: Interactive pagination dots or range scrubber */}
-                <div className="w-full max-w-xl max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar py-1 px-2 flex justify-center">
-                  {total <= TRACK_SLIDER_THRESHOLD ? (
-                    <div className="flex flex-wrap justify-center gap-1.5 max-w-full">
-                      {order.map((c, i) => (
-                        <button
-                          key={c.id}
-                          onClick={() => {
-                            setDirection(i >= index ? 1 : -1);
-                            setIndex(i);
-                            setFlipped(false);
-                          }}
-                          aria-label={`Go to card ${i + 1}`}
-                          className={cx(
-                            'h-2 rounded-full transition-all shrink-0 cursor-pointer',
-                            i === index ? 'w-6 bg-[var(--accent)]' : 'w-2',
-                            i !== index && (i < index ? 'bg-[var(--accent)]/40' : 'bg-[var(--surface-subtle)]'),
-                            i !== index && c.starred && '!bg-amber-500 dark:!bg-amber-400',
-                          )}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <input
-                      type="range"
-                      min={1}
-                      max={total}
-                      value={Math.min(index + 1, total)}
-                      onChange={(e) => {
-                        const nextIdx = Number(e.target.value) - 1;
-                        setDirection(nextIdx >= index ? 1 : -1);
-                        setIndex(nextIdx);
-                        setFlipped(false);
-                      }}
-                      className="w-full accent-[var(--accent)] cursor-pointer"
-                      aria-label="Jump to card"
-                    />
-                  )}
-                </div>
                 <p className="hidden text-xs text-[var(--text-secondary)] sm:flex items-center gap-1.5 font-mono">
                   <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white/10 dark:bg-white/15 text-[var(--text-primary)] border border-white/20 shadow-xs">Space</span>
                   <span className="text-[var(--text-tertiary)]">flip ·</span>
