@@ -120,10 +120,33 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
       getFolder: (id) => (id ? (data.folders ?? []).find((f) => f.id === id) : undefined),
 
       addDeck: (name, parsed, source, folderId) => {
-        const deck = createDeck(name, cardsFromParsed(parsed), source, folderId);
+        const trimmedName = name.trim();
+        const normalizedFolderId = folderId || undefined;
+        const currentDecks = repo.getData().decks;
+        const now = Date.now();
+
+        // Idempotency guard: prevent duplicate deck creation if an identical import is triggered twice within 2.5s
+        const recentDuplicate = currentDecks.find((existing) => {
+          if (Math.abs(now - existing.createdAt) > 2500) return false;
+          if (existing.name.trim() !== trimmedName) return false;
+          if ((existing.folderId || undefined) !== normalizedFolderId) return false;
+          if (existing.cards.length !== parsed.length) return false;
+          if (parsed.length === 0) return (existing.source || undefined) === (source || undefined);
+          return existing.cards.every(
+            (c, i) =>
+              c.front === (parsed[i].front ?? '').trim() &&
+              c.back === (parsed[i].back ?? '').trim(),
+          );
+        });
+        if (recentDuplicate) {
+          return recentDuplicate;
+        }
+
+        const deck = createDeck(trimmedName, cardsFromParsed(parsed), source, normalizedFolderId);
         commit((d) => {
+          if (d.decks.some((x) => x.id === deck.id)) return d;
           const folders = (d.folders ?? []).map((f) =>
-            f.id === folderId ? { ...f, deckIds: Array.from(new Set([...f.deckIds, deck.id])) } : f,
+            f.id === normalizedFolderId ? { ...f, deckIds: Array.from(new Set([...f.deckIds, deck.id])) } : f,
           );
           return { ...d, decks: [...d.decks, deck], folders };
         });

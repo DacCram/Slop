@@ -792,6 +792,12 @@ export class CloudSyncAdapter {
         changeset: SyncChangeset;
       };
 
+      // Re-ingest latest local repository data in case decks/cards were created while fetch was in flight
+      const latestData = this.repository.getData();
+      if (latestData !== currentData) {
+        this.syncState = appDataToSyncState(latestData, this.syncState, this.deviceId, this.getNow());
+      }
+
       // Apply incoming remote changeset to local state
       const mergeResult = applyChangeset(this.syncState, resBody.changeset, now);
       this.syncState = mergeResult.state;
@@ -815,7 +821,7 @@ export class CloudSyncAdapter {
       }
 
       // Map back to AppData and commit to repository (guarding against echo loops)
-      const nextAppData = syncStateToAppData(this.syncState, currentData);
+      const nextAppData = syncStateToAppData(this.syncState, latestData);
       this.isApplyingRemoteCommit = true;
       try {
         this.repository.commit(nextAppData);

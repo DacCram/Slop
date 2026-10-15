@@ -52,8 +52,10 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
   const [duplicatesExpanded, setDuplicatesExpanded] = useState(false);
 
   // Reset when opened
+  const submitLockRef = useMemo(() => ({ current: false }), []);
   useEffect(() => {
     if (open) {
+      submitLockRef.current = false;
       setName('');
       setFolderId(defaultFolderId || '');
       setDescription('');
@@ -68,7 +70,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
       setCustomCards(null);
       setDuplicatesExpanded(false);
     }
-  }, [open, defaultFolderId]);
+  }, [open, defaultFolderId, submitLockRef]);
 
   // Real-time parsing of pasted text
   const parseResult = useMemo(() => {
@@ -137,14 +139,16 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || submitLockRef.current) return;
+    submitLockRef.current = true;
     onCreate(name.trim(), folderId || undefined, description.trim() || undefined);
     onClose();
   };
 
   const handlePasteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (cardsCount === 0) return;
+    if (cardsCount === 0 || submitLockRef.current) return;
+    submitLockRef.current = true;
     const finalName = pasteDeckName.trim() || 'Imported Study Set';
     onCreate(finalName, pasteFolderId || undefined, pasteDescription.trim() || undefined, activeCards);
     onClose();

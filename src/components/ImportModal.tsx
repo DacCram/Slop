@@ -132,6 +132,9 @@ export function ImportModal({
 
   // History state
   const [historyList, setHistoryList] = useState<ImportHistoryEntry[]>([]);
+  const [isCommitting, setIsCommitting] = useState(false);
+  const commitLockRef = useRef(false);
+  const prevOpenRef = useRef(false);
 
   // Existing questions in selected target deck
   const existingQuestions = useMemo(() => {
@@ -147,10 +150,20 @@ export function ImportModal({
     setHistoryList(getImportHistory());
   }, []);
 
-  // Reset state when modal opens
+  // Reset state only when modal transitions from closed -> open
   useEffect(() => {
-    if (!open) return;
-    setTab('paste');
+    const justOpened = open && !prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open) {
+      commitLockRef.current = false;
+      setIsCommitting(false);
+      return;
+    }
+    if (!justOpened) return;
+
+    commitLockRef.current = false;
+    setIsCommitting(false);
+    setTab(seed ? 'file' : 'paste');
     setTarget('new');
     setTargetDeckId(defaultTargetDeckId ?? store.decks[0]?.id ?? '');
     setTargetFolderId(defaultFolderId ?? '');
@@ -178,8 +191,14 @@ export function ImportModal({
   }, [open, defaultTargetDeckId, defaultFolderId, refreshHistory, seed, store.decks]);
 
   // Handle incoming file seed
+  const lastSeedNonceRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!seed) return;
+    if (!seed) {
+      lastSeedNonceRef.current = null;
+      return;
+    }
+    if (lastSeedNonceRef.current === seed.nonce) return;
+    lastSeedNonceRef.current = seed.nonce;
     setTab('file');
     setFileText(seed.text);
     setFileName(seed.fileName);
@@ -286,13 +305,15 @@ export function ImportModal({
   const cardsCount = activeCards.length;
   const canImport = cardsCount > 0 && (target === 'existing' ? !!targetDeckId : deckName.trim().length > 0);
 
-  // Commit Import
+  // Commit Import (with synchronous re-entrancy lock so single import action strictly creates 1 deck)
   const handleCommitImport = async () => {
-    if (!canImport || !parseResult) return;
+    if (!canImport || !parseResult || commitLockRef.current) return;
+    commitLockRef.current = true;
+    setIsCommitting(true);
 
-    // Automatic safety snapshot via backup hook
+    // Fire automatic safety snapshot via backup hook without blocking synchronous deck commit
     try {
-      await getBackupManager().notifyBeforeRiskyOperation();
+      getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
     } catch {}
 
     const sourceLabel = tab === 'file' ? fileName : 'Pasted Text';
@@ -444,12 +465,14 @@ export function ImportModal({
             </button>
             <button
               className="btn-primary"
-              disabled={!canImport || isParsing}
+              disabled={!canImport || isParsing || isCommitting}
               onClick={handleCommitImport}
               data-testid="import-commit-button"
             >
               <CheckCircle2 className="h-4 w-4" />
-              {isParsing
+              {isCommitting
+                ? 'Importing...'
+                : isParsing
                 ? 'Parsing...'
                 : cardsCount > 0
                 ? `Import ${cardsCount} Card${cardsCount === 1 ? '' : 's'}`
@@ -676,9 +699,13 @@ export function ImportModal({
 
               <div
                 className="relative"
-                onDragOver={(e) => e.preventDefault()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
                 onDrop={(e) => {
                   e.preventDefault();
+                  e.stopPropagation();
                   const file = e.dataTransfer.files?.[0];
                   if (file) {
                     const reader = new FileReader();
