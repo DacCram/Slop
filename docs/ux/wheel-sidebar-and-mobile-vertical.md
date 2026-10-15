@@ -19,6 +19,7 @@
   - [x] Restore `StudyHistorySection` to mobile homepage in `DashboardHome.tsx`
   - [x] Replace 4th bottom nav tab with `Match` (Quick Match Game) in `BottomNav.tsx` and `App.tsx`
   - [x] Implement Quizlet-style vertical mobile flashcard ergonomics (`aspect-[3/4]` or tall `flex-1` vertical stage, 44px top bar, stacked Dr/Cr, thumb-zone controls)
-- [ ] **Phase 5**: Dual-Viewport Verification & Cloudflare Live Deployment
-  - [ ] Automated regression tests passing (`npm test`, `npm run typecheck`, `compare.mjs`, `npm run build`)
-  - [ ] Deploy live via `npx wrangler deploy` to `https://recall.recall-flashcards.workers.dev`
+- [x] **Phase 5**: Dual-Viewport Verification & Cloudflare Live Deployment
+  - [x] Automated regression tests passing (791/791 Vitest tests, `npm run typecheck` clean, `compare.mjs` 0% regression, `npm run build` clean)
+  - [x] Deploy live via `npx wrangler deploy` to `https://recall.recall-flashcards.workers.dev` (Version ID: `842892d1-8685-4d6e-bd8e-adc386a203d8`)
+  - [x] Live HTTP 200 OK verified across Cloudflare edge CDN
