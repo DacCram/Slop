@@ -562,6 +562,19 @@ export default function App() {
           setImportFolderId(folderId);
           handleFile(file);
         }}
+        onCombineSets={() => setCombineDecksOpen(true)}
+        onOpenMode={(m) => {
+          if (activeDeck) {
+            openDeck(activeDeck.id, m);
+            return;
+          }
+          const targetDeck = (activeFolderId ? store.decks.find((d) => d.folderId === activeFolderId) : null) || store.decks[0];
+          if (targetDeck) {
+            openDeck(targetDeck.id, m);
+          } else {
+            toast.push('Create or import a flashcard set first', { kind: 'info' });
+          }
+        }}
         statsDays={store.data.stats.days}
         mobileOpen={sidebarMobileOpen}
         onCloseMobile={() => setSidebarMobileOpen(false)}

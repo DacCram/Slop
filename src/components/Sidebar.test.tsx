@@ -313,5 +313,75 @@ describe('Sidebar Component (Course Folder Selection Invariant)', () => {
     // Should display summary for selected day
     expect(container.textContent).toMatch(/cards reviewed/i);
   });
+
+  it('renders Modes & Tools section and triggers onOpenMode and onCombineSets', () => {
+    const onOpenMode = vi.fn();
+    const onCombineSets = vi.fn();
+    const onCloseMobile = vi.fn();
+
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(Sidebar, {
+              decks: mockDecks,
+              folders: mockFolders,
+              currentView: 'home',
+              activeFolderId: null,
+              onNavigate: vi.fn(),
+              onSelectFolder: vi.fn(),
+              onNewFolder: vi.fn(),
+              onEditFolder: vi.fn(),
+              onOpenMode,
+              onCombineSets,
+              onCloseMobile,
+              statsDays: {},
+            })
+          )
+        )
+      );
+    });
+
+    // Check Modes & Tools section header
+    expect(container.textContent).toContain('Modes & Tools');
+
+    // Click Learn Mode
+    const learnBtn = container.querySelector('button[aria-label="Learn Mode"]') as HTMLButtonElement;
+    expect(learnBtn).toBeDefined();
+    act(() => {
+      learnBtn.click();
+    });
+    expect(onOpenMode).toHaveBeenCalledWith('learn');
+    expect(onCloseMobile).toHaveBeenCalledTimes(1);
+
+    // Click Practice Test
+    const testBtn = container.querySelector('button[aria-label="Practice Test"]') as HTMLButtonElement;
+    expect(testBtn).toBeDefined();
+    act(() => {
+      testBtn.click();
+    });
+    expect(onOpenMode).toHaveBeenCalledWith('test');
+
+    // Click Blocks Game
+    const blocksBtn = container.querySelector('button[aria-label="Blocks Game"]') as HTMLButtonElement;
+    expect(blocksBtn).toBeDefined();
+    act(() => {
+      blocksBtn.click();
+    });
+    expect(onOpenMode).toHaveBeenCalledWith('blocks');
+
+    // Click Combine Sets
+    const combineBtn = container.querySelector('button[aria-label="Combine Sets"]') as HTMLButtonElement;
+    expect(combineBtn).toBeDefined();
+    act(() => {
+      combineBtn.click();
+    });
+    expect(onCombineSets).toHaveBeenCalledTimes(1);
+  });
 });
+
 

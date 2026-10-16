@@ -2,10 +2,14 @@ import { useState, useMemo, useEffect } from 'react';
 import {
   Brain,
   Check,
+  ClipboardCheck,
   Flame,
   Folder,
   FolderPlus,
+  GraduationCap,
+  Grid2X2,
   Home,
+  Layers,
   Library,
   MoreVertical,
   PanelLeftClose,
@@ -40,6 +44,8 @@ interface SidebarProps {
   onNewFolder: () => void;
   onEditFolder: (folder: FolderType) => void;
   onDropFileToFolder?: (file: File, folderId: string) => void;
+  onCombineSets?: () => void;
+  onOpenMode?: (mode: 'learn' | 'test' | 'blocks') => void;
   statsDays: Record<string, number>;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
@@ -75,6 +81,8 @@ export function Sidebar({
   onSelectFolder,
   onNewFolder,
   onEditFolder,
+  onCombineSets,
+  onOpenMode,
   statsDays,
   mobileOpen = false,
   onCloseMobile,
@@ -329,6 +337,49 @@ export function Sidebar({
               <Check className="absolute -top-1 -right-1 h-3.5 w-3.5 text-emerald-500 bg-[var(--bg-sidebar)] rounded-full" />
             )}
           </button>
+
+          <div className="w-6 h-[1px] bg-[var(--border-subtle)] my-1 shrink-0" />
+
+          {/* Modes & Tools Shortcuts (Collapsed) */}
+          <button
+            onClick={() => onOpenMode?.('learn')}
+            title="Learn Mode (Adaptive mastery)"
+            aria-label="Learn Mode"
+            className="h-9 w-9 flex items-center justify-center rounded-xl text-indigo-400 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
+          >
+            <GraduationCap className="h-4 w-4" />
+          </button>
+
+          <button
+            onClick={() => onOpenMode?.('test')}
+            title="Practice Exam and Test Mode"
+            aria-label="Practice Test"
+            className="h-9 w-9 flex items-center justify-center rounded-xl text-emerald-400 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
+          >
+            <ClipboardCheck className="h-4 w-4" />
+          </button>
+
+          <button
+            onClick={() => onOpenMode?.('blocks')}
+            title="Blocks Puzzle Game"
+            aria-label="Blocks Game"
+            className="h-9 w-9 flex items-center justify-center rounded-xl text-fuchsia-400 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
+          >
+            <Grid2X2 className="h-4 w-4" />
+          </button>
+
+          {onCombineSets && (
+            <button
+              onClick={onCombineSets}
+              title="Combine Sets"
+              aria-label="Combine Sets"
+              className="h-9 w-9 flex items-center justify-center rounded-xl text-sky-400 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
+            >
+              <Layers className="h-4 w-4" />
+            </button>
+          )}
+
+          <div className="w-6 h-[1px] bg-[var(--border-subtle)] my-1 shrink-0" />
         </div>
       ) : null}
 
@@ -391,6 +442,85 @@ export function Sidebar({
             <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
           )}
         </button>
+      </div>
+
+      {/* Modes & Tools Section */}
+      <div className={cx('px-3 pt-1 pb-2 border-t border-[var(--border-subtle)] space-y-1', isCollapsed ? 'md:hidden' : 'block')}>
+        <div className="px-2 py-1 flex items-center justify-between">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+            Modes &amp; Tools
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            onOpenMode?.('learn');
+            onCloseMobile?.();
+          }}
+          className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-indigo-400 group cursor-pointer"
+          title="Quizlet-style Learn Mode with adaptive mastery rounds"
+          aria-label="Learn Mode"
+        >
+          <GraduationCap className="h-4 w-4 text-indigo-400 shrink-0 group-hover:scale-110 transition-transform" />
+          <span className="flex-1 text-left whitespace-nowrap">Learn Mode</span>
+          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-md bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+            Mastery
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onOpenMode?.('test');
+            onCloseMobile?.();
+          }}
+          className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-emerald-400 group cursor-pointer"
+          title="Practice Exam and diagnostic testing"
+          aria-label="Practice Test"
+        >
+          <ClipboardCheck className="h-4 w-4 text-emerald-400 shrink-0 group-hover:scale-110 transition-transform" />
+          <span className="flex-1 text-left whitespace-nowrap">Practice Test</span>
+          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            Exam
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onOpenMode?.('blocks');
+            onCloseMobile?.();
+          }}
+          className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-fuchsia-400 group cursor-pointer"
+          title="Blocks 8x8 Jewel Puzzle with active recall powerups"
+          aria-label="Blocks Game"
+        >
+          <Grid2X2 className="h-4 w-4 text-fuchsia-400 shrink-0 group-hover:scale-110 transition-transform" />
+          <span className="flex-1 text-left whitespace-nowrap">Blocks Game</span>
+          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-md bg-fuchsia-500/10 text-fuchsia-400 border border-fuchsia-500/20">
+            Game
+          </span>
+        </button>
+
+        {onCombineSets && (
+          <button
+            type="button"
+            onClick={() => {
+              onCombineSets();
+              onCloseMobile?.();
+            }}
+            className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-sky-400 group cursor-pointer"
+            title="Combine multiple sets with smart card deduplication"
+            aria-label="Combine Sets"
+          >
+            <Layers className="h-4 w-4 text-sky-400 shrink-0 group-hover:scale-110 transition-transform" />
+            <span className="flex-1 text-left whitespace-nowrap">Combine Sets</span>
+            <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-md bg-sky-500/10 text-sky-400 border border-sky-500/20">
+              Tool
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Dynamic Courses & Folders Section */}
