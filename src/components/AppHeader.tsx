@@ -166,9 +166,10 @@ export function AppHeader({
 
   return (
     <header
-      className="sticky top-0 z-30 flex items-center justify-between px-3.5 sm:px-6 lg:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-base)]/95 backdrop-blur-md transition-colors duration-200 box-border shrink-0 min-h-[48px] lg:min-h-[56px]"
+      className="relative z-30 flex flex-col justify-center gap-1.5 px-3.5 sm:px-6 lg:px-8 border-b border-[var(--border-subtle)] bg-[var(--bg-base)]/95 backdrop-blur-md transition-colors duration-200 box-border shrink-0 min-h-[48px] lg:min-h-[56px]"
       style={{
         paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
+        paddingBottom: '0.5rem',
         minHeight: 'calc(3rem + var(--safe-top, env(safe-area-inset-top, 0px)))',
       }}
     >
@@ -181,7 +182,7 @@ export function AppHeader({
           {activeDeck ? (
             <button
               onClick={onHome}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition shrink-0 max-w-[120px] sm:max-w-[160px] cursor-pointer"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition shrink-0 max-w-[160px] sm:max-w-[220px] cursor-pointer"
               title="Back to Dashboard"
             >
               <ArrowLeft className="h-4 w-4 shrink-0 text-[var(--accent)]" />
@@ -258,12 +259,41 @@ export function AppHeader({
         </div>
       </div>
 
+      {/* Mobile & Tablet (< 1024px) Study Mode Switcher Strip when inside Deck Browse / Editor */}
+      {activeDeck && onModeChange && mode && (
+        <nav
+          className="flex lg:hidden items-center gap-1 overflow-x-auto no-scrollbar pt-1 border-t border-[var(--border-subtle)]/60 -mx-1 px-1"
+          aria-label="Study modes"
+        >
+          {MODES.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              onClick={() => onModeChange(key)}
+              className={cx(
+                'flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition shrink-0 cursor-pointer',
+                mode === key
+                  ? 'shadow-xs font-bold'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+              )}
+              style={
+                mode === key
+                  ? { backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground)' }
+                  : undefined
+              }
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+
       {/* ==================================================================== */}
       {/* Desktop Top Bar (>= 1024px): Full Breadcrumbs, Launcher & Actions */}
       {/* ==================================================================== */}
-      <div className="hidden lg:flex items-center justify-between w-full min-w-0">
-      {/* Left Breadcrumbs (when deck active) OR Mobile Brand */}
-      <div className="flex items-center gap-2 min-w-0 mr-4">
+      <div className="hidden lg:flex items-center justify-between w-full min-w-0 gap-3">
+      {/* Left Breadcrumbs (when deck active) */}
+      <div className={cx('flex items-center gap-2 min-w-0', activeDeck && onModeChange && mode ? 'shrink-0' : 'mr-2')}>
         {onToggleMobileSidebar && (
           <button
             onClick={onToggleMobileSidebar}
@@ -275,30 +305,27 @@ export function AppHeader({
         )}
         {activeDeck ? (
           <nav
-            className={cx(
-              'items-center gap-1.5 text-xs text-[var(--text-muted)] truncate font-medium',
-              onModeChange && mode ? 'hidden' : 'flex',
-            )}
+            className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] truncate font-medium max-w-[200px] xl:max-w-[260px]"
           >
             <button
               onClick={onHome}
-              className="hover:text-[var(--accent-primary)] transition shrink-0"
+              className="hover:text-[var(--accent-primary)] transition shrink-0 cursor-pointer"
             >
               Dashboard
             </button>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-40" />
             {activeDeckFolder && (
-              <>
+              <span className="hidden 2xl:inline-flex items-center gap-1.5 shrink-0">
                 <button
                   onClick={() => onSelectFolder(activeDeckFolder.id)}
-                  className="hover:text-[var(--accent-primary)] transition truncate max-w-[120px]"
+                  className="hover:text-[var(--accent-primary)] transition truncate max-w-[100px] cursor-pointer"
                 >
                   {activeDeckFolder.name}
                 </button>
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-40" />
-              </>
+              </span>
             )}
-            <span className="font-semibold text-[var(--text-primary)] truncate max-w-[200px] font-serif">
+            <span className="font-semibold text-[var(--text-primary)] truncate font-serif" title={activeDeck.name}>
               {activeDeck.name}
             </span>
           </nav>
@@ -306,12 +333,18 @@ export function AppHeader({
       </div>
 
       {/* Central Global Search Bar / Command Launcher */}
-      <div ref={searchContainerRef} className="relative flex-1 max-w-xl mx-auto">
+      <div
+        ref={searchContainerRef}
+        className={cx(
+          'relative flex-1 min-w-[160px] mx-auto',
+          activeDeck && onModeChange && mode ? 'max-w-xs xl:max-w-md' : 'max-w-xl',
+        )}
+      >
         {onOpenCommandPalette ? (
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            className="w-full min-h-[44px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-10 pr-4 text-xs sm:text-sm text-[var(--text-muted)] flex items-center justify-between transition hover:border-[var(--accent-primary)] hover:bg-[var(--bg-surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] text-left cursor-pointer group"
+            className="w-full min-h-[40px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 pl-9 pr-3 text-xs sm:text-sm text-[var(--text-muted)] flex items-center justify-between gap-2 transition hover:border-[var(--accent-primary)] hover:bg-[var(--bg-surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] text-left cursor-pointer group min-w-0"
             aria-label="Find decks, courses, or type a command"
           >
             <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors" />
@@ -321,12 +354,12 @@ export function AppHeader({
             </kbd>
           </button>
         ) : (
-          <div className="relative flex items-center">
+          <div className="relative flex items-center min-w-0">
             <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[var(--text-muted)]" />
             <input
               ref={searchInputRef}
               type="text"
-              className="w-full min-h-[44px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-10 pr-16 text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--accent-subtle)]"
+              className="w-full min-h-[40px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 pl-9 pr-14 text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--accent-subtle)]"
               placeholder="Find decks, courses, or flashcard terms..."
               value={searchQuery}
               onChange={(e) => {
@@ -502,16 +535,16 @@ export function AppHeader({
       </div>
 
       {/* Right Action Hub */}
-      <div className="flex items-center gap-2 ml-4">
+      <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
         {/* Study Mode Tabs (if in deck) */}
         {activeDeck && onModeChange && mode && (
-          <nav className="hidden lg:flex items-center rounded-xl bg-slate-100/90 dark:bg-white/[0.06] p-0.5 mr-2">
+          <nav className="hidden lg:flex items-center rounded-xl bg-slate-100/90 dark:bg-white/[0.06] p-0.5 mr-1 shrink-0">
             {MODES.map(({ key, label, icon: Icon }) => (
               <button
                 key={key}
                 onClick={() => onModeChange(key)}
                 className={cx(
-                  'flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+                  'flex items-center gap-1 xl:gap-1.5 rounded-lg px-2 xl:px-2.5 py-1 text-xs font-semibold transition whitespace-nowrap shrink-0 cursor-pointer',
                   mode === key
                     ? 'shadow-xs font-bold'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
@@ -522,7 +555,7 @@ export function AppHeader({
                     : undefined
                 }
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span>{label}</span>
               </button>
             ))}
@@ -530,10 +563,10 @@ export function AppHeader({
         )}
 
         {/* Dropdown Quick Create Button */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             onClick={() => setCreateMenuOpen((o) => !o)}
-            className="flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-95 shadow-md focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className="flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition active:scale-95 shadow-md focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] cursor-pointer"
             style={{
               backgroundColor: 'var(--accent-primary)',
               color: 'var(--accent-foreground)',
@@ -541,7 +574,7 @@ export function AppHeader({
             }}
             title="Create deck, course, or import"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             <span className="hidden sm:inline">Create</span>
           </button>
 

@@ -220,13 +220,13 @@ function Face({ children, back = false }: { children: ReactNode; back?: boolean 
   return (
     <div
       className={cx(
-        'backface-hidden absolute inset-0 flex flex-col overflow-hidden rounded-2xl border transition-colors duration-200',
+        'liquid-glass-card backface-hidden absolute inset-0 flex flex-col overflow-hidden rounded-2xl border transition-colors duration-200',
         'border-[var(--border-subtle)] bg-[var(--surface-card)] max-md:backdrop-blur-none md:backdrop-blur-md shadow-card will-change-transform transform-gpu',
         back && 'rotate-y-180',
       )}
     >
       {/* Subtle liquid glass top light catch line */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/20 to-transparent" />
       {children}
     </div>
   );

@@ -488,7 +488,7 @@ export function ReviewMode({
       {!focusMode && (
         <>
           <header
-            className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 box-border h-11 sm:h-14 min-h-[44px]"
+            className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 box-border min-h-[44px] sm:min-h-[52px] h-auto"
             style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.5rem' }}
           >
             {/* Left: Clean Exit Link & Active Deck Title with room to breathe */}
@@ -756,10 +756,10 @@ export function ReviewMode({
       )}
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="flex-1 min-h-0 w-full px-3 py-2 sm:px-6 sm:py-4 flex flex-col justify-between md:justify-center items-center md:gap-6 overflow-hidden box-border">
+      <div className="study-stage-aurora flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-4 flex flex-col justify-between md:justify-center items-center md:gap-6 overflow-hidden box-border">
         {current ? (
           <>
-            <div className="w-full max-w-[780px] min-h-[420px] h-[min(470px,56vh)] max-sm:w-full max-sm:flex-1 max-sm:min-h-[380px] max-sm:max-h-[540px] max-sm:my-1 mx-auto flex flex-col items-center justify-center overflow-hidden box-border">
+            <div className="w-full max-w-[780px] sm:min-h-[420px] sm:h-[min(470px,56vh)] max-sm:w-full max-sm:flex-1 max-sm:h-full max-sm:min-h-0 max-sm:max-h-full max-sm:my-0.5 mx-auto flex flex-col items-center justify-center overflow-hidden box-border">
               {/* Stage layout invariant: md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */}
               {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
               <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none' }}>

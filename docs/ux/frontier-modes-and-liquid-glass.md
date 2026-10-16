@@ -4,9 +4,9 @@
 
 - [x] **Part 1.1**: Fix Duplicate Deck Creation on CSV Import (idempotency & single creation pipeline) + unit test
 - [x] **Part 1.2**: Smart List Detection & Structured Card Formatting (`src/lib/cardContentFormatter.ts` + renderer integration across `FlipCard`, `FlashcardMode`, `LearnMode`, `TestMode`, `Browse`) + unit tests
-- [ ] **Part 1.3**: Fix Top Header Overlap & Bottom Clipping in Browse / Deck Editor & Study Views (`App.tsx`, `AppHeader.tsx`, `DeckEditor.tsx`, study modes)
-- [ ] **Part 1.4**: Mobile Full-Screen Utilization (`100dvh`) & iOS Add-to-Home-Screen Safe-Area Clearance (`env(safe-area-inset-top)`) + portrait mobile cards
-- [ ] **Part 2**: Elevated Liquid Glass Design System (Desktop reflective glass with multi-layer specular borders, `blur(28px) saturate(180%)`, diagonal sheen, ambient aurora blooms vs. Mobile zero-lag crisp glass)
+- [x] **Part 1.3**: Fix Top Header Overlap & Bottom Clipping in Browse / Deck Editor & Study Views (`App.tsx`, `AppHeader.tsx`, `DeckEditor.tsx`, study modes)
+- [x] **Part 1.4**: Mobile Full-Screen Utilization (`100dvh`) & iOS Add-to-Home-Screen Safe-Area Clearance (`env(safe-area-inset-top)`) + portrait mobile cards
+- [x] **Part 2**: Elevated Liquid Glass Design System (Desktop reflective glass with multi-layer specular borders, `blur(28px) saturate(180%)`, diagonal sheen, ambient aurora blooms vs. Mobile zero-lag crisp glass)
 - [ ] **Part 3 - Feature 1**: Combine Flashcard Sets (`src/components/CombineDecksModal.tsx` & Library / Command Palette integration) + unit tests
 - [ ] **Part 3 - Feature 2**: Learn Mode (`src/modes/LearnMode.tsx` — Quizlet Learn adaptive mastery 0->1->2, rounds of 7, MC/TF/Written, smart accounting >60 char adaptation, missed card loop, override button, options popover) + unit tests
 - [ ] **Part 3 - Feature 3**: Test Mode (`src/modes/TestMode.tsx` — Configurable practice exam generator with MC, TF, Matching, Written, Exam vs Instant Check mode, Diagnostic Report, score recalculation on override, Retest Missed) + unit tests
@@ -28,3 +28,9 @@
 - Created `src/lib/cardContentFormatter.ts` with `splitInlineNumberedList`, `splitInlineBulletList`, `parseCardBlocks`, and `hasStructuredCardFormatting`.
 - Handles inline sequential numbered lists (`1. ... 2. ... 3. ...`, `1) ...`, `(1) ...`) while strictly validating sequence progression (`expected === 1 -> 2 -> 3...`) so decimals (`£1,200.50`), dates, and accounting standards (`ISA (UK) 315`, `IAS 1.15`) are never split.
 - Promotes 3+ newline-separated lines without prefixes into clean vertical bullet lists (`space-y-2`), and preserves accounting journal entry (`Dr ... | Cr ...`) formatting.
+
+### Part 1.3, Part 1.4 & Part 2: Header / Scroll Architecture, Safe-Area Clearance & Elevated Liquid Glass
+- Fixed `<main>` in `src/App.tsx` to use `flex-1 min-h-0 overflow-y-auto` with `pt-3 pb-24` on mobile and `md:pt-5 md:pb-16` on desktop (removing the conflicting `lg:py-4` override that previously clipped the bottom of `DeckEditorView`).
+- Made `AppHeader.tsx` a non-overlapping `shrink-0` bar with balanced top/bottom padding, responsive search width when `activeDeck` is open, compact mode pills on desktop (`1024px-1920px`), and a secondary horizontally scrollable mode strip on mobile (`< 1024px`) when inside `Browse`.
+- Removed fixed `h-11 sm:h-14` height on `ReviewMode` `<header>` so iOS standalone safe-area top padding expands the header cleanly without clipping, and made `< 640px` flashcards full-height portrait cards (`max-sm:flex-1 max-sm:h-full max-sm:min-h-0 max-sm:max-h-full`).
+- Added Desktop (`@media (min-width: 768px)`) Reflective Liquid Glass (`backdrop-filter: blur(28px) saturate(180%)`, multi-layer specular borders `0.22` top/left tapering to `0.06` bottom/right, `inset 0 1px 0 0 rgba(255,255,255,0.16)`, diagonal surface sheen, and `.study-stage-aurora`) vs. Mobile (`@media (max-width: 767px)`) crisp zero-lag glass in `src/index.css` and `FlipCard.tsx`.

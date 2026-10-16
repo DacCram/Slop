@@ -410,7 +410,7 @@ export function FlashcardMode({
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
       <div
-        className="flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-3 max-sm:py-1 max-sm:px-3 flex flex-col justify-between md:justify-center items-center md:gap-4 overflow-hidden box-border"
+        className="study-stage-aurora flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-3 max-sm:py-1 max-sm:px-3 flex flex-col justify-between md:justify-center items-center md:gap-4 overflow-hidden box-border"
         style={{ overscrollBehavior: 'none' }}
         onWheel={handleWheel}
       >
@@ -449,7 +449,7 @@ export function FlashcardMode({
         ) : (
           card && (
             <>
-              <div className="w-full max-w-[780px] min-h-[420px] h-[min(480px,58vh)] max-sm:w-full max-sm:flex-1 max-sm:min-h-[380px] max-sm:max-h-[540px] mx-auto flex flex-col items-center justify-center overflow-visible box-border">
+              <div className="w-full max-w-[780px] sm:min-h-[420px] sm:h-[min(480px,58vh)] max-sm:w-full max-sm:flex-1 max-sm:h-full max-sm:min-h-0 max-sm:max-h-full mx-auto flex flex-col items-center justify-center overflow-visible box-border">
                 {/* Stage layout invariant: md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */}
                 {/* Centered 3D Flashcard Wheel Stage with 1400px Perspective */}
               <div

@@ -536,7 +536,7 @@ export default function App() {
       {/* -------------------------------------------------------------------------------------- */}
       <div className="flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden relative">
         {/* Top Navigation Header (hidden in study view so study screen gets full height) */}
-        <div className={cx(isStudyView ? 'hidden' : 'sticky top-0 z-30 shrink-0')}>
+        <div className={cx(isStudyView ? 'hidden' : 'relative z-30 shrink-0')}>
           <AppHeader
             decks={store.decks}
             folders={store.folders}
@@ -579,7 +579,7 @@ export default function App() {
         </div>
 
         {store.saveError && (
-          <div className="flex items-center justify-center gap-2 bg-amber-100 px-4 py-2 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">
+          <div className="flex items-center justify-center gap-2 bg-amber-100 px-4 py-2 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-200 shrink-0">
             <AlertTriangle className="h-3.5 w-3.5" />
             Browser storage is full - changes may not persist. Export a backup from the ⋯ menu.
           </div>
@@ -587,7 +587,7 @@ export default function App() {
 
         {/* Dynamic Main Content Container: Full-height centered canvas for study sessions, scrollable shelves for dashboard/editor */}
         {isStudyView ? (
-          <main className="fixed inset-0 z-40 h-[100dvh] w-full overflow-hidden flex flex-col justify-between bg-[var(--bg-base)] md:relative md:inset-auto md:z-auto md:h-full md:flex-1">
+          <main className="fixed inset-0 z-40 h-[100dvh] w-full overflow-hidden flex flex-col justify-between bg-[var(--bg-base)] md:relative md:inset-auto md:z-auto md:h-full md:flex-1 md:min-h-0">
             <AnimatePresence mode="wait">
               <motion.div
                 key={viewKey}
@@ -595,7 +595,7 @@ export default function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.12 }}
-                className="flex-1 flex flex-col h-full w-full overflow-hidden"
+                className="flex-1 flex flex-col h-full min-h-0 w-full overflow-hidden"
               >
                 {activeDeck ? (
                   mode === 'review' ? (
@@ -640,10 +640,8 @@ export default function App() {
           </main>
         ) : (
           <main className={cx(
-            "flex-1 px-4 py-4 sm:px-6 sm:py-5 lg:px-8 scrollbar-thin bg-[var(--bg-app)]",
-            !activeDeck && currentNavView === 'home'
-              ? "overflow-y-auto lg:overflow-hidden lg:py-3 pb-[68px] lg:pb-0"
-              : "overflow-y-auto lg:py-4 pb-[68px] md:pb-8"
+            "flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-24 sm:px-6 md:pt-5 md:pb-16 lg:px-8 scrollbar-thin bg-[var(--bg-app)]",
+            !activeDeck && currentNavView === 'home' && "lg:py-4 lg:pb-12"
           )}>
             <AnimatePresence mode="wait">
               <motion.div
