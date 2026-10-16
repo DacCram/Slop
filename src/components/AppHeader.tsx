@@ -543,8 +543,9 @@ export function AppHeader({
               <button
                 key={key}
                 onClick={() => onModeChange(key)}
+                data-testid={`header-mode-${key}`}
                 className={cx(
-                  'flex items-center gap-1 xl:gap-1.5 rounded-lg px-2 xl:px-2.5 py-1 text-xs font-semibold transition whitespace-nowrap shrink-0 cursor-pointer',
+                  'flex items-center gap-1 xl:gap-1.5 rounded-lg px-2 xl:px-2.5 py-1 text-[11px] xl:text-xs font-semibold transition whitespace-nowrap shrink-0 cursor-pointer',
                   mode === key
                     ? 'shadow-xs font-bold'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
@@ -555,7 +556,7 @@ export function AppHeader({
                     : undefined
                 }
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <Icon className="hidden xl:block h-3.5 w-3.5 shrink-0" />
                 <span>{label}</span>
               </button>
             ))}

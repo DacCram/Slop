@@ -115,7 +115,7 @@ export interface AppData {
   stats: AppStats;
 }
 
-export type StudyMode = 'review' | 'flashcards' | 'match' | 'browse';
+export type StudyMode = 'review' | 'learn' | 'flashcards' | 'test' | 'blocks' | 'match' | 'browse';
 
 export type AppNavView = 'home' | 'library' | 'global-srs' | 'deck';
 

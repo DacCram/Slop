@@ -5,12 +5,15 @@ import {
   Brain,
   Check,
   ChevronDown,
+  ClipboardCheck,
   DatabaseBackup,
   Download,
+  Grid,
   Keyboard,
   LayoutGrid,
   Moon,
   MoreHorizontal,
+  Sparkles,
   Sun,
   Table2,
   Upload,
@@ -22,7 +25,10 @@ import { BrandLogo } from './BrandLogo';
 
 export const MODES: { key: StudyMode; label: string; icon: typeof Brain }[] = [
   { key: 'review', label: 'Review', icon: Brain },
+  { key: 'learn', label: 'Learn', icon: Sparkles },
   { key: 'flashcards', label: 'Flashcards', icon: BookOpen },
+  { key: 'test', label: 'Test', icon: ClipboardCheck },
+  { key: 'blocks', label: 'Blocks', icon: Grid },
   { key: 'match', label: 'Match', icon: LayoutGrid },
   { key: 'browse', label: 'Browse', icon: Table2 },
 ];

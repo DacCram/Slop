@@ -20,6 +20,7 @@ import {
   resolvePromptAndAnswer,
 } from '../lib/studyQuestions';
 import { speak, ttsSupported } from '../lib/tts';
+import { readSetting, writeSetting } from '../lib/repo';
 import { cx } from '../lib/util';
 
 export const BOARD_SIZE = 8;
@@ -254,8 +255,8 @@ const GLOBAL_HIGH_SCORE_KEY = 'recall_blocks_high_score_global';
 
 function loadHighScore(deckId: string): number {
   try {
-    const deckVal = Number(localStorage.getItem(getHighScoreKey(deckId)) || 0);
-    const globalVal = Number(localStorage.getItem(GLOBAL_HIGH_SCORE_KEY) || 0);
+    const deckVal = Number(readSetting(getHighScoreKey(deckId)) || 0);
+    const globalVal = Number(readSetting(GLOBAL_HIGH_SCORE_KEY) || 0);
     return Math.max(deckVal, globalVal, 0);
   } catch {
     return 0;
@@ -264,13 +265,13 @@ function loadHighScore(deckId: string): number {
 
 function saveHighScore(deckId: string, score: number): void {
   try {
-    const prevDeck = Number(localStorage.getItem(getHighScoreKey(deckId)) || 0);
+    const prevDeck = Number(readSetting(getHighScoreKey(deckId)) || 0);
     if (score > prevDeck) {
-      localStorage.setItem(getHighScoreKey(deckId), String(score));
+      writeSetting(getHighScoreKey(deckId), String(score));
     }
-    const prevGlobal = Number(localStorage.getItem(GLOBAL_HIGH_SCORE_KEY) || 0);
+    const prevGlobal = Number(readSetting(GLOBAL_HIGH_SCORE_KEY) || 0);
     if (score > prevGlobal) {
-      localStorage.setItem(GLOBAL_HIGH_SCORE_KEY, String(score));
+      writeSetting(GLOBAL_HIGH_SCORE_KEY, String(score));
     }
   } catch {
     // Ignore storage errors

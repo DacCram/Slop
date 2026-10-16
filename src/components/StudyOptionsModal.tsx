@@ -4,9 +4,12 @@ import {
   ArrowRight,
   BookOpen,
   Brain,
+  ClipboardCheck,
   Folder as FolderIcon,
+  Grid,
   LayoutGrid,
   Pencil,
+  Sparkles,
   Tag,
   X,
 } from 'lucide-react';
@@ -133,8 +136,17 @@ export function StudyOptionsModal({
       }
       return `Studying ${effectiveLimit} cards: prioritizes new and due cards using SM-2 interval spaced repetition.`;
     }
+    if (selectedMode === 'learn') {
+      return `Adaptive Learn Mode: progresses cards from Still Learning to Familiar to Mastered in rounds of 7.`;
+    }
     if (selectedMode === 'flashcards') {
       return `Studying ${effectiveLimit} cards: free study with instant 3D flips, shuffle, audio pronunciation, and no rating pressure.`;
+    }
+    if (selectedMode === 'test') {
+      return `Practice Exam: configurable Multiple Choice, True/False, Matching, and Written questions with diagnostic report.`;
+    }
+    if (selectedMode === 'blocks') {
+      return `Blocks 8x8 Puzzle: place jewel polyomino pieces to clear lines and answer active recall questions to earn more blocks.`;
     }
     return `Playing Match Game: timed scatter challenge with terms and definitions.`;
   };
@@ -216,107 +228,212 @@ export function StudyOptionsModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-3.5 scrollbar-thin">
-          {/* Section 1: Study Mode Selection */}
+          {/* Section 1: Study Mode Selection (2-Column Bento Grid) */}
           <div>
             <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] block mb-2">
               Select Study Mode
             </label>
 
-            <div className="grid grid-cols-1 gap-2">
-              {/* Option A: SM-2 */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Option 1: Spaced Repetition (Anki SM-2) */}
               <div
                 onClick={() => setSelectedMode('review')}
+                data-testid="study-mode-option-review"
                 className={cx(
-                  'group relative rounded-xl border p-2.5 sm:p-4 cursor-pointer transition-all flex items-center sm:items-start gap-2.5 sm:gap-3',
+                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5',
                   selectedMode === 'review'
                     ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
                     : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
                 )}
               >
                 <div className={cx(
-                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition',
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition',
                   selectedMode === 'review'
                     ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
                     : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
                 )}>
-                  <Brain className="h-4 w-4 sm:h-5 sm:w-5" />
+                  <Brain className="h-4 w-4" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
-                      Spaced Repetition (Anki SM-2)
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      Spaced Repetition
                     </span>
-                    <span className="text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--state-review)] bg-[var(--state-review-subtle)] border border-[var(--state-review)]/30 px-1.5 py-0.2 rounded-full">
-                      Retention
+                    <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-[var(--state-review)] bg-[var(--state-review-subtle)] border border-[var(--state-review)]/30 px-1.5 py-0.2 rounded-full shrink-0">
+                      SM-2
                     </span>
                   </div>
-                  <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-relaxed">
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
                     Scheduled reviews with Again, Hard, Good, and Easy rating buttons to build long-term memory.
                   </p>
                 </div>
               </div>
 
-              {/* Option B: Casual Flashcards */}
+              {/* Option 2: Learn Mode (Quizlet Adaptive) */}
               <div
-                onClick={() => setSelectedMode('flashcards')}
+                onClick={() => setSelectedMode('learn')}
+                data-testid="study-mode-option-learn"
                 className={cx(
-                  'group relative rounded-xl border p-2.5 sm:p-4 cursor-pointer transition-all flex items-center sm:items-start gap-2.5 sm:gap-3',
-                  selectedMode === 'flashcards'
+                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5',
+                  selectedMode === 'learn'
                     ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
                     : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
                 )}
               >
                 <div className={cx(
-                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition',
-                  selectedMode === 'flashcards'
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition',
+                  selectedMode === 'learn'
                     ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
                     : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
                 )}>
-                  <BookOpen className="h-4 w-4 sm:h-5 sm:w-5" />
+                  <Sparkles className="h-4 w-4" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
-                      Casual Flashcards (Quizlet Style)
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      Learn Mode
                     </span>
-                    <span className="text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--accent)] bg-[var(--accent-subtle)] border border-[var(--border-subtle)] px-1.5 py-0.2 rounded-full">
-                      Free Study
+                    <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-indigo-300 bg-indigo-500/15 border border-indigo-500/30 px-1.5 py-0.2 rounded-full shrink-0">
+                      Adaptive
                     </span>
                   </div>
-                  <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-relaxed">
-                    Free study with 3D flips, shuffle, flip direction, audio pronunciation, and no rating pressure.
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                    Guided rounds of 7 moving cards from Familiar to Mastered with MC and Written recall.
                   </p>
                 </div>
               </div>
 
-              {/* Option C: Match Scatter Game */}
+              {/* Option 3: Casual Flashcards */}
+              <div
+                onClick={() => setSelectedMode('flashcards')}
+                data-testid="study-mode-option-flashcards"
+                className={cx(
+                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5',
+                  selectedMode === 'flashcards'
+                    ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
+                )}
+              >
+                <div className={cx(
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition',
+                  selectedMode === 'flashcards'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+                    : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
+                )}>
+                  <BookOpen className="h-4 w-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      Casual Flashcards
+                    </span>
+                    <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-[var(--accent)] bg-[var(--accent-subtle)] border border-[var(--border-subtle)] px-1.5 py-0.2 rounded-full shrink-0">
+                      Wheel
+                    </span>
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                    Free study with 3D flips, circular wheel carousel, shuffle, and no rating pressure.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 4: Test Mode */}
+              <div
+                onClick={() => setSelectedMode('test')}
+                data-testid="study-mode-option-test"
+                className={cx(
+                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5',
+                  selectedMode === 'test'
+                    ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
+                )}
+              >
+                <div className={cx(
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition',
+                  selectedMode === 'test'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+                    : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
+                )}>
+                  <ClipboardCheck className="h-4 w-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      Test Mode
+                    </span>
+                    <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 rounded-full shrink-0">
+                      Exam
+                    </span>
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                    Customizable practice exam with MC, True/False, Matching, Written, and score report.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 5: Blocks Game */}
+              <div
+                onClick={() => setSelectedMode('blocks')}
+                data-testid="study-mode-option-blocks"
+                className={cx(
+                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5',
+                  selectedMode === 'blocks'
+                    ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
+                )}
+              >
+                <div className={cx(
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition',
+                  selectedMode === 'blocks'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+                    : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
+                )}>
+                  <Grid className="h-4 w-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      Blocks Game
+                    </span>
+                    <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-fuchsia-300 bg-fuchsia-500/15 border border-fuchsia-500/30 px-1.5 py-0.2 rounded-full shrink-0">
+                      8x8 Puzzle
+                    </span>
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                    Place jewel block shapes to clear 8x8 lines and answer questions to unlock new pieces.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 6: Match Scatter Game */}
               <div
                 onClick={() => setSelectedMode('match')}
+                data-testid="study-mode-option-match"
                 className={cx(
-                  'group relative rounded-xl border p-2.5 sm:p-4 cursor-pointer transition-all flex items-center sm:items-start gap-2.5 sm:gap-3',
+                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5',
                   selectedMode === 'match'
                     ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
                     : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
                 )}
               >
                 <div className={cx(
-                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition',
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition',
                   selectedMode === 'match'
                     ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
                     : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
                 )}>
-                  <LayoutGrid className="h-4 w-4 sm:h-5 sm:w-5" />
+                  <LayoutGrid className="h-4 w-4" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-[var(--text-primary)] truncate">
                       Match Game
                     </span>
-                    <span className="text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--state-learning)] bg-[var(--state-learning-subtle)] border border-[var(--state-learning)]/30 px-1.5 py-0.2 rounded-full">
+                    <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-[var(--state-learning)] bg-[var(--state-learning-subtle)] border border-[var(--state-learning)]/30 px-1.5 py-0.2 rounded-full shrink-0">
                       Speed
                     </span>
                   </div>
-                  <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-relaxed">
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
                     Timed scatter challenge to match terms and definitions as fast as possible.
                   </p>
                 </div>

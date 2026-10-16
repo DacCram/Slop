@@ -28,7 +28,10 @@ import { DashboardHome } from './modes/DashboardHome';
 import { LibraryView } from './modes/LibraryView';
 import { GlobalReviewMode } from './modes/GlobalReviewMode';
 import { ReviewMode } from './modes/ReviewMode';
+import { LearnMode } from './modes/LearnMode';
 import { FlashcardMode } from './modes/FlashcardMode';
+import { TestMode } from './modes/TestMode';
+import { BlocksMode } from './modes/BlocksMode';
 import { MatchMode } from './modes/MatchMode';
 import { DeckEditorView } from './modes/DeckEditorView';
 import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile } from './lib/storage';
@@ -45,7 +48,14 @@ const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const TEXT_EXT = /\.(csv|tsv|txt|tab)$/i;
 const MODE_KEY = 'recall.mode';
 const VIEW_KEY = 'recall.view';
-const isMode = (m: string | null): m is StudyMode => m === 'review' || m === 'flashcards' || m === 'match' || m === 'browse';
+const isMode = (m: string | null): m is StudyMode =>
+  m === 'review' ||
+  m === 'learn' ||
+  m === 'flashcards' ||
+  m === 'test' ||
+  m === 'blocks' ||
+  m === 'match' ||
+  m === 'browse';
 
 export type NavView = 'home' | 'library' | 'global-srs' | 'stats';
 
@@ -61,7 +71,18 @@ export function computeHash(state: RouteState): string {
     if (state.mode === 'browse') {
       return `#/deck/${encodeURIComponent(state.activeDeckId)}/edit`;
     }
-    const studySub = state.mode === 'flashcards' ? 'flashcards' : state.mode === 'match' ? 'match' : 'review';
+    const studySub =
+      state.mode === 'learn'
+        ? 'learn'
+        : state.mode === 'flashcards'
+          ? 'flashcards'
+          : state.mode === 'test'
+            ? 'test'
+            : state.mode === 'blocks'
+              ? 'blocks'
+              : state.mode === 'match'
+                ? 'match'
+                : 'review';
     return `#/study/${encodeURIComponent(state.activeDeckId)}/${studySub}`;
   }
   if (state.currentNavView === 'global-srs') {
@@ -114,7 +135,18 @@ export function parseHash(hash: string): Partial<RouteState> | null {
   if (parts[0] === 'study' && parts[1]) {
     const deckId = parts[1];
     const subMode = parts[2];
-    const mode: StudyMode = subMode === 'flashcards' ? 'flashcards' : subMode === 'match' ? 'match' : 'review';
+    const mode: StudyMode =
+      subMode === 'learn'
+        ? 'learn'
+        : subMode === 'flashcards'
+          ? 'flashcards'
+          : subMode === 'test'
+            ? 'test'
+            : subMode === 'blocks'
+              ? 'blocks'
+              : subMode === 'match'
+                ? 'match'
+                : 'review';
     return { activeDeckId: deckId, mode };
   }
   // #/deck/:deckId/edit
@@ -174,6 +206,7 @@ export default function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [weakSpotsModalOpen, setWeakSpotsModalOpen] = useState(false);
   const [combineDecksOpen, setCombineDecksOpen] = useState(false);
+  const [learnSubsetCardIds, setLearnSubsetCardIds] = useState<string[] | undefined>(undefined);
 
   // History and modal dismissal tracking
   const isPopStateRef = useRef(false);
@@ -655,13 +688,45 @@ export default function App() {
                 transition={{ duration: 0.15 }}
               >
                 {activeDeck ? (
-                  <DeckEditorView
-                    deck={activeDeck}
-                    folders={store.folders}
-                    onDone={() => setMode('review')}
-                    initialFocusCardId={focusEditorCardId}
-                    focusNonce={focusNonce}
-                  />
+                  mode === 'learn' ? (
+                    <LearnMode
+                      deck={activeDeck}
+                      initialCardIds={learnSubsetCardIds}
+                      onExit={goHome}
+                      onStartTest={() => {
+                        setLearnSubsetCardIds(undefined);
+                        setMode('test');
+                      }}
+                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                      onToggleStar={(cardId, starred) =>
+                        store.updateCard(activeDeck.id, cardId, { starred })
+                      }
+                    />
+                  ) : mode === 'test' ? (
+                    <TestMode
+                      deck={activeDeck}
+                      onExit={goHome}
+                      onPracticeMissedInLearn={(missedIds) => {
+                        setLearnSubsetCardIds(missedIds);
+                        setMode('learn');
+                      }}
+                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                    />
+                  ) : mode === 'blocks' ? (
+                    <BlocksMode
+                      deck={activeDeck}
+                      onExit={goHome}
+                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                    />
+                  ) : (
+                    <DeckEditorView
+                      deck={activeDeck}
+                      folders={store.folders}
+                      onDone={() => setMode('review')}
+                      initialFocusCardId={focusEditorCardId}
+                      focusNonce={focusNonce}
+                    />
+                  )
                 ) : currentNavView === 'library' ? (
                   <LibraryView
                     data={store.data}

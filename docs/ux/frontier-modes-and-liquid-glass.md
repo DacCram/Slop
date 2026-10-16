@@ -11,7 +11,7 @@
 - [x] **Part 3 - Feature 2**: Learn Mode (`src/modes/LearnMode.tsx` — Quizlet Learn adaptive mastery 0->1->2, rounds of 7, MC/TF/Written, smart accounting >60 char adaptation, missed card loop, override button, options popover) + unit tests
 - [x] **Part 3 - Feature 3**: Test Mode (`src/modes/TestMode.tsx` — Configurable practice exam generator with MC, TF, Matching, Written, Exam vs Instant Check mode, Diagnostic Report, score recalculation on override, Retest Missed) + unit tests
 - [x] **Part 3 - Feature 4**: Blocks Game Mode (`src/modes/BlocksMode.tsx` — Quizlet Blocks 8x8 grid puzzle + retrieval, 3 polyomino pieces per round, drag-and-drop & tap-to-place, row/column simultaneous line clears + combos, question phase after 3 pieces, game over detection & high score persistence) + unit tests
-- [ ] **Part 4**: Unified Navigation & Entry Points (`StudyOptionsModal.tsx` 2-column bento grid for all 6 modes, `AppHeader.tsx` mode switcher `Review | Learn | Flashcards | Test | Games | Browse` with `history.pushState` / `popstate`)
+- [x] **Part 4**: Unified Navigation & Entry Points (`StudyOptionsModal.tsx` 2-column bento grid for all 6 modes, `AppHeader.tsx` mode switcher `Review | Learn | Flashcards | Test | Blocks | Match | Browse` with `history.pushState` / `popstate`)
 - [ ] **Part 5**: Verification, Playwright Visual & Ergonomic Audit (`1440x900` & `390x844`), Perf Gate (`compare.mjs`), Build & Live Cloudflare Deployment (`npx wrangler deploy`)
 
 ---
@@ -52,4 +52,9 @@
 - Implemented Quizlet Blocks 8x8 grid puzzle + active recall game mode with split-screen desktop and thumb-friendly mobile layout.
 - Deals 3 glossy bevelled jewel polyomino shapes per round (drag-and-drop with live ghost preview + tap-to-place), awards `+10 pts/cell`, and clears completed 8-cell horizontal rows and vertical columns simultaneously with combo multipliers (`1 line = +100`, `2 lines = +250`, `3 lines = +450`, `4+ lines = +700`).
 - Transitions to Question Phase after all 3 pieces are placed (`+25 pts` bonus and 3 new pieces on correct answer; re-prompts on wrong/`"Don't know"`), detects Game Over when no remaining tray piece can fit anywhere on the 8x8 board, and persists High Score in `localStorage`.
+
+### Part 4: Unified Navigation & Entry Points
+- Extended `StudyMode` union (`'review' | 'learn' | 'flashcards' | 'test' | 'blocks' | 'match' | 'browse'`) and `MODES` in `TopNav.tsx`.
+- Upgraded `StudyOptionsModal.tsx` to a 2-column bento grid (`grid-cols-1 sm:grid-cols-2 gap-2.5`) featuring all 6 study modes.
+- Updated `App.tsx` hash routing (`computeHash` / `parseHash`) and `AppHeader.tsx` desktop & mobile mode switcher strips so browser Back/Forward (`history.pushState` / `popstate`) works seamlessly across all modes.
 
