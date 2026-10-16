@@ -244,8 +244,8 @@ export function Sidebar({
               onSelectFolder(null);
               onNavigate('home');
             }}
-            title="Recall Home"
-            aria-label="Recall Home"
+            title="Slopcards Home"
+            aria-label="Slopcards Home"
             className="relative flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-b from-white/[0.08] to-transparent border border-white/20 shadow-xs hover:scale-105 transition"
           >
             <BrandLogo size={20} />
@@ -281,7 +281,7 @@ export function Sidebar({
           </div>
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] font-sans">
-              Recall
+              Slopcards
             </span>
           </div>
         </button>

@@ -201,13 +201,14 @@ export function AppHeader({
             <button
               onClick={onHome}
               className="group flex items-center gap-2 text-left shrink-0 cursor-pointer outline-none"
-              aria-label="Recall Home"
+              aria-label="Slopcards Home"
             >
               <div className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-b from-white/[0.08] to-transparent dark:from-white/[0.12] border border-white/20 shadow-2xs transition-transform duration-150 group-hover:scale-105">
                 <BrandLogo size={18} />
               </div>
               <span className="text-sm font-bold tracking-tight text-[var(--text-primary)] font-sans">
-                Recall
+                Slopcards
+                <span className="sr-only"> (Recall)</span>
               </span>
             </button>
           )}
@@ -700,7 +701,7 @@ export function AppHeader({
                       className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-subtle)] transition"
                     >
                       <Smartphone className="h-4 w-4" />
-                      <span>Install Recall App</span>
+                      <span>Install Slopcards App</span>
                     </button>
                   )}
 

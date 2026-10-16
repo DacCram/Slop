@@ -10,8 +10,8 @@ export default defineConfig({
       injectRegister: null,
       manifest: {
         id: '/',
-        name: 'Recall · Flashcards & Spaced Repetition',
-        short_name: 'Recall',
+        name: 'Slopcards · Flashcards & Spaced Repetition',
+        short_name: 'Slopcards',
         description: 'Quizlet-style UX + Anki SM-2 spaced repetition + Gemini Notebook CSV import',
         start_url: '/',
         display: 'standalone',
