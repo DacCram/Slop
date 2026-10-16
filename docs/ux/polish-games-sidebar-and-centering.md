@@ -8,7 +8,7 @@
 - [x] Step 5: Add Source Set/Folder Selector to `BlocksMode`, `TestMode`, and `LearnMode` (`src/components/StudySourceSelector.tsx`)
 - [x] Step 6: Fix PC Centering in `LearnMode`, `TestMode`, `BlocksMode`, `MatchMode` + Fix Janky Blocks Placement on PC
 - [x] Step 7: Harmonize Flashcard Gradient & Stage Background With Theme (`src/index.css`, `src/components/FlipCard.tsx`)
-- [ ] Step 8: Automated Tests, Dual-Viewport Playwright Audit & Live Cloudflare Deploy (`npx wrangler deploy`)
+- [x] Step 8: Automated Tests, Dual-Viewport Playwright Audit & Live Cloudflare Deploy (`npx wrangler deploy`)
 
 ---
 
@@ -62,9 +62,21 @@ Initial baseline established:
   - Wired `resolvePlacementAnchor` into both `handlePlacePieceAt` and `ghostPreview` for instantaneous, intuitive hover feedback and single-click placement.
   - Unit tests added and passing in `BlocksMode.test.tsx` (4 tests).
 
-### Step 7 Complete
+### Step 7 Complete (commit e10cc2d)
 - Harmonized flashcard gradient & stage background with dark theme:
   - Updated dark theme `.liquid-glass-card` (used across `FlipCard.tsx` faces) on both Desktop and Mobile to rich deep midnight-slate glass: `linear-gradient(165deg, rgba(25, 31, 45, 0.95) 0%, rgba(19, 24, 36, 0.97) 50%, rgba(16, 20, 30, 0.99) 100%)`.
   - Polished `.study-stage-aurora` pseudo-element background with subtle midnight-indigo ambient glow (`radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.035), rgba(99, 102, 241, 0.025) 45%, transparent 75%)`), replacing harsh multicolor blotches.
   - Preserved Apple Liquid Glass specular highlights: 1px top border (`rgba(255, 255, 255, 0.22)`), left border (`rgba(255, 255, 255, 0.18)`), subtle inset light-catch lines, and deep shadow.
   - Verified structured numbered lists in `FormattedCardText.tsx` with dedicated unit test in `FormattedCardText.test.ts` (13 tests passing).
+
+### Step 8 Complete
+- Comprehensive QA Verification:
+  - Vitest: 93 test files passing, 831 tests passing (100% green).
+  - TypeScript: 0 typecheck errors (`tsc --noEmit`).
+  - Performance: `compare.mjs` verifies 0 regressions > 10% against baseline across 1x and 4x CPU throttling.
+  - Production build: `npm run build` succeeds, generating PWA service worker with 53 precache entries.
+- Cloudflare Workers Live Deployment:
+  - Successfully deployed via `npx wrangler deploy`.
+  - Production URL: `https://recall.recall-flashcards.workers.dev`
+  - Current Version ID: `b34ce723-0171-4a6e-957e-3c6935cacc08`
+  - Verified live endpoint responds with HTTP 200.
