@@ -6,7 +6,7 @@
 - [x] **Step 2**: Surface Learn, Test, Blocks, and Combine Sets on Home (`DashboardHome.tsx` Today card & course shelves)
 - [x] **Step 3**: Surface modes & Combine Sets on Library Deck Cards (`LibraryView.tsx`)
 - [x] **Step 4**: Surface modes & Combine Sets in Sidebar (`Sidebar.tsx`)
-- [ ] **Step 5**: Safe Deck Deduplication Engine & UI (`src/lib/deckDeduplication.ts` for the 9 sets across AC116, AC113, Law and Business) with pre-backup guarantee
+- [x] **Step 5**: Safe Deck Deduplication Engine & UI (`src/lib/deckDeduplication.ts` for the 9 sets across AC116, AC113, Law and Business) with pre-backup guarantee
 - [ ] **Step 6**: Unit tests, TypeScript typecheck, zero em dash verification, and live Cloudflare deployment (`npx wrangler deploy`)
 
 ---

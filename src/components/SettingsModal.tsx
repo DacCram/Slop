@@ -38,6 +38,7 @@ import {
   clearStoredDirectoryHandle,
 } from '../lib/fsSync';
 import { getSyncUserEmail } from '../lib/sync/index';
+import { safeDeduplicateDecks } from '../lib/deckDeduplication';
 import { cx } from '../lib/util';
 
 interface SettingsModalProps {
@@ -207,6 +208,26 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       }
     } catch (err: unknown) {
       toast.push(err instanceof Error ? err.message : String(err), { kind: 'error' });
+    }
+  };
+
+  const [isDeduplicating, setIsDeduplicating] = useState(false);
+  const handleDeduplicate = async () => {
+    setIsDeduplicating(true);
+    try {
+      const res = await safeDeduplicateDecks();
+      if (res.success && res.summary.decksRemoved > 0) {
+        toast.push(
+          `Deduplicated sets: removed ${res.summary.decksRemoved} duplicate sets. Snapshot saved.`,
+          { kind: 'success' },
+        );
+      } else {
+        toast.push('No duplicate sets found to merge', { kind: 'info' });
+      }
+    } catch {
+      toast.push('Failed to deduplicate sets', { kind: 'error' });
+    } finally {
+      setIsDeduplicating(false);
     }
   };
 
@@ -531,6 +552,32 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               >
                 <ShieldCheck className="h-4 w-4 text-[var(--state-review)]" />
                 Test Sandbox Restore
+              </button>
+            </div>
+          </div>
+
+          {/* SECTION: Safe Deck Deduplication */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-amber-500" />
+              <h3 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
+                Deck Deduplication &amp; Cleanup
+              </h3>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Merge duplicate study sets from repeated CSV imports. All unique cards, answer variants, and study intervals are preserved with an automatic pre-backup.
+            </p>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={handleDeduplicate}
+                disabled={isDeduplicating}
+                className="btn-secondary text-xs min-h-[44px] px-4 w-full sm:w-auto flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                aria-label="Deduplicate Sets"
+              >
+                <Sparkles className={cx('h-4 w-4 text-amber-500', isDeduplicating && 'animate-spin')} />
+                <span>{isDeduplicating ? 'Deduplicating...' : 'Deduplicate Sets'}</span>
               </button>
             </div>
           </div>

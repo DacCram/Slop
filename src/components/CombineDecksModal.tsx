@@ -5,6 +5,7 @@ import { Modal } from './Modal';
 import { useStore } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
 import { resolveDuplicates } from '../lib/duplicates';
+import { findDuplicateDeckGroups, safeDeduplicateDecks } from '../lib/deckDeduplication';
 import { srsToday } from '../lib/date';
 import { cx, uid } from '../lib/util';
 import { getCourseColor } from '../lib/courseColors';
@@ -216,6 +217,29 @@ export function CombineDecksModal({
     }
   };
 
+  const duplicateGroups = useMemo(() => findDuplicateDeckGroups(allDecks, folders), [allDecks, folders]);
+  const [isDeduplicating, setIsDeduplicating] = useState(false);
+
+  const handleDeduplicateInModal = async () => {
+    setIsDeduplicating(true);
+    try {
+      const res = await safeDeduplicateDecks();
+      if (res.success && res.summary.decksRemoved > 0) {
+        toast.push(
+          `Deduplicated sets: removed ${res.summary.decksRemoved} duplicate sets. Snapshot saved.`,
+          { kind: 'success' },
+        );
+        setSelectedDeckIds([]);
+      } else {
+        toast.push('No duplicate sets found to merge', { kind: 'info' });
+      }
+    } catch {
+      toast.push('Failed to deduplicate sets', { kind: 'error' });
+    } finally {
+      setIsDeduplicating(false);
+    }
+  };
+
   const handleCombine = () => {
     if (submitLockRef.current) return;
     if (selectedDecks.length < 2) {
@@ -305,6 +329,26 @@ export function CombineDecksModal({
             </button>
           )}
         </div>
+
+        {/* Duplicate Sets Notice */}
+        {duplicateGroups.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-amber-400 shrink-0" />
+              <span>
+                {duplicateGroups.length} duplicate set groups detected across your library.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleDeduplicateInModal}
+              disabled={isDeduplicating}
+              className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold text-[11px] shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              {isDeduplicating ? 'Deduplicating...' : 'Deduplicate Sets Now'}
+            </button>
+          </div>
+        )}
 
         {/* 2. Interactive Checklist of Sets Grouped by Course Folder */}
         <div className="space-y-3 max-h-[260px] overflow-y-auto pr-1 scrollbar-thin">

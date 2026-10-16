@@ -225,5 +225,29 @@ describe('LibraryView - Redesigned Command Header, Table View, and Deep Search',
     });
     expect(onOpen).toHaveBeenCalledWith('deck-1', 'learn');
   });
+
+  it('renders Duplicate Sets Detected banner and toolbar button when duplicate sets exist', () => {
+    // Duplicate deck-1 to simulate duplicate CSV imports
+    const duplicateDeck1: Deck = {
+      ...sampleDeck1,
+      id: 'deck-1-copy',
+      name: 'Financial Accounting Concepts',
+    };
+
+    const duplicateData: AppData = {
+      ...sampleData,
+      decks: [sampleDeck1, duplicateDeck1, sampleDeck2],
+    };
+
+    renderLibrary({ data: duplicateData });
+
+    const banner = container.querySelector('[data-testid="duplicate-sets-banner"]');
+    expect(banner).toBeTruthy();
+    expect(banner?.textContent).toContain('Duplicate Study Sets Detected');
+
+    const toolbarDeduplicateBtn = container.querySelector('[data-testid="library-deduplicate-sets-btn"]');
+    expect(toolbarDeduplicateBtn).toBeTruthy();
+  });
 });
+
 

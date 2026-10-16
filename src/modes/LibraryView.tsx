@@ -29,6 +29,7 @@ import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { EditCardModal } from '../components/EditCardModal';
 import { CombineDecksModal } from '../components/CombineDecksModal';
 import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
+import { findDuplicateDeckGroups, safeDeduplicateDecks } from '../lib/deckDeduplication';
 import { cx } from '../lib/util';
 
 export interface LibraryViewProps {
@@ -76,6 +77,29 @@ export function LibraryView({
     deckId: string;
     deckName: string;
   } | null>(null);
+
+  // Deck deduplication state
+  const [isDeduplicating, setIsDeduplicating] = useState(false);
+  const duplicateGroups = useMemo(() => findDuplicateDeckGroups(allDecks, folders), [allDecks, folders]);
+
+  const handleDeduplicate = async () => {
+    setIsDeduplicating(true);
+    try {
+      const res = await safeDeduplicateDecks();
+      if (res.success && res.summary.decksRemoved > 0) {
+        toast.push(
+          `Deduplicated sets: removed ${res.summary.decksRemoved} duplicate sets. Snapshot saved.`,
+          { kind: 'success' },
+        );
+      } else {
+        toast.push('No duplicate sets found to merge', { kind: 'info' });
+      }
+    } catch {
+      toast.push('Failed to deduplicate sets', { kind: 'error' });
+    } finally {
+      setIsDeduplicating(false);
+    }
+  };
 
   const activeFolder = useMemo(() => {
     return activeFolderId ? folders.find((f) => f.id === activeFolderId) : null;
@@ -262,6 +286,21 @@ export function LibraryView({
               due
             </span>
 
+            {duplicateGroups.length > 0 && (
+              <button
+                type="button"
+                onClick={handleDeduplicate}
+                disabled={isDeduplicating}
+                data-testid="library-deduplicate-sets-btn"
+                className="inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 sm:px-3 text-xs font-bold text-amber-300 transition shrink-0 cursor-pointer disabled:opacity-50"
+                title={`Merge ${duplicateGroups.length} duplicate set groups into clean sets`}
+                aria-label="Clean and Merge Duplicate Sets"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                <span>{isDeduplicating ? 'Deduplicating...' : `Deduplicate Sets (${duplicateGroups.length})`}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -286,6 +325,42 @@ export function LibraryView({
             </button>
           </div>
         </div>
+
+        {/* Duplicate Sets Alert Banner */}
+        {duplicateGroups.length > 0 && (
+          <div
+            data-testid="duplicate-sets-banner"
+            className="p-3.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-200"
+          >
+            <div className="flex items-center gap-3">
+              <div className="h-8 w-8 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-400">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="text-xs font-bold tracking-tight text-white flex items-center gap-2">
+                  <span>Duplicate Study Sets Detected</span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                    {duplicateGroups.reduce((acc, g) => acc + g.decks.length, 0)} sets across {duplicateGroups.length} courses
+                  </span>
+                </div>
+                <p className="text-[11px] text-amber-200/80">
+                  Merge duplicate sets into clean sets. All unique cards and study progress are preserved. Automatic backup taken first.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDeduplicate}
+              disabled={isDeduplicating}
+              className="h-8 sm:h-9 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+              aria-label="Deduplicate Sets Now"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-black" />
+              <span>{isDeduplicating ? 'Deduplicating...' : 'Deduplicate Sets Now'}</span>
+            </button>
+          </div>
+        )}
 
         {/* Course Bento Shelf Strip (Desktop Unified Course Selector Grid) */}
         {folders.length > 0 && (
