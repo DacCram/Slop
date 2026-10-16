@@ -207,6 +207,15 @@ export default function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [weakSpotsModalOpen, setWeakSpotsModalOpen] = useState(false);
   const [combineDecksOpen, setCombineDecksOpen] = useState(false);
+  const [combineInitialDeckIds, setCombineInitialDeckIds] = useState<string[]>([]);
+  const [combineInitialFolderId, setCombineInitialFolderId] = useState<string | null>(null);
+
+  const handleOpenCombine = (folderId?: string | null, deckId?: string | null) => {
+    setCombineInitialFolderId(folderId ?? null);
+    setCombineInitialDeckIds(deckId ? [deckId] : []);
+    setCombineDecksOpen(true);
+  };
+
   const [gamesHubOpen, setGamesHubOpen] = useState(false);
   const [gamesHubFolderId, setGamesHubFolderId] = useState<string | null>(null);
   const [gamesHubDeckId, setGamesHubDeckId] = useState<string | null>(null);
@@ -824,7 +833,7 @@ export default function App() {
                     onSettings={setSettingsDeckId}
                     onOpenStudyOptions={(deck) => setStudyOptionsDeck(deck)}
                     onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
-                    onCombineSets={() => setCombineDecksOpen(true)}
+                    onCombineSets={(folderId) => handleOpenCombine(folderId ?? activeFolderId)}
                   />
                 ) : currentNavView === 'stats' ? (
                   <div className="space-y-4 max-w-5xl mx-auto">
@@ -861,7 +870,7 @@ export default function App() {
                     onAssignFolder={(deck) => setAssigningDeck(deck)}
                     onOpenStudyOptions={(deck) => setStudyOptionsDeck(deck)}
                     onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
-                    onCombineSets={() => setCombineDecksOpen(true)}
+                    onCombineSets={() => handleOpenCombine(activeFolderId)}
                     onOpenGames={(folderId) => {
                       setGamesHubFolderId(folderId ?? activeFolderId ?? null);
                       setGamesHubDeckId(null);
@@ -1023,6 +1032,10 @@ export default function App() {
         onClose={() => setStudyOptionsDeck(null)}
         onStartSession={handleStartSession}
         onOpenEditor={handleOpenEditor}
+        onCombineSets={(deckId) => {
+          const d = store.getDeck(deckId);
+          handleOpenCombine(d?.folderId ?? activeFolderId, deckId);
+        }}
       />
 
       <RestoreModal
@@ -1049,7 +1062,7 @@ export default function App() {
         }}
         onNewDeck={() => setCreateDeckOpen(true)}
         onImport={() => openImport()}
-        onCombineSets={() => setCombineDecksOpen(true)}
+        onCombineSets={() => handleOpenCombine(activeFolderId)}
         onToggleTheme={() => {
           const nextMode = themeState.mode === 'dark' ? 'light' : 'dark';
           themeState.setMode(nextMode);
@@ -1070,7 +1083,8 @@ export default function App() {
       <CombineDecksModal
         open={combineDecksOpen}
         onClose={() => setCombineDecksOpen(false)}
-        initialFolderId={activeFolderId}
+        initialFolderId={combineInitialFolderId}
+        initialDeckIds={combineInitialDeckIds}
         onCreated={(newDeckId) => {
           setCombineDecksOpen(false);
           openDeck(newDeckId, 'browse');

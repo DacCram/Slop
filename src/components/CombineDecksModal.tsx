@@ -101,6 +101,7 @@ export interface CombineDecksModalProps {
   open: boolean;
   onClose: () => void;
   initialFolderId?: string | null;
+  initialDeckIds?: string[];
   onCreated?: (deckId: string) => void;
 }
 
@@ -108,6 +109,7 @@ export function CombineDecksModal({
   open,
   onClose,
   initialFolderId,
+  initialDeckIds,
   onCreated,
 }: CombineDecksModalProps) {
   const store = useStore();
@@ -116,6 +118,7 @@ export function CombineDecksModal({
   const folders = store.folders;
 
   const [selectedDeckIds, setSelectedDeckIds] = useState<string[]>([]);
+  const [filterFolderId, setFilterFolderId] = useState<string | null>(initialFolderId ?? null);
   const [title, setTitle] = useState('');
   const [titleManuallyEdited, setTitleManuallyEdited] = useState(false);
   const [targetFolderId, setTargetFolderId] = useState<string>(initialFolderId ?? '');
@@ -133,7 +136,8 @@ export function CombineDecksModal({
     if (!justOpened) return;
 
     submitLockRef.current = false;
-    setSelectedDeckIds([]);
+    setSelectedDeckIds(initialDeckIds && initialDeckIds.length > 0 ? [...initialDeckIds] : []);
+    setFilterFolderId(initialFolderId ?? null);
     setTitle('');
     setTitleManuallyEdited(false);
     setTargetFolderId(initialFolderId ?? '');
@@ -141,7 +145,7 @@ export function CombineDecksModal({
     setNewFolderName('');
     setDeduplicate(true);
     setPreserveSrs(false);
-  }, [open, initialFolderId]);
+  }, [open, initialFolderId, initialDeckIds]);
 
   const selectedDecks = useMemo(
     () =>
@@ -184,22 +188,26 @@ export function CombineDecksModal({
       decks: Deck[];
     }> = [];
 
-    for (const folder of folders) {
+    const activeFolders = filterFolderId ? folders.filter((f) => f.id === filterFolderId) : folders;
+
+    for (const folder of activeFolders) {
       const folderDecks = allDecks.filter((d) => d.folderId === folder.id);
       if (folderDecks.length > 0) {
         groups.push({ folder, decks: folderDecks });
       }
     }
 
-    const unassigned = allDecks.filter(
-      (d) => !d.folderId || !folders.some((f) => f.id === d.folderId),
-    );
-    if (unassigned.length > 0) {
-      groups.push({ folder: null, decks: unassigned });
+    if (!filterFolderId) {
+      const unassigned = allDecks.filter(
+        (d) => !d.folderId || !folders.some((f) => f.id === d.folderId),
+      );
+      if (unassigned.length > 0) {
+        groups.push({ folder: null, decks: unassigned });
+      }
     }
 
     return groups;
-  }, [allDecks, folders]);
+  }, [allDecks, folders, filterFolderId]);
 
   const toggleDeck = (deckId: string) => {
     setSelectedDeckIds((prev) =>
@@ -346,6 +354,39 @@ export function CombineDecksModal({
               className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold text-[11px] shrink-0 cursor-pointer disabled:opacity-50"
             >
               {isDeduplicating ? 'Deduplicating...' : 'Deduplicate Sets Now'}
+            </button>
+          </div>
+        )}
+
+        {/* Scope selector when opened from a course folder */}
+        {initialFolderId && (
+          <div className="flex items-center gap-1.5 pb-1">
+            <span className="text-[11px] font-mono text-[var(--text-tertiary)] uppercase tracking-wider mr-1">
+              Scope:
+            </span>
+            <button
+              type="button"
+              onClick={() => setFilterFolderId(initialFolderId)}
+              className={cx(
+                'h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-1.5',
+                filterFolderId === initialFolderId
+                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-[var(--text-primary)]',
+              )}
+            >
+              <span>{folders.find((f) => f.id === initialFolderId)?.name || 'This Folder'} Sets</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterFolderId(null)}
+              className={cx(
+                'h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-1.5',
+                filterFolderId === null
+                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-[var(--text-primary)]',
+              )}
+            >
+              <span>All Courses / All Sets</span>
             </button>
           </div>
         )}

@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   Folder as FolderIcon,
   Grid,
+  Layers,
   LayoutGrid,
   Pencil,
   Sparkles,
@@ -33,6 +34,7 @@ interface StudyOptionsModalProps {
   onClose: () => void;
   onStartSession: (deckId: string, mode: StudyMode, cardLimit?: number, selectedTags?: string[]) => void;
   onOpenEditor: (deckId: string) => void;
+  onCombineSets?: (deckId: string) => void;
 }
 
 export function StudyOptionsModal({
@@ -42,6 +44,7 @@ export function StudyOptionsModal({
   onClose,
   onStartSession,
   onOpenEditor,
+  onCombineSets,
 }: StudyOptionsModalProps) {
   useBodyScrollLock(open);
   const totalCards = deck?.cards.length ?? 0;
@@ -605,17 +608,38 @@ export function StudyOptionsModal({
           className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)]/40 px-4 sm:px-6 py-2.5 sm:py-3"
           style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)' }}
         >
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenEditor(deck.id);
-            }}
-            className="group flex items-center justify-center sm:justify-start gap-1.5 py-1.5 sm:py-0 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
-          >
-            <Pencil className="h-3.5 w-3.5 transition-transform group-hover:scale-110" />
-            <span>Open in Deck Editor</span>
-          </button>
+          <div className="flex items-center gap-3 justify-center sm:justify-start">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenEditor(deck.id);
+              }}
+              className="group flex items-center gap-1.5 py-1.5 sm:py-0 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5 transition-transform group-hover:scale-110" />
+              <span>Open in Deck Editor</span>
+            </button>
+
+            {onCombineSets && (
+              <>
+                <span className="text-[var(--text-muted)] text-xs hidden sm:inline">·</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onCombineSets(deck.id);
+                  }}
+                  className="group flex items-center gap-1.5 py-1.5 sm:py-0 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  title="Combine with another set"
+                  aria-label="Combine Sets"
+                >
+                  <Layers className="h-3.5 w-3.5 transition-transform group-hover:scale-110 text-[var(--accent)]" />
+                  <span>Combine Sets</span>
+                </button>
+              </>
+            )}
+          </div>
 
           <button
             type="button"

@@ -42,7 +42,7 @@ export interface LibraryViewProps {
   onSettings: (deckId: string) => void;
   onOpenStudyOptions?: (deck: Deck) => void;
   onOpenWeakSpots?: () => void;
-  onCombineSets?: () => void;
+  onCombineSets?: (folderId?: string | null) => void;
 }
 
 export function LibraryView({
@@ -304,7 +304,7 @@ export function LibraryView({
             <button
               type="button"
               onClick={() => {
-                if (onCombineSets) onCombineSets();
+                if (onCombineSets) onCombineSets(activeFolderId);
                 else setCombineModalOpen(true);
               }}
               data-testid="library-combine-sets-btn"

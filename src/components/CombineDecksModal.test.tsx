@@ -203,4 +203,41 @@ describe('CombineDecksModal - Combine Flashcard Sets', () => {
     expect(combined.cards).toHaveLength(3);
     expect(onCreated).toHaveBeenCalledWith(combined.id);
   });
+
+  it('pre-selects initialDeckIds and filters to initialFolderId with scope toggle', () => {
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(CombineDecksModal, {
+              open: true,
+              onClose: vi.fn(),
+              initialFolderId: 'folder-ac113',
+              initialDeckIds: ['deck-ch1'],
+            }),
+          ),
+        ),
+      );
+    });
+
+    // Check that deck-ch1 is pre-selected
+    const opt1 = document.querySelector('[data-testid="combine-deck-option-deck-ch1"]') as HTMLButtonElement;
+    expect(opt1).toBeTruthy();
+    expect(opt1.getAttribute('aria-pressed')).toBe('true');
+
+    // Check scope filter button is present
+    const scopeBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('AC113 Sets'),
+    );
+    expect(scopeBtn).toBeTruthy();
+
+    const allCoursesBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('All Courses / All Sets'),
+    );
+    expect(allCoursesBtn).toBeTruthy();
+  });
 });
