@@ -28,6 +28,7 @@ import {
 import { speak, ttsSupported } from '../lib/tts';
 import { cx, shuffle } from '../lib/util';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
+import { StudySourceSelector } from '../components/StudySourceSelector';
 
 export type MasteryStage = 0 | 1 | 2; // 0 = Still Learning, 1 = Familiar, 2 = Mastered
 
@@ -69,6 +70,7 @@ export interface LearnModeProps {
   initialCardIds?: string[];
   onExit?: () => void;
   onSwitchMode?: (mode: StudySwitcherMode) => void;
+  onSelectSource?: (sourceId: string) => void;
   onStartTest?: () => void;
   onSyncSrs?: (cardId: string, rating: Rating) => void;
   onToggleStar?: (cardId: string, starred: boolean) => void;
@@ -90,6 +92,7 @@ export function LearnMode({
   initialCardIds,
   onExit,
   onSwitchMode,
+  onSelectSource,
   onStartTest,
   onSyncSrs,
   onToggleStar,
@@ -519,7 +522,7 @@ export function LearnMode({
               </button>
             )}
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-indigo-300 uppercase">
                   <Sparkles className="h-3 w-3" />
                   Learn · Round {roundNumber}
@@ -527,6 +530,13 @@ export function LearnMode({
                 <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums">
                   {masteryPct}% Mastery
                 </span>
+                {onSelectSource && (
+                  <StudySourceSelector
+                    currentDeckId={deck.id}
+                    currentDeckName={deck.name}
+                    onSelectSource={onSelectSource}
+                  />
+                )}
               </div>
             </div>
           </div>

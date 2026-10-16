@@ -5,7 +5,7 @@
 - [x] Step 2: Create Games Hub Modal/Launcher & Replace Match with Games in BottomNav (`src/components/GamesHubModal.tsx`, `src/components/BottomNav.tsx`, `src/App.tsx`)
 - [x] Step 3: Declutter Sidebar.tsx: Collapsible Sections, Remove Combine Sets, Replace Blocks Game with Games, Smaller Mobile Streak Widget
 - [x] Step 4: Move Combine Sets into Folder View & Deck Settings Menu (`LibraryView.tsx`, `DashboardHome.tsx`, `StudyOptionsModal.tsx`, `DeckGridCard`)
-- [ ] Step 5: Add Source Set/Folder Selector to `BlocksMode`, `TestMode`, and `LearnMode` (`src/components/StudySourceSelector.tsx`)
+- [x] Step 5: Add Source Set/Folder Selector to `BlocksMode`, `TestMode`, and `LearnMode` (`src/components/StudySourceSelector.tsx`)
 - [ ] Step 6: Fix PC Centering in `LearnMode`, `TestMode`, `BlocksMode`, `MatchMode` + Fix Janky Blocks Placement on PC
 - [ ] Step 7: Harmonize Flashcard Gradient & Stage Background With Theme (`src/index.css`, `src/components/FlipCard.tsx`)
 - [ ] Step 8: Automated Tests, Dual-Viewport Playwright Audit & Live Cloudflare Deploy (`npx wrangler deploy`)
@@ -39,9 +39,17 @@ Initial baseline established:
   - Mobile sync and backup status compacted into single horizontal glass row (`🟢 Synced · 🛡️ Protected [↻] [⚙️]`), reclaiming ~90px vertical drawer space.
   - Sidebar unit tests updated and passing (8 tests).
 
-### Step 4 Complete
+### Step 4 Complete (commit 1dc7490)
 - Moved Combine Sets into course folder views and deck settings:
   - `CombineDecksModal.tsx`: supports `initialDeckIds` to pre-check specified decks, and `initialFolderId` with a folder scope filter pill (`[ Only <Folder> Sets ]` vs `[ All Courses / All Sets ]`).
   - `StudyOptionsModal.tsx`: added `Combine Sets` tool in modal footer alongside `Open in Deck Editor` to combine the active deck with other sets in 1 tap.
   - `LibraryView.tsx` & `DashboardHome.tsx`: course folder command bars wire `onCombineSets(activeFolderId)` to open pre-scoped combine workflow.
   - All unit tests passing (3 tests in `CombineDecksModal.test.tsx`).
+
+### Step 5 Complete
+- Built `<StudySourceSelector />` (`src/components/StudySourceSelector.tsx`):
+  - Compact trigger pill showing active source (All Courses, Course Folder with color dot, or specific set) and dropdown chevron.
+  - Dropdown menu allows 1-click source switching across All Courses, Course Folders, and Individual Sets with real-time card counts.
+  - Integrated into `BlocksMode.tsx`, `TestMode.tsx`, and `LearnMode.tsx`.
+  - Wired `onSelectSource` handler in `App.tsx` leveraging existing virtual deck synthesis.
+  - Unit tests created and passing (2 tests in `StudySourceSelector.test.tsx`).

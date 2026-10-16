@@ -18,6 +18,7 @@ import type { Deck, Rating, SRSCard } from '../types';
 import { Confetti } from '../components/Confetti';
 import { FormattedCardText } from '../components/FormattedCardText';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
+import { StudySourceSelector } from '../components/StudySourceSelector';
 import { isReviewDue } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import {
@@ -72,6 +73,7 @@ export interface TestModeProps {
   deck: Deck;
   onExit?: () => void;
   onSwitchMode?: (mode: StudySwitcherMode) => void;
+  onSelectSource?: (sourceId: string) => void;
   onPracticeMissedInLearn?: (missedCardIds: string[]) => void;
   onSyncSrs?: (cardId: string, rating: Rating) => void;
 }
@@ -80,6 +82,7 @@ export function TestMode({
   deck,
   onExit,
   onSwitchMode,
+  onSelectSource,
   onPracticeMissedInLearn,
   onSyncSrs,
 }: TestModeProps) {
@@ -533,10 +536,19 @@ export function TestMode({
         >
           <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-indigo-300 uppercase">
-                <ClipboardCheck className="h-3.5 w-3.5" />
-                Customizable Practice Exam
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-indigo-300 uppercase">
+                  <ClipboardCheck className="h-3.5 w-3.5" />
+                  Customizable Practice Exam
+                </span>
+                {onSelectSource && (
+                  <StudySourceSelector
+                    currentDeckId={deck.id}
+                    currentDeckName={deck.name}
+                    onSelectSource={onSelectSource}
+                  />
+                )}
+              </div>
               <h2 className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
                 Configure Your Test · {deck.name}
               </h2>

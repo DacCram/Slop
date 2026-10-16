@@ -782,6 +782,7 @@ export default function App() {
                       initialCardIds={learnSubsetCardIds}
                       onExit={goHome}
                       onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSelectSource={(sourceId) => openDeck(sourceId, 'learn')}
                       onStartTest={() => {
                         setLearnSubsetCardIds(undefined);
                         setMode('test');
@@ -796,6 +797,7 @@ export default function App() {
                       deck={activeDeck}
                       onExit={goHome}
                       onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSelectSource={(sourceId) => openDeck(sourceId, 'test')}
                       onPracticeMissedInLearn={(missedIds) => {
                         setLearnSubsetCardIds(missedIds);
                         setMode('learn');
@@ -807,6 +809,7 @@ export default function App() {
                       deck={activeDeck}
                       onExit={goHome}
                       onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSelectSource={(sourceId) => openDeck(sourceId, 'blocks')}
                       onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
                     />
                   ) : (

@@ -23,6 +23,7 @@ import { speak, ttsSupported } from '../lib/tts';
 import { readSetting, writeSetting } from '../lib/repo';
 import { cx } from '../lib/util';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
+import { StudySourceSelector } from '../components/StudySourceSelector';
 
 export const BOARD_SIZE = 8;
 
@@ -283,6 +284,7 @@ export interface BlocksModeProps {
   deck: Deck;
   onExit?: () => void;
   onSwitchMode?: (mode: StudySwitcherMode) => void;
+  onSelectSource?: (sourceId: string) => void;
   onSyncSrs?: (cardId: string, rating: Rating) => void;
   /** Optional deterministic shape dealer for unit testing */
   initialShapes?: PolyominoShape[];
@@ -292,6 +294,7 @@ export function BlocksMode({
   deck,
   onExit,
   onSwitchMode,
+  onSelectSource,
   onSyncSrs,
   initialShapes,
 }: BlocksModeProps) {
@@ -584,6 +587,13 @@ export function BlocksMode({
             <Grid className="h-3.5 w-3.5" />
             Blocks · 8x8 Retrieval Puzzle
           </span>
+          {onSelectSource && (
+            <StudySourceSelector
+              currentDeckId={deck.id}
+              currentDeckName={deck.name}
+              onSelectSource={onSelectSource}
+            />
+          )}
         </div>
 
         <div className="flex items-center gap-3 text-xs tabular-nums">
