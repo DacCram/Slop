@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -12,6 +12,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { Deck, Rating, SRSCard } from '../types';
+import { useOptionalStore } from '../store/StoreContext';
 import { Confetti } from '../components/Confetti';
 import { FormattedCardText } from '../components/FormattedCardText';
 import {
@@ -369,6 +370,14 @@ export function BlocksMode({
     [],
   );
 
+  const optionalStore = useOptionalStore();
+  const boardGridRef = useRef<HTMLDivElement | null>(null);
+  const [dragPreview, setDragPreview] = useState<{
+    piece: TrayPiece;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
+
   const [board, setBoard] = useState<BoardGrid>(() => createEmptyBoard());
   const [tray, setTray] = useState<TrayPiece[]>(() =>
     dealThreePieces(1, initialShapes),
@@ -486,6 +495,80 @@ export function BlocksMode({
     [board, phase, selectedPiece, tray, updateScore],
   );
 
+  // Compute board cell from pointer coordinates with 48px vertical finger offset
+  const resolveBoardCellFromPoint = useCallback(
+    (clientX: number, clientY: number): [number, number] | null => {
+      const gridEl = boardGridRef.current;
+      if (!gridEl) return null;
+      const rect = gridEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const targetX = clientX;
+      const targetY = clientY - 48; // 48px above fingertip so thumb never obscures target cells
+      const margin = 20;
+      if (
+        targetX < rect.left - margin ||
+        targetX > rect.right + margin ||
+        targetY < rect.top - margin ||
+        targetY > rect.bottom + margin
+      ) {
+        return null;
+      }
+      const relX = Math.max(0, Math.min(rect.width - 1, targetX - rect.left));
+      const relY = Math.max(0, Math.min(rect.height - 1, targetY - rect.top));
+      const col = Math.min(BOARD_SIZE - 1, Math.max(0, Math.floor((relX / rect.width) * BOARD_SIZE)));
+      const row = Math.min(BOARD_SIZE - 1, Math.max(0, Math.floor((relY / rect.height) * BOARD_SIZE)));
+      return [row, col];
+    },
+    [],
+  );
+
+  const handlePiecePointerDown = useCallback(
+    (piece: TrayPiece, e: React.PointerEvent<HTMLButtonElement>) => {
+      if (piece.placed || phase !== 'placing') return;
+      setSelectedPieceId(piece.instanceId);
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let dragging = false;
+      let lastCell: [number, number] | null = null;
+
+      const onMove = (moveEvt: PointerEvent) => {
+        const dx = moveEvt.clientX - startX;
+        const dy = moveEvt.clientY - startY;
+        if (!dragging && Math.hypot(dx, dy) > 6) {
+          dragging = true;
+        }
+        if (dragging) {
+          setDragPreview({
+            piece,
+            clientX: moveEvt.clientX,
+            clientY: moveEvt.clientY,
+          });
+          lastCell = resolveBoardCellFromPoint(moveEvt.clientX, moveEvt.clientY);
+          setHoverCell(lastCell);
+        }
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        if (dragging) {
+          setDragPreview(null);
+          if (lastCell) {
+            handlePlacePieceAt(lastCell[0], lastCell[1], piece);
+          } else {
+            setHoverCell(null);
+          }
+        }
+      };
+
+      window.addEventListener('pointermove', onMove, { passive: true });
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [handlePlacePieceAt, phase, resolveBoardCellFromPoint],
+  );
+
   const currentQuestionCard: SRSCard | null = useMemo(() => {
     if (activeCards.length === 0) return null;
     return activeCards[cardIndex % activeCards.length];
@@ -516,6 +599,8 @@ export function BlocksMode({
         updateScore(25);
         if (onSyncSrs) {
           onSyncSrs(currentQuestionCard.id, 3);
+        } else {
+          optionalStore?.recordCardsCovered(1);
         }
         setQuestionFeedback({
           correct: true,
@@ -539,6 +624,8 @@ export function BlocksMode({
       } else {
         if (onSyncSrs) {
           onSyncSrs(currentQuestionCard.id, 1);
+        } else {
+          optionalStore?.recordCardsCovered(1);
         }
         setQuestionFeedback({
           correct: false,
@@ -551,6 +638,7 @@ export function BlocksMode({
       currentQuestionCard,
       dealThreePieces,
       onSyncSrs,
+      optionalStore,
       questionFeedback,
       questionSeed,
       resolvedQuestion,
@@ -583,26 +671,42 @@ export function BlocksMode({
 
   // Ghost preview cells when hovering the 8x8 board with a selected piece
   const ghostPreview = useMemo(() => {
-    if (phase !== 'placing' || !selectedPiece || !hoverCell) return null;
+    const activePiece = dragPreview?.piece ?? selectedPiece;
+    if (phase !== 'placing' || !activePiece || !hoverCell) return null;
     const [hr, hc] = hoverCell;
-    const anchor = resolvePlacementAnchor(board, selectedPiece.shape, hr, hc);
+    const anchor = resolvePlacementAnchor(board, activePiece.shape, hr, hc);
     const valid = anchor !== null;
     const [useR, useC] = anchor ?? [hr, hc];
     const cellSet = new Set<string>();
-    for (const [dr, dc] of selectedPiece.shape.cells) {
+    for (const [dr, dc] of activePiece.shape.cells) {
       const cr = useR + dr;
       const cc = useC + dc;
       if (cr >= 0 && cr < BOARD_SIZE && cc >= 0 && cc < BOARD_SIZE) {
         cellSet.add(`${cr},${cc}`);
       }
     }
-    return { valid, cellSet, color: selectedPiece.shape.color };
-  }, [board, hoverCell, phase, selectedPiece]);
+    return { valid, cellSet, color: activePiece.shape.color };
+  }, [board, dragPreview, hoverCell, phase, selectedPiece]);
 
   if (activeCards.length === 0) {
     return (
-      <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
-        <div className="mx-auto my-auto max-w-2xl py-12 text-center">
+      <div className="relative w-full h-dvh max-h-dvh overflow-hidden flex flex-col">
+        <header
+          className="shrink-0 px-3 sm:px-6 pb-2"
+          style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)' }}
+        >
+          {onExit && (
+            <button
+              type="button"
+              onClick={onExit}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              aria-label="Exit Blocks Game"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+          )}
+        </header>
+        <div className="mx-auto my-auto max-w-2xl p-4 text-center">
           <div className="glass-panel rounded-3xl p-8">
             <p className="text-base font-medium text-[var(--text-primary)]">
               No cards available for Blocks Mode in this set.
@@ -614,455 +718,543 @@ export function BlocksMode({
   }
 
   return (
-    <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
-      <div className="study-stage-aurora mx-auto my-auto flex w-full max-w-5xl flex-col gap-4 pb-8">
-      {/* Top Bar */}
-      <div className="glass-panel relative z-40 !overflow-visible flex flex-col gap-2.5 rounded-2xl px-4 py-3 sm:px-5">
-        {onSwitchMode && (
-          <div className="flex items-center justify-center pb-2 border-b border-[var(--border-subtle)]/60">
-            <StudyModeSwitcher
-              currentMode="blocks"
-              onSelectMode={onSwitchMode}
-              compact
-            />
-          </div>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          {onExit && (
-            <button
-              type="button"
-              onClick={onExit}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              aria-label="Exit Blocks Game"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-          )}
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-fuchsia-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-fuchsia-300 uppercase">
-            <Grid className="h-3.5 w-3.5" />
-            Blocks · 8x8 Retrieval Puzzle
-          </span>
-          {onSelectSource && (
-            <StudySourceSelector
-              currentDeckId={deck.id}
-              currentDeckName={deck.name}
-              onSelectSource={onSelectSource}
-            />
-          )}
-        </div>
-
-        <div className="flex items-center gap-3 text-xs tabular-nums">
-          <span className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-1 font-medium text-[var(--text-secondary)]">
-            Lines: <strong className="text-[var(--text-primary)]">{totalLinesCleared}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={handlePlayAgain}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Restart
-          </button>
-        </div>
-      </div>
-      </div>
-
-      {/* Main Split Stage: Mobile shows 8x8 Board on top + Tray/Question below; Desktop shows Left Tray/Question + Right 8x8 Board */}
-      <div className="flex flex-col-reverse gap-5 md:grid md:grid-cols-12 md:items-start">
-        {/* Left Column (Desktop) / Bottom Thumb Zone (Mobile): Piece Tray OR Question Prompt */}
-        <div className="md:col-span-5">
-          {phase === 'placing' ? (
-            <div
-              data-testid="blocks-piece-tray"
-              className="glass-card study-card-surface rounded-3xl p-5"
-            >
-              <div className="mb-3 flex items-center justify-between">
-                <span className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
-                  Choose a piece to place on the board
-                </span>
-                <span className="text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
-                  {tray.filter((p) => !p.placed).length} left
-                </span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                {tray.map((piece, idx) => {
-                  const isSelected = piece.instanceId === selectedPiece?.instanceId;
-                  const maxRow = Math.max(...piece.shape.cells.map(([r]) => r)) + 1;
-                  const maxCol = Math.max(...piece.shape.cells.map(([, c]) => c)) + 1;
-                  const cellLookup = new Set(
-                    piece.shape.cells.map(([r, c]) => `${r},${c}`),
-                  );
-
-                  return (
-                    <button
-                      key={piece.instanceId}
-                      type="button"
-                      disabled={piece.placed}
-                      data-testid={`blocks-tray-piece-${idx}`}
-                      onClick={() => setSelectedPieceId(piece.instanceId)}
-                      draggable={!piece.placed}
-                      onDragStart={(e) => {
-                        setSelectedPieceId(piece.instanceId);
-                        e.dataTransfer?.setData('text/plain', piece.instanceId);
-                      }}
-                      className={cx(
-                        'flex min-h-[96px] flex-col items-center justify-center rounded-2xl border p-3 transition-all',
-                        piece.placed
-                          ? 'border-transparent bg-black/10 opacity-25'
-                          : isSelected
-                            ? 'border-[var(--accent)] bg-[var(--accent)]/15 shadow-md ring-2 ring-indigo-400/30'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:border-[var(--accent)]/50',
-                      )}
-                    >
-                      <div
-                        className="grid gap-1"
-                        style={{
-                          gridTemplateColumns: `repeat(${maxCol}, minmax(0, 18px))`,
-                          gridTemplateRows: `repeat(${maxRow}, minmax(0, 18px))`,
-                        }}
-                      >
-                        {Array.from({ length: maxRow }).map((_, r) =>
-                          Array.from({ length: maxCol }).map((__, c) => {
-                            const active = cellLookup.has(`${r},${c}`);
-                            return (
-                              <div
-                                key={`${r}-${c}`}
-                                className={cx(
-                                  'h-[18px] w-[18px] rounded-[4px] border transition-transform',
-                                  active
-                                    ? JEWEL_CLASSES[piece.shape.color]
-                                    : 'border-transparent bg-transparent',
-                                )}
-                              />
-                            );
-                          }),
-                        )}
-                      </div>
-                      <span className="mt-2 text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
-                        +{piece.shape.cells.length * 10} pts
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <p className="mt-3 text-center text-[11px] text-[var(--text-muted)]">
-                Tap or drag a piece, then tap any valid cell on the 8x8 grid to place it.
-              </p>
+    <div
+      className="relative w-full h-dvh max-h-dvh overflow-hidden touch-none select-none md:overflow-y-auto md:touch-auto md:select-auto flex flex-col justify-between md:justify-start px-3 pb-3 sm:px-6 sm:pb-6 lg:px-8"
+      style={{ touchAction: 'none' }}
+    >
+      {/* Safe-Area Top Header */}
+      <header
+        className="shrink-0 w-full max-w-5xl mx-auto z-40"
+        style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)' }}
+      >
+        <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-2xl px-3 py-2 sm:px-5 sm:py-3">
+          {onSwitchMode && (
+            <div className="hidden md:flex items-center justify-center pb-2 border-b border-[var(--border-subtle)]/60">
+              <StudyModeSwitcher
+                currentMode="blocks"
+                onSelectMode={onSwitchMode}
+                compact
+              />
             </div>
-          ) : phase === 'question' && currentQuestionCard && resolvedQuestion && mcQuestion ? (
-            /* Flashcard Question Prompt to Unlock Next 3 Pieces */
-            <motion.div
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              data-testid="blocks-question-panel"
-              className="glass-card study-card-surface rounded-3xl p-5"
-            >
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300">
-                  <Sparkles className="h-3 w-3" />
-                  Answer 1 question to earn 3 pieces (+25 pts)
-                </span>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {onExit && (
                 <button
                   type="button"
-                  onClick={() => setUseWrittenPrompt((v) => !v)}
-                  className="text-[11px] font-medium text-[var(--text-muted)] underline hover:text-[var(--text-primary)]"
+                  onClick={onExit}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  aria-label="Exit Blocks Game"
                 >
-                  {useWrittenPrompt ? 'Use Multiple Choice' : 'Use Type-In'}
+                  <ArrowLeft className="h-4 w-4" />
                 </button>
-              </div>
+              )}
+              <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-fuchsia-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-fuchsia-300 uppercase shrink-0">
+                <Grid className="h-3.5 w-3.5" />
+                Blocks · 8x8 Retrieval Puzzle
+              </span>
+              {onSelectSource ? (
+                <StudySourceSelector
+                  currentDeckId={deck.id}
+                  currentDeckName={deck.name}
+                  onSelectSource={onSelectSource}
+                  compact
+                />
+              ) : (
+                <span className="text-xs font-semibold text-[var(--text-primary)] truncate max-w-[140px] sm:max-w-[240px]">
+                  {deck.name}
+                </span>
+              )}
+            </div>
 
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-4">
-                <div className="mb-1 flex items-center justify-between">
-                  <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                    {resolvedQuestion.promptLabel}
+            {/* Compact Score & High Score in Mobile Top Bar + Restart */}
+            <div className="flex items-center gap-1.5 sm:gap-3 text-xs tabular-nums shrink-0">
+              <div className="flex md:hidden items-center gap-1.5">
+                <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 py-1 text-[11px] font-bold text-[var(--text-primary)]">
+                  {score}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[11px] font-bold text-amber-300">
+                  <Trophy className="h-3 w-3 text-amber-400" />
+                  {highScore}
+                </span>
+              </div>
+              <span className="hidden md:inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-1 font-medium text-[var(--text-secondary)]">
+                Lines: <strong className="text-[var(--text-primary)] ml-1">{totalLinesCleared}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={handlePlayAgain}
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 sm:px-3 py-1.5 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                aria-label="Restart Blocks Game"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Restart</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Split Stage: Mobile locked-viewport (8x8 Board on top + compact 3-piece dock below); Desktop 12-col split */}
+      <div className="study-stage-aurora mx-auto md:my-auto flex-1 min-h-0 flex w-full max-w-5xl flex-col justify-between md:justify-start gap-2 sm:gap-4 pt-1.5 sm:pt-3 md:pb-8">
+        <div className="flex flex-1 min-h-0 flex-col-reverse justify-between md:grid md:grid-cols-12 md:items-start gap-2 sm:gap-5">
+          {/* Left Column (Desktop) / Bottom Thumb Zone (Mobile): Piece Tray OR Question Prompt */}
+          <div className="md:col-span-5 shrink-0">
+            {phase === 'placing' ? (
+              <div
+                data-testid="blocks-piece-tray"
+                style={{ touchAction: 'none' }}
+                className="glass-card study-card-surface rounded-2xl sm:rounded-3xl p-2.5 sm:p-5 touch-none select-none"
+              >
+                <div className="mb-1.5 sm:mb-3 hidden sm:flex items-center justify-between">
+                  <span className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                    Choose a piece to place on the board
                   </span>
-                  {ttsSupported() && (
-                    <button
-                      type="button"
-                      onClick={() => speak(resolvedQuestion.promptText)}
-                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      <Volume2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+                  <span className="text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
+                    {tray.filter((p) => !p.placed).length} left
+                  </span>
                 </div>
-                <div
-                  data-testid="blocks-question-prompt"
-                  className="text-sm leading-relaxed font-semibold text-[var(--text-primary)]"
-                >
-                  <FormattedCardText text={resolvedQuestion.promptText} />
-                </div>
-              </div>
 
-              {questionFeedback ? (
-                <div
-                  data-testid="blocks-question-feedback"
-                  className="mt-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4"
-                >
-                  <div className="flex items-center gap-2 text-xs font-bold text-rose-300">
-                    <XCircle className="h-4 w-4" />
-                    Study the correct answer, then try the next question:
-                  </div>
-                  <div className="mt-2 rounded-xl bg-black/25 p-3 text-xs text-[var(--text-primary)]">
-                    <FormattedCardText text={questionFeedback.expectedAnswer} />
-                  </div>
+                <div className="grid grid-cols-3 gap-2 sm:gap-3 h-[96px] sm:h-auto">
+                  {tray.map((piece, idx) => {
+                    const isSelected = piece.instanceId === selectedPiece?.instanceId;
+                    const maxRow = Math.max(...piece.shape.cells.map(([r]) => r)) + 1;
+                    const maxCol = Math.max(...piece.shape.cells.map(([, c]) => c)) + 1;
+                    const cellLookup = new Set(
+                      piece.shape.cells.map(([r, c]) => `${r},${c}`),
+                    );
+
+                    return (
+                      <button
+                        key={piece.instanceId}
+                        type="button"
+                        disabled={piece.placed}
+                        data-testid={`blocks-tray-piece-${idx}`}
+                        onClick={() => setSelectedPieceId(piece.instanceId)}
+                        onPointerDown={(e) => handlePiecePointerDown(piece, e)}
+                        draggable={!piece.placed}
+                        onDragStart={(e) => {
+                          setSelectedPieceId(piece.instanceId);
+                          e.dataTransfer?.setData('text/plain', piece.instanceId);
+                        }}
+                        style={{ touchAction: 'none' }}
+                        className={cx(
+                          'flex h-full sm:min-h-[96px] flex-col items-center justify-center rounded-2xl border p-1.5 sm:p-3 transition-all touch-none select-none',
+                          piece.placed
+                            ? 'border-transparent bg-black/10 opacity-25'
+                            : isSelected
+                              ? 'border-[var(--accent)] bg-[var(--accent)]/15 shadow-md ring-2 ring-[var(--accent)] scale-105'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:border-[var(--accent)]/50',
+                        )}
+                      >
+                        <div
+                          className="grid gap-0.5 sm:gap-1"
+                          style={{
+                            gridTemplateColumns: `repeat(${maxCol}, minmax(0, 1fr))`,
+                            gridTemplateRows: `repeat(${maxRow}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {Array.from({ length: maxRow }).map((_, r) =>
+                            Array.from({ length: maxCol }).map((__, c) => {
+                              const active = cellLookup.has(`${r},${c}`);
+                              return (
+                                <div
+                                  key={`${r}-${c}`}
+                                  className={cx(
+                                    'h-[14px] w-[14px] sm:h-[18px] sm:w-[18px] rounded-[3px] sm:rounded-[4px] border transition-transform',
+                                    active
+                                      ? JEWEL_CLASSES[piece.shape.color]
+                                      : 'border-transparent bg-transparent',
+                                  )}
+                                />
+                              );
+                            }),
+                          )}
+                        </div>
+                        <span className="mt-1 sm:mt-2 text-[9px] sm:text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
+                          +{piece.shape.cells.length * 10} pts
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="mt-3 hidden sm:block text-center text-[11px] text-[var(--text-muted)]">
+                  Tap or drag a piece, then tap any valid cell on the 8x8 grid to place it.
+                </p>
+              </div>
+            ) : phase === 'question' && currentQuestionCard && resolvedQuestion && mcQuestion ? (
+              /* Flashcard Question Prompt to Unlock Next 3 Pieces (Compact Bottom Sheet on Mobile, Left Card on Desktop) */
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                data-testid="blocks-question-panel"
+                className="glass-card study-card-surface rounded-3xl p-4 sm:p-5 max-md:fixed max-md:inset-x-3 max-md:bottom-3 max-md:z-40 max-md:max-h-[68dvh] max-md:overflow-y-auto max-md:shadow-2xl"
+              >
+                <div className="mb-2.5 sm:mb-3 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300">
+                    <Sparkles className="h-3 w-3" />
+                    Answer 1 question to earn 3 pieces (+25 pts)
+                  </span>
                   <button
                     type="button"
-                    data-testid="blocks-next-question-button"
-                    onClick={handleTryNextQuestionAfterMiss}
-                    className="mt-3 w-full rounded-xl bg-[var(--accent)] py-2 text-xs font-semibold text-white"
+                    onClick={() => setUseWrittenPrompt((v) => !v)}
+                    className="text-[11px] font-medium text-[var(--text-muted)] underline hover:text-[var(--text-primary)]"
                   >
-                    Try Next Question
+                    {useWrittenPrompt ? 'Use Multiple Choice' : 'Use Type-In'}
                   </button>
                 </div>
-              ) : useWrittenPrompt ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const res = checkWrittenAnswer(
-                      writtenInput,
-                      resolvedQuestion.answerText,
-                    );
-                    handleQuestionAnswer(res.correct);
-                  }}
-                  className="mt-4 space-y-2.5"
-                >
-                  <input
-                    type="text"
-                    value={writtenInput}
-                    onChange={(e) => setWrittenInput(e.target.value)}
-                    placeholder="Type the answer..."
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]"
-                  />
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleQuestionAnswer(false)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-muted)]"
-                    >
-                      <HelpCircle className="h-3.5 w-3.5" />
-                      Don&apos;t know
-                    </button>
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white"
-                    >
-                      Submit Answer
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="mt-4 space-y-2">
-                  {mcQuestion.options.map((opt, idx) => (
-                    <button
-                      key={`blocks-opt-${idx}`}
-                      type="button"
-                      data-testid={`blocks-mc-option-${idx}`}
-                      onClick={() =>
-                        handleQuestionAnswer(idx === mcQuestion.correctIndex)
-                      }
-                      className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-left text-xs text-[var(--text-primary)] transition-all hover:border-[var(--accent)]"
-                    >
-                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--bg-inset)] text-[10px] font-bold tabular-nums">
-                        {idx + 1}
-                      </span>
-                      <span className="leading-snug">{opt}</span>
-                    </button>
-                  ))}
-                  <div className="pt-1 text-right">
-                    <button
-                      type="button"
-                      data-testid="blocks-dont-know"
-                      onClick={() => handleQuestionAnswer(false)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      <HelpCircle className="h-3.5 w-3.5" />
-                      Don&apos;t know
-                    </button>
-                  </div>
-                </div>
-              )}
-            </motion.div>
-          ) : null}
-        </div>
 
-        {/* Right Column (Desktop) / Top (Mobile): 8x8 Grid Board */}
-        <div className="md:col-span-7">
-          <div className="glass-panel relative rounded-3xl p-4 sm:p-6">
-            {/* Score & High Score Header */}
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <div className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                  Current Score
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3 sm:p-4">
+                  <div className="mb-1 flex items-center justify-between">
+                    <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                      {resolvedQuestion.promptLabel}
+                    </span>
+                    {ttsSupported() && (
+                      <button
+                        type="button"
+                        onClick={() => speak(resolvedQuestion.promptText)}
+                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div
+                    data-testid="blocks-question-prompt"
+                    className="text-xs sm:text-sm leading-relaxed font-semibold text-[var(--text-primary)]"
+                  >
+                    <FormattedCardText text={resolvedQuestion.promptText} />
+                  </div>
                 </div>
-                <div
-                  data-testid="blocks-current-score"
-                  className="text-2xl font-extrabold text-[var(--text-primary)] tabular-nums"
-                >
-                  {score}
+
+                {questionFeedback ? (
+                  <div
+                    data-testid="blocks-question-feedback"
+                    className="mt-3 sm:mt-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 sm:p-4"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold text-rose-300">
+                      <XCircle className="h-4 w-4" />
+                      Study the correct answer, then try the next question:
+                    </div>
+                    <div className="mt-2 rounded-xl bg-black/25 p-2.5 sm:p-3 text-xs text-[var(--text-primary)]">
+                      <FormattedCardText text={questionFeedback.expectedAnswer} />
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="blocks-next-question-button"
+                      onClick={handleTryNextQuestionAfterMiss}
+                      className="mt-3 w-full rounded-xl bg-[var(--accent)] py-2 text-xs font-semibold text-[#0a0c10]"
+                    >
+                      Try Next Question
+                    </button>
+                  </div>
+                ) : useWrittenPrompt ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const res = checkWrittenAnswer(
+                        writtenInput,
+                        resolvedQuestion.answerText,
+                      );
+                      handleQuestionAnswer(res.correct);
+                    }}
+                    className="mt-3 sm:mt-4 space-y-2.5"
+                  >
+                    <input
+                      type="text"
+                      value={writtenInput}
+                      onChange={(e) => setWrittenInput(e.target.value)}
+                      placeholder="Type the answer..."
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleQuestionAnswer(false)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-muted)]"
+                      >
+                        <HelpCircle className="h-3.5 w-3.5" />
+                        Don&apos;t know
+                      </button>
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#0a0c10]"
+                      >
+                        Submit Answer
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="mt-3 sm:mt-4 space-y-1.5 sm:space-y-2">
+                    {mcQuestion.options.map((opt, idx) => (
+                      <button
+                        key={`blocks-opt-${idx}`}
+                        type="button"
+                        data-testid={`blocks-mc-option-${idx}`}
+                        onClick={() =>
+                          handleQuestionAnswer(idx === mcQuestion.correctIndex)
+                        }
+                        className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 sm:p-3 text-left text-xs text-[var(--text-primary)] transition-all hover:border-[var(--accent)]"
+                      >
+                        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--bg-inset)] text-[10px] font-bold tabular-nums">
+                          {idx + 1}
+                        </span>
+                        <span className="leading-snug">{opt}</span>
+                      </button>
+                    ))}
+                    <div className="pt-1 text-right">
+                      <button
+                        type="button"
+                        data-testid="blocks-dont-know"
+                        onClick={() => handleQuestionAnswer(false)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        <HelpCircle className="h-3.5 w-3.5" />
+                        Don&apos;t know
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            ) : null}
+          </div>
+
+          {/* Right Column (Desktop) / Center-Top (Mobile): 8x8 Grid Board */}
+          <div className="md:col-span-7 flex flex-col justify-center min-h-0">
+            <div className="glass-panel relative rounded-2xl sm:rounded-3xl p-2.5 sm:p-6">
+              {/* Score & High Score Header (visible on Desktop; sr-only test anchors on Mobile since Top Bar shows compact score) */}
+              <div className="hidden md:flex mb-4 items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                    Current Score
+                  </div>
+                  <div
+                    data-testid="blocks-current-score"
+                    className="text-2xl font-extrabold text-[var(--text-primary)] tabular-nums"
+                  >
+                    {score}
+                  </div>
+                </div>
+
+                <AnimatePresence>
+                  {comboToast && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.85, y: 6 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.9 }}
+                      className="rounded-full bg-emerald-500/20 px-3.5 py-1 text-xs font-extrabold tracking-wide text-emerald-300 shadow-sm"
+                    >
+                      {comboToast}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <div className="text-right">
+                  <div className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider text-amber-400 uppercase">
+                    <Trophy className="h-3 w-3" />
+                    High Score
+                  </div>
+                  <div
+                    data-testid="blocks-high-score"
+                    className="text-2xl font-extrabold text-amber-300 tabular-nums"
+                  >
+                    {highScore}
+                  </div>
                 </div>
               </div>
 
+              {/* Mobile combo toast overlay */}
               <AnimatePresence>
                 {comboToast && (
                   <motion.div
-                    initial={{ opacity: 0, scale: 0.85, y: 6 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    initial={{ opacity: 0, scale: 0.85 }}
+                    animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
-                    className="rounded-full bg-emerald-500/20 px-3.5 py-1 text-xs font-extrabold tracking-wide text-emerald-300 shadow-sm"
+                    className="md:hidden absolute top-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-emerald-500/25 border border-emerald-400/40 px-3 py-0.5 text-[11px] font-extrabold tracking-wide text-emerald-200 shadow-md pointer-events-none"
                   >
                     {comboToast}
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              <div className="text-right">
-                <div className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider text-amber-400 uppercase">
-                  <Trophy className="h-3 w-3" />
-                  High Score
-                </div>
-                <div
-                  data-testid="blocks-high-score"
-                  className="text-2xl font-extrabold text-amber-300 tabular-nums"
-                >
-                  {highScore}
-                </div>
+              {/* 8x8 Grid Well */}
+              <div
+                ref={boardGridRef}
+                data-testid="blocks-board-grid"
+                onMouseLeave={() => setHoverCell(null)}
+                style={{ touchAction: 'none' }}
+                className="w-[min(100%,calc(100vw-24px))] max-w-[336px] md:max-w-[380px] aspect-square mx-auto grid grid-cols-8 gap-1 sm:gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2 sm:p-2.5 shadow-inner touch-none select-none"
+              >
+                {board.map((rowCells, r) =>
+                  rowCells.map((cellColor, c) => {
+                    const key = `${r},${c}`;
+                    const inGhost = ghostPreview?.cellSet.has(key);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        data-testid={`blocks-cell-${r}-${c}`}
+                        onMouseEnter={() => setHoverCell([r, c])}
+                        onClick={() => handlePlacePieceAt(r, c)}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setHoverCell([r, c]);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const droppedId = e.dataTransfer?.getData('text/plain');
+                          const pieceObj =
+                            tray.find((p) => p.instanceId === droppedId) ?? selectedPiece;
+                          handlePlacePieceAt(r, c, pieceObj);
+                        }}
+                        style={{ touchAction: 'none' }}
+                        className={cx(
+                          'aspect-square w-full rounded-[6px] sm:rounded-lg border transition-all touch-none',
+                          cellColor
+                            ? JEWEL_CLASSES[cellColor]
+                            : inGhost
+                              ? ghostPreview?.valid
+                                ? 'border-emerald-400/80 bg-emerald-500/35'
+                                : 'border-rose-500/70 bg-rose-500/25'
+                              : 'border-white/[0.05] bg-white/[0.03] hover:border-white/15',
+                        )}
+                        aria-label={`Board cell row ${r + 1} column ${c + 1}`}
+                      />
+                    );
+                  }),
+                )}
               </div>
             </div>
+          </div>
+        </div>
 
-            {/* 8x8 Grid Well */}
+        {/* Floating Touch-Drag Polyomino Preview (rendered 48px above user's fingertip) */}
+        {dragPreview && (
+          <div
+            data-testid="blocks-floating-drag-preview"
+            className="pointer-events-none fixed z-50"
+            style={{
+              left: dragPreview.clientX,
+              top: dragPreview.clientY - 48,
+              transform: 'translate(-50%, -50%)',
+            }}
+          >
             <div
-              data-testid="blocks-board-grid"
-              onMouseLeave={() => setHoverCell(null)}
-              className="mx-auto grid aspect-square max-w-[380px] grid-cols-8 gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2.5 shadow-inner"
+              className="grid gap-1 rounded-xl border border-white/25 bg-[#0f131c]/80 p-2 shadow-2xl backdrop-blur-md"
+              style={{
+                gridTemplateColumns: `repeat(${Math.max(...dragPreview.piece.shape.cells.map(([, c]) => c)) + 1}, 22px)`,
+                gridTemplateRows: `repeat(${Math.max(...dragPreview.piece.shape.cells.map(([r]) => r)) + 1}, 22px)`,
+              }}
             >
-              {board.map((rowCells, r) =>
-                rowCells.map((cellColor, c) => {
-                  const key = `${r},${c}`;
-                  const inGhost = ghostPreview?.cellSet.has(key);
+              {Array.from({
+                length: Math.max(...dragPreview.piece.shape.cells.map(([r]) => r)) + 1,
+              }).map((_, r) =>
+                Array.from({
+                  length: Math.max(...dragPreview.piece.shape.cells.map(([, c]) => c)) + 1,
+                }).map((__, c) => {
+                  const active = dragPreview.piece.shape.cells.some(
+                    ([cr, cc]) => cr === r && cc === c,
+                  );
                   return (
-                    <button
-                      key={key}
-                      type="button"
-                      data-testid={`blocks-cell-${r}-${c}`}
-                      onMouseEnter={() => setHoverCell([r, c])}
-                      onClick={() => handlePlacePieceAt(r, c)}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setHoverCell([r, c]);
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        const droppedId = e.dataTransfer?.getData('text/plain');
-                        const pieceObj =
-                          tray.find((p) => p.instanceId === droppedId) ?? selectedPiece;
-                        handlePlacePieceAt(r, c, pieceObj);
-                      }}
+                    <div
+                      key={`drag-${r}-${c}`}
                       className={cx(
-                        'aspect-square w-full rounded-lg border transition-all',
-                        cellColor
-                          ? JEWEL_CLASSES[cellColor]
-                          : inGhost
-                            ? ghostPreview?.valid
-                              ? 'border-emerald-400/80 bg-emerald-500/35'
-                              : 'border-rose-500/70 bg-rose-500/25'
-                            : 'border-white/[0.05] bg-white/[0.03] hover:border-white/15',
+                        'h-[22px] w-[22px] rounded-[5px] border',
+                        active
+                          ? JEWEL_CLASSES[dragPreview.piece.shape.color]
+                          : 'border-transparent bg-transparent',
                       )}
-                      aria-label={`Board cell row ${r + 1} column ${c + 1}`}
                     />
                   );
                 }),
               )}
             </div>
           </div>
-        </div>
-      </div>
+        )}
 
-      {/* Game Over Modal */}
-      {phase === 'gameover' && (
-        <div
-          data-testid="blocks-game-over-modal"
-          className="glass-modal fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
-        >
-          {newRecord && <Confetti />}
-          <div className="glass-panel w-full max-w-md rounded-3xl p-6 text-center sm:p-8">
-            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400">
-              <Trophy className="h-7 w-7" />
-            </div>
-            {newRecord && (
-              <span className="mb-2 inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-3 py-0.5 text-xs font-bold text-amber-300">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                New High Score Record!
-              </span>
-            )}
-            <h2 className="text-2xl font-bold text-[var(--text-primary)]">
-              No Valid Moves Left
-            </h2>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              None of the remaining pieces in your tray can fit on the 8x8 board.
-            </p>
+        {/* Game Over Modal */}
+        {phase === 'gameover' && (
+          <div
+            data-testid="blocks-game-over-modal"
+            className="glass-modal fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+          >
+            {newRecord && <Confetti />}
+            <div className="glass-panel w-full max-w-md rounded-3xl p-6 text-center sm:p-8">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400">
+                <Trophy className="h-7 w-7" />
+              </div>
+              {newRecord && (
+                <span className="mb-2 inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-3 py-0.5 text-xs font-bold text-amber-300">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  New High Score Record!
+                </span>
+              )}
+              <h2 className="text-2xl font-bold text-[var(--text-primary)]">
+                No Valid Moves Left
+              </h2>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                None of the remaining pieces in your tray can fit on the 8x8 board.
+              </p>
 
-            <div className="mt-5 grid grid-cols-2 gap-3 text-center tabular-nums">
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
-                <div className="text-xl font-extrabold text-[var(--text-primary)]">
-                  {score}
+              <div className="mt-5 grid grid-cols-2 gap-3 text-center tabular-nums">
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
+                  <div className="text-xl font-extrabold text-[var(--text-primary)]">
+                    {score}
+                  </div>
+                  <div className="text-[10px] font-semibold text-[var(--text-muted)] uppercase">
+                    Final Score
+                  </div>
                 </div>
-                <div className="text-[10px] font-semibold text-[var(--text-muted)] uppercase">
-                  Final Score
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
+                  <div className="text-xl font-extrabold text-amber-300">{highScore}</div>
+                  <div className="text-[10px] font-semibold text-[var(--text-muted)] uppercase">
+                    High Score
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
+                  <div className="text-lg font-bold text-emerald-400">
+                    {totalLinesCleared}
+                  </div>
+                  <div className="text-[10px] font-semibold text-[var(--text-muted)] uppercase">
+                    Lines Cleared
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
+                  <div className="text-lg font-bold text-indigo-300">
+                    {questionsAnswered > 0
+                      ? `${Math.round((questionsCorrect / questionsAnswered) * 100)}%`
+                      : '100%'}
+                  </div>
+                  <div className="text-[10px] font-semibold text-[var(--text-muted)] uppercase">
+                    Quiz Accuracy ({questionsCorrect}/{questionsAnswered})
+                  </div>
                 </div>
               </div>
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
-                <div className="text-xl font-extrabold text-amber-300">{highScore}</div>
-                <div className="text-[10px] font-semibold text-[var(--text-muted)] uppercase">
-                  High Score
-                </div>
-              </div>
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
-                <div className="text-lg font-bold text-emerald-400">
-                  {totalLinesCleared}
-                </div>
-                <div className="text-[10px] font-semibold text-[var(--text-muted)] uppercase">
-                  Lines Cleared
-                </div>
-              </div>
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
-                <div className="text-lg font-bold text-indigo-300">
-                  {questionsAnswered > 0
-                    ? `${Math.round((questionsCorrect / questionsAnswered) * 100)}%`
-                    : '100%'}
-                </div>
-                <div className="text-[10px] font-semibold text-[var(--text-muted)] uppercase">
-                  Quiz Accuracy ({questionsCorrect}/{questionsAnswered})
-                </div>
-              </div>
-            </div>
 
-            <div className="mt-6 flex items-center justify-center gap-3">
-              {onExit && (
+              <div className="mt-6 flex items-center justify-center gap-3">
+                {onExit && (
+                  <button
+                    type="button"
+                    onClick={onExit}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    Exit
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={onExit}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  data-testid="blocks-play-again"
+                  onClick={handlePlayAgain}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
                 >
-                  Exit
+                  <RotateCcw className="h-4 w-4" />
+                  Play Again
                 </button>
-              )}
-              <button
-                type="button"
-                data-testid="blocks-play-again"
-                onClick={handlePlayAgain}
-                className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:opacity-95"
-              >
-                <RotateCcw className="h-4 w-4" />
-                Play Again
-              </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
       </div>
     </div>
   );

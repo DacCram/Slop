@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { ChevronDown, Folder as FolderIcon, BookOpen, Sparkles, Check } from 'lucide-react';
-import { useStore } from '../store/StoreContext';
+import { useOptionalStore } from '../store/StoreContext';
 import { cx } from '../lib/util';
 import { getCourseColor } from '../lib/courseColors';
 
@@ -8,6 +8,7 @@ export interface StudySourceSelectorProps {
   currentDeckId: string;
   currentDeckName: string;
   onSelectSource: (sourceId: string) => void;
+  compact?: boolean;
   className?: string;
 }
 
@@ -15,11 +16,12 @@ export function StudySourceSelector({
   currentDeckId,
   currentDeckName,
   onSelectSource,
+  compact = false,
   className,
 }: StudySourceSelectorProps) {
-  const store = useStore();
-  const folders = store.folders;
-  const decks = store.decks;
+  const store = useOptionalStore();
+  const folders = store?.folders ?? [];
+  const decks = store?.decks ?? [];
 
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -95,7 +97,12 @@ export function StudySourceSelector({
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-label="Change study source set or folder"
-        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] px-2.5 sm:px-3 text-xs font-semibold text-[var(--text-primary)] shadow-2xs transition-colors cursor-pointer max-w-[240px] sm:max-w-[280px]"
+        className={cx(
+          'inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] font-semibold text-[var(--text-primary)] shadow-2xs transition-colors cursor-pointer',
+          compact
+            ? 'h-7 sm:h-8 px-2 sm:px-3 text-[11px] sm:text-xs max-w-[145px] sm:max-w-[260px]'
+            : 'h-8 px-2.5 sm:px-3 text-xs max-w-[240px] sm:max-w-[280px]',
+        )}
         title="Click to switch source set or course folder"
       >
         {activeSourceInfo.type === 'all' ? (
