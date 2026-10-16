@@ -69,8 +69,8 @@ export function checkWrittenAnswer(
   }
 
   // If the expected answer contains specific numbers, require those numbers to match
-  const expectedNums = normExpected.match(/\b\d+(?:\.\d+)?\b/g) ?? [];
-  const userNums = normUser.match(/\b\d+(?:\.\d+)?\b/g) ?? [];
+  const expectedNums: string[] = normExpected.match(/\b\d+(?:\.\d+)?\b/g) ?? [];
+  const userNums: string[] = normUser.match(/\b\d+(?:\.\d+)?\b/g) ?? [];
   if (expectedNums.length > 0) {
     const allNumsPresent = expectedNums.every((n) => userNums.includes(n));
     if (!allNumsPresent) {
@@ -223,3 +223,38 @@ export function buildMultipleChoiceOptions(
     correctText,
   };
 }
+
+/**
+ * Generates a True / False question for a card using plausible distractors when False.
+ */
+export function buildTrueFalseQuestion(
+  targetCard: SRSCard,
+  pool: SRSCard[],
+  answerSide: 'front' | 'back',
+  seed = 0,
+): {
+  displayedAnswer: string;
+  isTrue: boolean;
+  correctText: string;
+} {
+  const mc = buildMultipleChoiceOptions(targetCard, pool, answerSide, seed);
+  const distractors = mc.options.filter((_, idx) => idx !== mc.correctIndex);
+  const hash = Math.abs(seed + targetCard.id.split('').reduce((acc, ch) => acc * 17 + ch.charCodeAt(0), 11));
+  const shouldBeTrue = distractors.length === 0 || hash % 2 === 0;
+
+  if (shouldBeTrue) {
+    return {
+      displayedAnswer: mc.correctText,
+      isTrue: true,
+      correctText: mc.correctText,
+    };
+  }
+
+  const chosenDistractor = distractors[hash % distractors.length] ?? mc.correctText;
+  return {
+    displayedAnswer: chosenDistractor,
+    isTrue: false,
+    correctText: mc.correctText,
+  };
+}
+

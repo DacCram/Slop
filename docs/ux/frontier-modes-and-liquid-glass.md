@@ -8,9 +8,9 @@
 - [x] **Part 1.4**: Mobile Full-Screen Utilization (`100dvh`) & iOS Add-to-Home-Screen Safe-Area Clearance (`env(safe-area-inset-top)`) + portrait mobile cards
 - [x] **Part 2**: Elevated Liquid Glass Design System (Desktop reflective glass with multi-layer specular borders, `blur(28px) saturate(180%)`, diagonal sheen, ambient aurora blooms vs. Mobile zero-lag crisp glass)
 - [x] **Part 3 - Feature 1**: Combine Flashcard Sets (`src/components/CombineDecksModal.tsx` & Library / Command Palette integration) + unit tests
-- [ ] **Part 3 - Feature 2**: Learn Mode (`src/modes/LearnMode.tsx` — Quizlet Learn adaptive mastery 0->1->2, rounds of 7, MC/TF/Written, smart accounting >60 char adaptation, missed card loop, override button, options popover) + unit tests
-- [ ] **Part 3 - Feature 3**: Test Mode (`src/modes/TestMode.tsx` — Configurable practice exam generator with MC, TF, Matching, Written, Exam vs Instant Check mode, Diagnostic Report, score recalculation on override, Retest Missed) + unit tests
-- [ ] **Part 3 - Feature 4**: Blocks Game Mode (`src/modes/BlocksMode.tsx` — Quizlet Blocks 8x8 grid puzzle + retrieval, 3 polyomino pieces per round, drag-and-drop & tap-to-place, row/column simultaneous line clears + combos, question phase after 3 pieces, game over detection & high score persistence) + unit tests
+- [x] **Part 3 - Feature 2**: Learn Mode (`src/modes/LearnMode.tsx` — Quizlet Learn adaptive mastery 0->1->2, rounds of 7, MC/TF/Written, smart accounting >60 char adaptation, missed card loop, override button, options popover) + unit tests
+- [x] **Part 3 - Feature 3**: Test Mode (`src/modes/TestMode.tsx` — Configurable practice exam generator with MC, TF, Matching, Written, Exam vs Instant Check mode, Diagnostic Report, score recalculation on override, Retest Missed) + unit tests
+- [x] **Part 3 - Feature 4**: Blocks Game Mode (`src/modes/BlocksMode.tsx` — Quizlet Blocks 8x8 grid puzzle + retrieval, 3 polyomino pieces per round, drag-and-drop & tap-to-place, row/column simultaneous line clears + combos, question phase after 3 pieces, game over detection & high score persistence) + unit tests
 - [ ] **Part 4**: Unified Navigation & Entry Points (`StudyOptionsModal.tsx` 2-column bento grid for all 6 modes, `AppHeader.tsx` mode switcher `Review | Learn | Flashcards | Test | Games | Browse` with `history.pushState` / `popstate`)
 - [ ] **Part 5**: Verification, Playwright Visual & Ergonomic Audit (`1440x900` & `390x844`), Perf Gate (`compare.mjs`), Build & Live Cloudflare Deployment (`npx wrangler deploy`)
 
@@ -38,3 +38,18 @@
 ### Part 3 - Feature 1: Combine Flashcard Sets
 - Created `src/components/CombineDecksModal.tsx` with folder-grouped interactive checklist, `"Select all in folder"` pills, live `"X sets selected · Y total cards"` counter, auto-suggested title, target folder selector (or inline new folder creation), deduplication toggle (`resolveDuplicates(..., 'merge')`), and scheduling toggle (`"Start fresh as New cards"` vs. `"Preserve SRS progress"`).
 - Wired `Combine Sets` into `LibraryView.tsx` header bar, `CommandPalette.tsx` footer, and `App.tsx`.
+
+### Part 3 - Feature 2: Learn Mode (`src/modes/LearnMode.tsx`)
+- Implemented Quizlet-inspired adaptive mastery (`0 = Still Learning`, `1 = Familiar`, `2 = Mastered`) in focused rounds of 7 questions with a live segmented progress bar.
+- Stage 1 (`0 -> 1`) presents 4-option Multiple Choice or True / False; Stage 2 (`1 -> 2`) presents Written / Type-In for concise answers (`<= 60 chars`) and applies Smart Accounting Adaptation for long answers (`> 60 chars`), automatically flipping prompt direction to ask for the concise term or adapting to Structured Recall.
+- Missed cards show a Liquid Glass correction comparison panel, re-queue at the end of the current round until answered right, and include an instant `"Override: I was right"` button.
+
+### Part 3 - Feature 3: Customizable Test Mode (`src/modes/TestMode.tsx`)
+- Implemented Practice Exam Generator with configurable Question Count (`10`, `20`, `30`, `Max`, or custom input), Question Types (`Multiple Choice`, `True / False`, `Matching` matrix, `Written`), Card Scope (`All`, `Due & Learning`, `Weak Spots`, `Starred`), and Format (`Exam Mode` vs. `Instant Check`).
+- Built Luminous Diagnostic Report with percentage score ring, breakdown by question type, filterable question review (`All`, `Incorrect`, `Flagged`), `"Override: Mark as Correct"` button (which dynamically recalculates the score), and `Retest Missed` / `Practice Missed in Learn Mode` actions.
+
+### Part 3 - Feature 4: Blocks Game Mode (`src/modes/BlocksMode.tsx`)
+- Implemented Quizlet Blocks 8x8 grid puzzle + active recall game mode with split-screen desktop and thumb-friendly mobile layout.
+- Deals 3 glossy bevelled jewel polyomino shapes per round (drag-and-drop with live ghost preview + tap-to-place), awards `+10 pts/cell`, and clears completed 8-cell horizontal rows and vertical columns simultaneously with combo multipliers (`1 line = +100`, `2 lines = +250`, `3 lines = +450`, `4+ lines = +700`).
+- Transitions to Question Phase after all 3 pieces are placed (`+25 pts` bonus and 3 new pieces on correct answer; re-prompts on wrong/`"Don't know"`), detects Game Over when no remaining tray piece can fit anywhere on the 8x8 board, and persists High Score in `localStorage`.
+

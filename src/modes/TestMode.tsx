@@ -1,0 +1,1333 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Filter,
+  RotateCcw,
+  Sparkles,
+  Trophy,
+  X,
+  XCircle,
+} from 'lucide-react';
+import type { Deck, Rating, SRSCard } from '../types';
+import { Confetti } from '../components/Confetti';
+import { FormattedCardText } from '../components/FormattedCardText';
+import { isReviewDue } from '../lib/sm2';
+import { srsToday } from '../lib/date';
+import {
+  buildMultipleChoiceOptions,
+  buildTrueFalseQuestion,
+  checkWrittenAnswer,
+  resolvePromptAndAnswer,
+  type PromptDirection,
+} from '../lib/studyQuestions';
+import { cx, shuffle } from '../lib/util';
+
+export type TestScope = 'all' | 'due' | 'weak' | 'starred';
+export type TestFormat = 'exam' | 'instant';
+export type TestQuestionType = 'mc' | 'tf' | 'matching' | 'written';
+
+export interface MatchingSubItem {
+  cardId: string;
+  promptText: string;
+  correctAnswer: string;
+}
+
+export interface TestQuestion {
+  id: string;
+  type: TestQuestionType;
+  card: SRSCard;
+  promptLabel: string;
+  answerLabel: string;
+  promptText: string;
+  expectedAnswer: string;
+  // Multiple Choice
+  mcOptions?: string[];
+  mcCorrectIndex?: number;
+  // True / False
+  tfDisplayedAnswer?: string;
+  tfIsTrue?: boolean;
+  // Matching block (groups 2 to 5 cards into a matching matrix question)
+  matchingItems?: MatchingSubItem[];
+  matchingShuffledAnswers?: string[];
+}
+
+export interface TestQuestionResponse {
+  answered: boolean;
+  userAnswer: string;
+  /** For matching questions: cardId -> chosenAnswer */
+  matchingAnswers?: Record<string, string>;
+  isCorrect: boolean;
+  overridden?: boolean;
+  instantChecked?: boolean;
+}
+
+export interface TestModeProps {
+  deck: Deck;
+  onExit?: () => void;
+  onPracticeMissedInLearn?: (missedCardIds: string[]) => void;
+  onSyncSrs?: (cardId: string, rating: Rating) => void;
+}
+
+export function TestMode({
+  deck,
+  onExit,
+  onPracticeMissedInLearn,
+  onSyncSrs,
+}: TestModeProps) {
+  const allVisibleCards = useMemo(
+    () => deck.cards.filter((c) => !c.hidden),
+    [deck.cards],
+  );
+
+  // Configuration state
+  const [phase, setPhase] = useState<'config' | 'taking' | 'report'>('config');
+  const [scope, setScope] = useState<TestScope>('all');
+  const [customSubsetIds, setCustomSubsetIds] = useState<string[] | null>(null);
+  const [questionCount, setQuestionCount] = useState<number>(() =>
+    Math.min(20, Math.max(1, allVisibleCards.length)),
+  );
+  const [enableMc, setEnableMc] = useState(true);
+  const [enableTf, setEnableTf] = useState(true);
+  const [enableMatching, setEnableMatching] = useState(true);
+  const [enableWritten, setEnableWritten] = useState(true);
+  const [direction, setDirection] = useState<PromptDirection>('smart');
+  const [testFormat, setTestFormat] = useState<TestFormat>('exam');
+
+  // Active test state
+  const [questions, setQuestions] = useState<TestQuestion[]>([]);
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [responses, setResponses] = useState<Record<string, TestQuestionResponse>>({});
+  const [flagged, setFlagged] = useState<Record<string, boolean>>({});
+  const [activeMatchingPromptId, setActiveMatchingPromptId] = useState<string | null>(null);
+  const [startedAt, setStartedAt] = useState<number>(0);
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
+  const [reviewFilter, setReviewFilter] = useState<'all' | 'incorrect' | 'flagged'>('all');
+
+  const today = useMemo(() => srsToday(), []);
+
+  const scopedPools = useMemo(() => {
+    const due = allVisibleCards.filter(
+      (c) => c.state === 'new' || c.state === 'learning' || isReviewDue(c, today),
+    );
+    const weak = allVisibleCards.filter(
+      (c) => c.easeFactor < 2.3 || (c.lapses ?? 0) > 0 || c.state === 'learning',
+    );
+    const starred = allVisibleCards.filter((c) => c.starred);
+    return {
+      all: allVisibleCards,
+      due: due.length > 0 ? due : allVisibleCards,
+      weak: weak.length > 0 ? weak : allVisibleCards,
+      starred: starred.length > 0 ? starred : allVisibleCards,
+      counts: {
+        all: allVisibleCards.length,
+        due: due.length,
+        weak: weak.length,
+        starred: starred.length,
+      },
+    };
+  }, [allVisibleCards, today]);
+
+  const effectivePool = useMemo(() => {
+    if (customSubsetIds && customSubsetIds.length > 0) {
+      const idSet = new Set(customSubsetIds);
+      const sub = allVisibleCards.filter((c) => idSet.has(c.id));
+      if (sub.length > 0) return sub;
+    }
+    return scopedPools[scope];
+  }, [allVisibleCards, customSubsetIds, scope, scopedPools]);
+
+  // Keep questionCount clamped when effectivePool changes
+  useEffect(() => {
+    setQuestionCount((prev) => Math.min(Math.max(1, prev), Math.max(1, effectivePool.length)));
+  }, [effectivePool.length]);
+
+  // Live timer while taking test
+  useEffect(() => {
+    if (phase !== 'taking') return;
+    const interval = setInterval(() => {
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [phase, startedAt]);
+
+  const buildTestQuestions = useCallback(
+    (cardsToUse: SRSCard[], maxCount: number): TestQuestion[] => {
+      const selectedCards = shuffle([...cardsToUse]).slice(0, maxCount);
+      const enabledTypes: TestQuestionType[] = [];
+      if (enableMc) enabledTypes.push('mc');
+      if (enableTf) enabledTypes.push('tf');
+      if (enableMatching && selectedCards.length >= 3) enabledTypes.push('matching');
+      if (enableWritten) enabledTypes.push('written');
+      if (enabledTypes.length === 0) enabledTypes.push('mc');
+
+      const generated: TestQuestion[] = [];
+      let idx = 0;
+
+      // If matching is enabled and we have at least 4 cards, group up to 4 cards into a matching matrix question
+      if (enabledTypes.includes('matching') && selectedCards.length >= 4) {
+        const matchSlice = selectedCards.slice(0, Math.min(4, selectedCards.length));
+        idx = matchSlice.length;
+        const items: MatchingSubItem[] = matchSlice.map((c) => {
+          const res = resolvePromptAndAnswer(c, direction, true);
+          return {
+            cardId: c.id,
+            promptText: res.promptText,
+            correctAnswer: res.answerText,
+          };
+        });
+        const shuffledAnswers = shuffle(items.map((it) => it.correctAnswer));
+        generated.push({
+          id: `q-matching-0`,
+          type: 'matching',
+          card: matchSlice[0],
+          promptLabel: 'Term / Question',
+          answerLabel: 'Matching Definition / Answer',
+          promptText: 'Match each accounting term or question to its corresponding answer.',
+          expectedAnswer: items.map((i) => `${i.promptText} -> ${i.correctAnswer}`).join(' | '),
+          matchingItems: items,
+          matchingShuffledAnswers: shuffledAnswers,
+        });
+      }
+
+      const singleTypes = enabledTypes.filter((t) => t !== 'matching');
+      const fallbackTypes: TestQuestionType[] = singleTypes.length > 0 ? singleTypes : ['mc'];
+
+      for (let i = idx; i < selectedCards.length; i++) {
+        const card = selectedCards[i];
+        let qType = fallbackTypes[i % fallbackTypes.length];
+        const res = resolvePromptAndAnswer(card, direction, qType === 'written');
+
+        // Smart Accounting Adaptation: if answer is > 60 chars and Written was chosen, adapt to MC if enabled
+        if (qType === 'written' && res.answerText.length > 60 && enableMc) {
+          qType = 'mc';
+        }
+
+        if (qType === 'mc') {
+          const mc = buildMultipleChoiceOptions(
+            card,
+            allVisibleCards.length >= 4 ? allVisibleCards : selectedCards,
+            res.answerSide,
+            i + 101,
+          );
+          generated.push({
+            id: `q-${card.id}-${i}`,
+            type: 'mc',
+            card,
+            promptLabel: res.promptLabel,
+            answerLabel: res.answerLabel,
+            promptText: res.promptText,
+            expectedAnswer: mc.correctText,
+            mcOptions: mc.options,
+            mcCorrectIndex: mc.correctIndex,
+          });
+        } else if (qType === 'tf') {
+          const tf = buildTrueFalseQuestion(
+            card,
+            allVisibleCards.length >= 2 ? allVisibleCards : selectedCards,
+            res.answerSide,
+            i + 202,
+          );
+          generated.push({
+            id: `q-${card.id}-${i}`,
+            type: 'tf',
+            card,
+            promptLabel: res.promptLabel,
+            answerLabel: res.answerLabel,
+            promptText: res.promptText,
+            expectedAnswer: tf.correctText,
+            tfDisplayedAnswer: tf.displayedAnswer,
+            tfIsTrue: tf.isTrue,
+          });
+        } else {
+          generated.push({
+            id: `q-${card.id}-${i}`,
+            type: 'written',
+            card,
+            promptLabel: res.promptLabel,
+            answerLabel: res.answerLabel,
+            promptText: res.promptText,
+            expectedAnswer: res.answerText,
+          });
+        }
+      }
+
+      return generated;
+    },
+    [allVisibleCards, direction, enableMatching, enableMc, enableTf, enableWritten],
+  );
+
+  const startTest = useCallback(
+    (overrideCards?: SRSCard[]) => {
+      const poolToUse = overrideCards ?? effectivePool;
+      const count = overrideCards ? overrideCards.length : questionCount;
+      const built = buildTestQuestions(poolToUse, count);
+      setQuestions(built);
+      setCurrentIdx(0);
+      setResponses({});
+      setFlagged({});
+      setActiveMatchingPromptId(built[0]?.matchingItems?.[0]?.cardId ?? null);
+      setStartedAt(Date.now());
+      setElapsedSec(0);
+      setReviewFilter('all');
+      setPhase('taking');
+    },
+    [buildTestQuestions, effectivePool, questionCount],
+  );
+
+  const currentQuestion = questions[currentIdx] ?? null;
+
+  const gradeQuestionResponse = useCallback(
+    (q: TestQuestion, draft: Partial<TestQuestionResponse>): TestQuestionResponse => {
+      if (q.type === 'mc') {
+        const userAns = draft.userAnswer ?? '';
+        return {
+          answered: Boolean(userAns),
+          userAnswer: userAns,
+          isCorrect: userAns === q.expectedAnswer,
+          instantChecked: testFormat === 'instant',
+        };
+      }
+      if (q.type === 'tf') {
+        const userAns = draft.userAnswer ?? '';
+        const expectedBoolStr = q.tfIsTrue ? 'True' : 'False';
+        return {
+          answered: Boolean(userAns),
+          userAnswer: userAns,
+          isCorrect: userAns === expectedBoolStr,
+          instantChecked: testFormat === 'instant',
+        };
+      }
+      if (q.type === 'matching' && q.matchingItems) {
+        const map = draft.matchingAnswers ?? {};
+        const allPaired = q.matchingItems.every((it) => Boolean(map[it.cardId]));
+        const allRight =
+          allPaired &&
+          q.matchingItems.every((it) => map[it.cardId] === it.correctAnswer);
+        const summary = q.matchingItems
+          .map((it) => `${it.promptText} -> ${map[it.cardId] ?? '(Unmatched)'}`)
+          .join(' | ');
+        return {
+          answered: allPaired,
+          userAnswer: summary,
+          matchingAnswers: map,
+          isCorrect: allRight,
+          instantChecked: testFormat === 'instant' && allPaired,
+        };
+      }
+      // Written
+      const userAns = draft.userAnswer ?? '';
+      const check = checkWrittenAnswer(userAns, q.expectedAnswer);
+      return {
+        answered: Boolean(userAns.trim()),
+        userAnswer: userAns,
+        isCorrect: check.correct,
+        instantChecked: testFormat === 'instant',
+      };
+    },
+    [testFormat],
+  );
+
+  const handleSelectOption = useCallback(
+    (q: TestQuestion, answer: string) => {
+      const graded = gradeQuestionResponse(q, { userAnswer: answer });
+      setResponses((prev) => ({ ...prev, [q.id]: graded }));
+    },
+    [gradeQuestionResponse],
+  );
+
+  const handleSubmitTest = useCallback(() => {
+    // Finalize grading for all questions
+    const finalized: Record<string, TestQuestionResponse> = {};
+    for (const q of questions) {
+      const existing = responses[q.id];
+      if (existing) {
+        finalized[q.id] = {
+          ...gradeQuestionResponse(q, existing),
+          overridden: existing.overridden,
+        };
+      } else {
+        finalized[q.id] = {
+          answered: false,
+          userAnswer: '',
+          isCorrect: false,
+        };
+      }
+    }
+    setResponses(finalized);
+    setElapsedSec((prev) => Math.max(prev, Math.floor((Date.now() - startedAt) / 1000)));
+    setPhase('report');
+
+    if (onSyncSrs) {
+      for (const q of questions) {
+        const res = finalized[q.id];
+        if (res?.answered) {
+          onSyncSrs(q.card.id, res.isCorrect ? 3 : 1);
+        }
+      }
+    }
+  }, [gradeQuestionResponse, onSyncSrs, questions, responses, startedAt]);
+
+  const handleOverrideQuestion = useCallback((questionId: string) => {
+    setResponses((prev) => {
+      const existing = prev[questionId] ?? {
+        answered: true,
+        userAnswer: '(Overridden as correct)',
+        isCorrect: true,
+      };
+      return {
+        ...prev,
+        [questionId]: {
+          ...existing,
+          isCorrect: true,
+          overridden: true,
+        },
+      };
+    });
+  }, []);
+
+  // Keyboard shortcuts during test taking
+  useEffect(() => {
+    if (phase !== 'taking' || !currentQuestion) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+      if (inInput) return;
+
+      if (currentQuestion.type === 'mc' && currentQuestion.mcOptions) {
+        if (['1', '2', '3', '4'].includes(e.key)) {
+          const idx = Number(e.key) - 1;
+          const opt = currentQuestion.mcOptions[idx];
+          if (opt !== undefined) {
+            e.preventDefault();
+            handleSelectOption(currentQuestion, opt);
+          }
+        }
+      } else if (currentQuestion.type === 'tf') {
+        if (e.key === '1' || e.key.toLowerCase() === 't') {
+          e.preventDefault();
+          handleSelectOption(currentQuestion, 'True');
+        } else if (e.key === '2' || e.key.toLowerCase() === 'f') {
+          e.preventDefault();
+          handleSelectOption(currentQuestion, 'False');
+        }
+      }
+
+      if (e.key === 'Enter' && currentIdx < questions.length - 1) {
+        e.preventDefault();
+        setCurrentIdx((i) => i + 1);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentIdx, currentQuestion, handleSelectOption, phase, questions.length]);
+
+  const reportStats = useMemo(() => {
+    const total = questions.length;
+    if (total === 0) {
+      return {
+        total: 0,
+        correct: 0,
+        pct: 0,
+        gradeLabel: 'N/A',
+        byType: {} as Record<TestQuestionType, { total: number; correct: number }>,
+        missedCards: [] as SRSCard[],
+      };
+    }
+
+    let correct = 0;
+    const byType: Record<TestQuestionType, { total: number; correct: number }> = {
+      mc: { total: 0, correct: 0 },
+      tf: { total: 0, correct: 0 },
+      matching: { total: 0, correct: 0 },
+      written: { total: 0, correct: 0 },
+    };
+    const missedMap = new Map<string, SRSCard>();
+
+    for (const q of questions) {
+      const r = responses[q.id];
+      const isRight = Boolean(r?.isCorrect);
+      byType[q.type].total += 1;
+      if (isRight) {
+        correct += 1;
+        byType[q.type].correct += 1;
+      } else {
+        missedMap.set(q.card.id, q.card);
+        if (q.matchingItems) {
+          for (const sub of q.matchingItems) {
+            if (r?.matchingAnswers?.[sub.cardId] !== sub.correctAnswer) {
+              const found = allVisibleCards.find((c) => c.id === sub.cardId);
+              if (found) missedMap.set(found.id, found);
+            }
+          }
+        }
+      }
+    }
+
+    const pct = Math.round((correct / total) * 100);
+    const gradeLabel =
+      pct >= 85
+        ? 'Distinction'
+        : pct >= 70
+          ? 'Merit'
+          : pct >= 50
+            ? 'Pass'
+            : 'Needs Review';
+
+    return {
+      total,
+      correct,
+      pct,
+      gradeLabel,
+      byType,
+      missedCards: Array.from(missedMap.values()),
+    };
+  }, [allVisibleCards, questions, responses]);
+
+  const formatMmSs = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  if (allVisibleCards.length === 0) {
+    return (
+      <div className="mx-auto max-w-2xl py-12 text-center">
+        <div className="glass-panel rounded-3xl p-8">
+          <p className="text-base font-medium text-[var(--text-primary)]">
+            No cards available for Test Mode in this set.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="study-stage-aurora mx-auto flex w-full max-w-4xl flex-col gap-4 pb-10">
+      {phase === 'config' && (
+        <div
+          data-testid="test-config-screen"
+          className="glass-panel rounded-3xl p-6 sm:p-8"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-indigo-300 uppercase">
+                <ClipboardCheck className="h-3.5 w-3.5" />
+                Customizable Practice Exam
+              </span>
+              <h2 className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
+                Configure Your Test · {deck.name}
+              </h2>
+            </div>
+            {onExit && (
+              <button
+                type="button"
+                onClick={onExit}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                aria-label="Exit Test Mode"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
+            {/* Left Column: Question Count & Card Scope */}
+            <div className="space-y-5">
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <label className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                    Question Count
+                  </label>
+                  <span className="text-xs font-bold text-indigo-300 tabular-nums">
+                    {questionCount} / {effectivePool.length} cards
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {[10, 20, 30, effectivePool.length].map((preset, idx) => {
+                    const clamped = Math.min(preset, effectivePool.length);
+                    const isMax = idx === 3;
+                    return (
+                      <button
+                        key={`${preset}-${idx}`}
+                        type="button"
+                        onClick={() => setQuestionCount(clamped)}
+                        data-testid={isMax ? 'test-count-max' : `test-count-${preset}`}
+                        className={cx(
+                          'rounded-xl border px-3 py-1.5 text-xs font-semibold tabular-nums transition-all',
+                          questionCount === clamped
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--text-primary)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                        )}
+                      >
+                        {isMax ? `Max (${effectivePool.length})` : preset}
+                      </button>
+                    );
+                  })}
+                  <input
+                    type="number"
+                    min={1}
+                    max={effectivePool.length}
+                    value={questionCount}
+                    data-testid="test-count-input"
+                    onChange={(e) =>
+                      setQuestionCount(
+                        Math.min(
+                          effectivePool.length,
+                          Math.max(1, Number(e.target.value) || 1),
+                        ),
+                      )
+                    }
+                    className="w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1.5 text-center text-xs font-semibold text-[var(--text-primary)] tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                  Card Scope
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { id: 'all', label: 'All Cards', count: scopedPools.counts.all },
+                      { id: 'due', label: 'Due & Learning', count: scopedPools.counts.due },
+                      { id: 'weak', label: 'Weak Spots', count: scopedPools.counts.weak },
+                      { id: 'starred', label: 'Starred Only', count: scopedPools.counts.starred },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setCustomSubsetIds(null);
+                        setScope(item.id);
+                      }}
+                      data-testid={`test-scope-${item.id}`}
+                      className={cx(
+                        'flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs font-medium transition-all',
+                        scope === item.id && !customSubsetIds
+                          ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--text-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                      )}
+                    >
+                      <span>{item.label}</span>
+                      <span className="rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
+                        {item.count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                  Test Format
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setTestFormat('exam')}
+                    data-testid="test-format-exam"
+                    className={cx(
+                      'rounded-xl border p-3 text-left transition-all',
+                      testFormat === 'exam'
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--text-primary)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)]',
+                    )}
+                  >
+                    <div className="text-xs font-bold">Exam Mode</div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      Answer all & submit at the end
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTestFormat('instant')}
+                    data-testid="test-format-instant"
+                    className={cx(
+                      'rounded-xl border p-3 text-left transition-all',
+                      testFormat === 'instant'
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--text-primary)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)]',
+                    )}
+                  >
+                    <div className="text-xs font-bold">Instant Check</div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      Check each answer immediately
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Question Types & Prompt Direction */}
+            <div className="space-y-5">
+              <div>
+                <label className="mb-2 block text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                  Question Types
+                </label>
+                <div className="space-y-2">
+                  {[
+                    {
+                      id: 'mc',
+                      label: 'Multiple Choice (4 Options)',
+                      checked: enableMc,
+                      set: setEnableMc,
+                    },
+                    {
+                      id: 'tf',
+                      label: 'True / False',
+                      checked: enableTf,
+                      set: setEnableTf,
+                    },
+                    {
+                      id: 'matching',
+                      label: 'Matching Matrix (Pairs of Terms & Definitions)',
+                      checked: enableMatching,
+                      set: setEnableMatching,
+                    },
+                    {
+                      id: 'written',
+                      label: 'Written / Short Answer (Smart Fuzzy Grading)',
+                      checked: enableWritten,
+                      set: setEnableWritten,
+                    },
+                  ].map((item) => (
+                    <label
+                      key={item.id}
+                      className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3.5 py-2.5 text-xs font-medium text-[var(--text-primary)]"
+                    >
+                      <span>{item.label}</span>
+                      <input
+                        type="checkbox"
+                        checked={item.checked}
+                        data-testid={`test-toggle-${item.id}`}
+                        onChange={(e) => item.set(e.target.checked)}
+                        className="h-4 w-4 accent-indigo-500"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                  Prompt Direction
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'smart', label: 'Smart Auto' },
+                      { id: 'term', label: 'Question -> Answer' },
+                      { id: 'definition', label: 'Answer -> Question' },
+                    ] as const
+                  ).map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setDirection(d.id)}
+                      className={cx(
+                        'rounded-xl border px-2.5 py-2 text-xs font-medium transition-all',
+                        direction === d.id
+                          ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--text-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)]',
+                      )}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-8 flex items-center justify-end gap-3 border-t border-[var(--border-subtle)] pt-5">
+            <button
+              type="button"
+              onClick={() => startTest()}
+              data-testid="test-start-button"
+              className="inline-flex items-center gap-2 rounded-2xl bg-[var(--accent)] px-6 py-3 text-sm font-semibold text-white shadow-sm hover:opacity-95"
+            >
+              Start Practice Test
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {phase === 'taking' && currentQuestion && (
+        <>
+          {/* Exam Header & Question Navigator Bar */}
+          <div className="glass-panel rounded-2xl px-4 py-3 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPhase('config')}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  title="Back to Test Setup"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <span className="text-xs font-semibold text-[var(--text-primary)] tabular-nums">
+                  Question {currentIdx + 1} of {questions.length}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-inset)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] tabular-nums">
+                  <Clock className="h-3.5 w-3.5 text-indigo-400" />
+                  {formatMmSs(elapsedSec)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFlagged((prev) => ({
+                      ...prev,
+                      [currentQuestion.id]: !prev[currentQuestion.id],
+                    }))
+                  }
+                  data-testid="test-flag-button"
+                  className={cx(
+                    'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all',
+                    flagged[currentQuestion.id]
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                  )}
+                >
+                  <Bookmark
+                    className="h-3.5 w-3.5"
+                    fill={flagged[currentQuestion.id] ? 'currentColor' : 'none'}
+                  />
+                  {flagged[currentQuestion.id] ? 'Flagged' : 'Flag for Review'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSubmitTest}
+                  data-testid="test-submit-button"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-500"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Submit Test
+                </button>
+              </div>
+            </div>
+
+            {/* Question Navigator Pills */}
+            <div className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-1">
+              {questions.map((q, i) => {
+                const resp = responses[q.id];
+                const isFlagged = flagged[q.id];
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => {
+                      setCurrentIdx(i);
+                      if (q.matchingItems?.[0]) {
+                        setActiveMatchingPromptId(q.matchingItems[0].cardId);
+                      }
+                    }}
+                    className={cx(
+                      'relative inline-flex h-7 min-w-[28px] items-center justify-center rounded-lg border px-1.5 text-[11px] font-semibold tabular-nums transition-all',
+                      i === currentIdx
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                        : resp?.answered
+                          ? 'border-indigo-500/35 bg-indigo-500/15 text-indigo-200'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-muted)]',
+                    )}
+                  >
+                    {i + 1}
+                    {isFlagged && (
+                      <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-400" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Active Question Card */}
+          <div className="glass-card study-card-surface rounded-3xl p-5 sm:p-7">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-indigo-300 uppercase">
+                {currentQuestion.type === 'mc'
+                  ? 'Multiple Choice'
+                  : currentQuestion.type === 'tf'
+                    ? 'True / False'
+                    : currentQuestion.type === 'matching'
+                      ? 'Matching Matrix'
+                      : 'Written Response'}
+              </span>
+            </div>
+
+            {currentQuestion.type !== 'matching' && (
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-4 sm:p-5">
+                <div className="mb-1 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                  {currentQuestion.promptLabel}
+                </div>
+                <div
+                  data-testid="test-question-prompt"
+                  className="text-base leading-relaxed font-medium text-[var(--text-primary)] sm:text-lg"
+                >
+                  <FormattedCardText text={currentQuestion.promptText} />
+                </div>
+              </div>
+            )}
+
+            {/* Multiple Choice Question */}
+            {currentQuestion.type === 'mc' && currentQuestion.mcOptions && (
+              <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {currentQuestion.mcOptions.map((opt, idx) => {
+                  const chosen = responses[currentQuestion.id]?.userAnswer === opt;
+                  return (
+                    <button
+                      key={`${currentQuestion.id}-opt-${idx}`}
+                      type="button"
+                      data-testid={`test-mc-option-${idx}`}
+                      onClick={() => handleSelectOption(currentQuestion, opt)}
+                      className={cx(
+                        'flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-all',
+                        chosen
+                          ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--text-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)]/60',
+                      )}
+                    >
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-xs font-semibold tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <span className="text-xs leading-relaxed sm:text-sm">{opt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* True / False Question */}
+            {currentQuestion.type === 'tf' && (
+              <div className="mt-5 space-y-4">
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
+                  <div className="mb-1 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                    Proposed {currentQuestion.answerLabel}
+                  </div>
+                  <div className="text-sm leading-relaxed text-[var(--text-primary)]">
+                    <FormattedCardText text={currentQuestion.tfDisplayedAnswer ?? ''} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {(['True', 'False'] as const).map((val) => {
+                    const chosen = responses[currentQuestion.id]?.userAnswer === val;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        data-testid={`test-tf-${val.toLowerCase()}`}
+                        onClick={() => handleSelectOption(currentQuestion, val)}
+                        className={cx(
+                          'rounded-2xl border py-3 text-sm font-semibold transition-all',
+                          chosen
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--text-primary)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                        )}
+                      >
+                        {val}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Matching Matrix Question */}
+            {currentQuestion.type === 'matching' &&
+              currentQuestion.matchingItems &&
+              currentQuestion.matchingShuffledAnswers && (
+                <div className="mt-2 space-y-4">
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Select a prompt on the left, then click its matching definition on the right.
+                  </p>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                        Terms / Questions
+                      </div>
+                      {currentQuestion.matchingItems.map((item, i) => {
+                        const pairedAnswer =
+                          responses[currentQuestion.id]?.matchingAnswers?.[item.cardId];
+                        const isSelected = activeMatchingPromptId === item.cardId;
+                        return (
+                          <button
+                            key={item.cardId}
+                            type="button"
+                            onClick={() => setActiveMatchingPromptId(item.cardId)}
+                            className={cx(
+                              'w-full rounded-2xl border p-3 text-left transition-all',
+                              isSelected
+                                ? 'border-[var(--accent)] bg-[var(--accent)]/20'
+                                : pairedAnswer
+                                  ? 'border-emerald-500/35 bg-emerald-500/10'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]',
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                                {i + 1}. {item.promptText}
+                              </span>
+                            </div>
+                            {pairedAnswer && (
+                              <div className="mt-1.5 truncate rounded-lg bg-black/25 px-2 py-1 text-[11px] text-emerald-300">
+                                Matched: {pairedAnswer}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                        Definitions / Answers
+                      </div>
+                      {currentQuestion.matchingShuffledAnswers.map((ans, i) => (
+                        <button
+                          key={`${currentQuestion.id}-ans-${i}`}
+                          type="button"
+                          onClick={() => {
+                            const targetCardId =
+                              activeMatchingPromptId ??
+                              currentQuestion.matchingItems?.[0]?.cardId;
+                            if (!targetCardId) return;
+                            const prevMap =
+                              responses[currentQuestion.id]?.matchingAnswers ?? {};
+                            const nextMap = { ...prevMap, [targetCardId]: ans };
+                            const graded = gradeQuestionResponse(currentQuestion, {
+                              matchingAnswers: nextMap,
+                            });
+                            setResponses((prev) => ({
+                              ...prev,
+                              [currentQuestion.id]: graded,
+                            }));
+                            // Advance activeMatchingPromptId to next unmatched item
+                            const nextUnmatched = currentQuestion.matchingItems?.find(
+                              (it) => !nextMap[it.cardId],
+                            );
+                            if (nextUnmatched) {
+                              setActiveMatchingPromptId(nextUnmatched.cardId);
+                            }
+                          }}
+                          className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-left text-xs leading-relaxed text-[var(--text-primary)] transition-all hover:border-[var(--accent)]"
+                        >
+                          {ans}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+            {/* Written Question */}
+            {currentQuestion.type === 'written' && (
+              <div className="mt-5 space-y-2">
+                <label className="block text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                  Type your answer
+                </label>
+                <input
+                  type="text"
+                  data-testid="test-written-input"
+                  value={responses[currentQuestion.id]?.userAnswer ?? ''}
+                  onChange={(e) => handleSelectOption(currentQuestion, e.target.value)}
+                  placeholder="Enter your answer..."
+                  className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-4 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+            )}
+
+            {/* Instant Check Feedback Banner */}
+            {testFormat === 'instant' && responses[currentQuestion.id]?.answered && (
+              <div
+                className={cx(
+                  'mt-4 flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-semibold',
+                  responses[currentQuestion.id]?.isCorrect
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                    : 'border-rose-500/35 bg-rose-500/10 text-rose-300',
+                )}
+              >
+                <span>
+                  {responses[currentQuestion.id]?.isCorrect
+                    ? 'Instant Check: Correct!'
+                    : `Expected: ${currentQuestion.expectedAnswer}`}
+                </span>
+              </div>
+            )}
+
+            {/* Previous / Next Question Footer */}
+            <div className="mt-6 flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
+              <button
+                type="button"
+                disabled={currentIdx === 0}
+                onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Previous
+              </button>
+
+              {currentIdx < questions.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
+                  data-testid="test-next-question"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white"
+                >
+                  Next Question
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSubmitTest}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-semibold text-white"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Submit Test
+                </button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {phase === 'report' && (
+        <div data-testid="test-diagnostic-report" className="space-y-5">
+          {reportStats.pct >= 80 && <Confetti />}
+
+          {/* Diagnostic Summary Hero */}
+          <div className="glass-panel rounded-3xl p-6 sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-6">
+              <div className="flex items-center gap-5">
+                {/* Percentage Ring */}
+                <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-4 border-emerald-500/40 bg-emerald-500/10">
+                  <div className="text-center tabular-nums">
+                    <div
+                      data-testid="test-score-percentage"
+                      className="text-2xl font-extrabold text-[var(--text-primary)]"
+                    >
+                      {reportStats.pct}%
+                    </div>
+                    <div className="text-[10px] font-semibold text-emerald-300 uppercase">
+                      {reportStats.correct}/{reportStats.total}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-3 py-0.5 text-xs font-semibold text-indigo-300">
+                    <Trophy className="h-3.5 w-3.5" />
+                    {reportStats.gradeLabel}
+                  </span>
+                  <h2 className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
+                    Diagnostic Exam Report
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)] tabular-nums">
+                    Completed in {formatMmSs(elapsedSec)} · {reportStats.missedCards.length} missed cards
+                  </p>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {reportStats.missedCards.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="test-retest-missed"
+                      onClick={() => startTest(reportStats.missedCards)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/15 px-4 py-2.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Retest Missed ({reportStats.missedCards.length})
+                    </button>
+                    {onPracticeMissedInLearn && (
+                      <button
+                        type="button"
+                        data-testid="test-practice-missed-learn"
+                        onClick={() =>
+                          onPracticeMissedInLearn(
+                            reportStats.missedCards.map((c) => c.id),
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:opacity-95"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Practice Missed in Learn Mode
+                      </button>
+                    )}
+                  </>
+                )}
+                <button
+                  type="button"
+                  data-testid="test-new-test"
+                  onClick={() => setPhase('config')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)]"
+                >
+                  New Test
+                </button>
+              </div>
+            </div>
+
+            {/* Breakdown by Question Type */}
+            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {(
+                [
+                  { id: 'mc', label: 'Multiple Choice' },
+                  { id: 'tf', label: 'True / False' },
+                  { id: 'matching', label: 'Matching' },
+                  { id: 'written', label: 'Written' },
+                ] as const
+              ).map((t) => {
+                const stat = reportStats.byType[t.id];
+                if (!stat || stat.total === 0) return null;
+                return (
+                  <div
+                    key={t.id}
+                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3"
+                  >
+                    <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase">
+                      {t.label}
+                    </div>
+                    <div className="mt-1 text-base font-bold text-[var(--text-primary)] tabular-nums">
+                      {stat.correct} / {stat.total}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Filterable Question Review */}
+          <div className="glass-panel rounded-3xl p-5 sm:p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Filter className="h-4 w-4 text-[var(--text-muted)]" />
+                <span className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                  Question-by-Question Review
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `All (${questions.length})` },
+                    {
+                      id: 'incorrect',
+                      label: `Incorrect (${questions.length - reportStats.correct})`,
+                    },
+                    {
+                      id: 'flagged',
+                      label: `Flagged (${Object.values(flagged).filter(Boolean).length})`,
+                    },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setReviewFilter(f.id)}
+                    data-testid={`test-filter-${f.id}`}
+                    className={cx(
+                      'rounded-xl border px-3 py-1 text-xs font-semibold transition-all',
+                      reviewFilter === f.id
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--text-primary)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)]',
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {questions
+                .filter((q) => {
+                  const r = responses[q.id];
+                  if (reviewFilter === 'incorrect') return !r?.isCorrect;
+                  if (reviewFilter === 'flagged') return Boolean(flagged[q.id]);
+                  return true;
+                })
+                .map((q, idx) => {
+                  const r = responses[q.id];
+                  const isCorrect = Boolean(r?.isCorrect);
+                  return (
+                    <div
+                      key={q.id}
+                      className={cx(
+                        'rounded-2xl border p-4',
+                        isCorrect
+                          ? 'border-emerald-500/25 bg-emerald-500/5'
+                          : 'border-rose-500/30 bg-rose-500/5',
+                      )}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          {isCorrect ? (
+                            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                          ) : (
+                            <XCircle className="h-4 w-4 text-rose-400" />
+                          )}
+                          <span className="text-xs font-bold text-[var(--text-primary)]">
+                            Q{idx + 1} · {q.promptText}
+                          </span>
+                        </div>
+
+                        {!isCorrect && (
+                          <button
+                            type="button"
+                            data-testid={`test-override-${q.id}`}
+                            onClick={() => handleOverrideQuestion(q.id)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            Override: Mark as Correct
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="mt-2 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                        <div className="rounded-xl bg-black/20 p-2.5">
+                          <span className="block text-[10px] font-semibold text-[var(--text-muted)] uppercase">
+                            Your Response
+                          </span>
+                          <span className="text-[var(--text-secondary)]">
+                            {r?.userAnswer || '(Unanswered)'}
+                          </span>
+                        </div>
+                        <div className="rounded-xl bg-black/20 p-2.5">
+                          <span className="block text-[10px] font-semibold text-emerald-300 uppercase">
+                            Expected Answer
+                          </span>
+                          <div className="mt-0.5 text-[var(--text-primary)]">
+                            <FormattedCardText text={q.expectedAnswer} />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
