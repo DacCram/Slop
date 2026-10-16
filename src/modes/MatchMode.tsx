@@ -194,30 +194,36 @@ export function MatchMode({
 
   return (
     <div
-      className="relative w-full h-full max-h-dvh overflow-y-auto overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border p-3 sm:p-6"
+      className="relative w-full h-full max-h-dvh overflow-x-hidden overflow-y-hidden overscroll-none flex flex-col bg-[var(--bg-base)] box-border"
       style={{
         height: 'var(--visual-viewport-height, 100%)',
         overscrollBehavior: 'none',
-        paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
-        paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)',
       }}
     >
       {/* Top bar */}
-      <div className="flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2">
+      <header
+        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-30 box-border min-h-[44px] sm:min-h-[52px]"
+        style={{
+          paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
+          paddingBottom: '0.5rem',
+        }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
           {onExit && (
             <button
               onClick={onExit}
-              className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer mr-2"
+              className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer shrink-0 mr-1"
               title="Exit Match Game"
             >
               <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
               <span>Exit</span>
             </button>
           )}
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-500 dark:text-slate-400">
-            <LayoutGrid className="h-4 w-4" />
-            {phase === 'playing' ? `${matched.size / 2} / ${tiles.length / 2} matched` : `Match · ${actualPairs} pairs`}
+          <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 truncate">
+            <LayoutGrid className="h-4 w-4 shrink-0" />
+            <span className="truncate">
+              {phase === 'playing' ? `${matched.size / 2} / ${tiles.length / 2} matched` : `Match · ${actualPairs} pairs`}
+            </span>
           </div>
         </div>
 
@@ -232,43 +238,49 @@ export function MatchMode({
           </div>
         )}
 
-        <div className="relative">
-          <div
-            className={cx(
-              'flex items-center gap-2 rounded-2xl border px-4 py-2 font-mono text-xl font-bold tabular-nums shadow-sm',
-              phase === 'playing'
-                ? 'border-[var(--accent-primary)]/30 bg-[var(--bg-surface)] text-[var(--accent-primary)]'
-                : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200',
-            )}
-          >
-            <Timer className="h-5 w-5" />
-            {formatClock(displayMs)}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="relative">
+            <div
+              className={cx(
+                'flex items-center gap-1.5 rounded-2xl border px-3 sm:px-4 py-1.5 font-mono text-base sm:text-xl font-bold tabular-nums shadow-sm',
+                phase === 'playing'
+                  ? 'border-[var(--accent-primary)]/30 bg-[var(--bg-surface)] text-[var(--accent-primary)]'
+                  : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200',
+              )}
+            >
+              <Timer className="h-4 w-4 sm:h-5 sm:w-5" />
+              {formatClock(displayMs)}
+            </div>
+            <AnimatePresence>
+              {penaltyPops.map((id) => (
+                <motion.span
+                  key={id}
+                  className="absolute -bottom-6 right-2 text-sm font-bold text-rose-500"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 4 }}
+                  exit={{ opacity: 0, y: 12 }}
+                >
+                  +1s
+                </motion.span>
+              ))}
+            </AnimatePresence>
           </div>
-          <AnimatePresence>
-            {penaltyPops.map((id) => (
-              <motion.span
-                key={id}
-                className="absolute -bottom-6 right-2 text-sm font-bold text-rose-500"
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 4 }}
-                exit={{ opacity: 0, y: 12 }}
-              >
-                +1s
-              </motion.span>
-            ))}
-          </AnimatePresence>
+          {phase === 'playing' && (
+            <button className="btn-ghost !px-2.5 !min-h-[36px] text-xs" onClick={() => setPhase('idle')}>
+              <X className="h-4 w-4" /> Quit
+            </button>
+          )}
         </div>
-        {phase === 'playing' ? (
-          <button className="btn-ghost !px-3" onClick={() => setPhase('idle')}>
-            <X className="h-4 w-4" /> Quit
-          </button>
-        ) : (
-          <span className="w-[4.5rem]" />
-        )}
-      </div>
+      </header>
 
+      <div
+        className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden p-3 sm:p-6 flex flex-col justify-start md:justify-center"
+        style={{
+          paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)',
+        }}
+      >
       {phase === 'playing' && (
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5 sm:grid-cols-4 max-w-4xl mx-auto w-full my-auto py-2">
+        <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5 sm:grid-cols-4 max-w-4xl mx-auto w-full md:my-auto py-2">
           {tiles.map((tile) => {
             const isMatched = matched.has(tile.id);
             const isSelected = selected === tile.id;
@@ -315,7 +327,7 @@ export function MatchMode({
       )}
 
       {phase !== 'playing' && (
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="grid gap-5 md:grid-cols-[1.3fr,1fr] max-w-4xl mx-auto w-full my-auto">
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="grid gap-5 md:grid-cols-[1.3fr,1fr] max-w-4xl mx-auto w-full md:my-auto">
           <div className="panel relative overflow-hidden px-6 py-10 text-center">
             {phase === 'done' && result?.newBest && <Confetti />}
             {phase === 'done' && result ? (
@@ -349,14 +361,14 @@ export function MatchMode({
                     onClick={() => setPairCount(n)}
                     className={cx(
                       'rounded-lg px-4 py-1.5 transition disabled:opacity-40',
-                      pairCount === n ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-500 dark:text-slate-400',
+                      pairCount === n ? 'bg-white text-[#0a0c10] font-semibold shadow-sm' : 'text-slate-500 dark:text-slate-400',
                     )}
                   >
                     {n === 6 ? '3 × 4 · 6 pairs' : '4 × 4 · 8 pairs'}
                   </button>
                 ))}
               </div>
-              <button className="btn-primary !px-8 !py-3 text-base" onClick={start}>
+              <button className="btn-primary !px-8 !py-3 text-base text-[#0a0c10] font-semibold" onClick={start}>
                 {phase === 'done' ? <RotateCcw className="h-5 w-5" /> : <Play className="h-5 w-5" />}
                 {phase === 'done' ? 'Play again' : 'Start game'}
               </button>
@@ -402,6 +414,7 @@ export function MatchMode({
           </div>
         </motion.div>
       )}
+      </div>
     </div>
   );
 }

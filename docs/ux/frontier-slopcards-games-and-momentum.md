@@ -1,0 +1,21 @@
+# Frontier Master Session: Slopcards Branding, Mobile Fitment, Games Hub & Momentum Analytics
+
+## Status
+- [x] **Part 1.1: Official Brand Name ("Slopcards")** -- Verify/complete `"Slopcards"` branding across `AppHeader.tsx`, `Sidebar.tsx`, `index.html`, PWA manifest, and test suite without altering `recall.*` storage keys.
+- [x] **Part 1.2: Eliminate Blank White-on-White Buttons** -- Audit and fix all white/accent buttons & active pills across `TestMode.tsx`, `LearnMode.tsx`, `BlocksMode.tsx`, `FallingMode.tsx`, `CrossyRoadMode.tsx`, `CombineDecksModal.tsx`, `GamesHubModal.tsx`, `StudyOptionsModal.tsx`, `LibraryView.tsx`, `DashboardHome.tsx`, and global CSS (`index.css`).
+- [x] **Part 1.3: Stop Automatic Google Sign-In Popup After Idle** -- Remove gesture/focus/visibilitychange/pointerdown automatic `requestAccessToken` triggers in `syncAdapter.ts` / `App.tsx`; only open OAuth popup on explicit user button click.
+- [x] **Part 1.4: Fix iOS "Add to Home Screen" Top Clipping & Vertical Flex Overflow + Zero Horizontal Scroll** -- Enforce `overflow-x: hidden; max-width: 100vw`, safe-area `shrink-0` top headers, `justify-start md:justify-center` on scrollable containers, clean `LibraryView.tsx` mobile header, and `BottomNav.tsx` spacing/badge fix.
+- [x] **Part 1.5: Optimize Casual Mode (`src/modes/FlashcardMode.tsx`) Mobile Performance** -- Eliminate heavy mobile filters/off-screen peek blur on `< 768px`, use GPU-composited drag transforms, and preserve desktop wheel + perf baseline (`compare.mjs`).
+- [x] **Part 1.6: Streaks Based on "Cards Covered Today" & Definition-Only Card Images** -- Track cards covered across all study/game modes, update streak/today labels to `"Covered today: X cards"`, and restrict card image uploads/display to the Definition/Answer side (preserving legacy `questionImageUrl` on the Answer side).
+- [ ] **Part 2: Mobile-Native Blocks Game Redesign (`src/modes/BlocksMode.tsx`)** -- Dedicated `< 768px` locked-viewport (`h-dvh overflow-hidden touch-none`) layout, compact safe-area top bar, `max-w-[336px]` 8x8 board, tap-to-select + tap-cell-to-place & 48px-offset touch drag, and compact 3-piece bottom tray / question overlay.
+- [ ] **Part 3: Hovering Tesla Roadster Crossy Road Clone + 15-Card Study Incentive (`src/modes/CrossyRoadMode.tsx`, `CrossyRoadBreakModal.tsx`, `SettingsModal.tsx`)** -- 60fps isometric/angled Hovering SpaceX-Package Tesla Roadster game with highway/hyperloop/plasma canal lanes, identical PC & mobile controls, input buffering, standalone Games Hub mode, and 15-card study reward break with Settings toggle & `"Skip Break ->"`.
+- [ ] **Part 4: "Falling Terms" Arcade Study Game (`src/modes/FallingMode.tsx`)** -- Luminous Liquid Glass falling capsules, 3 Shield charges, Dual Control Modes (Strike/Tap 4-choice & Type-to-Destroy), Learning Intercept Card on miss, waves & gold power-ups (`Freeze`, `Zap`, `+1 Shield`), in Games Hub & Mode Switcher.
+- [ ] **Part 5: Per-Folder Exam Countdown & Priority Scheduler (`src/lib/examCountdown.ts`, `ExamCountdownModal.tsx`, `DashboardHome.tsx`, `LibraryView.tsx`)** -- Persist `FolderExamConfig` per folder with selected sets, show Days Remaining / Coverage % / Required Daily Pace, and launch Exam-Prioritized study sessions.
+- [ ] **Part 6: Momentum Analytics Widgets (`DashboardHome.tsx`, `StudyHistorySection.tsx`)** -- Time-to-Clear Today SVG Progress Ring in Today hero card, Accuracy Trend Sparkline under 12-week heatmap, and 14-day Backlog Burn-Down Chart with pace projection & 1-click sprint.
+- [ ] **Part 7: Verification, Playwright Audit (1440x900 & 390x844) & Live Cloudflare Deployment** -- Unit/component tests, Playwright zero-horizontal-scroll & CTA contrast verification, `compare.mjs` perf gate, production build, and live `npx wrangler deploy`.
+
+---
+
+## Architecture & Progress Log
+- Session initialized. Read `docs/ux/digest.md` and `.agent/skills/anthropic-design.md`.
+- Completed Part 1 (1.1 through 1.6): Slopcards branding, dark-ink `#0a0c10` button contrast rule, removed silent OAuth popup triggers after idle, iOS standalone safe-area headers & zero horizontal scroll, mobile GPU-composited Casual Mode (`FlashcardMode.tsx`), `"Covered today: X cards"` streak metric across all modes, and Definition-only card images (preserving legacy `questionImageUrl` on the Answer side).

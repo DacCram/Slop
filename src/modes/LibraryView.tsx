@@ -257,12 +257,12 @@ export function LibraryView({
       {/* -------------------------------------------------------------------------------------- */}
       <div className="space-y-3">
         {/* Top line: title & right-aligned Import CSV on single row */}
-        <div className="flex items-center justify-between gap-2 px-0.5 mb-2.5 sm:mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 mb-2.5 sm:mb-6">
           <div className="flex items-baseline gap-2 min-w-0">
             <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold hidden sm:inline">
               Study Library /
             </span>
-            <h1 className="font-sans text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--text-primary)] truncate">
+            <h1 className="font-sans text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
               {activeFolder ? activeFolder.name : 'All Decks'}
             </h1>
             <span className="text-xs font-mono text-[var(--text-secondary)] shrink-0 tabular-nums">
@@ -308,7 +308,10 @@ export function LibraryView({
                 else setCombineModalOpen(true);
               }}
               data-testid="library-combine-sets-btn"
-              className="inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] px-2.5 sm:px-3 text-xs font-semibold text-[var(--text-primary)] shadow-2xs transition shrink-0 cursor-pointer"
+              className={cx(
+                activeFolder ? 'inline-flex' : 'hidden sm:inline-flex',
+                'h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] px-2.5 sm:px-3 text-xs font-semibold text-[var(--text-primary)] shadow-2xs transition shrink-0 cursor-pointer',
+              )}
               title="Combine multiple sets into a new study set"
             >
               <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />

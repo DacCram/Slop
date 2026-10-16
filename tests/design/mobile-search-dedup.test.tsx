@@ -64,6 +64,6 @@ describe('Bug 3: Deduplicate Mobile Search Bar & Compact AppHeader Trigger', () 
     expect(onOpenCommandPalette).toHaveBeenCalledTimes(1);
 
     // Brand logo has full room on left
-    expect(container.textContent).toContain('Recall');
+    expect(container.textContent).toContain('Slopcards');
   });
 });

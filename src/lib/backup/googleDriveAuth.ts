@@ -295,29 +295,12 @@ export async function renewDriveTokenSilently(): Promise<boolean> {
   });
 }
 
-let gestureListenerAttached = false;
-
 /**
- * Attaches a one-time gesture listener on pointerdown / keydown to trigger
- * silent token renewal inside a trusted user gesture, bypassing iOS Safari popup blocks.
+ * No-op: Automatic or gesture-piggybacked OAuth token renewal on pointerdown,
+ * mousemove, keydown, focus, or visibilitychange is strictly disabled so that
+ * a Google Sign-In popup never interrupts the user after idle.
  */
-export function setupGesturePiggybackedTokenRenewal(onSuccess?: () => void): void {
-  if (typeof window === 'undefined') return;
-  if (!isDriveConnected()) return;
-  if (!isDriveTokenRenewalNeeded()) return;
-  if (gestureListenerAttached) return;
-
-  gestureListenerAttached = true;
-
-  const triggerSilentTokenRefreshOnce = async () => {
-    gestureListenerAttached = false;
-    const ok = await renewDriveTokenSilently();
-    if (ok && onSuccess) {
-      onSuccess();
-    }
-  };
-
-  window.addEventListener('pointerdown', triggerSilentTokenRefreshOnce, { capture: true, once: true });
-  window.addEventListener('keydown', triggerSilentTokenRefreshOnce, { capture: true, once: true });
+export function setupGesturePiggybackedTokenRenewal(_onSuccess?: () => void): void {
+  // Intentionally disabled: OAuth popups are only allowed on explicit button clicks.
 }
 

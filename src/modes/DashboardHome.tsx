@@ -829,7 +829,13 @@ export function DashboardHome({
               )}
 
               <p className="text-[11px] text-[var(--text-secondary)] font-mono">
-                Reviewed today: <strong className="text-[var(--text-primary)]">{todayReviewed}</strong> cards
+                {todayReviewed > 0 ? (
+                  <>
+                    Covered today: <strong className="text-[var(--text-primary)]">{todayReviewed}</strong> cards
+                  </>
+                ) : (
+                  <span>No cards covered yet today (Covered today: <strong className="text-[var(--text-primary)]">0</strong> cards)</span>
+                )}
                 {streakDays > 0 && (
                   <span className="ml-2 font-mono">· Active streak: {streakDays} {streakDays === 1 ? 'day' : 'days'}</span>
                 )}

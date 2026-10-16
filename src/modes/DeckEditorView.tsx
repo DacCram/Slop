@@ -1111,7 +1111,6 @@ function CardEditorRow({
               onChange={(e) => setFront(e.target.value)}
               onBlur={handleBlur}
               onKeyDown={(e) => handleKeyDownWithBold(e, false)}
-              onPaste={handlePasteImage}
               minRows={2}
               placeholder="Question / Front... (Enter = newline, Ctrl+Enter = new card, Ctrl+B = bold)"
               className="w-full rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-base sm:text-sm text-slate-900 outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] caret-[var(--accent-primary)] dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-xs"
@@ -1200,24 +1199,24 @@ function CardEditorRow({
             />
           </div>
 
-          {/* Card Tags & Attached Image Row */}
+          {/* Card Tags & Attached Answer Image Row */}
           <div className="col-span-1 md:col-span-2 flex items-center gap-2 flex-wrap pt-0.5">
-            {/* Attached 40x40 Image Thumbnail */}
-            {card.imageUrl && (
+            {/* Attached 40x40 Answer Image Thumbnail */}
+            {(card.answerImageUrl || card.imageUrl || card.questionImageUrl) && (
               <div className="relative group/thumb shrink-0 inline-flex items-center">
                 <img
-                  src={card.imageUrl}
+                  src={card.answerImageUrl || card.imageUrl || card.questionImageUrl}
                   alt="Card reference"
                   className="w-10 h-10 rounded-lg object-cover border border-[var(--border-subtle)] bg-black/20 cursor-pointer shadow-2xs hover:scale-105 transition-transform"
-                  onClick={() => window.open(card.imageUrl, '_blank')}
-                  title="Click to view full image in new tab"
+                  onClick={() => window.open(card.answerImageUrl || card.imageUrl || card.questionImageUrl, '_blank')}
+                  title="Click to view full answer image in new tab"
                 />
                 {onUpdateImageUrl && (
                   <button
                     type="button"
                     onClick={() => onUpdateImageUrl(undefined)}
                     className="absolute -top-1 -right-1 p-0.5 rounded-full bg-black/80 hover:bg-rose-600 text-white shadow transition cursor-pointer"
-                    title="Remove image"
+                    title="Remove answer image"
                     aria-label="Remove image"
                   >
                     <X className="h-2.5 w-2.5" />
@@ -1267,8 +1266,8 @@ function CardEditorRow({
               </>
             )}
 
-            {/* + Image button & input pill */}
-            {!card.imageUrl && onUpdateImageUrl && (
+            {/* + Image button & input pill (Definition / Answer only) */}
+            {!(card.answerImageUrl || card.imageUrl || card.questionImageUrl) && onUpdateImageUrl && (
               <div className="relative inline-flex items-center">
                 {showImageInput ? (
                   <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1 shadow-xs">
@@ -1288,7 +1287,7 @@ function CardEditorRow({
                           setShowImageInput(false);
                         }
                       }}
-                      placeholder="Paste image URL..."
+                      placeholder="Paste answer image URL..."
                       className="w-36 text-xs bg-transparent border-0 outline-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] px-1"
                       autoFocus
                     />
@@ -1310,7 +1309,7 @@ function CardEditorRow({
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
-                      title="Upload image file"
+                      title="Upload answer image file"
                       aria-label="Upload image file"
                     >
                       <Paperclip className="h-3 w-3" />
@@ -1330,10 +1329,10 @@ function CardEditorRow({
                     type="button"
                     onClick={() => setShowImageInput(true)}
                     className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
-                    title="Add image to card"
+                    title="Add image to Definition / Answer"
                   >
                     <ImageIcon className="h-2.5 w-2.5" />
-                    <span>Image</span>
+                    <span>Answer Image</span>
                   </button>
                 )}
                 <input
@@ -1378,25 +1377,16 @@ function CardEditorRow({
                 Question Front
               </span>
               <FormattedCardText text={front} isAnswer={false} />
-              {card.imageUrl && (
-                <div className="mt-2 flex justify-center">
-                  <img
-                    src={card.imageUrl}
-                    alt="Card preview"
-                    className="max-h-36 rounded-lg object-contain border border-[var(--border-subtle)]"
-                  />
-                </div>
-              )}
             </div>
             <div className="rounded-lg border border-slate-200/80 dark:border-white/[0.06] bg-white/90 dark:bg-zinc-900/60 p-3">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 block mb-1.5">
                 Answer Back
               </span>
               <FormattedCardText text={back} isAnswer={true} />
-              {card.imageUrl && (
+              {(card.answerImageUrl || card.imageUrl || card.questionImageUrl) && (
                 <div className="mt-2 flex justify-center">
                   <img
-                    src={card.imageUrl}
+                    src={card.answerImageUrl || card.imageUrl || card.questionImageUrl}
                     alt="Card preview"
                     className="max-h-36 rounded-lg object-contain border border-[var(--border-subtle)]"
                   />

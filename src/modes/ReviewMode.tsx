@@ -29,7 +29,7 @@ import type { Deck, Rating, StudyMode } from '../types';
 import { useStore, type UndoToken } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
 import { useHotkeys } from '../hooks/useHotkeys';
-import { FaceContent, FlipCard } from '../components/FlipCard';
+import { FaceContent, FlipCard, getCardDefinitionImage } from '../components/FlipCard';
 import { toggleKeyTermHighlight } from '../components/FormattedCardText';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
@@ -929,8 +929,8 @@ export function ReviewMode({
                           />
                         }
                         text={faceContent?.prompt ?? current.front}
-                        imageUrl={current.imageUrl}
-                        isAnswer={false}
+                        imageUrl={isReverse ? getCardDefinitionImage(current) : undefined}
+                        isAnswer={isReverse}
                         footer={
                           isTypeIn && !revealed ? (
                             <div
@@ -1001,8 +1001,8 @@ export function ReviewMode({
                           </p>
                         }
                         text={faceContent?.answer ?? current.back}
-                        imageUrl={current.imageUrl}
-                        isAnswer={true}
+                        imageUrl={!isReverse ? getCardDefinitionImage(current) : undefined}
+                        isAnswer={!isReverse}
                         footer={
                           <div className="space-y-2">
                             {isTypeIn && (

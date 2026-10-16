@@ -58,7 +58,7 @@ export function EditCardModal({
       setBackTerm(backParts[0] || '');
       setBackContext(backParts.slice(1).join('\n\n') || '');
 
-      setImageUrl(card.imageUrl || '');
+      setImageUrl(card.answerImageUrl || card.imageUrl || card.questionImageUrl || '');
       setTags((card.tags ?? []).join(' '));
       setHidden(!!card.hidden);
       setShowUrlInput(false);
@@ -139,6 +139,10 @@ export function EditCardModal({
   };
 
   const handleModalPaste = (e: React.ClipboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-side="front"]')) {
+      return;
+    }
     const file = e.clipboardData?.files?.[0];
     if (file && file.type.startsWith('image/')) {
       e.preventDefault();
@@ -213,12 +217,12 @@ export function EditCardModal({
         {/* Modal Scrollable Form Body */}
         <div className="p-5 sm:p-6 space-y-4 max-h-[calc(85vh-8rem)] overflow-y-auto scrollbar-thin">
           {/* 1. Frontside Section */}
-          <div className="space-y-2">
+          <div className="space-y-2" data-side="front">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
                 Frontside
               </span>
-              <span className="text-[11px] text-neutral-500 font-mono">Question / Term</span>
+              <span className="text-[11px] text-neutral-500 font-mono">Question / Term (Text only)</span>
             </div>
 
             <AutoResizeTextarea
@@ -238,7 +242,7 @@ export function EditCardModal({
           </div>
 
           {/* 2. Backside Section */}
-          <div className="space-y-2 pt-2">
+          <div className="space-y-2 pt-2" data-side="back">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
                 Backside
@@ -261,7 +265,7 @@ export function EditCardModal({
             />
           </div>
 
-          {/* 3. Image / Media Upload Section */}
+          {/* 3. Answer / Definition Image Upload Section */}
           <div
             className={cx(
               'space-y-2 pt-2 p-3 rounded-2xl border transition',
@@ -285,7 +289,7 @@ export function EditCardModal({
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-                Image
+                Definition / Answer Image
               </span>
               {imageUrl && (
                 <span className="text-[10px] text-emerald-400 font-mono font-medium">Image attached</span>

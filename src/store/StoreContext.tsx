@@ -38,13 +38,14 @@ interface StoreApi {
   deleteFolder: (id: string) => void;
   assignDeckToFolder: (deckId: string, folderId?: string) => void;
   addCard: (deckId: string, front: string, back: string, tags?: string[]) => SRSCard;
-  updateCard: (deckId: string, cardId: string, patch: Partial<Pick<SRSCard, 'front' | 'back' | 'tags' | 'starred' | 'hidden' | 'imageUrl'>>) => void;
+  updateCard: (deckId: string, cardId: string, patch: Partial<Pick<SRSCard, 'front' | 'back' | 'tags' | 'starred' | 'hidden' | 'imageUrl' | 'answerImageUrl' | 'questionImageUrl'>>) => void;
   updateCards: (deckId: string, ids: string[], patch: Partial<Pick<SRSCard, 'starred' | 'hidden'>>) => void;
   deleteCards: (deckId: string, ids: string[]) => SRSCard[];
   updateDeckCards: (deckId: string, cards: SRSCard[]) => void;
   restoreCards: (deckId: string, cards: SRSCard[]) => void;
   resetCards: (deckId: string, ids: string[] | 'all') => void;
   answerCard: (deckId: string, cardId: string, rating: Rating, now?: number) => AnswerResult | null;
+  recordCardsCovered: (count?: number, now?: number) => void;
   undoAnswer: (token: UndoToken) => void;
   extendLimits: (deckId: string, kind: 'new' | 'review', amount: number) => void;
   addMatchScore: (deckId: string, score: MatchScore) => void;
@@ -315,7 +316,23 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
           decks: d.decks.map((x) => (x.id === deckId ? nextDeck : x)),
           stats: { days: { ...d.stats.days, [today]: (d.stats.days[today] ?? 0) + 1 } },
         }));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('slopcards:cards-covered', { detail: { count: 1 } }));
+        }
         return { token, updated, deck: nextDeck };
+      },
+
+      recordCardsCovered: (count = 1, now = Date.now()) => {
+        const delta = Math.max(0, Math.floor(count));
+        if (delta <= 0) return;
+        const today = srsToday(now);
+        commit((d) => ({
+          ...d,
+          stats: { days: { ...d.stats.days, [today]: (d.stats.days[today] ?? 0) + delta } },
+        }));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('slopcards:cards-covered', { detail: { count: delta } }));
+        }
       },
 
       undoAnswer: (token) =>
@@ -346,11 +363,31 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
           return { ...deck, daily };
         }),
 
-      addMatchScore: (deckId, score) =>
-        mapDeck(deckId, (deck) => ({
-          ...deck,
-          matchScores: [...deck.matchScores, score].sort((a, b) => a.ms - b.ms).slice(0, 30),
-        })),
+      addMatchScore: (deckId, score) => {
+        const today = srsToday(score.at || Date.now());
+        const covered = Math.max(1, score.pairs || 6);
+        commit((d) => ({
+          ...d,
+          stats: {
+            days: {
+              ...d.stats.days,
+              [today]: (d.stats.days[today] ?? 0) + covered,
+            },
+          },
+          decks: d.decks.map((deck) =>
+            deck.id === deckId
+              ? {
+                  ...deck,
+                  updatedAt: Date.now(),
+                  matchScores: [...deck.matchScores, score].sort((a, b) => a.ms - b.ms).slice(0, 30),
+                }
+              : deck,
+          ),
+        }));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('slopcards:cards-covered', { detail: { count: covered } }));
+        }
+      },
 
       replaceAll: (next) => {
         getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
@@ -368,4 +405,8 @@ export function useStore(): StoreApi {
   const ctx = useContext(StoreContext);
   if (!ctx) throw new Error('useStore must be used within <StoreProvider>');
   return ctx;
+}
+
+export function useOptionalStore(): StoreApi | null {
+  return useContext(StoreContext);
 }

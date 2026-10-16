@@ -62,10 +62,27 @@ export function FlashcardMode({
   const [speaking, setSpeaking] = useState(false);
   const [editing, setEditing] = useState(false);
   const [geminiModalOpen, setGeminiModalOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  );
   const dragged = useRef(false);
+  const dragRafRef = useRef<number | null>(null);
+  const cardArcRef = useRef<HTMLDivElement | null>(null);
+  const coveredIdsRef = useRef<Set<string>>(new Set());
   const dragX = useMotionValue(0);
   const dragY = useTransform(dragX, (x) => Math.abs(x) * 0.12);
   const dragRotate = useTransform(dragX, (x) => x * 0.035);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const handleChange = () => setIsMobileViewport(mq.matches);
+    handleChange();
+    if (mq.addEventListener) {
+      mq.addEventListener('change', handleChange);
+      return () => mq.removeEventListener('change', handleChange);
+    }
+  }, []);
 
   const parentFolder = deck.folderId ? store.folders.find((f) => f.id === deck.folderId) : null;
   const starredCount = useMemo(() => deck.cards.filter((c) => c.starred).length, [deck.cards]);
@@ -81,6 +98,14 @@ export function FlashcardMode({
   const total = order.length;
   const finished = total > 0 && index >= total;
   const card = !finished ? order[clamp(index, 0, Math.max(0, total - 1))] : undefined;
+
+  const markCurrentCardCovered = useCallback(() => {
+    if (!card) return;
+    if (!coveredIdsRef.current.has(card.id)) {
+      coveredIdsRef.current.add(card.id);
+      store.recordCardsCovered(1);
+    }
+  }, [card, store]);
 
   // Keep index valid when the list shrinks (e.g. unstarring in starred-only view).
   useEffect(() => {
@@ -114,6 +139,7 @@ export function FlashcardMode({
     return () => {
       document.body.style.overflow = prevBodyOverflow;
       document.documentElement.style.overflow = prevDocOverflow;
+      if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current);
       stopSpeaking();
     };
   }, []);
@@ -121,13 +147,16 @@ export function FlashcardMode({
   const go = useCallback(
     (delta: number) => {
       if (total === 0) return;
+      if (delta > 0) {
+        markCurrentCardCovered();
+      }
       setDirection(delta);
       setFlipped(false);
       setIndex((i) => getNextCardIndex(i, delta, total));
       stopSpeaking();
       setSpeaking(false);
     },
-    [total],
+    [total, markCurrentCardCovered],
   );
 
   const lastWheelTime = useRef(0);
@@ -162,6 +191,7 @@ export function FlashcardMode({
   );
 
   const restart = (reshuffle = false) => {
+    coveredIdsRef.current.clear();
     if (reshuffle) setShuffleSeed(Date.now() >>> 0);
     setDirection(1);
     setIndex(0);
@@ -228,7 +258,10 @@ export function FlashcardMode({
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === ' ' || e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
-      if (card) setFlipped((f) => !f);
+      if (card) {
+        markCurrentCardCovered();
+        setFlipped((f) => !f);
+      }
       return;
     }
     switch (e.key) {
@@ -467,8 +500,8 @@ export function FlashcardMode({
                 className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-visible"
                 style={{ touchAction: 'none', overscrollBehavior: 'none', perspective: '1400px', transformStyle: 'preserve-3d' }}
               >
-                {/* Left Wheel Peek Card (currentIndex - 1) */}
-                {index > 0 && !finished && order[index - 1] && (
+                {/* Left Wheel Peek Card (currentIndex - 1) - Desktop only to avoid mobile VDOM/backdrop-filter overhead */}
+                {!isMobileViewport && index > 0 && !finished && order[index - 1] && (
                   <div
                     role="button"
                     tabIndex={0}
@@ -506,8 +539,8 @@ export function FlashcardMode({
                   </div>
                 )}
 
-                {/* Right Wheel Peek Card (currentIndex + 1) */}
-                {index < total - 1 && !finished && order[index + 1] && (
+                {/* Right Wheel Peek Card (currentIndex + 1) - Desktop only to avoid mobile VDOM/backdrop-filter overhead */}
+                {!isMobileViewport && index < total - 1 && !finished && order[index + 1] && (
                   <div
                     role="button"
                     tabIndex={0}
@@ -551,15 +584,24 @@ export function FlashcardMode({
                     key={card.id + (backFirst ? '-b' : '-f')}
                     custom={direction}
                     variants={{
-                      enter: (d: number) => ({
-                        x: d * 340,
-                        y: 42,
-                        z: -160,
-                        scale: 0.82,
-                        rotateZ: d * 10,
-                        rotateY: -d * 18,
-                        opacity: 0,
-                      }),
+                      enter: (d: number) =>
+                        isMobileViewport
+                          ? {
+                              x: d * 210,
+                              y: 12,
+                              scale: 0.94,
+                              rotateZ: d * 4,
+                              opacity: 0,
+                            }
+                          : {
+                              x: d * 340,
+                              y: 42,
+                              z: -160,
+                              scale: 0.82,
+                              rotateZ: d * 10,
+                              rotateY: -d * 18,
+                              opacity: 0,
+                            },
                       center: {
                         x: 0,
                         y: 0,
@@ -569,24 +611,38 @@ export function FlashcardMode({
                         rotateY: 0,
                         opacity: 1,
                         transition: {
-                          duration: 0.18,
+                          duration: isMobileViewport ? 0.14 : 0.18,
                           ease: [0.22, 1, 0.36, 1],
                         },
                       },
-                      exit: (d: number) => ({
-                        x: -d * 340,
-                        y: 42,
-                        z: -160,
-                        scale: 0.82,
-                        rotateZ: -d * 10,
-                        rotateY: d * 18,
-                        opacity: 0,
-                        pointerEvents: 'none' as const,
-                        transition: {
-                          duration: 0.18,
-                          ease: [0.22, 1, 0.36, 1],
-                        },
-                      }),
+                      exit: (d: number) =>
+                        isMobileViewport
+                          ? {
+                              x: -d * 210,
+                              y: 12,
+                              scale: 0.94,
+                              rotateZ: -d * 4,
+                              opacity: 0,
+                              pointerEvents: 'none' as const,
+                              transition: {
+                                duration: 0.13,
+                                ease: [0.22, 1, 0.36, 1],
+                              },
+                            }
+                          : {
+                              x: -d * 340,
+                              y: 42,
+                              z: -160,
+                              scale: 0.82,
+                              rotateZ: -d * 10,
+                              rotateY: d * 18,
+                              opacity: 0,
+                              pointerEvents: 'none' as const,
+                              transition: {
+                                duration: 0.18,
+                                ease: [0.22, 1, 0.36, 1],
+                              },
+                            },
                     }}
                     initial="enter"
                     animate="center"
@@ -598,26 +654,52 @@ export function FlashcardMode({
                       dragged.current = true;
                     }}
                     onDrag={(_, info) => {
-                      dragX.set(info.offset.x);
+                      const offsetX = info.offset.x;
+                      if (!isMobileViewport) {
+                        dragX.set(offsetX);
+                      } else if (cardArcRef.current) {
+                        if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current);
+                        dragRafRef.current = requestAnimationFrame(() => {
+                          if (!cardArcRef.current) return;
+                          const liftY = Math.abs(offsetX) * 0.08;
+                          const rotDeg = offsetX * 0.028;
+                          cardArcRef.current.style.transform = `translate3d(0px, ${liftY.toFixed(1)}px, 0px) rotateZ(${rotDeg.toFixed(2)}deg)`;
+                        });
+                      }
                     }}
                     onDragEnd={(_, info) => {
                       setTimeout(() => (dragged.current = false), 80);
                       dragX.set(0);
+                      if (dragRafRef.current !== null) {
+                        cancelAnimationFrame(dragRafRef.current);
+                        dragRafRef.current = null;
+                      }
+                      if (cardArcRef.current) {
+                        cardArcRef.current.style.transform = 'translate3d(0px, 0px, 0px) rotateZ(0deg)';
+                      }
                       const delta = getSwipeNavigation(info.offset.x, SWIPE_THRESHOLD_PX);
                       if (delta !== 0) go(delta);
                     }}
                     className="relative z-10 w-full max-w-full h-full max-h-full flex flex-col justify-center will-change-transform transform-gpu"
                     data-swipeable-card="true"
-                    style={{ touchAction: 'none' }}
+                    style={{ touchAction: 'none', willChange: 'transform', backfaceVisibility: 'hidden' }}
                   >
                     <motion.div
-                      style={{ y: dragY, rotateZ: dragRotate }}
+                      ref={cardArcRef}
+                      style={
+                        isMobileViewport
+                          ? { willChange: 'transform', backfaceVisibility: 'hidden' }
+                          : { y: dragY, rotateZ: dragRotate, willChange: 'transform', backfaceVisibility: 'hidden' }
+                      }
                       className="w-full h-full max-h-full min-h-0 flex flex-col justify-center"
                     >
                       <FlipCard
                         flipped={flipped}
                         onFlip={() => {
-                          if (!dragged.current) setFlipped((f) => !f);
+                          if (!dragged.current) {
+                            markCurrentCardCovered();
+                            setFlipped((f) => !f);
+                          }
                         }}
                         onToggleHighlight={handleToggleHighlight}
                         heightClass="h-full max-h-full min-h-0 w-full"
@@ -643,7 +725,7 @@ export function FlashcardMode({
                             }
                             text={backText}
                             isAnswer={!backFirst}
-                            imageUrl={card.imageUrl}
+                            imageUrl={card.answerImageUrl || card.imageUrl || card.questionImageUrl}
                             topRight={renderTools(!backFirst && showingBack)}
                           />
                         }

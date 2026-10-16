@@ -19,6 +19,7 @@ import { Confetti } from '../components/Confetti';
 import { FormattedCardText } from '../components/FormattedCardText';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
+import { useOptionalStore } from '../store/StoreContext';
 import { isReviewDue } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import {
@@ -86,6 +87,7 @@ export function TestMode({
   onPracticeMissedInLearn,
   onSyncSrs,
 }: TestModeProps) {
+  const optionalStore = useOptionalStore();
   const allVisibleCards = useMemo(
     () => deck.cards.filter((c) => !c.hidden),
     [deck.cards],
@@ -370,14 +372,22 @@ export function TestMode({
     setPhase('report');
 
     if (onSyncSrs) {
+      let unansweredCount = 0;
       for (const q of questions) {
         const res = finalized[q.id];
         if (res?.answered) {
           onSyncSrs(q.card.id, res.isCorrect ? 3 : 1);
+        } else {
+          unansweredCount += 1;
         }
       }
+      if (unansweredCount > 0) {
+        optionalStore?.recordCardsCovered(unansweredCount);
+      }
+    } else if (questions.length > 0) {
+      optionalStore?.recordCardsCovered(questions.length);
     }
-  }, [gradeQuestionResponse, onSyncSrs, questions, responses, startedAt]);
+  }, [gradeQuestionResponse, onSyncSrs, optionalStore, questions, responses, startedAt]);
 
   const handleOverrideQuestion = useCallback((questionId: string) => {
     setResponses((prev) => {
@@ -521,17 +531,44 @@ export function TestMode({
   }
 
   return (
-    <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
-      <div className="study-stage-aurora mx-auto my-auto flex w-full max-w-4xl flex-col gap-4 pb-10">
-      {onSwitchMode && (
-        <div className="flex items-center justify-center pt-1">
-          <StudyModeSwitcher
-            currentMode="test"
-            onSelectMode={onSwitchMode}
-            compact
-          />
+    <div className="relative w-full h-full max-h-dvh overflow-x-hidden overflow-y-hidden flex flex-col bg-[var(--bg-base)] box-border">
+      <header
+        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-30 box-border min-h-[44px] sm:min-h-[52px]"
+        style={{
+          paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
+          paddingBottom: '0.5rem',
+        }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {onExit && (
+            <button
+              type="button"
+              onClick={onExit}
+              className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+              <span>Exit</span>
+            </button>
+          )}
+          <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0" aria-hidden="true" />
+          <span className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate max-w-[140px] sm:max-w-xs">
+            {deck.name}
+          </span>
         </div>
-      )}
+
+        {onSwitchMode && (
+          <div className="flex items-center justify-center min-w-0 overflow-x-auto no-scrollbar">
+            <StudyModeSwitcher
+              currentMode="test"
+              onSelectMode={onSwitchMode}
+              compact
+            />
+          </div>
+        )}
+      </header>
+
+      <div className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-3 pt-3 pb-10 sm:px-6 lg:px-8 flex flex-col justify-start md:justify-center">
+        <div className="study-stage-aurora mx-auto md:my-auto flex w-full max-w-4xl flex-col gap-4 pb-10">
       {phase === 'config' && (
         <div
           data-testid="test-config-screen"
@@ -784,10 +821,10 @@ export function TestMode({
               type="button"
               onClick={() => startTest()}
               data-testid="test-start-button"
-              className="inline-flex items-center gap-2 rounded-2xl bg-[var(--accent)] px-6 py-3 text-sm font-semibold text-white shadow-sm hover:opacity-95"
+              className="inline-flex items-center gap-2 rounded-2xl bg-[var(--accent)] px-6 py-3 text-sm font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
             >
               Start Practice Test
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-4 w-4 text-[#0a0c10]" />
             </button>
           </div>
         </div>
@@ -870,7 +907,7 @@ export function TestMode({
                     className={cx(
                       'relative inline-flex h-7 min-w-[28px] items-center justify-center rounded-lg border px-1.5 text-[11px] font-semibold tabular-nums transition-all',
                       i === currentIdx
-                        ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[#0a0c10] font-semibold'
                         : resp?.answered
                           ? 'border-indigo-500/35 bg-indigo-500/15 text-indigo-200'
                           : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-muted)]',
@@ -1116,10 +1153,10 @@ export function TestMode({
                   type="button"
                   onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
                   data-testid="test-next-question"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#0a0c10]"
                 >
                   Next Question
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <ArrowRight className="h-3.5 w-3.5 text-[#0a0c10]" />
                 </button>
               ) : (
                 <button
@@ -1195,9 +1232,9 @@ export function TestMode({
                             reportStats.missedCards.map((c) => c.id),
                           )
                         }
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:opacity-95"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
                       >
-                        <Sparkles className="h-3.5 w-3.5" />
+                        <Sparkles className="h-3.5 w-3.5 text-[#0a0c10]" />
                         Practice Missed in Learn Mode
                       </button>
                     )}
@@ -1355,6 +1392,7 @@ export function TestMode({
           </div>
         </div>
       )}
+        </div>
       </div>
     </div>
   );

@@ -29,6 +29,7 @@ import { speak, ttsSupported } from '../lib/tts';
 import { cx, shuffle } from '../lib/util';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
+import { useOptionalStore } from '../store/StoreContext';
 
 export type MasteryStage = 0 | 1 | 2; // 0 = Still Learning, 1 = Familiar, 2 = Mastered
 
@@ -97,6 +98,7 @@ export function LearnMode({
   onSyncSrs,
   onToggleStar,
 }: LearnModeProps) {
+  const optionalStore = useOptionalStore();
   const [options, setOptions] = useState<LearnOptions>(DEFAULT_OPTIONS);
   const [optionsOpen, setOptionsOpen] = useState(false);
 
@@ -316,8 +318,11 @@ export function LearnMode({
         ]);
         if (options.syncSrs && onSyncSrs) {
           onSyncSrs(currentCard.id, nextStage === 2 ? 4 : 3);
+        } else {
+          optionalStore?.recordCardsCovered(1);
         }
       } else {
+        optionalStore?.recordCardsCovered(1);
         // Re-queue the missed card at the end of the current round until answered right
         const seed = attemptCounterRef.current++;
         const requeuedItem: QueueItem = {
@@ -350,6 +355,7 @@ export function LearnMode({
       mastery,
       options,
       onSyncSrs,
+      optionalStore,
       determineQuestionKind,
     ],
   );
@@ -480,9 +486,9 @@ export function LearnMode({
               <button
                 type="button"
                 onClick={onExit}
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white"
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#0a0c10]"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft className="h-3.5 w-3.5 text-[#0a0c10]" />
                 Back
               </button>
             )}
@@ -498,12 +504,33 @@ export function LearnMode({
       : 0;
 
   return (
-    <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
-      <div className="study-stage-aurora mx-auto my-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
-      {/* Top Mastery & Round Progress Bar */}
-      <div className="glass-panel relative z-40 !overflow-visible rounded-2xl px-4 py-3 sm:px-5">
+    <div className="relative w-full h-full max-h-dvh overflow-x-hidden overflow-y-hidden flex flex-col bg-[var(--bg-base)] box-border">
+      <header
+        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-30 box-border min-h-[44px] sm:min-h-[52px]"
+        style={{
+          paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
+          paddingBottom: '0.5rem',
+        }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {onExit && (
+            <button
+              type="button"
+              onClick={onExit}
+              className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+              <span>Exit</span>
+            </button>
+          )}
+          <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0" aria-hidden="true" />
+          <span className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate max-w-[140px] sm:max-w-xs">
+            {deck.name}
+          </span>
+        </div>
+
         {onSwitchMode && (
-          <div className="flex items-center justify-center pb-2.5 mb-2.5 border-b border-[var(--border-subtle)]/60">
+          <div className="flex items-center justify-center min-w-0 overflow-x-auto no-scrollbar">
             <StudyModeSwitcher
               currentMode="learn"
               onSelectMode={onSwitchMode}
@@ -511,6 +538,12 @@ export function LearnMode({
             />
           </div>
         )}
+      </header>
+
+      <div className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-3 pt-3 pb-10 sm:px-6 lg:px-8 flex flex-col justify-start md:justify-center">
+        <div className="study-stage-aurora mx-auto md:my-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
+      {/* Top Mastery & Round Progress Bar */}
+      <div className="glass-panel relative z-40 !overflow-visible rounded-2xl px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             {onExit && (
@@ -783,9 +816,9 @@ export function LearnMode({
               <button
                 type="button"
                 onClick={onStartTest}
-                className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:opacity-95"
+                className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
               >
-                <Zap className="h-4 w-4" />
+                <Zap className="h-4 w-4 text-[#0a0c10]" />
                 Take a Practice Test
               </button>
             )}
@@ -858,10 +891,10 @@ export function LearnMode({
               type="button"
               onClick={handleStartNextRound}
               data-testid="learn-continue-next-round"
-              className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:opacity-95"
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
             >
               Continue to Round {roundNumber + 1}
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-4 w-4 text-[#0a0c10]" />
             </button>
           </div>
         </motion.div>
@@ -1030,10 +1063,10 @@ export function LearnMode({
                     type="button"
                     onClick={() => advanceToNextInRound(mastery, roundQueue.length)}
                     data-testid="learn-continue-button"
-                    className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:opacity-95"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
                   >
                     Continue
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <ArrowRight className="h-3.5 w-3.5 text-[#0a0c10]" />
                   </button>
                 </div>
               </div>
@@ -1151,10 +1184,10 @@ export function LearnMode({
                   <button
                     type="submit"
                     data-testid="learn-submit-written"
-                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-xs font-semibold text-white shadow-sm hover:opacity-95"
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
                   >
                     Answer
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight className="h-4 w-4 text-[#0a0c10]" />
                   </button>
                 </div>
               </form>
@@ -1162,6 +1195,7 @@ export function LearnMode({
           </div>
         )
       )}
+        </div>
       </div>
     </div>
   );

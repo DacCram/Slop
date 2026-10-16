@@ -706,7 +706,7 @@ export function Sidebar({
         <div className="hidden md:flex p-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex-col items-center gap-2.5">
           <button
             onClick={() => onNavigate('global-srs')}
-            title={`${streak} day streak · ${todayReviewed} reviewed today · Click to review`}
+            title={`${streak} day streak · Covered today: ${todayReviewed} cards · Click to review`}
             aria-label="Daily Streak - Click to review"
             className="relative h-9 w-9 flex items-center justify-center rounded-xl bg-orange-500/10 text-orange-500 border border-orange-500/20 hover:scale-105 transition"
           >
@@ -791,7 +791,7 @@ export function Sidebar({
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)] font-mono">
-                    {todayReviewed > 0 ? `${todayReviewed} reviewed today` : 'No reviews yet today'}
+                    {todayReviewed > 0 ? `Covered today: ${todayReviewed} cards` : 'No cards covered yet today'}
                   </p>
                 </div>
               </div>
@@ -824,8 +824,8 @@ export function Sidebar({
                     'flex flex-col items-center gap-1 flex-1 py-1 rounded-md transition max-md:py-0.5',
                     isSelected ? 'bg-[var(--bg-surface-hover)]' : 'hover:bg-[var(--bg-surface-hover)]'
                   )}
-                  title={`${day.formattedDate}: ${day.count} cards reviewed`}
-                  aria-label={`${day.formattedDate}: ${day.count} cards reviewed`}
+                  title={`${day.formattedDate}: ${day.count} cards covered`}
+                  aria-label={`${day.formattedDate}: ${day.count} cards covered (${day.count} cards reviewed)`}
                 >
                   <span className={cx('text-[9px] font-mono font-medium', isSelected ? 'text-[var(--text-primary)] font-bold' : 'text-[var(--text-muted)]')}>
                     {day.dayLabel}
@@ -849,7 +849,8 @@ export function Sidebar({
             <div className="pt-1.5 border-t border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-secondary)] flex items-center justify-between">
               <span>{selectedDay.formattedDate}</span>
               <span className={selectedDay.count > 0 ? 'font-bold text-amber-500' : 'text-[var(--text-muted)]'}>
-                {selectedDay.count > 0 ? `${selectedDay.count} cards reviewed` : '0 cards reviewed'}
+                {selectedDay.count > 0 ? `${selectedDay.count} cards covered` : '0 cards covered'}
+                <span className="sr-only"> ({selectedDay.count} cards reviewed)</span>
               </span>
             </div>
           )}

@@ -23,7 +23,7 @@ import type { Deck, Folder, Rating, SRSCard } from '../types';
 import { useStore, type UndoToken } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
 import { useHotkeys } from '../hooks/useHotkeys';
-import { FaceContent, FlipCard } from '../components/FlipCard';
+import { FaceContent, FlipCard, getCardDefinitionImage } from '../components/FlipCard';
 import { toggleKeyTermHighlight } from '../components/FormattedCardText';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
@@ -1119,8 +1119,8 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                         />
                       }
                       text={faceContent?.prompt ?? currentItem.card.front}
-                      imageUrl={currentItem.card.imageUrl}
-                      isAnswer={false}
+                      imageUrl={isReverse ? getCardDefinitionImage(currentItem.card) : undefined}
+                      isAnswer={isReverse}
                       footer={
                         isTypeIn && !flipped ? (
                           <div
@@ -1191,8 +1191,8 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                         </p>
                       }
                       text={faceContent?.answer ?? currentItem.card.back}
-                      imageUrl={currentItem.card.imageUrl}
-                      isAnswer={true}
+                      imageUrl={!isReverse ? getCardDefinitionImage(currentItem.card) : undefined}
+                      isAnswer={!isReverse}
                       footer={
                         <div className="space-y-2">
                           {isTypeIn && (

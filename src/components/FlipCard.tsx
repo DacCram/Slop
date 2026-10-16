@@ -232,6 +232,13 @@ function Face({ children, back = false }: { children: ReactNode; back?: boolean 
   );
 }
 
+export function getCardDefinitionImage(
+  card?: { imageUrl?: string; answerImageUrl?: string; questionImageUrl?: string } | null,
+): string | undefined {
+  if (!card) return undefined;
+  return card.answerImageUrl || card.imageUrl || card.questionImageUrl;
+}
+
 export interface FaceContentProps {
   label: ReactNode;
   text: string;
@@ -245,13 +252,16 @@ export interface FaceContentProps {
 export function FaceContent({
   label,
   text,
-  isAnswer = false,
+  isAnswer,
   imageUrl,
   top,
   topRight,
   footer,
 }: FaceContentProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  // Images on flashcards belong strictly to the Definition / Answer (Back) side.
+  // When isAnswer is explicitly false (Question / Term side), suppress image rendering.
+  const displayImageUrl = isAnswer === false ? undefined : imageUrl;
 
   useEffect(() => {
     if (!lightboxOpen) return;
@@ -303,11 +313,11 @@ export function FaceContent({
           className="my-auto w-full flex flex-col items-center justify-center text-center select-text cursor-text"
           style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
         >
-          <FormattedCardText text={text} isAnswer={isAnswer} />
-          {imageUrl && (
+          <FormattedCardText text={text} isAnswer={Boolean(isAnswer)} />
+          {displayImageUrl && (
             <div className="my-2 w-full flex justify-center">
               <img
-                src={imageUrl}
+                src={displayImageUrl}
                 alt="Card visual reference"
                 className="max-h-[220px] rounded-xl border border-[var(--border-subtle)] object-contain bg-black/20 my-2 cursor-zoom-in transition-transform duration-200 hover:scale-[1.02]"
                 loading="lazy"
@@ -332,7 +342,7 @@ export function FaceContent({
       ) : null}
 
       {/* Full-resolution Lightbox Modal */}
-      {lightboxOpen && imageUrl && (
+      {lightboxOpen && displayImageUrl && (
         <div
           role="dialog"
           aria-modal="true"
@@ -355,7 +365,7 @@ export function FaceContent({
             <X className="h-5 w-5" />
           </button>
           <img
-            src={imageUrl}
+            src={displayImageUrl}
             alt="Full resolution visual reference"
             className="max-h-[90vh] max-w-[90vw] object-contain rounded-xl shadow-2xl"
             onClick={(e) => e.stopPropagation()}

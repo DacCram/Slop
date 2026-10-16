@@ -27,7 +27,9 @@ import {
   disconnectGoogleDrive,
   getDriveUserEmail,
   getStoredDriveClientId,
+  getStoredDriveToken,
   isDriveConnected,
+  renewDriveTokenSilently,
   setStoredDriveClientId,
 } from '../lib/backup/googleDriveAuth';
 import { getBackupManager } from '../lib/backup';
@@ -134,6 +136,9 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
   const handleDriveBackupNow = async () => {
     setIsBackingUpDrive(true);
     try {
+      if (!getStoredDriveToken() && isDriveConnected()) {
+        await renewDriveTokenSilently();
+      }
       const manager = getBackupManager();
       const res = await manager.runBackup();
       if (res.success) {

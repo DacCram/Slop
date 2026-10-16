@@ -208,7 +208,6 @@ export function AppHeader({
               </div>
               <span className="text-sm font-bold tracking-tight text-[var(--text-primary)] font-sans">
                 Slopcards
-                <span className="sr-only"> (Recall)</span>
               </span>
             </button>
           )}

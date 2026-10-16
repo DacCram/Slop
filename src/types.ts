@@ -44,8 +44,10 @@ export interface SRSCard {
   /** Number of times the card was forgotten after graduating */
   lapses?: number;
   tags?: string[];
-  /** Optional media / image URL or data URL */
+  /** Optional media / image URL or data URL (Definition / Answer side) */
   imageUrl?: string;
+  answerImageUrl?: string;
+  questionImageUrl?: string;
   createdAt?: number;
   lastReviewed?: number;
   history?: ReviewLogEntry[];
@@ -104,7 +106,7 @@ export interface Deck {
 }
 
 export interface AppStats {
-  /** SRS day -> number of reviews answered */
+  /** SRS day -> number of flashcards covered across all study modes */
   days: Record<string, number>;
 }
 
@@ -115,7 +117,7 @@ export interface AppData {
   stats: AppStats;
 }
 
-export type StudyMode = 'review' | 'learn' | 'flashcards' | 'test' | 'blocks' | 'match' | 'browse';
+export type StudyMode = 'review' | 'learn' | 'flashcards' | 'test' | 'blocks' | 'roadster' | 'falling' | 'match' | 'browse';
 
 export type AppNavView = 'home' | 'library' | 'global-srs' | 'deck';
 

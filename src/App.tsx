@@ -41,8 +41,6 @@ import { getDeckCounts } from './lib/counts';
 import { toDateStr, srsToday } from './lib/date';
 import { getSyncAdapter, setSyncSession } from './lib/sync/index';
 import { repairFoldersAndDemoDeck } from './lib/repair';
-import { setupGesturePiggybackedTokenRenewal } from './lib/backup/googleDriveAuth';
-import { getBackupManager } from './lib/backup';
 import { cx } from './lib/util';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -402,18 +400,18 @@ export default function App() {
 
   useEffect(() => {
     if (activeDeck) {
-      document.title = `${activeDeck.name} · Recall`;
+      document.title = `${activeDeck.name} · Slopcards`;
     } else if (activeFolderId) {
       const folder = store.getFolder(activeFolderId);
-      document.title = folder ? `${folder.name} · Recall` : 'Recall';
+      document.title = folder ? `${folder.name} · Slopcards` : 'Slopcards';
     } else if (currentNavView === 'stats') {
-      document.title = 'Stats & Activity · Recall';
+      document.title = 'Stats & Activity · Slopcards';
     } else if (currentNavView === 'library') {
-      document.title = 'Library · Recall';
+      document.title = 'Library · Slopcards';
     } else if (currentNavView === 'global-srs') {
-      document.title = 'Study Due · Recall';
+      document.title = 'Study Due · Slopcards';
     } else {
-      document.title = 'Recall · Spaced Repetition & Study Sets';
+      document.title = 'Slopcards · Spaced Repetition & Study Sets';
     }
   }, [activeDeck, activeFolderId, currentNavView, store]);
 
@@ -448,13 +446,7 @@ export default function App() {
       repo.commit(repairedData);
     }
 
-    // 2. Gesture-piggybacked silent token renewal for Google Drive
-    setupGesturePiggybackedTokenRenewal(() => {
-      const manager = getBackupManager();
-      manager.runBackup().catch(() => {});
-    });
-
-    // 3. Auto-sync with cloud worker on app startup if authenticated
+    // 2. Auto-sync with cloud worker on app startup if authenticated
     const adapter = getSyncAdapter();
     if (adapter.getAuthToken()) {
       adapter.syncNow().catch(() => {});

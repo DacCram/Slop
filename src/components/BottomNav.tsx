@@ -31,17 +31,13 @@ export function BottomNav({
   return (
     <nav
       aria-label="Bottom Navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 backdrop-blur-xl px-2 h-[58px] safe-bottom-padded transition-colors"
-      style={{
-        height: 'calc(58px + var(--safe-bottom, 0px))',
-        paddingBottom: 'var(--safe-bottom, 0px)',
-      }}
+      className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 backdrop-blur-xl px-2 py-1.5 safe-bottom-padded transition-colors"
     >
       {/* 1. Home */}
       <button
         onClick={() => onNavigate('home')}
         className={cx(
-          'flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+          'flex flex-col items-center justify-center min-h-[44px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
           currentView === 'home'
             ? 'text-[var(--accent-primary)] font-bold'
             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
@@ -56,7 +52,7 @@ export function BottomNav({
       <button
         onClick={() => onNavigate('library')}
         className={cx(
-          'flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+          'flex flex-col items-center justify-center min-h-[44px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
           currentView === 'library'
             ? 'text-[var(--accent-primary)] font-bold'
             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
@@ -71,7 +67,7 @@ export function BottomNav({
       <button
         onClick={() => onNavigate('global-srs')}
         className={cx(
-          'relative flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+          'relative flex flex-col items-center justify-center min-h-[44px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
           currentView === 'global-srs'
             ? 'text-[var(--accent-primary)] font-bold'
             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
@@ -81,7 +77,7 @@ export function BottomNav({
         <div className="relative flex items-center justify-center">
           <Sparkles className="h-5 w-5" />
           {dueCount > 0 && (
-            <span className="absolute -top-1.5 -right-3 min-w-[15px] h-3.5 px-1 text-[9px] font-bold leading-none flex items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] font-mono shadow-sm border-[1.5px] border-[var(--bg-sidebar)] z-10 whitespace-nowrap">
+            <span className="absolute -top-1.5 -right-3.5 min-w-[16px] h-3.5 px-1 text-[9px] font-bold leading-none flex items-center justify-center rounded-full bg-[var(--accent)] text-[#0a0c10] text-[var(--accent-foreground)] font-mono shadow-sm border-2 border-[#11151e] z-10 pointer-events-none whitespace-nowrap">
               {dueCount > 99 ? '99+' : dueCount}
             </span>
           )}
@@ -94,7 +90,7 @@ export function BottomNav({
         <button
           onClick={onOpenGames}
           className={cx(
-            'flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+            'flex flex-col items-center justify-center min-h-[44px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
             isGamesActive
               ? 'text-[var(--accent-primary)] font-bold'
               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
