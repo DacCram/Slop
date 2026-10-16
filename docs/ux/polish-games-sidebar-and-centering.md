@@ -7,7 +7,7 @@
 - [x] Step 4: Move Combine Sets into Folder View & Deck Settings Menu (`LibraryView.tsx`, `DashboardHome.tsx`, `StudyOptionsModal.tsx`, `DeckGridCard`)
 - [x] Step 5: Add Source Set/Folder Selector to `BlocksMode`, `TestMode`, and `LearnMode` (`src/components/StudySourceSelector.tsx`)
 - [x] Step 6: Fix PC Centering in `LearnMode`, `TestMode`, `BlocksMode`, `MatchMode` + Fix Janky Blocks Placement on PC
-- [ ] Step 7: Harmonize Flashcard Gradient & Stage Background With Theme (`src/index.css`, `src/components/FlipCard.tsx`)
+- [x] Step 7: Harmonize Flashcard Gradient & Stage Background With Theme (`src/index.css`, `src/components/FlipCard.tsx`)
 - [ ] Step 8: Automated Tests, Dual-Viewport Playwright Audit & Live Cloudflare Deploy (`npx wrangler deploy`)
 
 ---
@@ -54,10 +54,17 @@ Initial baseline established:
   - Wired `onSelectSource` handler in `App.tsx` leveraging existing virtual deck synthesis.
   - Unit tests created and passing (2 tests in `StudySourceSelector.test.tsx`).
 
-### Step 6 Complete
+### Step 6 Complete (commit 31a5b89)
 - Centered desktop PC workspace across `LearnMode`, `TestMode`, `BlocksMode`, and `MatchMode`:
   - Expanded `isStudyView` in `src/App.tsx` to include `learn`, `test`, and `blocks` alongside `review`, `flashcards`, and `match`, eliminating nested double scrollbars and superfluous dashboard header padding.
   - Wrapped `BlocksMode`, `LearnMode`, and `TestMode` in standard full-viewport workspace shells (`relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8` with inner `mx-auto my-auto flex flex-col gap-4 max-w-4xl/5xl`).
   - Fixed janky PC polyomino block placement in `BlocksMode.tsx`: implemented `resolvePlacementAnchor(board, shape, row, col)` with automatic boundary clamping (guaranteeing pieces within grid bounds) and magnetic 1-cell snap.
   - Wired `resolvePlacementAnchor` into both `handlePlacePieceAt` and `ghostPreview` for instantaneous, intuitive hover feedback and single-click placement.
   - Unit tests added and passing in `BlocksMode.test.tsx` (4 tests).
+
+### Step 7 Complete
+- Harmonized flashcard gradient & stage background with dark theme:
+  - Updated dark theme `.liquid-glass-card` (used across `FlipCard.tsx` faces) on both Desktop and Mobile to rich deep midnight-slate glass: `linear-gradient(165deg, rgba(25, 31, 45, 0.95) 0%, rgba(19, 24, 36, 0.97) 50%, rgba(16, 20, 30, 0.99) 100%)`.
+  - Polished `.study-stage-aurora` pseudo-element background with subtle midnight-indigo ambient glow (`radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.035), rgba(99, 102, 241, 0.025) 45%, transparent 75%)`), replacing harsh multicolor blotches.
+  - Preserved Apple Liquid Glass specular highlights: 1px top border (`rgba(255, 255, 255, 0.22)`), left border (`rgba(255, 255, 255, 0.18)`), subtle inset light-catch lines, and deep shadow.
+  - Verified structured numbered lists in `FormattedCardText.tsx` with dedicated unit test in `FormattedCardText.test.ts` (13 tests passing).

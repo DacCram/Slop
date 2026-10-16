@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseInlineFormatting } from './FormattedCardText';
+import { parseInlineFormatting, parseCardBlocks } from './FormattedCardText';
 
 describe('FormattedCardText inline parser', () => {
   it('parses bold text correctly', () => {
@@ -85,6 +85,21 @@ describe('FormattedCardText inline parser', () => {
       expect(() => parseInlineFormatting(unpaired)).not.toThrow();
       const parts = parseInlineFormatting(unpaired);
       expect(parts.length).toBe(3);
+    });
+  });
+
+  describe('Structured numbered list parsing', () => {
+    it('correctly parses structured numbered lists with order and text preserved', () => {
+      const listText = '1. Identify the contract\n2. Identify performance obligations\n3. Determine transaction price';
+      const blocks = parseCardBlocks(listText, true);
+      const numberedBlocks = blocks.filter((b) => b.type === 'numbered');
+      expect(numberedBlocks.length).toBe(3);
+      expect((numberedBlocks[0] as any).num).toBe('1');
+      expect((numberedBlocks[0] as any).text).toBe('Identify the contract');
+      expect((numberedBlocks[1] as any).num).toBe('2');
+      expect((numberedBlocks[1] as any).text).toBe('Identify performance obligations');
+      expect((numberedBlocks[2] as any).num).toBe('3');
+      expect((numberedBlocks[2] as any).text).toBe('Determine transaction price');
     });
   });
 });
