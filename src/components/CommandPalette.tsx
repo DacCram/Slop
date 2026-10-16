@@ -24,6 +24,7 @@ interface CommandPaletteProps {
   onToggleTheme?: () => void;
   isDarkTheme?: boolean;
   onOpenWeakSpots?: () => void;
+  onCombineSets?: () => void;
 }
 
 interface PaletteAction {
@@ -44,6 +45,7 @@ export function CommandPalette({
   onSelectDeck,
   onSelectCourse,
   onSelectCard,
+  onCombineSets,
 }: CommandPaletteProps) {
   useBodyScrollLock(open);
   const [query, setQuery] = useState('');
@@ -264,14 +266,29 @@ export function CommandPalette({
               )}
             </div>
 
-            {/* Footer with keyboard guidance */}
-            <div className="border-t border-[var(--border-subtle)] px-4 py-2 bg-[var(--surface-base)] flex items-center justify-between text-xs text-[var(--text-tertiary)]">
+            {/* Footer with keyboard guidance & Combine Sets shortcut */}
+            <div className="border-t border-[var(--border-subtle)] px-4 py-2 bg-[var(--surface-base)] flex items-center justify-between gap-2 text-xs text-[var(--text-tertiary)]">
               <div className="flex items-center gap-3">
                 <span><kbd className="kbd !text-xs">↑</kbd> <kbd className="kbd !text-xs">↓</kbd> navigate</span>
                 <span><kbd className="kbd !text-xs">↵</kbd> select</span>
                 <span><kbd className="kbd !text-xs">esc</kbd> close</span>
               </div>
-              <span className="font-mono text-xs">{filteredItems.length} items</span>
+              <div className="flex items-center gap-2">
+                {onCombineSets && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onCombineSets();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-primary)] transition cursor-pointer"
+                  >
+                    <Layers className="h-3 w-3 text-[var(--accent)]" />
+                    <span>Combine Sets</span>
+                  </button>
+                )}
+                <span className="font-mono text-xs">{filteredItems.length} items</span>
+              </div>
             </div>
           </motion.div>
         </div>

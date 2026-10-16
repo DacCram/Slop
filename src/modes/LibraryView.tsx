@@ -24,6 +24,7 @@ import { getDeckCounts } from '../lib/counts';
 import { getCourseColor } from '../lib/courseColors';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { EditCardModal } from '../components/EditCardModal';
+import { CombineDecksModal } from '../components/CombineDecksModal';
 import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
 import { cx } from '../lib/util';
 
@@ -37,6 +38,7 @@ export interface LibraryViewProps {
   onSettings: (deckId: string) => void;
   onOpenStudyOptions?: (deck: Deck) => void;
   onOpenWeakSpots?: () => void;
+  onCombineSets?: () => void;
 }
 
 export function LibraryView({
@@ -49,6 +51,7 @@ export function LibraryView({
   onSettings,
   onOpenStudyOptions,
   onOpenWeakSpots,
+  onCombineSets,
 }: LibraryViewProps) {
   const store = useStore();
   const toast = useToast();
@@ -62,6 +65,7 @@ export function LibraryView({
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [draggingDeckId, setDraggingDeckId] = useState<string | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [combineModalOpen, setCombineModalOpen] = useState(false);
 
   // Edit Card Modal state for deep card search results
   const [editingCard, setEditingCard] = useState<{
@@ -254,6 +258,20 @@ export function LibraryView({
               </span>{' '}
               due
             </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (onCombineSets) onCombineSets();
+                else setCombineModalOpen(true);
+              }}
+              data-testid="library-combine-sets-btn"
+              className="inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] px-2.5 sm:px-3 text-xs font-semibold text-[var(--text-primary)] shadow-2xs transition shrink-0 cursor-pointer"
+              title="Combine multiple sets into a new study set"
+            >
+              <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>Combine Sets</span>
+            </button>
 
             <button
               onClick={onImport}
@@ -1264,6 +1282,16 @@ export function LibraryView({
           }}
         />
       )}
+
+      <CombineDecksModal
+        open={combineModalOpen}
+        onClose={() => setCombineModalOpen(false)}
+        initialFolderId={activeFolderId}
+        onCreated={(newDeckId) => {
+          setCombineModalOpen(false);
+          onOpen(newDeckId, 'browse');
+        }}
+      />
     </div>
   );
 }

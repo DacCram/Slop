@@ -22,6 +22,7 @@ import { StudyOptionsModal } from './components/StudyOptionsModal';
 import { RestoreModal } from './components/RestoreModal';
 import { CommandPalette } from './components/CommandPalette';
 import { WeakSpotsModal } from './components/WeakSpotsModal';
+import { CombineDecksModal } from './components/CombineDecksModal';
 import { StudyHistorySection } from './components/StudyHistorySection';
 import { DashboardHome } from './modes/DashboardHome';
 import { LibraryView } from './modes/LibraryView';
@@ -172,6 +173,7 @@ export default function App() {
   const [globalReviewFilter, setGlobalReviewFilter] = useState<'all' | 'learned' | 'new'>('all');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [weakSpotsModalOpen, setWeakSpotsModalOpen] = useState(false);
+  const [combineDecksOpen, setCombineDecksOpen] = useState(false);
 
   // History and modal dismissal tracking
   const isPopStateRef = useRef(false);
@@ -190,7 +192,8 @@ export default function App() {
     restoreModalOpen ||
     sidebarMobileOpen ||
     commandPaletteOpen ||
-    weakSpotsModalOpen;
+    weakSpotsModalOpen ||
+    combineDecksOpen;
 
   anyModalOpenRef.current = hasOpenModal;
 
@@ -673,6 +676,7 @@ export default function App() {
                     onSettings={setSettingsDeckId}
                     onOpenStudyOptions={(deck) => setStudyOptionsDeck(deck)}
                     onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
+                    onCombineSets={() => setCombineDecksOpen(true)}
                   />
                 ) : currentNavView === 'stats' ? (
                   <div className="space-y-4 max-w-5xl mx-auto">
@@ -885,6 +889,7 @@ export default function App() {
         }}
         onNewDeck={() => setCreateDeckOpen(true)}
         onImport={() => openImport()}
+        onCombineSets={() => setCombineDecksOpen(true)}
         onToggleTheme={() => {
           const nextMode = themeState.mode === 'dark' ? 'light' : 'dark';
           themeState.setMode(nextMode);
@@ -900,6 +905,16 @@ export default function App() {
         onClose={() => setWeakSpotsModalOpen(false)}
         onStudyWeakSpots={handleStudyWeakSpots}
         onOpenCardInEditor={(deckId, cardId) => handleOpenEditor(deckId, cardId)}
+      />
+
+      <CombineDecksModal
+        open={combineDecksOpen}
+        onClose={() => setCombineDecksOpen(false)}
+        initialFolderId={activeFolderId}
+        onCreated={(newDeckId) => {
+          setCombineDecksOpen(false);
+          openDeck(newDeckId, 'browse');
+        }}
       />
     </div>
   );
