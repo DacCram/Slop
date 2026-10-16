@@ -786,6 +786,7 @@ export default function App() {
                     onAssignFolder={(deck) => setAssigningDeck(deck)}
                     onOpenStudyOptions={(deck) => setStudyOptionsDeck(deck)}
                     onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
+                    onCombineSets={() => setCombineDecksOpen(true)}
                   />
                 )}
               </motion.div>

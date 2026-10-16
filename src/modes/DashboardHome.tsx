@@ -4,11 +4,14 @@ import {
   BookOpen,
   Brain,
   CalendarCheck,
+  ClipboardCheck,
   FileUp,
   Flame,
   Folder as FolderIcon,
+  GraduationCap,
+  Grid2X2,
   HelpCircle,
-  LayoutGrid,
+  Layers,
   Settings2,
   Sparkles,
   Table2,
@@ -42,6 +45,7 @@ interface DashboardHomeProps {
   onAssignFolder: (deck: Deck) => void;
   onOpenStudyOptions?: (deck: Deck) => void;
   onOpenWeakSpots?: () => void;
+  onCombineSets?: () => void;
 }
 
 interface ForecastData {
@@ -146,6 +150,7 @@ export function DashboardHome({
   onAssignFolder: _onAssignFolder,
   onOpenStudyOptions,
   onOpenWeakSpots,
+  onCombineSets,
 }: DashboardHomeProps) {
   const now = Date.now();
   const todayKey = srsToday(now);
@@ -382,18 +387,64 @@ export function DashboardHome({
               <button
                 onClick={() => onOpenGlobalSRS('learned')}
                 disabled={reviewStats.toReviewCount === 0}
-                className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
                 title="Review due cards only, skipping new unseen cards"
               >
                 <span>Reviews only</span>
                 <span className="font-mono text-xs opacity-75">({reviewStats.toReviewCount})</span>
               </button>
 
+              {displayedDecks.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onOpenDeck(displayedDecks[0].id, 'learn')}
+                    className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-indigo-400 hover:text-indigo-300 border-indigo-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
+                    title={`Learn Mode (${displayedDecks[0].name})`}
+                  >
+                    <GraduationCap className="h-4 w-4 text-indigo-400" />
+                    <span>Learn</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenDeck(displayedDecks[0].id, 'test')}
+                    className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-emerald-400 hover:text-emerald-300 border-emerald-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
+                    title={`Practice Test (${displayedDecks[0].name})`}
+                  >
+                    <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+                    <span>Test</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenDeck(displayedDecks[0].id, 'blocks')}
+                    className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-fuchsia-400 hover:text-fuchsia-300 border-fuchsia-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-fuchsia-500 cursor-pointer"
+                    title={`Blocks Game (${displayedDecks[0].name})`}
+                  >
+                    <Grid2X2 className="h-4 w-4 text-fuchsia-400" />
+                    <span>Blocks</span>
+                  </button>
+                </>
+              )}
+
+              {onCombineSets && (
+                <button
+                  type="button"
+                  onClick={onCombineSets}
+                  className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-sky-400 hover:text-sky-300 border-sky-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer"
+                  title="Combine sets with smart deduplication"
+                >
+                  <Layers className="h-4 w-4 text-sky-400" />
+                  <span>Combine Sets</span>
+                </button>
+              )}
+
               {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
                 <button
                   type="button"
                   onClick={onOpenWeakSpots}
-                  className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500"
+                  className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
                   title="View memory leeches and hardest cards"
                 >
                   <Flame className="h-4 w-4 text-amber-500" />
@@ -538,7 +589,7 @@ export function DashboardHome({
                         if (onOpenStudyOptions) onOpenStudyOptions(deck);
                         else onOpenDeck(deck.id, 'review');
                       }}
-                      className="flex-1 min-w-[80px] min-h-[36px] py-1 px-2.5 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] touch-manipulation cursor-pointer"
+                      className="flex-1 min-w-[70px] min-h-[34px] py-1 px-2 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1 focus-visible:ring-2 focus-visible:ring-[var(--accent)] touch-manipulation cursor-pointer"
                     >
                       <Brain className="h-3.5 w-3.5 shrink-0" />
                       <span>{due > 0 ? `Study ${due}` : 'Study'}</span>
@@ -547,27 +598,53 @@ export function DashboardHome({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        onOpenDeck(deck.id, 'flashcards');
+                        onOpenDeck(deck.id, 'learn');
                       }}
-                      className="min-h-[36px] py-1 px-2.5 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                      title="Casual Flipcards (Space to flip)"
-                      aria-label="Casual Flipcards"
+                      className="min-h-[34px] py-1 px-2 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-indigo-400 hover:border-indigo-500/30 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      title="Learn Mode (Adaptive mastery)"
+                      aria-label="Learn Mode"
                     >
-                      <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                      <span>Cards</span>
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                      <span className="hidden xs:inline">Learn</span>
                     </button>
 
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        onOpenDeck(deck.id, 'match');
+                        onOpenDeck(deck.id, 'test');
                       }}
-                      className="min-h-[36px] py-1 px-2.5 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                      title="Match Scatter Game"
-                      aria-label="Match Scatter Game"
+                      className="min-h-[34px] py-1 px-2 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-emerald-400 hover:border-emerald-500/30 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      title="Practice Exam and Test Mode"
+                      aria-label="Practice Exam"
                     >
-                      <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
-                      <span>Match</span>
+                      <ClipboardCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span className="hidden xs:inline">Test</span>
+                    </button>
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenDeck(deck.id, 'blocks');
+                      }}
+                      className="min-h-[34px] py-1 px-2 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-fuchsia-400 hover:border-fuchsia-500/30 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      title="Blocks Puzzle Game"
+                      aria-label="Blocks Game"
+                    >
+                      <Grid2X2 className="h-3.5 w-3.5 shrink-0 text-fuchsia-400" />
+                      <span className="hidden xs:inline">Blocks</span>
+                    </button>
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenDeck(deck.id, 'flashcards');
+                      }}
+                      className="min-h-[34px] py-1 px-2 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      title="Casual Flipcards (Space to flip)"
+                      aria-label="Casual Flipcards"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                      <span className="hidden xs:inline">Cards</span>
                     </button>
 
                     <button
@@ -575,12 +652,12 @@ export function DashboardHome({
                         e.stopPropagation();
                         onOpenDeck(deck.id, 'browse');
                       }}
-                      className="min-h-[36px] py-1 px-2.5 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                      title="Browse & Edit Cards"
-                      aria-label="Browse & Edit Cards"
+                      className="min-h-[34px] py-1 px-2 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      title="Browse and Edit Cards"
+                      aria-label="Browse and Edit Cards"
                     >
                       <Table2 className="h-3.5 w-3.5 shrink-0" />
-                      <span>Edit</span>
+                      <span className="hidden xs:inline">Edit</span>
                     </button>
                   </div>
                 </div>
@@ -764,22 +841,68 @@ export function DashboardHome({
                 <span>{reviewStats.totalDue > 0 ? 'Study today' : 'Caught up'}</span>
               </button>
 
-              <div className="flex items-center gap-2 w-full sm:w-auto flex-1">
+              <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto flex-1">
                 <button
                   onClick={() => onOpenGlobalSRS('learned')}
                   disabled={reviewStats.toReviewCount === 0}
-                  className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
                   title="Review due cards only, skipping new unseen cards"
                 >
                   <span>Reviews only</span>
                   <span className="font-mono text-xs opacity-75">({reviewStats.toReviewCount})</span>
                 </button>
 
+                {decks.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onOpenStudyOptions ? onOpenStudyOptions(decks[0]) : onOpenDeck(decks[0].id, 'learn')}
+                      className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-indigo-400 hover:text-indigo-300 border-indigo-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
+                      title="Learn Mode (Adaptive mastery)"
+                    >
+                      <GraduationCap className="h-4 w-4 text-indigo-400" />
+                      <span>Learn</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenStudyOptions ? onOpenStudyOptions(decks[0]) : onOpenDeck(decks[0].id, 'test')}
+                      className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-emerald-400 hover:text-emerald-300 border-emerald-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
+                      title="Practice Exam and Test Mode"
+                    >
+                      <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+                      <span>Test</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenStudyOptions ? onOpenStudyOptions(decks[0]) : onOpenDeck(decks[0].id, 'blocks')}
+                      className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-fuchsia-400 hover:text-fuchsia-300 border-fuchsia-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-fuchsia-500 cursor-pointer"
+                      title="Blocks Puzzle and Active Recall Game"
+                    >
+                      <Grid2X2 className="h-4 w-4 text-fuchsia-400" />
+                      <span>Blocks</span>
+                    </button>
+                  </>
+                )}
+
+                {onCombineSets && (
+                  <button
+                    type="button"
+                    onClick={onCombineSets}
+                    className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-sky-400 hover:text-sky-300 border-sky-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer"
+                    title="Combine sets with smart deduplication"
+                  >
+                    <Layers className="h-4 w-4 text-sky-400" />
+                    <span>Combine Sets</span>
+                  </button>
+                )}
+
                 {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
                   <button
                     type="button"
                     onClick={onOpenWeakSpots}
-                    className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500"
+                    className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
                     title="View memory leeches and hardest cards"
                   >
                     <Flame className="h-4 w-4 text-amber-500" />

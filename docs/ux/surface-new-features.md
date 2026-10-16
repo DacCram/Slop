@@ -3,7 +3,7 @@
 ## Status
 
 - [x] **Step 1**: Create Shared `<StudyModeSwitcher />` and render inside every study mode header (`ReviewMode`, `FlashcardMode`, `LearnMode`, `TestMode`, `BlocksMode`, `MatchMode`, `DeckEditorView`)
-- [ ] **Step 2**: Surface Learn, Test, Blocks, and Combine Sets on Home (`DashboardHome.tsx` Today card & course shelves)
+- [x] **Step 2**: Surface Learn, Test, Blocks, and Combine Sets on Home (`DashboardHome.tsx` Today card & course shelves)
 - [ ] **Step 3**: Surface modes & Combine Sets on Library Deck Cards (`LibraryView.tsx`)
 - [ ] **Step 4**: Surface modes & Combine Sets in Sidebar (`Sidebar.tsx`)
 - [ ] **Step 5**: Safe Deck Deduplication Engine & UI (`src/lib/deckDeduplication.ts` for the 9 sets across AC116, AC113, Law and Business) with pre-backup guarantee
