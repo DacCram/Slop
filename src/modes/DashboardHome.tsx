@@ -8,6 +8,7 @@ import {
   FileUp,
   Flame,
   Folder as FolderIcon,
+  Gamepad2,
   GraduationCap,
   Grid2X2,
   HelpCircle,
@@ -46,6 +47,7 @@ interface DashboardHomeProps {
   onOpenStudyOptions?: (deck: Deck) => void;
   onOpenWeakSpots?: () => void;
   onCombineSets?: () => void;
+  onOpenGames?: (folderId?: string) => void;
 }
 
 interface ForecastData {
@@ -151,6 +153,7 @@ export function DashboardHome({
   onOpenStudyOptions,
   onOpenWeakSpots,
   onCombineSets,
+  onOpenGames,
 }: DashboardHomeProps) {
   const now = Date.now();
   const todayKey = srsToday(now);
@@ -378,20 +381,19 @@ export function DashboardHome({
               <button
                 onClick={() => onOpenGlobalSRS('all')}
                 disabled={reviewStats.totalDue === 0}
-                className="btn-primary min-h-[38px] px-4 text-xs font-bold shadow-card flex items-center justify-center gap-1.5 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="btn-primary min-h-[36px] h-9 px-4 text-xs font-bold shadow-card flex items-center justify-center gap-1.5 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
-                <Brain className="h-4 w-4" />
+                <Brain className="h-4 w-4 shrink-0" />
                 <span>{reviewStats.totalDue > 0 ? 'Study today' : 'Caught up'}</span>
               </button>
 
               <button
                 onClick={() => onOpenGlobalSRS('learned')}
                 disabled={reviewStats.toReviewCount === 0}
-                className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
+                className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer disabled:opacity-50"
                 title="Review due cards only, skipping new unseen cards"
               >
-                <span>Reviews only</span>
-                <span className="font-mono text-xs opacity-75">({reviewStats.toReviewCount})</span>
+                <span>Reviews ({reviewStats.toReviewCount})</span>
               </button>
 
               {displayedDecks.length > 0 && (
@@ -399,31 +401,35 @@ export function DashboardHome({
                   <button
                     type="button"
                     onClick={() => onOpenDeck(displayedDecks[0].id, 'learn')}
-                    className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-indigo-400 hover:text-indigo-300 border-indigo-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
+                    className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-indigo-400 hover:text-indigo-300 border-indigo-500/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
                     title={`Learn Mode (${displayedDecks[0].name})`}
                   >
-                    <GraduationCap className="h-4 w-4 text-indigo-400" />
+                    <GraduationCap className="h-4 w-4 text-indigo-400 shrink-0" />
                     <span>Learn</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => onOpenDeck(displayedDecks[0].id, 'test')}
-                    className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-emerald-400 hover:text-emerald-300 border-emerald-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
+                    className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-emerald-400 hover:text-emerald-300 border-emerald-500/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
                     title={`Practice Test (${displayedDecks[0].name})`}
                   >
-                    <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+                    <ClipboardCheck className="h-4 w-4 text-emerald-400 shrink-0" />
                     <span>Test</span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => onOpenDeck(displayedDecks[0].id, 'blocks')}
-                    className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-fuchsia-400 hover:text-fuchsia-300 border-fuchsia-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-fuchsia-500 cursor-pointer"
-                    title={`Blocks Game (${displayedDecks[0].name})`}
+                    onClick={() =>
+                      onOpenGames
+                        ? onOpenGames(activeFolder.id)
+                        : onOpenDeck(displayedDecks[0].id, 'blocks')
+                    }
+                    className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-fuchsia-400 hover:text-fuchsia-300 border-fuchsia-500/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-fuchsia-500 cursor-pointer"
+                    title={`Games Hub (${activeFolder.name})`}
                   >
-                    <Grid2X2 className="h-4 w-4 text-fuchsia-400" />
-                    <span>Blocks</span>
+                    <Gamepad2 className="h-4 w-4 text-fuchsia-400 shrink-0" />
+                    <span>Games</span>
                   </button>
                 </>
               )}
@@ -432,10 +438,10 @@ export function DashboardHome({
                 <button
                   type="button"
                   onClick={onCombineSets}
-                  className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-sky-400 hover:text-sky-300 border-sky-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer"
+                  className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-sky-400 hover:text-sky-300 border-sky-500/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer"
                   title="Combine sets with smart deduplication"
                 >
-                  <Layers className="h-4 w-4 text-sky-400" />
+                  <Layers className="h-4 w-4 text-sky-400 shrink-0" />
                   <span>Combine Sets</span>
                 </button>
               )}
@@ -444,10 +450,10 @@ export function DashboardHome({
                 <button
                   type="button"
                   onClick={onOpenWeakSpots}
-                  className="btn-secondary min-h-[38px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
+                  className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
                   title="View memory leeches and hardest cards"
                 >
-                  <Flame className="h-4 w-4 text-amber-500" />
+                  <Flame className="h-4 w-4 text-amber-500 shrink-0" />
                   <span>Weak spots</span>
                 </button>
               )}
@@ -841,15 +847,14 @@ export function DashboardHome({
                 <span>{reviewStats.totalDue > 0 ? 'Study today' : 'Caught up'}</span>
               </button>
 
-              <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto flex-1">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 w-full sm:w-auto flex-1">
                 <button
                   onClick={() => onOpenGlobalSRS('learned')}
                   disabled={reviewStats.toReviewCount === 0}
-                  className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
+                  className="col-span-2 sm:col-span-1 h-9 px-3.5 rounded-full btn-secondary text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer disabled:opacity-50"
                   title="Review due cards only, skipping new unseen cards"
                 >
-                  <span>Reviews only</span>
-                  <span className="font-mono text-xs opacity-75">({reviewStats.toReviewCount})</span>
+                  <span>Reviews ({reviewStats.toReviewCount})</span>
                 </button>
 
                 {decks.length > 0 && (
@@ -857,55 +862,43 @@ export function DashboardHome({
                     <button
                       type="button"
                       onClick={() => onOpenStudyOptions ? onOpenStudyOptions(decks[0]) : onOpenDeck(decks[0].id, 'learn')}
-                      className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-indigo-400 hover:text-indigo-300 border-indigo-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
+                      className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-indigo-400 hover:text-indigo-300 border-indigo-500/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
                       title="Learn Mode (Adaptive mastery)"
                     >
-                      <GraduationCap className="h-4 w-4 text-indigo-400" />
+                      <GraduationCap className="h-4 w-4 text-indigo-400 shrink-0" />
                       <span>Learn</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onOpenStudyOptions ? onOpenStudyOptions(decks[0]) : onOpenDeck(decks[0].id, 'test')}
-                      className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-emerald-400 hover:text-emerald-300 border-emerald-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
+                      className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-emerald-400 hover:text-emerald-300 border-emerald-500/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
                       title="Practice Exam and Test Mode"
                     >
-                      <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+                      <ClipboardCheck className="h-4 w-4 text-emerald-400 shrink-0" />
                       <span>Test</span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => onOpenStudyOptions ? onOpenStudyOptions(decks[0]) : onOpenDeck(decks[0].id, 'blocks')}
-                      className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-fuchsia-400 hover:text-fuchsia-300 border-fuchsia-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-fuchsia-500 cursor-pointer"
-                      title="Blocks Puzzle and Active Recall Game"
+                      onClick={() => onOpenGames ? onOpenGames() : (onOpenStudyOptions ? onOpenStudyOptions(decks[0]) : onOpenDeck(decks[0].id, 'blocks'))}
+                      className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-fuchsia-400 hover:text-fuchsia-300 border-fuchsia-500/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-fuchsia-500 cursor-pointer"
+                      title="Games Hub (Blocks & Match)"
                     >
-                      <Grid2X2 className="h-4 w-4 text-fuchsia-400" />
-                      <span>Blocks</span>
+                      <Gamepad2 className="h-4 w-4 text-fuchsia-400 shrink-0" />
+                      <span>Games</span>
                     </button>
                   </>
-                )}
-
-                {onCombineSets && (
-                  <button
-                    type="button"
-                    onClick={onCombineSets}
-                    className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-sky-400 hover:text-sky-300 border-sky-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer"
-                    title="Combine sets with smart deduplication"
-                  >
-                    <Layers className="h-4 w-4 text-sky-400" />
-                    <span>Combine Sets</span>
-                  </button>
                 )}
 
                 {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
                   <button
                     type="button"
                     onClick={onOpenWeakSpots}
-                    className="btn-secondary flex-1 sm:flex-initial min-h-[38px] px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
+                    className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
                     title="View memory leeches and hardest cards"
                   >
-                    <Flame className="h-4 w-4 text-amber-500" />
+                    <Flame className="h-4 w-4 text-amber-500 shrink-0" />
                     <span>Weak spots</span>
                   </button>
                 )}

@@ -56,11 +56,12 @@ describe('DashboardHome - Surface Learn, Test, Blocks, Combine Sets', () => {
     container.remove();
   });
 
-  it('surfaces Learn, Test, Blocks, and Combine Sets buttons on Home Today card', () => {
+  it('surfaces uniform Learn, Test, and Games pills on Home Today card and removes Combine Sets from Home', () => {
     const handleOpenDeck = vi.fn();
     const handleOpenGlobalSRS = vi.fn();
     const handleSelectFolder = vi.fn();
     const handleCombineSets = vi.fn();
+    const handleOpenGames = vi.fn();
 
     act(() => {
       root.render(
@@ -76,6 +77,7 @@ describe('DashboardHome - Surface Learn, Test, Blocks, Combine Sets', () => {
           onDeckSettings: () => {},
           onAssignFolder: () => {},
           onCombineSets: handleCombineSets,
+          onOpenGames: handleOpenGames,
         })
       );
     });
@@ -83,13 +85,59 @@ describe('DashboardHome - Surface Learn, Test, Blocks, Combine Sets', () => {
     const buttons = Array.from(container.querySelectorAll('button'));
     const learnBtn = buttons.find((b) => b.textContent?.includes('Learn'));
     const testBtn = buttons.find((b) => b.textContent?.includes('Test'));
-    const blocksBtn = buttons.find((b) => b.textContent?.includes('Blocks'));
+    const gamesBtn = buttons.find((b) => b.textContent?.includes('Games'));
     const combineBtn = buttons.find((b) => b.textContent?.includes('Combine Sets'));
 
     expect(learnBtn).toBeTruthy();
     expect(testBtn).toBeTruthy();
-    expect(blocksBtn).toBeTruthy();
+    expect(gamesBtn).toBeTruthy();
+    expect(combineBtn).toBeFalsy(); // Combine Sets must NOT be rendered on Home Today card
+
+    // Uniform pill height check
+    expect(learnBtn?.className).toContain('h-9');
+    expect(testBtn?.className).toContain('h-9');
+    expect(gamesBtn?.className).toContain('h-9');
+
+    act(() => {
+      gamesBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(handleOpenGames).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      learnBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(handleOpenDeck).toHaveBeenCalledWith('deck-1', 'learn');
+  });
+
+  it('surfaces Combine Sets and Games inside course command bar when folder is active', () => {
+    const handleCombineSets = vi.fn();
+    const handleOpenGames = vi.fn();
+
+    act(() => {
+      root.render(
+        createElement(DashboardHome, {
+          decks: [mockDeck],
+          folders: [mockFolder],
+          activeFolderId: 'f-ac116',
+          onOpenDeck: () => {},
+          onOpenGlobalSRS: () => {},
+          onSelectFolder: () => {},
+          onNewFolder: () => {},
+          onImport: () => {},
+          onDeckSettings: () => {},
+          onAssignFolder: () => {},
+          onCombineSets: handleCombineSets,
+          onOpenGames: handleOpenGames,
+        })
+      );
+    });
+
+    const buttons = Array.from(container.querySelectorAll('button'));
+    const combineBtn = buttons.find((b) => b.textContent?.includes('Combine Sets'));
+    const gamesBtn = buttons.find((b) => b.textContent?.includes('Games'));
+
     expect(combineBtn).toBeTruthy();
+    expect(gamesBtn).toBeTruthy();
 
     act(() => {
       combineBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -97,9 +145,9 @@ describe('DashboardHome - Surface Learn, Test, Blocks, Combine Sets', () => {
     expect(handleCombineSets).toHaveBeenCalledTimes(1);
 
     act(() => {
-      learnBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      gamesBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    expect(handleOpenDeck).toHaveBeenCalledWith('deck-1', 'learn');
+    expect(handleOpenGames).toHaveBeenCalledWith('f-ac116');
   });
 
   it('renders mode launchers on deck cards in course view', () => {
