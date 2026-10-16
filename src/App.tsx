@@ -392,7 +392,7 @@ export default function App() {
   const allCards = useMemo(() => store.decks.flatMap((d) => d.cards), [store.decks]);
 
   const isStudyView =
-    (!!activeDeck && (mode === 'review' || mode === 'flashcards' || mode === 'match')) ||
+    (!!activeDeck && (mode === 'review' || mode === 'flashcards' || mode === 'match' || mode === 'learn' || mode === 'test' || mode === 'blocks')) ||
     (!activeDeck && currentNavView === 'global-srs');
 
   useEffect(() => writeSetting(ACTIVE_DECK_KEY, activeDeck ? activeDeck.id : null), [activeDeck]);
@@ -736,6 +736,42 @@ export default function App() {
                       onExit={goHome}
                       onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
                     />
+                  ) : mode === 'learn' ? (
+                    <LearnMode
+                      deck={activeDeck}
+                      initialCardIds={learnSubsetCardIds}
+                      onExit={goHome}
+                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSelectSource={(sourceId) => openDeck(sourceId, 'learn')}
+                      onStartTest={() => {
+                        setLearnSubsetCardIds(undefined);
+                        setMode('test');
+                      }}
+                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                      onToggleStar={(cardId, starred) =>
+                        store.updateCard(activeDeck.id, cardId, { starred })
+                      }
+                    />
+                  ) : mode === 'test' ? (
+                    <TestMode
+                      deck={activeDeck}
+                      onExit={goHome}
+                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSelectSource={(sourceId) => openDeck(sourceId, 'test')}
+                      onPracticeMissedInLearn={(missedIds) => {
+                        setLearnSubsetCardIds(missedIds);
+                        setMode('learn');
+                      }}
+                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                    />
+                  ) : mode === 'blocks' ? (
+                    <BlocksMode
+                      deck={activeDeck}
+                      onExit={goHome}
+                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSelectSource={(sourceId) => openDeck(sourceId, 'blocks')}
+                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                    />
                   ) : (
                     <FlashcardMode
                       deck={activeDeck}
@@ -776,52 +812,14 @@ export default function App() {
                 transition={{ duration: 0.15 }}
               >
                 {activeDeck ? (
-                  mode === 'learn' ? (
-                    <LearnMode
-                      deck={activeDeck}
-                      initialCardIds={learnSubsetCardIds}
-                      onExit={goHome}
-                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
-                      onSelectSource={(sourceId) => openDeck(sourceId, 'learn')}
-                      onStartTest={() => {
-                        setLearnSubsetCardIds(undefined);
-                        setMode('test');
-                      }}
-                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
-                      onToggleStar={(cardId, starred) =>
-                        store.updateCard(activeDeck.id, cardId, { starred })
-                      }
-                    />
-                  ) : mode === 'test' ? (
-                    <TestMode
-                      deck={activeDeck}
-                      onExit={goHome}
-                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
-                      onSelectSource={(sourceId) => openDeck(sourceId, 'test')}
-                      onPracticeMissedInLearn={(missedIds) => {
-                        setLearnSubsetCardIds(missedIds);
-                        setMode('learn');
-                      }}
-                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
-                    />
-                  ) : mode === 'blocks' ? (
-                    <BlocksMode
-                      deck={activeDeck}
-                      onExit={goHome}
-                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
-                      onSelectSource={(sourceId) => openDeck(sourceId, 'blocks')}
-                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
-                    />
-                  ) : (
-                    <DeckEditorView
-                      deck={activeDeck}
-                      folders={store.folders}
-                      onDone={() => setMode('review')}
-                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
-                      initialFocusCardId={focusEditorCardId}
-                      focusNonce={focusNonce}
-                    />
-                  )
+                  <DeckEditorView
+                    deck={activeDeck}
+                    folders={store.folders}
+                    onDone={() => setMode('review')}
+                    onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                    initialFocusCardId={focusEditorCardId}
+                    focusNonce={focusNonce}
+                  />
                 ) : currentNavView === 'library' ? (
                   <LibraryView
                     data={store.data}

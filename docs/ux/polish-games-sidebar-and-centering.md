@@ -6,7 +6,7 @@
 - [x] Step 3: Declutter Sidebar.tsx: Collapsible Sections, Remove Combine Sets, Replace Blocks Game with Games, Smaller Mobile Streak Widget
 - [x] Step 4: Move Combine Sets into Folder View & Deck Settings Menu (`LibraryView.tsx`, `DashboardHome.tsx`, `StudyOptionsModal.tsx`, `DeckGridCard`)
 - [x] Step 5: Add Source Set/Folder Selector to `BlocksMode`, `TestMode`, and `LearnMode` (`src/components/StudySourceSelector.tsx`)
-- [ ] Step 6: Fix PC Centering in `LearnMode`, `TestMode`, `BlocksMode`, `MatchMode` + Fix Janky Blocks Placement on PC
+- [x] Step 6: Fix PC Centering in `LearnMode`, `TestMode`, `BlocksMode`, `MatchMode` + Fix Janky Blocks Placement on PC
 - [ ] Step 7: Harmonize Flashcard Gradient & Stage Background With Theme (`src/index.css`, `src/components/FlipCard.tsx`)
 - [ ] Step 8: Automated Tests, Dual-Viewport Playwright Audit & Live Cloudflare Deploy (`npx wrangler deploy`)
 
@@ -46,10 +46,18 @@ Initial baseline established:
   - `LibraryView.tsx` & `DashboardHome.tsx`: course folder command bars wire `onCombineSets(activeFolderId)` to open pre-scoped combine workflow.
   - All unit tests passing (3 tests in `CombineDecksModal.test.tsx`).
 
-### Step 5 Complete
+### Step 5 Complete (commit f181a06)
 - Built `<StudySourceSelector />` (`src/components/StudySourceSelector.tsx`):
   - Compact trigger pill showing active source (All Courses, Course Folder with color dot, or specific set) and dropdown chevron.
   - Dropdown menu allows 1-click source switching across All Courses, Course Folders, and Individual Sets with real-time card counts.
   - Integrated into `BlocksMode.tsx`, `TestMode.tsx`, and `LearnMode.tsx`.
   - Wired `onSelectSource` handler in `App.tsx` leveraging existing virtual deck synthesis.
   - Unit tests created and passing (2 tests in `StudySourceSelector.test.tsx`).
+
+### Step 6 Complete
+- Centered desktop PC workspace across `LearnMode`, `TestMode`, `BlocksMode`, and `MatchMode`:
+  - Expanded `isStudyView` in `src/App.tsx` to include `learn`, `test`, and `blocks` alongside `review`, `flashcards`, and `match`, eliminating nested double scrollbars and superfluous dashboard header padding.
+  - Wrapped `BlocksMode`, `LearnMode`, and `TestMode` in standard full-viewport workspace shells (`relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8` with inner `mx-auto my-auto flex flex-col gap-4 max-w-4xl/5xl`).
+  - Fixed janky PC polyomino block placement in `BlocksMode.tsx`: implemented `resolvePlacementAnchor(board, shape, row, col)` with automatic boundary clamping (guaranteeing pieces within grid bounds) and magnetic 1-cell snap.
+  - Wired `resolvePlacementAnchor` into both `handlePlacePieceAt` and `ghostPreview` for instantaneous, intuitive hover feedback and single-click placement.
+  - Unit tests added and passing in `BlocksMode.test.tsx` (4 tests).

@@ -9,6 +9,7 @@ import {
   canAnyPieceFitBoard,
   createEmptyBoard,
   POLYOMINO_SHAPES,
+  resolvePlacementAnchor,
 } from './BlocksMode';
 import type { Deck, SRSCard } from '../types';
 
@@ -140,5 +141,27 @@ describe('BlocksMode', () => {
     // +25 bonus points awarded -> score is 55, and 3 new pieces are dealt in the tray!
     expect(getByTestId('blocks-current-score')?.textContent).toBe('55');
     expect(getByTestId('blocks-piece-tray')).not.toBeNull();
+  });
+
+  it('clamps polyomino placement to board boundaries and snaps magnetically', () => {
+    const board = createEmptyBoard();
+    const dominoH = POLYOMINO_SHAPES.find((s) => s.id === '1x2')!; // 1 row, 2 cols
+
+    // Normal valid placement at (0, 0)
+    expect(resolvePlacementAnchor(board, dominoH, 0, 0)).toEqual([0, 0]);
+
+    // Out-of-bounds column 7 (since it's 2 cells wide, col 7 overflows BOARD_SIZE 8)
+    // Boundary clamping snaps it to col 6 (8 - 2 = 6)
+    expect(resolvePlacementAnchor(board, dominoH, 0, 7)).toEqual([0, 6]);
+
+    // Out-of-bounds row 7 and col 7
+    expect(resolvePlacementAnchor(board, dominoH, 7, 7)).toEqual([7, 6]);
+
+    // Magnetic snap when blocked:
+    // Block cell (0, 0) and (0, 1)
+    board[0][0] = 'indigo';
+    board[0][1] = 'indigo';
+    // Clicking at (0, 0) snaps to adjacent free row (1, 0)
+    expect(resolvePlacementAnchor(board, dominoH, 0, 0)).toEqual([1, 0]);
   });
 });

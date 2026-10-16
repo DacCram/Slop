@@ -508,18 +508,21 @@ export function TestMode({
 
   if (allVisibleCards.length === 0) {
     return (
-      <div className="mx-auto max-w-2xl py-12 text-center">
-        <div className="glass-panel rounded-3xl p-8">
-          <p className="text-base font-medium text-[var(--text-primary)]">
-            No cards available for Test Mode in this set.
-          </p>
+      <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
+        <div className="mx-auto my-auto max-w-2xl py-12 text-center">
+          <div className="glass-panel rounded-3xl p-8">
+            <p className="text-base font-medium text-[var(--text-primary)]">
+              No cards available for Test Mode in this set.
+            </p>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="study-stage-aurora mx-auto flex w-full max-w-4xl flex-col gap-4 pb-10">
+    <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
+      <div className="study-stage-aurora mx-auto my-auto flex w-full max-w-4xl flex-col gap-4 pb-10">
       {onSwitchMode && (
         <div className="flex items-center justify-center pt-1">
           <StudyModeSwitcher
@@ -1352,6 +1355,7 @@ export function TestMode({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

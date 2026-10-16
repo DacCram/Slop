@@ -470,21 +470,23 @@ export function LearnMode({
 
   if (activePool.length === 0) {
     return (
-      <div className="mx-auto max-w-2xl py-12 text-center">
-        <div className="glass-panel rounded-3xl p-8">
-          <p className="text-base font-medium text-[var(--text-primary)]">
-            No cards available for Learn Mode in this set.
-          </p>
-          {onExit && (
-            <button
-              type="button"
-              onClick={onExit}
-              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back
-            </button>
-          )}
+      <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
+        <div className="mx-auto my-auto max-w-2xl py-12 text-center">
+          <div className="glass-panel rounded-3xl p-8">
+            <p className="text-base font-medium text-[var(--text-primary)]">
+              No cards available for Learn Mode in this set.
+            </p>
+            {onExit && (
+              <button
+                type="button"
+                onClick={onExit}
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -496,7 +498,8 @@ export function LearnMode({
       : 0;
 
   return (
-    <div className="study-stage-aurora mx-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
+    <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
+      <div className="study-stage-aurora mx-auto my-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
       {/* Top Mastery & Round Progress Bar */}
       <div className="glass-panel relative z-20 rounded-2xl px-4 py-3 sm:px-5">
         {onSwitchMode && (
@@ -1159,6 +1162,7 @@ export function LearnMode({
           </div>
         )
       )}
+      </div>
     </div>
   );
 }

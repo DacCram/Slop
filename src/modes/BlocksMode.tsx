@@ -156,6 +156,51 @@ export function canPlacePiece(
   return true;
 }
 
+/**
+ * Resolves the optimal placement anchor with boundary clamping and magnetic snap.
+ * 1. Checks direct target anchor.
+ * 2. If out of bounds or overlapping edge, clamps within grid boundaries [0, BOARD_SIZE - dim].
+ * 3. Tries immediate adjacent magnetic offsets so PC placement feels effortless.
+ */
+export function resolvePlacementAnchor(
+  board: BoardGrid,
+  shape: PolyominoShape,
+  targetRow: number,
+  targetCol: number,
+): [number, number] | null {
+  // 1. Direct anchor match
+  if (canPlacePiece(board, shape, targetRow, targetCol)) {
+    return [targetRow, targetCol];
+  }
+
+  // 2. Clamped edge boundary snap
+  const maxRow = Math.max(...shape.cells.map(([r]) => r)) + 1;
+  const maxCol = Math.max(...shape.cells.map(([, c]) => c)) + 1;
+  const clampedR = Math.max(0, Math.min(BOARD_SIZE - maxRow, targetRow));
+  const clampedC = Math.max(0, Math.min(BOARD_SIZE - maxCol, targetCol));
+
+  if (canPlacePiece(board, shape, clampedR, clampedC)) {
+    return [clampedR, clampedC];
+  }
+
+  // 3. Magnetic 1-cell snap around hover target
+  const offsets: Array<[number, number]> = [
+    [-1, 0], [0, -1], [1, 0], [0, 1],
+    [-1, -1], [1, 1], [-1, 1], [1, -1],
+  ];
+  for (const [dr, dc] of offsets) {
+    const nr = clampedR + dr;
+    const nc = clampedC + dc;
+    if (nr >= 0 && nr + maxRow <= BOARD_SIZE && nc >= 0 && nc + maxCol <= BOARD_SIZE) {
+      if (canPlacePiece(board, shape, nr, nc)) {
+        return [nr, nc];
+      }
+    }
+  }
+
+  return null;
+}
+
 export function canPieceFitAnywhere(board: BoardGrid, shape: PolyominoShape): boolean {
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
@@ -397,11 +442,13 @@ export function BlocksMode({
       const targetPiece = pieceToPlace ?? selectedPiece;
       if (!targetPiece || targetPiece.placed) return;
 
-      if (!canPlacePiece(board, targetPiece.shape, row, col)) {
+      const anchor = resolvePlacementAnchor(board, targetPiece.shape, row, col);
+      if (!anchor) {
         return;
       }
+      const [anchorRow, anchorCol] = anchor;
 
-      const result = applyPieceAndClearLines(board, targetPiece.shape, row, col);
+      const result = applyPieceAndClearLines(board, targetPiece.shape, anchorRow, anchorCol);
       setBoard(result.nextBoard);
       updateScore(result.pointsEarned);
 
@@ -538,28 +585,37 @@ export function BlocksMode({
   const ghostPreview = useMemo(() => {
     if (phase !== 'placing' || !selectedPiece || !hoverCell) return null;
     const [hr, hc] = hoverCell;
-    const valid = canPlacePiece(board, selectedPiece.shape, hr, hc);
+    const anchor = resolvePlacementAnchor(board, selectedPiece.shape, hr, hc);
+    const valid = anchor !== null;
+    const [useR, useC] = anchor ?? [hr, hc];
     const cellSet = new Set<string>();
     for (const [dr, dc] of selectedPiece.shape.cells) {
-      cellSet.add(`${hr + dr},${hc + dc}`);
+      const cr = useR + dr;
+      const cc = useC + dc;
+      if (cr >= 0 && cr < BOARD_SIZE && cc >= 0 && cc < BOARD_SIZE) {
+        cellSet.add(`${cr},${cc}`);
+      }
     }
     return { valid, cellSet, color: selectedPiece.shape.color };
   }, [board, hoverCell, phase, selectedPiece]);
 
   if (activeCards.length === 0) {
     return (
-      <div className="mx-auto max-w-2xl py-12 text-center">
-        <div className="glass-panel rounded-3xl p-8">
-          <p className="text-base font-medium text-[var(--text-primary)]">
-            No cards available for Blocks Mode in this set.
-          </p>
+      <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
+        <div className="mx-auto my-auto max-w-2xl py-12 text-center">
+          <div className="glass-panel rounded-3xl p-8">
+            <p className="text-base font-medium text-[var(--text-primary)]">
+              No cards available for Blocks Mode in this set.
+            </p>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="study-stage-aurora mx-auto flex w-full max-w-5xl flex-col gap-4 pb-8">
+    <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
+      <div className="study-stage-aurora mx-auto my-auto flex w-full max-w-5xl flex-col gap-4 pb-8">
       {/* Top Bar */}
       <div className="glass-panel flex flex-col gap-2.5 rounded-2xl px-4 py-3 sm:px-5">
         {onSwitchMode && (
@@ -1007,6 +1063,7 @@ export function BlocksMode({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
