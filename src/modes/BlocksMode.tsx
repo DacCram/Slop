@@ -22,6 +22,7 @@ import {
 import { speak, ttsSupported } from '../lib/tts';
 import { readSetting, writeSetting } from '../lib/repo';
 import { cx } from '../lib/util';
+import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 
 export const BOARD_SIZE = 8;
 
@@ -281,6 +282,7 @@ function saveHighScore(deckId: string, score: number): void {
 export interface BlocksModeProps {
   deck: Deck;
   onExit?: () => void;
+  onSwitchMode?: (mode: StudySwitcherMode) => void;
   onSyncSrs?: (cardId: string, rating: Rating) => void;
   /** Optional deterministic shape dealer for unit testing */
   initialShapes?: PolyominoShape[];
@@ -289,6 +291,7 @@ export interface BlocksModeProps {
 export function BlocksMode({
   deck,
   onExit,
+  onSwitchMode,
   onSyncSrs,
   initialShapes,
 }: BlocksModeProps) {
@@ -555,7 +558,17 @@ export function BlocksMode({
   return (
     <div className="study-stage-aurora mx-auto flex w-full max-w-5xl flex-col gap-4 pb-8">
       {/* Top Bar */}
-      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 sm:px-5">
+      <div className="glass-panel flex flex-col gap-2.5 rounded-2xl px-4 py-3 sm:px-5">
+        {onSwitchMode && (
+          <div className="flex items-center justify-center pb-2 border-b border-[var(--border-subtle)]/60">
+            <StudyModeSwitcher
+              currentMode="blocks"
+              onSelectMode={onSwitchMode}
+              compact
+            />
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           {onExit && (
             <button
@@ -586,6 +599,7 @@ export function BlocksMode({
             Restart
           </button>
         </div>
+      </div>
       </div>
 
       {/* Main Split Stage: Mobile shows 8x8 Board on top + Tray/Question below; Desktop shows Left Tray/Question + Right 8x8 Board */}

@@ -38,6 +38,7 @@ import { getDeckCounts, pickNextDeckCard } from '../lib/counts';
 import { formatDuration, formatUntil, srsToday } from '../lib/date';
 import { speak, ttsSupported } from '../lib/tts';
 import { cx } from '../lib/util';
+import { StudyModeSwitcher } from '../components/StudyModeSwitcher';
 import { resolveSwipeRating } from '../lib/srsSwipe';
 import { getCompletedStudySessions, recordCompletedStudySession, shouldFadeKeyboardHints } from '../lib/studySessions';
 import {
@@ -513,6 +514,15 @@ export function ReviewMode({
               </span>
             </div>
 
+            {/* StudyModeSwitcher (Centered on md+) */}
+            <div className="hidden md:flex items-center justify-center flex-1 min-w-0 mx-2">
+              <StudyModeSwitcher
+                currentMode="review"
+                onSelectMode={(m) => onSwitchMode(m === 'edit' ? 'browse' : m)}
+                compact
+              />
+            </div>
+
             {/* Right: Live Queue Counts (Desktop), Card Counter, Edit Set & Focus Mode */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               {/* Live Queue Counts Pill (Desktop) */}
@@ -568,6 +578,15 @@ export function ReviewMode({
           {/* Secondary Sleek Horizontally Scrollable Glass Pill Bar */}
           <div className="w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md px-4 sm:px-6 py-2 min-h-[48px] flex items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 -my-1 w-full">
+              {/* Mobile StudyModeSwitcher */}
+              <div className="md:hidden shrink-0 mr-1">
+                <StudyModeSwitcher
+                  currentMode="review"
+                  onSelectMode={(m) => onSwitchMode(m === 'edit' ? 'browse' : m)}
+                  compact
+                />
+              </div>
+
               {/* Live Queue Counts Pill (Visible on mobile in pill strip) */}
               <div className="sm:hidden flex items-center gap-1.5 h-8 px-3 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-mono font-medium shrink-0 leading-none">
                 <span className="inline-flex items-center gap-1 text-[var(--state-new)]">

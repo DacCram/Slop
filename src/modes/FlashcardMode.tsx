@@ -11,6 +11,7 @@ import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { speak, stopSpeaking, ttsSupported } from '../lib/tts';
 import { clamp, cx, mulberry32, shuffle } from '../lib/util';
 import { toggleKeyTermHighlight } from '../components/FormattedCardText';
+import { StudyModeSwitcher } from '../components/StudyModeSwitcher';
 
 interface FlashcardModeProps {
   deck: Deck;
@@ -362,8 +363,18 @@ export function FlashcardMode({
           </button>
         )}
 
-        {/* Center: Toolbar chips */}
+        {/* Center: Toolbar chips & StudyModeSwitcher */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 -my-1">
+          {onSwitchMode && (
+            <>
+              <StudyModeSwitcher
+                currentMode="flashcards"
+                onSelectMode={(m) => onSwitchMode(m === 'edit' ? 'browse' : m)}
+                compact
+              />
+              <div className="hidden sm:block h-3.5 w-px bg-[var(--border-subtle)] shrink-0" aria-hidden="true" />
+            </>
+          )}
           <ToggleChip active={shuffleSeed !== null} onClick={toggleShuffle} icon={<Shuffle className="h-3.5 w-3.5" />} label="Shuffle" hint="R" />
           <ToggleChip
             active={starredOnly}

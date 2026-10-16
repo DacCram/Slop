@@ -647,7 +647,11 @@ export default function App() {
                       }}
                     />
                   ) : mode === 'match' ? (
-                    <MatchMode deck={activeDeck} onExit={goHome} />
+                    <MatchMode
+                      deck={activeDeck}
+                      onExit={goHome}
+                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                    />
                   ) : (
                     <FlashcardMode
                       deck={activeDeck}
@@ -693,6 +697,7 @@ export default function App() {
                       deck={activeDeck}
                       initialCardIds={learnSubsetCardIds}
                       onExit={goHome}
+                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
                       onStartTest={() => {
                         setLearnSubsetCardIds(undefined);
                         setMode('test');
@@ -706,6 +711,7 @@ export default function App() {
                     <TestMode
                       deck={activeDeck}
                       onExit={goHome}
+                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
                       onPracticeMissedInLearn={(missedIds) => {
                         setLearnSubsetCardIds(missedIds);
                         setMode('learn');
@@ -716,6 +722,7 @@ export default function App() {
                     <BlocksMode
                       deck={activeDeck}
                       onExit={goHome}
+                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
                       onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
                     />
                   ) : (
@@ -723,6 +730,7 @@ export default function App() {
                       deck={activeDeck}
                       folders={store.folders}
                       onDone={() => setMode('review')}
+                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
                       initialFocusCardId={focusEditorCardId}
                       focusNonce={focusNonce}
                     />

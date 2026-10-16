@@ -17,6 +17,7 @@ import {
 import type { Deck, Rating, SRSCard } from '../types';
 import { Confetti } from '../components/Confetti';
 import { FormattedCardText } from '../components/FormattedCardText';
+import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 import { isReviewDue } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import {
@@ -70,6 +71,7 @@ export interface TestQuestionResponse {
 export interface TestModeProps {
   deck: Deck;
   onExit?: () => void;
+  onSwitchMode?: (mode: StudySwitcherMode) => void;
   onPracticeMissedInLearn?: (missedCardIds: string[]) => void;
   onSyncSrs?: (cardId: string, rating: Rating) => void;
 }
@@ -77,6 +79,7 @@ export interface TestModeProps {
 export function TestMode({
   deck,
   onExit,
+  onSwitchMode,
   onPracticeMissedInLearn,
   onSyncSrs,
 }: TestModeProps) {
@@ -514,6 +517,15 @@ export function TestMode({
 
   return (
     <div className="study-stage-aurora mx-auto flex w-full max-w-4xl flex-col gap-4 pb-10">
+      {onSwitchMode && (
+        <div className="flex items-center justify-center pt-1">
+          <StudyModeSwitcher
+            currentMode="test"
+            onSelectMode={onSwitchMode}
+            compact
+          />
+        </div>
+      )}
       {phase === 'config' && (
         <div
           data-testid="test-config-screen"

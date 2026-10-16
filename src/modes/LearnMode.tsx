@@ -27,6 +27,7 @@ import {
 } from '../lib/studyQuestions';
 import { speak, ttsSupported } from '../lib/tts';
 import { cx, shuffle } from '../lib/util';
+import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 
 export type MasteryStage = 0 | 1 | 2; // 0 = Still Learning, 1 = Familiar, 2 = Mastered
 
@@ -67,6 +68,7 @@ export interface LearnModeProps {
   deck: Deck;
   initialCardIds?: string[];
   onExit?: () => void;
+  onSwitchMode?: (mode: StudySwitcherMode) => void;
   onStartTest?: () => void;
   onSyncSrs?: (cardId: string, rating: Rating) => void;
   onToggleStar?: (cardId: string, starred: boolean) => void;
@@ -87,6 +89,7 @@ export function LearnMode({
   deck,
   initialCardIds,
   onExit,
+  onSwitchMode,
   onStartTest,
   onSyncSrs,
   onToggleStar,
@@ -493,6 +496,15 @@ export function LearnMode({
     <div className="study-stage-aurora mx-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
       {/* Top Mastery & Round Progress Bar */}
       <div className="glass-panel relative z-20 rounded-2xl px-4 py-3 sm:px-5">
+        {onSwitchMode && (
+          <div className="flex items-center justify-center pb-2.5 mb-2.5 border-b border-[var(--border-subtle)]/60">
+            <StudyModeSwitcher
+              currentMode="learn"
+              onSelectMode={onSwitchMode}
+              compact
+            />
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             {onExit && (

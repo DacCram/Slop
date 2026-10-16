@@ -6,6 +6,7 @@ import { useStore } from '../store/StoreContext';
 import { Confetti } from '../components/Confetti';
 import { formatClock } from '../lib/date';
 import { cx, shuffle } from '../lib/util';
+import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 
 type Phase = 'idle' | 'playing' | 'done';
 
@@ -36,7 +37,15 @@ function tileText(text: string): string {
   return 'text-sm font-semibold sm:text-base';
 }
 
-export function MatchMode({ deck, onExit }: { deck: Deck; onExit?: () => void }) {
+export function MatchMode({
+  deck,
+  onExit,
+  onSwitchMode,
+}: {
+  deck: Deck;
+  onExit?: () => void;
+  onSwitchMode?: (mode: StudySwitcherMode) => void;
+}) {
   const store = useStore();
   const [phase, setPhase] = useState<Phase>('idle');
   const [pairCount, setPairCount] = useState<6 | 8>(6);
@@ -211,6 +220,18 @@ export function MatchMode({ deck, onExit }: { deck: Deck; onExit?: () => void })
             {phase === 'playing' ? `${matched.size / 2} / ${tiles.length / 2} matched` : `Match · ${actualPairs} pairs`}
           </div>
         </div>
+
+        {/* StudyModeSwitcher (Centered on sm+) */}
+        {onSwitchMode && (
+          <div className="hidden sm:flex items-center justify-center flex-1 min-w-0 mx-2">
+            <StudyModeSwitcher
+              currentMode="match"
+              onSelectMode={onSwitchMode}
+              compact
+            />
+          </div>
+        )}
+
         <div className="relative">
           <div
             className={cx(

@@ -39,18 +39,27 @@ import { findDuplicateGroups, normalizeText, resolveDuplicates, type DuplicateGr
 import { cx, uid } from '../lib/util';
 import { extractAllTags, addTagToCard, removeTagFromCard, normalizeTag } from '../lib/features/tags';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
+import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 
 interface DeckEditorViewProps {
   deck: Deck;
   folders: Folder[];
   onDone: () => void;
+  onSwitchMode?: (mode: StudySwitcherMode) => void;
   initialFocusCardId?: string | null;
   focusNonce?: number;
 }
 
 type FilterKey = 'all' | 'new' | 'learning' | 'mature' | 'hidden' | 'duplicates';
 
-export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focusNonce }: DeckEditorViewProps) {
+export function DeckEditorView({
+  deck,
+  folders,
+  onDone,
+  onSwitchMode,
+  initialFocusCardId,
+  focusNonce,
+}: DeckEditorViewProps) {
   const store = useStore();
   const toast = useToast();
   const [deckName, setDeckName] = useState(deck.name);
@@ -470,6 +479,15 @@ export function DeckEditorView({ deck, folders, onDone, initialFocusCardId, focu
       {/* 1. Header & Controls */}
       {/* ---------------------------------------------------------------------------------- */}
       <div className="panel p-5 sm:p-6 space-y-5">
+        {onSwitchMode && (
+          <div className="flex items-center justify-center pb-3 border-b border-[var(--border-subtle)]/60">
+            <StudyModeSwitcher
+              currentMode="edit"
+              onSelectMode={onSwitchMode}
+              compact
+            />
+          </div>
+        )}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           {/* Left: Exit breadcrumb, session revert, undelete & inline editable title */}
           <div className="space-y-2 flex-1 min-w-0">
