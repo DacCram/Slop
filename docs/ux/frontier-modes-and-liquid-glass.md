@@ -12,7 +12,7 @@
 - [x] **Part 3 - Feature 3**: Test Mode (`src/modes/TestMode.tsx` — Configurable practice exam generator with MC, TF, Matching, Written, Exam vs Instant Check mode, Diagnostic Report, score recalculation on override, Retest Missed) + unit tests
 - [x] **Part 3 - Feature 4**: Blocks Game Mode (`src/modes/BlocksMode.tsx` — Quizlet Blocks 8x8 grid puzzle + retrieval, 3 polyomino pieces per round, drag-and-drop & tap-to-place, row/column simultaneous line clears + combos, question phase after 3 pieces, game over detection & high score persistence) + unit tests
 - [x] **Part 4**: Unified Navigation & Entry Points (`StudyOptionsModal.tsx` 2-column bento grid for all 6 modes, `AppHeader.tsx` mode switcher `Review | Learn | Flashcards | Test | Blocks | Match | Browse` with `history.pushState` / `popstate`)
-- [ ] **Part 5**: Verification, Playwright Visual & Ergonomic Audit (`1440x900` & `390x844`), Perf Gate (`compare.mjs`), Build & Live Cloudflare Deployment (`npx wrangler deploy`)
+- [x] **Part 5**: Verification, Playwright Visual & Ergonomic Audit (`1440x900` & `390x844`), Perf Gate (`compare.mjs`), Build & Live Cloudflare Deployment (`npx wrangler deploy`)
 
 ---
 
@@ -51,10 +51,17 @@
 ### Part 3 - Feature 4: Blocks Game Mode (`src/modes/BlocksMode.tsx`)
 - Implemented Quizlet Blocks 8x8 grid puzzle + active recall game mode with split-screen desktop and thumb-friendly mobile layout.
 - Deals 3 glossy bevelled jewel polyomino shapes per round (drag-and-drop with live ghost preview + tap-to-place), awards `+10 pts/cell`, and clears completed 8-cell horizontal rows and vertical columns simultaneously with combo multipliers (`1 line = +100`, `2 lines = +250`, `3 lines = +450`, `4+ lines = +700`).
-- Transitions to Question Phase after all 3 pieces are placed (`+25 pts` bonus and 3 new pieces on correct answer; re-prompts on wrong/`"Don't know"`), detects Game Over when no remaining tray piece can fit anywhere on the 8x8 board, and persists High Score in `localStorage`.
+- Transitions to Question Phase after all 3 pieces are placed (`+25 pts` bonus and 3 new pieces on correct answer; re-prompts on wrong/`"Don't know"`), detects Game Over when no remaining tray piece can fit anywhere on the 8x8 board, and persists High Score via repository settings (`readSetting` / `writeSetting`).
 
 ### Part 4: Unified Navigation & Entry Points
 - Extended `StudyMode` union (`'review' | 'learn' | 'flashcards' | 'test' | 'blocks' | 'match' | 'browse'`) and `MODES` in `TopNav.tsx`.
 - Upgraded `StudyOptionsModal.tsx` to a 2-column bento grid (`grid-cols-1 sm:grid-cols-2 gap-2.5`) featuring all 6 study modes.
 - Updated `App.tsx` hash routing (`computeHash` / `parseHash`) and `AppHeader.tsx` desktop & mobile mode switcher strips so browser Back/Forward (`history.pushState` / `popstate`) works seamlessly across all modes.
+
+### Part 5: Verification, Playwright Audit & Live Deployment
+- **Typecheck & Tests**: `npm run typecheck` and `npm test -- --run` passed across all 88 test files (`806` tests passing, including new unit tests for `ImportModal`, `cardContentFormatter`, `CombineDecksModal`, `LearnMode`, `TestMode`, and `BlocksMode`).
+- **Casual Mode Performance Gate**: `node scripts/perf/compare.mjs` passed with `0%` regression across all metrics (`src/modes/FlashcardMode.tsx` untouched).
+- **Playwright Desktop (`1440x900`) & Mobile (`390x844`) Audit**: Verified Combine Sets modal merge flow, Browse header non-overlap (`headerBottom === mainTop === 61px`), Learn Mode live mastery bar, Test Mode configuration + Diagnostic Report, and Blocks Mode 8x8 grid + thumb-zone tray with zero horizontal overflow on 390px mobile.
+- **Live Cloudflare Deployment**: Deployed via `npx wrangler deploy` to `https://recall.recall-flashcards.workers.dev` (Worker Version ID: `cf65bde1-7ea4-43fb-9e62-82c62a6b16d0`).
+
 
