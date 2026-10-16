@@ -88,7 +88,7 @@ export function StudySourceSelector({
   );
 
   return (
-    <div ref={containerRef} className={cx('relative inline-block text-left', className)}>
+    <div ref={containerRef} className={cx('relative inline-block text-left', isOpen && 'z-50', className)}>
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
@@ -120,7 +120,11 @@ export function StudySourceSelector({
         <div
           role="listbox"
           aria-label="Study sources"
-          className="absolute left-0 top-full mt-1.5 z-50 w-72 sm:w-80 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 backdrop-blur-md p-1.5 shadow-xl space-y-1 text-xs divide-y divide-[var(--border-subtle)]/50"
+          className="absolute left-0 top-full mt-1.5 z-[100] w-72 sm:w-80 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] dark:bg-[#181d27] backdrop-blur-xl p-1.5 shadow-2xl space-y-1 text-xs divide-y divide-[var(--border-subtle)]/50"
+          style={{
+            backgroundColor: 'var(--surface-card)',
+            boxShadow: 'var(--shadow-elevated)',
+          }}
         >
           {/* Header */}
           <div className="px-2.5 py-1.5">

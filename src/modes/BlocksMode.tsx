@@ -617,7 +617,7 @@ export function BlocksMode({
     <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
       <div className="study-stage-aurora mx-auto my-auto flex w-full max-w-5xl flex-col gap-4 pb-8">
       {/* Top Bar */}
-      <div className="glass-panel flex flex-col gap-2.5 rounded-2xl px-4 py-3 sm:px-5">
+      <div className="glass-panel relative z-40 !overflow-visible flex flex-col gap-2.5 rounded-2xl px-4 py-3 sm:px-5">
         {onSwitchMode && (
           <div className="flex items-center justify-center pb-2 border-b border-[var(--border-subtle)]/60">
             <StudyModeSwitcher

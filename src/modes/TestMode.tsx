@@ -535,7 +535,7 @@ export function TestMode({
       {phase === 'config' && (
         <div
           data-testid="test-config-screen"
-          className="glass-panel rounded-3xl p-6 sm:p-8"
+          className="glass-panel relative z-40 !overflow-visible rounded-3xl p-6 sm:p-8"
         >
           <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
             <div>
@@ -796,7 +796,7 @@ export function TestMode({
       {phase === 'taking' && currentQuestion && (
         <>
           {/* Exam Header & Question Navigator Bar */}
-          <div className="glass-panel rounded-2xl px-4 py-3 sm:px-5">
+          <div className="glass-panel relative z-40 !overflow-visible rounded-2xl px-4 py-3 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <button

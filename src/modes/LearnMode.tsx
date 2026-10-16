@@ -501,7 +501,7 @@ export function LearnMode({
     <div className="relative w-full h-full max-h-dvh overflow-y-auto flex flex-col p-3 sm:p-6 lg:p-8">
       <div className="study-stage-aurora mx-auto my-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
       {/* Top Mastery & Round Progress Bar */}
-      <div className="glass-panel relative z-20 rounded-2xl px-4 py-3 sm:px-5">
+      <div className="glass-panel relative z-40 !overflow-visible rounded-2xl px-4 py-3 sm:px-5">
         {onSwitchMode && (
           <div className="flex items-center justify-center pb-2.5 mb-2.5 border-b border-[var(--border-subtle)]/60">
             <StudyModeSwitcher

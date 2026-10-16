@@ -119,8 +119,12 @@ describe('StudySourceSelector Component', () => {
     });
 
     // Dropdown listbox should be open
-    const listbox = container.querySelector('[role="listbox"]');
+    const listbox = container.querySelector('[role="listbox"]') as HTMLElement;
     expect(listbox).not.toBeNull();
+    expect(listbox.className).toContain('z-[100]');
+    expect(listbox.style.backgroundColor).toBe('var(--surface-card)');
+    const rootWrapper = container.firstElementChild as HTMLElement;
+    expect(rootWrapper.className).toContain('z-50');
     expect(listbox?.textContent).toContain('All Courses');
     expect(listbox?.textContent).toContain('AC116 Management Accounting');
     expect(listbox?.textContent).toContain('IFRS 15');
