@@ -3,7 +3,7 @@
 ## Status
 - [x] Step 1: Fix Mobile & Desktop Homepage Mode Pill Sizing & Remove Combine Sets from Homepage (`src/modes/DashboardHome.tsx`)
 - [x] Step 2: Create Games Hub Modal/Launcher & Replace Match with Games in BottomNav (`src/components/GamesHubModal.tsx`, `src/components/BottomNav.tsx`, `src/App.tsx`)
-- [ ] Step 3: Declutter `Sidebar.tsx` — Collapsible Sections, Remove Combine Sets, Replace Blocks Game with Games, Smaller Mobile Streak Widget
+- [x] Step 3: Declutter Sidebar.tsx: Collapsible Sections, Remove Combine Sets, Replace Blocks Game with Games, Smaller Mobile Streak Widget
 - [ ] Step 4: Move Combine Sets into Folder View & Deck Settings Menu (`LibraryView.tsx`, `DashboardHome.tsx`, `StudyOptionsModal.tsx`, `DeckGridCard`)
 - [ ] Step 5: Add Source Set/Folder Selector to `BlocksMode`, `TestMode`, and `LearnMode` (`src/components/StudySourceSelector.tsx`)
 - [ ] Step 6: Fix PC Centering in `LearnMode`, `TestMode`, `BlocksMode`, `MatchMode` + Fix Janky Blocks Placement on PC
@@ -17,3 +17,24 @@ Initial baseline established:
 - 91 test files passing (820 tests)
 - 0 TypeScript errors
 - Master branch clean
+
+### Step 1 Complete (commit 60721d6)
+- Homepage Today card mode pills made strictly uniform (36px h-9, rounded-full, whitespace-nowrap).
+- Combine Sets removed from Homepage Today card.
+- Blocks replaced with Games hub launcher button.
+- Course command bar updated with uniform pills.
+
+### Step 2 Complete (commit 74afdb6)
+- Created `GamesHubModal.tsx` Liquid Glass games launcher with course folder / deck source selector and luminous Blocks & Match bento cards.
+- BottomNav 4th tab upgraded from Match to Games (`Gamepad2`).
+- BottomNav 99+ badge made compact (`min-w-[15px] h-3.5 text-[9px]`) with unobstructed positioning.
+- Virtual deck synthesis for all courses and folders wired in `App.tsx`.
+
+### Step 3 Complete
+- Decluttered `Sidebar.tsx`:
+  - `MODES & TOOLS` section now collapsible with rotating ChevronDown; badge labels quieted; `Blocks Game` replaced with `Games` (`Gamepad2`); `Combine Sets` removed.
+  - `YOUR FOLDERS` section now collapsible with rotating ChevronDown; `+ New` button stays independently clickable with `e.stopPropagation()`.
+  - State persisted via repository settings (`recall.sidebar.modesCollapsed`, `recall.sidebar.foldersCollapsed`).
+  - Mobile streak widget compacted into single sleek row (`{streak} day streak · {today} today` + h-7 Review button).
+  - Mobile sync and backup status compacted into single horizontal glass row (`🟢 Synced · 🛡️ Protected [↻] [⚙️]`), reclaiming ~90px vertical drawer space.
+  - Sidebar unit tests updated and passing (8 tests).

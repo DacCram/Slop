@@ -620,6 +620,11 @@ export default function App() {
           handleFile(file);
         }}
         onCombineSets={() => setCombineDecksOpen(true)}
+        onOpenGames={() => {
+          setGamesHubFolderId(activeFolderId);
+          setGamesHubDeckId(activeDeck?.id || null);
+          setGamesHubOpen(true);
+        }}
         onOpenMode={(m) => {
           if (activeDeck) {
             openDeck(activeDeck.id, m);

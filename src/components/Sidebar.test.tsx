@@ -314,9 +314,9 @@ describe('Sidebar Component (Course Folder Selection Invariant)', () => {
     expect(container.textContent).toMatch(/cards reviewed/i);
   });
 
-  it('renders Modes & Tools section and triggers onOpenMode and onCombineSets', () => {
+  it('renders Modes & Tools section and triggers onOpenMode and onOpenGames', () => {
     const onOpenMode = vi.fn();
-    const onCombineSets = vi.fn();
+    const onOpenGames = vi.fn();
     const onCloseMobile = vi.fn();
 
     act(() => {
@@ -337,7 +337,7 @@ describe('Sidebar Component (Course Folder Selection Invariant)', () => {
               onNewFolder: vi.fn(),
               onEditFolder: vi.fn(),
               onOpenMode,
-              onCombineSets,
+              onOpenGames,
               onCloseMobile,
               statsDays: {},
             })
@@ -366,21 +366,64 @@ describe('Sidebar Component (Course Folder Selection Invariant)', () => {
     });
     expect(onOpenMode).toHaveBeenCalledWith('test');
 
-    // Click Blocks Game
-    const blocksBtn = container.querySelector('button[aria-label="Blocks Game"]') as HTMLButtonElement;
-    expect(blocksBtn).toBeDefined();
+    // Click Games
+    const gamesBtn = container.querySelector('button[aria-label="Games"]') as HTMLButtonElement;
+    expect(gamesBtn).toBeDefined();
     act(() => {
-      blocksBtn.click();
+      gamesBtn.click();
     });
-    expect(onOpenMode).toHaveBeenCalledWith('blocks');
+    expect(onOpenGames).toHaveBeenCalledTimes(1);
 
-    // Click Combine Sets
-    const combineBtn = container.querySelector('button[aria-label="Combine Sets"]') as HTMLButtonElement;
-    expect(combineBtn).toBeDefined();
+    // Combine Sets must NOT be present in the sidebar
+    expect(container.querySelector('button[aria-label="Combine Sets"]')).toBeNull();
+  });
+
+  it('toggles collapsible Modes & Tools and Your Folders sections', () => {
     act(() => {
-      combineBtn.click();
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(Sidebar, {
+              decks: mockDecks,
+              folders: mockFolders,
+              currentView: 'home',
+              activeFolderId: null,
+              onNavigate: vi.fn(),
+              onSelectFolder: vi.fn(),
+              onNewFolder: vi.fn(),
+              onEditFolder: vi.fn(),
+              statsDays: {},
+            })
+          )
+        )
+      );
     });
-    expect(onCombineSets).toHaveBeenCalledTimes(1);
+
+    // Verify initial state: Learn Mode and Folders are visible
+    expect(container.querySelector('button[aria-label="Learn Mode"]')).not.toBeNull();
+    expect(container.textContent).toContain('AC116 Management Accounting');
+
+    // Toggle Modes & Tools
+    const toggleModesBtn = container.querySelector('button[aria-label="Toggle Modes and Tools section"]') as HTMLButtonElement;
+    expect(toggleModesBtn).not.toBeNull();
+    act(() => {
+      toggleModesBtn.click();
+    });
+    // Now Learn Mode should be hidden
+    expect(container.querySelector('button[aria-label="Learn Mode"]')).toBeNull();
+
+    // Toggle Your Folders
+    const toggleFoldersBtn = container.querySelector('button[aria-label="Toggle Your Folders section"]') as HTMLButtonElement;
+    expect(toggleFoldersBtn).not.toBeNull();
+    act(() => {
+      toggleFoldersBtn.click();
+    });
+    // Now folder items should be collapsed
+    expect(container.textContent).not.toContain('AC116 Management Accounting');
   });
 });
 

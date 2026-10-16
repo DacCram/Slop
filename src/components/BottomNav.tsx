@@ -81,7 +81,7 @@ export function BottomNav({
         <div className="relative flex items-center justify-center">
           <Sparkles className="h-5 w-5" />
           {dueCount > 0 && (
-            <span className="absolute -top-1 left-[calc(50%+6px)] min-w-[15px] h-3.5 px-1 text-[9px] font-bold leading-none flex items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] font-mono shadow-sm border-[1.5px] border-[var(--bg-sidebar)] z-10 whitespace-nowrap">
+            <span className="absolute -top-1.5 -right-3 min-w-[15px] h-3.5 px-1 text-[9px] font-bold leading-none flex items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] font-mono shadow-sm border-[1.5px] border-[var(--bg-sidebar)] z-10 whitespace-nowrap">
               {dueCount > 99 ? '99+' : dueCount}
             </span>
           )}

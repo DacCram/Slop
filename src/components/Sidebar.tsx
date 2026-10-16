@@ -2,14 +2,14 @@ import { useState, useMemo, useEffect } from 'react';
 import {
   Brain,
   Check,
+  ChevronDown,
   ClipboardCheck,
   Flame,
   Folder,
   FolderPlus,
+  Gamepad2,
   GraduationCap,
-  Grid2X2,
   Home,
-  Layers,
   Library,
   MoreVertical,
   PanelLeftClose,
@@ -46,6 +46,7 @@ interface SidebarProps {
   onDropFileToFolder?: (file: File, folderId: string) => void;
   onCombineSets?: () => void;
   onOpenMode?: (mode: 'learn' | 'test' | 'blocks') => void;
+  onOpenGames?: () => void;
   statsDays: Record<string, number>;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
@@ -81,8 +82,9 @@ export function Sidebar({
   onSelectFolder,
   onNewFolder,
   onEditFolder,
-  onCombineSets,
+  onCombineSets: _onCombineSets,
   onOpenMode,
+  onOpenGames,
   statsDays,
   mobileOpen = false,
   onCloseMobile,
@@ -97,6 +99,30 @@ export function Sidebar({
     setIsCollapsed((prev) => {
       const next = !prev;
       writeSetting('recall.sidebar.collapsed', String(next));
+      return next;
+    });
+  };
+
+  const [modesCollapsed, setModesCollapsed] = useState<boolean>(() => {
+    return readSetting('recall.sidebar.modesCollapsed') === 'true';
+  });
+
+  const toggleModesCollapsed = () => {
+    setModesCollapsed((prev) => {
+      const next = !prev;
+      writeSetting('recall.sidebar.modesCollapsed', String(next));
+      return next;
+    });
+  };
+
+  const [foldersCollapsed, setFoldersCollapsed] = useState<boolean>(() => {
+    return readSetting('recall.sidebar.foldersCollapsed') === 'true';
+  });
+
+  const toggleFoldersCollapsed = () => {
+    setFoldersCollapsed((prev) => {
+      const next = !prev;
+      writeSetting('recall.sidebar.foldersCollapsed', String(next));
       return next;
     });
   };
@@ -360,24 +386,16 @@ export function Sidebar({
           </button>
 
           <button
-            onClick={() => onOpenMode?.('blocks')}
-            title="Blocks Puzzle Game"
-            aria-label="Blocks Game"
+            onClick={() => {
+              if (onOpenGames) onOpenGames();
+              else onOpenMode?.('blocks');
+            }}
+            title="Games Hub (Blocks & Match)"
+            aria-label="Games"
             className="h-9 w-9 flex items-center justify-center rounded-xl text-fuchsia-400 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
           >
-            <Grid2X2 className="h-4 w-4" />
+            <Gamepad2 className="h-4 w-4" />
           </button>
-
-          {onCombineSets && (
-            <button
-              onClick={onCombineSets}
-              title="Combine Sets"
-              aria-label="Combine Sets"
-              className="h-9 w-9 flex items-center justify-center rounded-xl text-sky-400 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
-            >
-              <Layers className="h-4 w-4" />
-            </button>
-          )}
 
           <div className="w-6 h-[1px] bg-[var(--border-subtle)] my-1 shrink-0" />
         </div>
@@ -446,80 +464,81 @@ export function Sidebar({
 
       {/* Modes & Tools Section */}
       <div className={cx('px-3 pt-1 pb-2 border-t border-[var(--border-subtle)] space-y-1', isCollapsed ? 'md:hidden' : 'block')}>
-        <div className="px-2 py-1 flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+        <button
+          type="button"
+          onClick={toggleModesCollapsed}
+          className="px-2 py-1 flex items-center justify-between w-full text-left cursor-pointer group"
+          aria-expanded={!modesCollapsed}
+          aria-label="Toggle Modes and Tools section"
+        >
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono group-hover:text-[var(--text-primary)] transition-colors">
             Modes &amp; Tools
           </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            onOpenMode?.('learn');
-            onCloseMobile?.();
-          }}
-          className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-indigo-400 group cursor-pointer"
-          title="Quizlet-style Learn Mode with adaptive mastery rounds"
-          aria-label="Learn Mode"
-        >
-          <GraduationCap className="h-4 w-4 text-indigo-400 shrink-0 group-hover:scale-110 transition-transform" />
-          <span className="flex-1 text-left whitespace-nowrap">Learn Mode</span>
-          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-md bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-            Mastery
-          </span>
+          <ChevronDown
+            className={cx(
+              'h-3.5 w-3.5 text-[var(--text-muted)] transition-transform duration-150 group-hover:text-[var(--text-primary)]',
+              modesCollapsed && '-rotate-90',
+            )}
+          />
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            onOpenMode?.('test');
-            onCloseMobile?.();
-          }}
-          className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-emerald-400 group cursor-pointer"
-          title="Practice Exam and diagnostic testing"
-          aria-label="Practice Test"
-        >
-          <ClipboardCheck className="h-4 w-4 text-emerald-400 shrink-0 group-hover:scale-110 transition-transform" />
-          <span className="flex-1 text-left whitespace-nowrap">Practice Test</span>
-          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-            Exam
-          </span>
-        </button>
+        {!modesCollapsed && (
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenMode?.('learn');
+                onCloseMobile?.();
+              }}
+              className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-indigo-400 group cursor-pointer"
+              title="Quizlet-style Learn Mode with adaptive mastery rounds"
+              aria-label="Learn Mode"
+            >
+              <GraduationCap className="h-4 w-4 text-indigo-400 shrink-0 group-hover:scale-110 transition-transform" />
+              <span className="flex-1 text-left whitespace-nowrap">Learn Mode</span>
+              <span className="text-[10px] text-[var(--text-muted)] font-mono font-medium">
+                Mastery
+              </span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            onOpenMode?.('blocks');
-            onCloseMobile?.();
-          }}
-          className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-fuchsia-400 group cursor-pointer"
-          title="Blocks 8x8 Jewel Puzzle with active recall powerups"
-          aria-label="Blocks Game"
-        >
-          <Grid2X2 className="h-4 w-4 text-fuchsia-400 shrink-0 group-hover:scale-110 transition-transform" />
-          <span className="flex-1 text-left whitespace-nowrap">Blocks Game</span>
-          <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-md bg-fuchsia-500/10 text-fuchsia-400 border border-fuchsia-500/20">
-            Game
-          </span>
-        </button>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenMode?.('test');
+                onCloseMobile?.();
+              }}
+              className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-emerald-400 group cursor-pointer"
+              title="Practice Exam and diagnostic testing"
+              aria-label="Practice Test"
+            >
+              <ClipboardCheck className="h-4 w-4 text-emerald-400 shrink-0 group-hover:scale-110 transition-transform" />
+              <span className="flex-1 text-left whitespace-nowrap">Practice Test</span>
+              <span className="text-[10px] text-[var(--text-muted)] font-mono font-medium">
+                Exam
+              </span>
+            </button>
 
-        {onCombineSets && (
-          <button
-            type="button"
-            onClick={() => {
-              onCombineSets();
-              onCloseMobile?.();
-            }}
-            className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-sky-400 group cursor-pointer"
-            title="Combine multiple sets with smart card deduplication"
-            aria-label="Combine Sets"
-          >
-            <Layers className="h-4 w-4 text-sky-400 shrink-0 group-hover:scale-110 transition-transform" />
-            <span className="flex-1 text-left whitespace-nowrap">Combine Sets</span>
-            <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-md bg-sky-500/10 text-sky-400 border border-sky-500/20">
-              Tool
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenGames) {
+                  onOpenGames();
+                } else {
+                  onOpenMode?.('blocks');
+                }
+                onCloseMobile?.();
+              }}
+              className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-fuchsia-400 group cursor-pointer"
+              title="Games Hub (Blocks & Match)"
+              aria-label="Games"
+            >
+              <Gamepad2 className="h-4 w-4 text-fuchsia-400 shrink-0 group-hover:scale-110 transition-transform" />
+              <span className="flex-1 text-left whitespace-nowrap">Games</span>
+              <span className="text-[10px] text-[var(--text-muted)] font-mono font-medium">
+                Hub
+              </span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -574,13 +593,31 @@ export function Sidebar({
       ) : null}
 
       <div className={cx('flex-1 overflow-y-auto overscroll-contain px-3 py-2 scrollbar-thin', isCollapsed ? 'md:hidden' : 'block')}>
-        <div className="flex items-center justify-between px-2 py-1.5 mb-1">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-            Your Folders
-          </span>
+        <div className="flex items-center justify-between px-2 py-1 mb-1">
           <button
-            onClick={onNewFolder}
-            className="flex items-center gap-1 rounded-md p-1 text-[11px] font-medium text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--accent-primary)] transition"
+            type="button"
+            onClick={toggleFoldersCollapsed}
+            className="flex items-center gap-1.5 text-left cursor-pointer group"
+            aria-expanded={!foldersCollapsed}
+            aria-label="Toggle Your Folders section"
+          >
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono group-hover:text-[var(--text-primary)] transition-colors">
+              Your Folders
+            </span>
+            <ChevronDown
+              className={cx(
+                'h-3.5 w-3.5 text-[var(--text-muted)] transition-transform duration-150 group-hover:text-[var(--text-primary)]',
+                foldersCollapsed && '-rotate-90',
+              )}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onNewFolder();
+            }}
+            className="flex items-center gap-1 rounded-md p-1 text-[11px] font-medium text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--accent-primary)] transition cursor-pointer"
             title="Create new course folder"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -588,23 +625,26 @@ export function Sidebar({
           </button>
         </div>
 
-        {sortedFolders.length === 0 ? (
-          <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)] border border-dashed border-[var(--border-subtle)] rounded-2xl">
-            <p>No course folders yet</p>
-            <button
-              onClick={onNewFolder}
-              className="mt-2 text-[var(--accent-primary)] hover:underline font-medium inline-flex items-center gap-1"
-            >
-              <FolderPlus className="h-3.5 w-3.5" />
-              <span>Create folder</span>
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-0.5">
-            {sortedFolders.map((folder) => {
-              const color = getFolderColor(folder.color);
-              const folderDeckCount = decks.filter((d) => d.folderId === folder.id).length;
-              const isSelected = activeFolderId === folder.id;
+        {!foldersCollapsed && (
+          <>
+            {sortedFolders.length === 0 ? (
+              <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)] border border-dashed border-[var(--border-subtle)] rounded-2xl">
+                <p>No course folders yet</p>
+                <button
+                  type="button"
+                  onClick={onNewFolder}
+                  className="mt-2 text-[var(--accent-primary)] hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  <span>Create folder</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-0.5">
+                {sortedFolders.map((folder) => {
+                  const color = getFolderColor(folder.color);
+                  const folderDeckCount = decks.filter((d) => d.folderId === folder.id).length;
+                  const isSelected = activeFolderId === folder.id;
 
               return (
                 <div
@@ -657,6 +697,8 @@ export function Sidebar({
             })}
           </div>
         )}
+          </>
+        )}
       </div>
 
       {/* Sidebar Footer */}
@@ -707,7 +749,7 @@ export function Sidebar({
 
       <div className={cx('p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]', isCollapsed ? 'md:hidden' : 'block')}>
         {/* Motivating Habit Streak Widget */}
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs space-y-2.5">
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs space-y-2.5 max-md:p-2.5 max-md:space-y-1.5">
           <div
             role="button"
             tabIndex={0}
@@ -725,22 +767,33 @@ export function Sidebar({
             className="flex items-center justify-between cursor-pointer group/streak hover:opacity-90 transition select-none"
             title="Click to start global review"
           >
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-500/10 text-orange-500 border border-orange-500/20 shadow-xs group-hover/streak:scale-105 transition-transform">
-                <Flame className="h-4 w-4 fill-current/20" />
+            <div className="flex items-center gap-2 md:gap-2.5 min-w-0 flex-1">
+              <div className="flex h-7 w-7 md:h-8 md:w-8 shrink-0 items-center justify-center rounded-lg bg-orange-500/10 text-orange-500 border border-orange-500/20 shadow-xs group-hover/streak:scale-105 transition-transform">
+                <Flame className="h-3.5 w-3.5 md:h-4 md:w-4 fill-current/20" />
               </div>
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-black text-[var(--text-primary)] font-mono tabular-nums">
-                    {streak}
-                  </span>
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    day streak
+              <div className="min-w-0 flex-1">
+                {/* Mobile single compact row */}
+                <div className="md:hidden flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)] truncate">
+                  <span className="font-black font-mono tabular-nums">{streak}</span>
+                  <span>day streak ·</span>
+                  <span className="text-[var(--text-muted)] font-mono font-normal">
+                    {todayReviewed > 0 ? `${todayReviewed} today` : '0 today'}
                   </span>
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] font-mono">
-                  {todayReviewed > 0 ? `${todayReviewed} reviewed today` : 'No reviews yet today'}
-                </p>
+                {/* Desktop two lines */}
+                <div className="hidden md:block">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-black text-[var(--text-primary)] font-mono tabular-nums">
+                      {streak}
+                    </span>
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
+                      day streak
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] font-mono">
+                    {todayReviewed > 0 ? `${todayReviewed} reviewed today` : 'No reviews yet today'}
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -751,14 +804,14 @@ export function Sidebar({
                 onNavigate('global-srs');
                 onCloseMobile?.();
               }}
-              className="rounded-lg bg-[var(--accent-subtle)] px-2.5 py-1 text-xs font-bold text-[var(--accent-primary)] hover:opacity-85 transition"
+              className="rounded-lg bg-[var(--accent-subtle)] px-2.5 py-1 text-xs font-bold text-[var(--accent-primary)] hover:opacity-85 transition shrink-0 h-7 flex items-center"
             >
               Review
             </button>
           </div>
 
           {/* 7-Day Habit Activity Dots */}
-          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-1">
+          <div className="pt-1.5 md:pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-1 max-md:pt-1">
             {habitDays.map((day) => {
               const isSelected = selectedDayDate === day.dateStr;
               return (
@@ -768,7 +821,7 @@ export function Sidebar({
                   onClick={() => setSelectedDayDate(isSelected ? null : day.dateStr)}
                   onMouseEnter={() => setSelectedDayDate(day.dateStr)}
                   className={cx(
-                    'flex flex-col items-center gap-1 flex-1 py-1 rounded-md transition',
+                    'flex flex-col items-center gap-1 flex-1 py-1 rounded-md transition max-md:py-0.5',
                     isSelected ? 'bg-[var(--bg-surface-hover)]' : 'hover:bg-[var(--bg-surface-hover)]'
                   )}
                   title={`${day.formattedDate}: ${day.count} cards reviewed`}
@@ -825,8 +878,100 @@ export function Sidebar({
 
         {/* Unified Glass Status Card: Cloud Sync & Backup Protection */}
         <div className="pt-2">
+          {/* Mobile Single Row Layout */}
+          <div
+            className={cx(
+              'md:hidden rounded-xl border px-2.5 py-1.5 flex items-center justify-between gap-1.5 text-xs transition-colors',
+              syncStatus.state === 'reconnect-needed' || backupStatus.isStale || backupStatus.lastBackupStatus === 'failed'
+                ? 'border-amber-500/30 bg-amber-500/5'
+                : syncStatus.state === 'error'
+                ? 'border-[#9c3f23]/30 bg-[#9c3f23]/5'
+                : 'border-[var(--border-subtle)] bg-[var(--surface-card)]/80 backdrop-blur-md',
+            )}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setAccountModalOpen(true)}
+                className="flex items-center gap-1.5 text-left truncate cursor-pointer group"
+                title="Cloud Sync Status"
+              >
+                <span
+                  className={cx(
+                    'h-2 w-2 rounded-full shrink-0',
+                    syncStatus.state === 'synced' && 'bg-[var(--state-review)] shadow-xs',
+                    syncStatus.state === 'syncing' && 'bg-[var(--accent)] animate-pulse',
+                    syncStatus.state === 'offline' && 'bg-[var(--state-learning)]',
+                    syncStatus.state === 'error' && 'bg-[#9c3f23]',
+                    syncStatus.state === 'reconnect-needed' && 'bg-amber-500 animate-pulse',
+                  )}
+                />
+                <span className="font-semibold text-[var(--text-primary)] capitalize truncate text-[11px]">
+                  {syncStatus.state === 'reconnect-needed' ? 'Reconnect' : syncStatus.state === 'error' ? 'Error' : syncStatus.state}
+                </span>
+              </button>
+
+              <span className="text-[var(--text-muted)] text-[10px]">·</span>
+
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(true)}
+                className="flex items-center gap-1.5 text-left truncate cursor-pointer group"
+                title="Backup Protection Status"
+              >
+                <span
+                  className={cx(
+                    'h-2 w-2 rounded-full shrink-0',
+                    backupStatus.isStale || backupStatus.lastBackupStatus === 'failed'
+                      ? 'bg-amber-500 shadow-xs'
+                      : backupStatus.lastBackupStatus === 'in-progress'
+                      ? 'bg-[var(--accent)] animate-pulse'
+                      : 'bg-[var(--state-review)] shadow-xs',
+                  )}
+                />
+                <span className="font-semibold text-[var(--text-primary)] truncate text-[11px]">
+                  {backupStatus.lastBackupStatus === 'failed' || backupStatus.isStale ? 'Warning' : 'Protected'}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {syncStatus.state === 'reconnect-needed' ? (
+                <button
+                  type="button"
+                  onClick={() => setAccountModalOpen(true)}
+                  className="px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 rounded-md transition cursor-pointer"
+                >
+                  Reconnect
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => syncAdapter.syncNow()}
+                  disabled={syncStatus.state === 'syncing'}
+                  className="h-6 w-6 flex items-center justify-center rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition disabled:opacity-40 cursor-pointer"
+                  title="Sync now"
+                  aria-label="Sync now"
+                >
+                  <RefreshCw className={cx('h-3 w-3', syncStatus.state === 'syncing' && 'animate-spin')} />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(true)}
+                className="h-6 w-6 flex items-center justify-center rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition cursor-pointer"
+                title="Settings & Backups"
+                aria-label="Settings & Backups"
+              >
+                <SettingsIcon className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+
+          {/* Desktop Stacked Layout */}
           <div className={cx(
-            'rounded-xl border p-1 divide-y divide-[var(--border-subtle)]/60 transition-colors',
+            'hidden md:block rounded-xl border p-1 divide-y divide-[var(--border-subtle)]/60 transition-colors',
             (syncStatus.state === 'reconnect-needed' || backupStatus.isStale || backupStatus.lastBackupStatus === 'failed')
               ? 'border-amber-500/30 bg-amber-500/5'
               : syncStatus.state === 'error'
