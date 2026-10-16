@@ -3,11 +3,14 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
   Brain,
+  ClipboardCheck,
   Edit3,
   ExternalLink,
   FileUp,
   Flame,
   Folder as FolderIcon,
+  GraduationCap,
+  Grid2X2,
   Layers,
   LayoutGrid,
   Plus,
@@ -900,62 +903,124 @@ export function LibraryView({
                     </div>
                   </div>
 
-                  {/* Clearly labelled liquid glass action pill buttons (4-column grid on mobile, whitespace-nowrap) */}
-                  <div className="mt-3 grid grid-cols-4 gap-1.5 pt-2.5 border-t border-[var(--border-subtle)]">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onOpenStudyOptions) onOpenStudyOptions(deck);
-                        else onOpen(deck.id, 'review');
-                      }}
-                      className="h-9 px-2 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer whitespace-nowrap"
-                    >
-                      <Brain className="h-3.5 w-3.5 shrink-0 hidden xs:inline" />
-                      <span>{due > 0 ? `Study · ${due}` : 'Study'}</span>
-                    </button>
+                  {/* Action row: primary Study button with dedicated mode launchers */}
+                  <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onOpenStudyOptions) onOpenStudyOptions(deck);
+                          else onOpen(deck.id, 'review');
+                        }}
+                        className="flex-1 h-9 px-2.5 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer whitespace-nowrap"
+                      >
+                        <Brain className="h-3.5 w-3.5 shrink-0" />
+                        <span>{due > 0 ? `Study · ${due}` : 'Study'}</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpen(deck.id, 'flashcards');
-                      }}
-                      className="h-9 px-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold whitespace-nowrap"
-                      title="Casual Flashcards (Space to flip)"
-                      aria-label="Casual Flashcards"
-                    >
-                      <BookOpen className="h-3.5 w-3.5 shrink-0 hidden xs:inline" />
-                      <span>Cards</span>
-                    </button>
+                      {onOpenStudyOptions && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenStudyOptions(deck);
+                          }}
+                          className="h-9 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 text-xs font-semibold cursor-pointer"
+                          title="Choose study mode (Review, Learn, Test, Blocks, Flashcards, Match)"
+                          aria-label="Study modes"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+                          <span className="hidden xs:inline">Modes</span>
+                        </button>
+                      )}
+                    </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpen(deck.id, 'match');
-                      }}
-                      className="h-9 px-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold whitespace-nowrap"
-                      title="Match Scatter Game"
-                      aria-label="Match Scatter Game"
-                    >
-                      <LayoutGrid className="h-3.5 w-3.5 shrink-0 hidden xs:inline" />
-                      <span>Match</span>
-                    </button>
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpen(deck.id, 'learn');
+                        }}
+                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-indigo-500/30 text-[var(--text-secondary)] hover:text-indigo-400 transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+                        title="Quizlet-style Learn Mode"
+                        aria-label="Learn Mode"
+                      >
+                        <GraduationCap className="h-3 w-3 text-indigo-400 shrink-0" />
+                        <span className="truncate">Learn</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpen(deck.id, 'browse');
-                      }}
-                      className="h-9 px-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/20 transition flex items-center justify-center gap-1 cursor-pointer text-xs font-semibold whitespace-nowrap"
-                      title="Browse & Edit Cards"
-                      aria-label="Browse & Edit Cards"
-                    >
-                      <Table2 className="h-3.5 w-3.5 shrink-0 hidden xs:inline" />
-                      <span>Edit</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpen(deck.id, 'test');
+                        }}
+                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-emerald-500/30 text-[var(--text-secondary)] hover:text-emerald-400 transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+                        title="Practice Exam and Test Mode"
+                        aria-label="Practice Exam"
+                      >
+                        <ClipboardCheck className="h-3 w-3 text-emerald-400 shrink-0" />
+                        <span className="truncate">Test</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpen(deck.id, 'blocks');
+                        }}
+                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-fuchsia-500/30 text-[var(--text-secondary)] hover:text-fuchsia-400 transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+                        title="Blocks Puzzle Game"
+                        aria-label="Blocks Game"
+                      >
+                        <Grid2X2 className="h-3 w-3 text-fuchsia-400 shrink-0" />
+                        <span className="truncate">Blocks</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpen(deck.id, 'flashcards');
+                        }}
+                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+                        title="Casual Flashcards (Space to flip)"
+                        aria-label="Casual Flashcards"
+                      >
+                        <BookOpen className="h-3 w-3 shrink-0" />
+                        <span className="truncate">Cards</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpen(deck.id, 'match');
+                        }}
+                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+                        title="Match Scatter Game"
+                        aria-label="Match Scatter Game"
+                      >
+                        <LayoutGrid className="h-3 w-3 shrink-0" />
+                        <span className="truncate">Match</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpen(deck.id, 'browse');
+                        }}
+                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+                        title="Browse and Edit Cards"
+                        aria-label="Browse & Edit Cards"
+                      >
+                        <Table2 className="h-3 w-3 shrink-0" />
+                        <span className="truncate">Edit</span>
+                      </button>
+                    </div>
                   </div>
                 </motion.div>
               );
@@ -1094,6 +1159,45 @@ export function LibraryView({
                           >
                             <Brain className="h-3 w-3" />
                             <span>{due > 0 ? `Study ${due}` : 'Study'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpen(deck.id, 'learn');
+                            }}
+                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-indigo-400 hover:text-indigo-300 transition cursor-pointer"
+                            title="Learn Mode (Adaptive mastery)"
+                            aria-label="Learn Mode"
+                          >
+                            <GraduationCap className="h-3.5 w-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpen(deck.id, 'test');
+                            }}
+                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-emerald-400 hover:text-emerald-300 transition cursor-pointer"
+                            title="Practice Exam and Test Mode"
+                            aria-label="Practice Exam"
+                          >
+                            <ClipboardCheck className="h-3.5 w-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpen(deck.id, 'blocks');
+                            }}
+                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-fuchsia-400 hover:text-fuchsia-300 transition cursor-pointer"
+                            title="Blocks Puzzle Game"
+                            aria-label="Blocks Game"
+                          >
+                            <Grid2X2 className="h-3.5 w-3.5" />
                           </button>
 
                           <button

@@ -182,4 +182,48 @@ describe('LibraryView - Redesigned Command Header, Table View, and Deep Search',
     // Enforce no em dashes
     expect(container.textContent).not.toMatch(/[\u2014]/);
   });
+
+  it('provides Learn, Test, and Blocks mode buttons on deck cards and table rows', () => {
+    const onOpen = vi.fn();
+    renderLibrary({ onOpen });
+
+    // Grid View: check for Learn, Test, Blocks buttons
+    const learnButtons = Array.from(container.querySelectorAll('button[aria-label="Learn Mode"]')) as HTMLButtonElement[];
+    const testButtons = Array.from(container.querySelectorAll('button[aria-label="Practice Exam"]')) as HTMLButtonElement[];
+    const blocksButtons = Array.from(container.querySelectorAll('button[aria-label="Blocks Game"]')) as HTMLButtonElement[];
+
+    expect(learnButtons.length).toBeGreaterThan(0);
+    expect(testButtons.length).toBeGreaterThan(0);
+    expect(blocksButtons.length).toBeGreaterThan(0);
+
+    act(() => {
+      learnButtons[0].click();
+    });
+    expect(onOpen).toHaveBeenCalledWith('deck-1', 'learn');
+
+    act(() => {
+      testButtons[0].click();
+    });
+    expect(onOpen).toHaveBeenCalledWith('deck-1', 'test');
+
+    act(() => {
+      blocksButtons[0].click();
+    });
+    expect(onOpen).toHaveBeenCalledWith('deck-1', 'blocks');
+
+    // Switch to table view and verify action buttons
+    const tableBtn = container.querySelector('button[aria-label="Compact Table View"]') as HTMLButtonElement;
+    act(() => {
+      tableBtn.click();
+    });
+
+    const tableLearnButtons = Array.from(container.querySelectorAll('button[aria-label="Learn Mode"]')) as HTMLButtonElement[];
+    expect(tableLearnButtons.length).toBeGreaterThan(0);
+
+    act(() => {
+      tableLearnButtons[0].click();
+    });
+    expect(onOpen).toHaveBeenCalledWith('deck-1', 'learn');
+  });
 });
+
