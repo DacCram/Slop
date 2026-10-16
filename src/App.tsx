@@ -23,6 +23,7 @@ import { RestoreModal } from './components/RestoreModal';
 import { CommandPalette } from './components/CommandPalette';
 import { WeakSpotsModal } from './components/WeakSpotsModal';
 import { CombineDecksModal } from './components/CombineDecksModal';
+import { GamesHubModal, type GameSource } from './components/GamesHubModal';
 import { StudyHistorySection } from './components/StudyHistorySection';
 import { DashboardHome } from './modes/DashboardHome';
 import { LibraryView } from './modes/LibraryView';
@@ -206,6 +207,9 @@ export default function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [weakSpotsModalOpen, setWeakSpotsModalOpen] = useState(false);
   const [combineDecksOpen, setCombineDecksOpen] = useState(false);
+  const [gamesHubOpen, setGamesHubOpen] = useState(false);
+  const [gamesHubFolderId, setGamesHubFolderId] = useState<string | null>(null);
+  const [gamesHubDeckId, setGamesHubDeckId] = useState<string | null>(null);
   const [learnSubsetCardIds, setLearnSubsetCardIds] = useState<string[] | undefined>(undefined);
 
   // History and modal dismissal tracking
@@ -226,7 +230,8 @@ export default function App() {
     sidebarMobileOpen ||
     commandPaletteOpen ||
     weakSpotsModalOpen ||
-    combineDecksOpen;
+    combineDecksOpen ||
+    gamesHubOpen;
 
   anyModalOpenRef.current = hasOpenModal;
 
@@ -248,6 +253,8 @@ export default function App() {
         setSidebarMobileOpen(false);
         setCommandPaletteOpen(false);
         setWeakSpotsModalOpen(false);
+        setCombineDecksOpen(false);
+        setGamesHubOpen(false);
 
         // Re-push the current route so browser URL stays in sync
         const currentHash = computeHash(currentStateRef.current);
@@ -332,7 +339,42 @@ export default function App() {
   useVisualViewport();
   const { canInstall, promptInstall } = usePwa();
 
-  const activeDeck = store.getDeck(activeDeckId);
+  const activeDeck = useMemo(() => {
+    if (!activeDeckId) return undefined;
+    if (activeDeckId === 'all') {
+      const cards = store.decks.flatMap((d) => d.cards);
+      return {
+        id: 'all',
+        name: 'All Courses (All Cards)',
+        description: 'Combined study set across all courses',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        settings: { newPerDay: 20, reviewsPerDay: 50 },
+        daily: { date: srsToday(), newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+        matchScores: [],
+        cards,
+      };
+    }
+    if (activeDeckId.startsWith('folder:')) {
+      const fid = activeDeckId.slice('folder:'.length);
+      const folder = store.getFolder(fid);
+      const folderDecks = store.decks.filter((d) => d.folderId === fid);
+      const cards = folderDecks.flatMap((d) => d.cards);
+      return {
+        id: activeDeckId,
+        name: folder ? folder.name : 'Course Cards',
+        description: `All cards in ${folder ? folder.name : 'course'}`,
+        folderId: fid,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        settings: { newPerDay: 20, reviewsPerDay: 50 },
+        daily: { date: srsToday(), newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+        matchScores: [],
+        cards,
+      };
+    }
+    return store.getDeck(activeDeckId);
+  }, [activeDeckId, store]);
 
   const totalDue = useMemo(() => {
     return store.decks.reduce((acc, d) => acc + getDeckCounts(d).totalDue, 0);
@@ -419,6 +461,21 @@ export default function App() {
       setFocusNonce((n) => n + 1);
     }
   }, []);
+
+  const handleLaunchGame = useCallback(
+    (game: 'blocks' | 'match', source: GameSource) => {
+      if (source.type === 'deck') {
+        openDeck(source.deckId, game);
+      } else if (source.type === 'folder') {
+        setActiveFolderId(source.folderId);
+        openDeck(`folder:${source.folderId}`, game);
+      } else {
+        setActiveFolderId(null);
+        openDeck('all', game);
+      }
+    },
+    [openDeck],
+  );
 
   const handleStartSession = useCallback(
     (deckId: string, m: StudyMode, limit?: number, tags?: string[]) => {
@@ -800,6 +857,11 @@ export default function App() {
                     onOpenStudyOptions={(deck) => setStudyOptionsDeck(deck)}
                     onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
                     onCombineSets={() => setCombineDecksOpen(true)}
+                    onOpenGames={(folderId) => {
+                      setGamesHubFolderId(folderId ?? activeFolderId ?? null);
+                      setGamesHubDeckId(null);
+                      setGamesHubOpen(true);
+                    }}
                   />
                 )}
               </motion.div>
@@ -811,6 +873,7 @@ export default function App() {
         {!isStudyView && (
           <BottomNav
             currentView={activeDeck ? 'deck' : currentNavView}
+            isGamesActive={Boolean(activeDeck && (mode === 'blocks' || mode === 'match'))}
             isMatchActive={Boolean(activeDeck && mode === 'match')}
             onNavigate={(v) => {
               if (v === 'global-srs') {
@@ -825,6 +888,11 @@ export default function App() {
               } else {
                 goHome();
               }
+            }}
+            onOpenGames={() => {
+              setGamesHubFolderId(activeFolderId ?? null);
+              setGamesHubDeckId(activeDeck ? activeDeck.id : null);
+              setGamesHubOpen(true);
             }}
             onOpenMatch={() => {
               if (activeDeck) {
@@ -1003,6 +1071,18 @@ export default function App() {
           openDeck(newDeckId, 'browse');
         }}
       />
+
+      {gamesHubOpen && (
+        <GamesHubModal
+          open={gamesHubOpen}
+          onClose={() => setGamesHubOpen(false)}
+          folders={store.folders}
+          decks={store.decks}
+          initialFolderId={gamesHubFolderId}
+          initialDeckId={gamesHubDeckId}
+          onLaunchGame={handleLaunchGame}
+        />
+      )}
     </div>
   );
 }

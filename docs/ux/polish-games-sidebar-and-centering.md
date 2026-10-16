@@ -2,7 +2,7 @@
 
 ## Status
 - [x] Step 1: Fix Mobile & Desktop Homepage Mode Pill Sizing & Remove Combine Sets from Homepage (`src/modes/DashboardHome.tsx`)
-- [ ] Step 2: Create Games Hub Modal/Launcher & Replace Match with Games in BottomNav (`src/components/GamesHubModal.tsx`, `src/components/BottomNav.tsx`, `src/App.tsx`)
+- [x] Step 2: Create Games Hub Modal/Launcher & Replace Match with Games in BottomNav (`src/components/GamesHubModal.tsx`, `src/components/BottomNav.tsx`, `src/App.tsx`)
 - [ ] Step 3: Declutter `Sidebar.tsx` — Collapsible Sections, Remove Combine Sets, Replace Blocks Game with Games, Smaller Mobile Streak Widget
 - [ ] Step 4: Move Combine Sets into Folder View & Deck Settings Menu (`LibraryView.tsx`, `DashboardHome.tsx`, `StudyOptionsModal.tsx`, `DeckGridCard`)
 - [ ] Step 5: Add Source Set/Folder Selector to `BlocksMode`, `TestMode`, and `LearnMode` (`src/components/StudySourceSelector.tsx`)
