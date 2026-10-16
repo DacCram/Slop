@@ -7,7 +7,7 @@
 - [x] **Step 3**: Surface modes & Combine Sets on Library Deck Cards (`LibraryView.tsx`)
 - [x] **Step 4**: Surface modes & Combine Sets in Sidebar (`Sidebar.tsx`)
 - [x] **Step 5**: Safe Deck Deduplication Engine & UI (`src/lib/deckDeduplication.ts` for the 9 sets across AC116, AC113, Law and Business) with pre-backup guarantee
-- [ ] **Step 6**: Unit tests, TypeScript typecheck, zero em dash verification, and live Cloudflare deployment (`npx wrangler deploy`)
+- [x] **Step 6**: Unit tests (820 passing across 91 files), TypeScript typecheck, zero em dash verification, and live Cloudflare deployment (`npx wrangler deploy` -> version `f011cab5-7c96-4ace-adf2-9d30792a8e42`)
 
 ---
 
