@@ -6,6 +6,8 @@ import {
   Grid2X2,
   Zap,
   Table2,
+  Rocket,
+  Flame,
   type LucideIcon,
 } from 'lucide-react';
 import { cx } from '../lib/util';
@@ -16,6 +18,8 @@ export type StudySwitcherMode =
   | 'flashcards'
   | 'test'
   | 'blocks'
+  | 'roadster'
+  | 'falling'
   | 'match'
   | 'edit';
 
@@ -23,6 +27,7 @@ export interface StudyModeSwitcherProps {
   currentMode: StudySwitcherMode | 'browse';
   onSelectMode: (mode: StudySwitcherMode) => void;
   compact?: boolean;
+  includeAllGames?: boolean;
 }
 
 interface ModeTab {
@@ -33,7 +38,7 @@ interface ModeTab {
   tooltip: string;
 }
 
-const MODE_TABS: ModeTab[] = [
+const CORE_MODE_TABS: ModeTab[] = [
   {
     key: 'review',
     label: 'Review',
@@ -79,13 +84,42 @@ const MODE_TABS: ModeTab[] = [
   },
 ];
 
+const GAME_EXTRA_TABS: Record<'roadster' | 'falling', ModeTab> = {
+  roadster: {
+    key: 'roadster',
+    label: 'Roadster',
+    icon: Rocket,
+    tooltip: 'Hovering Tesla Roadster Arcade Game',
+  },
+  falling: {
+    key: 'falling',
+    label: 'Falling',
+    icon: Flame,
+    tooltip: 'Falling Terms Arcade Game',
+  },
+};
+
 export function StudyModeSwitcher({
   currentMode,
   onSelectMode,
   compact = false,
+  includeAllGames = false,
 }: StudyModeSwitcherProps) {
   const activeKey: StudySwitcherMode =
     currentMode === 'browse' ? 'edit' : currentMode;
+
+  const tabs: ModeTab[] = [...CORE_MODE_TABS];
+  if (includeAllGames) {
+    // Insert both roadster and falling right after blocks
+    const blocksIdx = tabs.findIndex((t) => t.key === 'blocks');
+    tabs.splice(blocksIdx + 1, 0, GAME_EXTRA_TABS.roadster, GAME_EXTRA_TABS.falling);
+  } else if (activeKey === 'roadster') {
+    const blocksIdx = tabs.findIndex((t) => t.key === 'blocks');
+    tabs.splice(blocksIdx + 1, 0, GAME_EXTRA_TABS.roadster);
+  } else if (activeKey === 'falling') {
+    const blocksIdx = tabs.findIndex((t) => t.key === 'blocks');
+    tabs.splice(blocksIdx + 1, 0, GAME_EXTRA_TABS.falling);
+  }
 
   return (
     <nav
@@ -96,7 +130,7 @@ export function StudyModeSwitcher({
         compact ? 'gap-0.5 p-0.5' : 'gap-1 p-1'
       )}
     >
-      {MODE_TABS.map((tab) => {
+      {tabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = activeKey === tab.key;
 

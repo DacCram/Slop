@@ -8,6 +8,8 @@ import {
   Layers,
   ArrowRight,
   Sparkles,
+  Rocket,
+  Flame,
 } from 'lucide-react';
 import type { Deck, Folder } from '../types';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
@@ -24,7 +26,7 @@ export interface GamesHubModalProps {
   decks: Deck[];
   initialFolderId?: string | null;
   initialDeckId?: string | null;
-  onLaunchGame: (game: 'blocks' | 'match', source: GameSource) => void;
+  onLaunchGame: (game: 'blocks' | 'match' | 'roadster' | 'falling', source: GameSource) => void;
 }
 
 export function GamesHubModal({
@@ -264,7 +266,97 @@ export function GamesHubModal({
                   </div>
                 </div>
 
-                {/* 2. Match Bento Card */}
+                {/* 2. Roadster Bento Card */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    onClose();
+                    onLaunchGame('roadster', parsedSource);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onClose();
+                      onLaunchGame('roadster', parsedSource);
+                    }
+                  }}
+                  className="group relative flex flex-col justify-between p-5 rounded-2xl border border-rose-500/25 bg-gradient-to-b from-rose-500/10 via-pink-500/5 to-black/30 hover:border-rose-500/50 hover:bg-rose-500/15 hover:shadow-xl hover:shadow-rose-500/10 transition-all duration-200 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-md shadow-rose-500/20 group-hover:scale-105 transition-transform">
+                        <Rocket className="h-5 w-5" />
+                      </div>
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/25">
+                        Arcade Crossy
+                      </span>
+                    </div>
+
+                    <h3 className="text-base font-bold text-[var(--text-primary)] group-hover:text-rose-300 transition-colors">
+                      Roadster
+                    </h3>
+                    <p className="mt-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+                      Hovering SpaceX Tesla Roadster across cyber-highways, hyperloop rail streaks, and plasma canals. Snappy hops with card revives.
+                    </p>
+                  </div>
+
+                  <div className="mt-5 pt-3 border-t border-white/[0.08] flex items-center justify-between">
+                    <span className="text-xs font-semibold text-rose-400 group-hover:underline flex items-center gap-1">
+                      Play Roadster
+                    </span>
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/20 text-rose-300 group-hover:translate-x-0.5 transition-transform">
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Falling Terms Bento Card */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    onClose();
+                    onLaunchGame('falling', parsedSource);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onClose();
+                      onLaunchGame('falling', parsedSource);
+                    }
+                  }}
+                  className="group relative flex flex-col justify-between p-5 rounded-2xl border border-cyan-500/25 bg-gradient-to-b from-cyan-500/10 via-blue-500/5 to-black/30 hover:border-cyan-500/50 hover:bg-cyan-500/15 hover:shadow-xl hover:shadow-cyan-500/10 transition-all duration-200 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/20 group-hover:scale-105 transition-transform">
+                        <Flame className="h-5 w-5" />
+                      </div>
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
+                        Defense &amp; Strike
+                      </span>
+                    </div>
+
+                    <h3 className="text-base font-bold text-[var(--text-primary)] group-hover:text-cyan-300 transition-colors">
+                      Falling Terms
+                    </h3>
+                    <p className="mt-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+                      Defend the base from falling term capsules. Tap 4-choice strikes or type to destroy, with freeze/zap power-ups and learning intercept cards.
+                    </p>
+                  </div>
+
+                  <div className="mt-5 pt-3 border-t border-white/[0.08] flex items-center justify-between">
+                    <span className="text-xs font-semibold text-cyan-400 group-hover:underline flex items-center gap-1">
+                      Play Falling
+                    </span>
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-500/20 text-cyan-300 group-hover:translate-x-0.5 transition-transform">
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Match Bento Card */}
                 <div
                   role="button"
                   tabIndex={0}

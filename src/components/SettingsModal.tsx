@@ -39,6 +39,7 @@ import {
 } from '../lib/fsSync';
 import { getSyncUserEmail } from '../lib/sync/index';
 import { safeDeduplicateDecks } from '../lib/deckDeduplication';
+import { isRoadsterIncentiveEnabled, setRoadsterIncentiveEnabled } from '../modes/CrossyRoadMode';
 import { cx } from '../lib/util';
 
 interface SettingsModalProps {
@@ -75,10 +76,12 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [featureSettings, setLocalFeatureSettings] = useState<FeatureSettings>(() => getFeatureSettings());
+  const [roadsterIncentive, setRoadsterIncentive] = useState(() => isRoadsterIncentiveEnabled());
 
   useEffect(() => {
     if (open) {
       setLocalFeatureSettings(getFeatureSettings());
+      setRoadsterIncentive(isRoadsterIncentiveEnabled());
     }
   }, [open]);
 
@@ -636,6 +639,46 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   </div>
                 );
               })}
+
+              {/* Tesla Roadster Study Breaks Toggle */}
+              <div
+                className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)]"
+              >
+                <div className="space-y-0.5 min-w-0 pr-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-[var(--text-primary)]">
+                      Tesla Roadster Study Breaks (Every 15 Cards)
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    Trigger a 1-run retro arcade break in the hovering Tesla Roadster every 15 flashcards covered. Includes skip button.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={roadsterIncentive}
+                  aria-label="Toggle Tesla Roadster Study Breaks"
+                  onClick={() => {
+                    const next = !roadsterIncentive;
+                    setRoadsterIncentive(next);
+                    setRoadsterIncentiveEnabled(next);
+                    toast.push(`Roadster Study Breaks: ${next ? 'Enabled' : 'Disabled'}`);
+                  }}
+                  className={cx(
+                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
+                    roadsterIncentive ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-zinc-700'
+                  )}
+                >
+                  <span
+                    className={cx(
+                      'pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-md transform ring-0 transition duration-200 ease-in-out',
+                      roadsterIncentive ? 'translate-x-5' : 'translate-x-0'
+                    )}
+                  />
+                </button>
+              </div>
             </div>
           </div>
         </div>

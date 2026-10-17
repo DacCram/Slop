@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  CrossyRoadMode,
+  generateLane,
+  checkLaneCollision,
+  loadRoadsterHighScore,
+  saveRoadsterHighScore,
+  isRoadsterIncentiveEnabled,
+  setRoadsterIncentiveEnabled,
+} from './CrossyRoadMode';
+import type { Deck, SRSCard } from '../types';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function makeCard(id: string, front: string, back: string): SRSCard {
+  return {
+    id,
+    front,
+    back,
+    reps: 0,
+    interval: 0,
+    easeFactor: 2.5,
+    dueDate: '2026-10-16',
+    state: 'new',
+  };
+}
+
+function makeDeck(): Deck {
+  return {
+    id: 'deck-crossy-test',
+    name: 'Accounting Cyber-Grid',
+    createdAt: 1000,
+    updatedAt: 1000,
+    cards: [
+      makeCard('c1', 'Asset Definition', 'Future economic benefit controlled by the entity.'),
+      makeCard('c2', 'Liability Definition', 'Present obligation arising from past events.'),
+    ],
+    settings: { newPerDay: 20, reviewsPerDay: 100 },
+    daily: { date: '2026-10-16', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+    matchScores: [],
+  };
+}
+
+describe('CrossyRoadMode Engine & Components', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('generates safe plaza lanes and obstacle lanes with deterministic patterns', () => {
+    const lane0 = generateLane(0);
+    expect(lane0.type).toBe('plaza');
+    expect(lane0.obstacles.length).toBe(0);
+
+    const lane10 = generateLane(10, 42);
+    expect(['plaza', 'highway', 'hyperloop', 'canal']).toContain(lane10.type);
+    expect(lane10.index).toBe(10);
+  });
+
+  it('detects highway collision and allows safe clearance in gaps', () => {
+    const highwayLane = generateLane(4, 999);
+    highwayLane.type = 'highway';
+    highwayLane.obstacles = [
+      { x: 3, width: 1.5, kind: 'semi', color: '#6366f1' },
+    ];
+
+    // Col 3 hits obstacle (3..4.5)
+    const hit = checkLaneCollision(highwayLane, 3);
+    expect(hit.crashed).toBe(true);
+    expect(hit.reason).toContain('Cyber-Semi');
+
+    // Col 0 is clear
+    const clear = checkLaneCollision(highwayLane, 0);
+    expect(clear.crashed).toBe(false);
+  });
+
+  it('requires a barge to cross plasma canals safely', () => {
+    const canalLane = generateLane(5, 777);
+    canalLane.type = 'canal';
+    canalLane.speed = 2.0;
+    canalLane.obstacles = [
+      { x: 4, width: 2.0, kind: 'barge', color: '#10b981' },
+    ];
+
+    // Center on barge (col 4 -> center 4.5 is within 3.85..6.15)
+    const onBarge = checkLaneCollision(canalLane, 4);
+    expect(onBarge.crashed).toBe(false);
+    expect(onBarge.bargeCarrySpeed).toBe(2.0);
+
+    // Dropping in water (col 0)
+    const inChasm = checkLaneCollision(canalLane, 0);
+    expect(inChasm.crashed).toBe(true);
+    expect(inChasm.reason).toContain('Plasma Canal');
+  });
+
+  it('persists and retrieves high scores safely through repo interface', () => {
+    const saved = saveRoadsterHighScore(42);
+    expect(saved).toBeGreaterThanOrEqual(42);
+    expect(loadRoadsterHighScore()).toBe(saved);
+  });
+
+  it('toggles roadster study incentive setting safely', () => {
+    setRoadsterIncentiveEnabled(false);
+    expect(isRoadsterIncentiveEnabled()).toBe(false);
+    setRoadsterIncentiveEnabled(true);
+    expect(isRoadsterIncentiveEnabled()).toBe(true);
+  });
+
+  it('renders CrossyRoadMode with HUD, canvas, and controls', () => {
+    const deck = makeDeck();
+    const handleExit = vi.fn();
+
+    act(() => {
+      root.render(
+        createElement(CrossyRoadMode, {
+          deck,
+          onExit: handleExit,
+        }),
+      );
+    });
+
+    expect(container.querySelector('[data-testid="crossy-road-mode"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="roadster-canvas"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="roadster-score"]')?.textContent).toBe('0');
+    expect(container.querySelector('[data-testid="roadster-shields"]')).not.toBeNull();
+  });
+});

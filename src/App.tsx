@@ -33,7 +33,10 @@ import { LearnMode } from './modes/LearnMode';
 import { FlashcardMode } from './modes/FlashcardMode';
 import { TestMode } from './modes/TestMode';
 import { BlocksMode } from './modes/BlocksMode';
+import { CrossyRoadMode, isRoadsterIncentiveEnabled } from './modes/CrossyRoadMode';
+import { FallingMode } from './modes/FallingMode';
 import { MatchMode } from './modes/MatchMode';
+import { CrossyRoadBreakModal } from './components/CrossyRoadBreakModal';
 import { DeckEditorView } from './modes/DeckEditorView';
 import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile } from './lib/storage';
 import { getRepository, readSetting, writeSetting } from './lib/repo';
@@ -53,6 +56,8 @@ const isMode = (m: string | null): m is StudyMode =>
   m === 'flashcards' ||
   m === 'test' ||
   m === 'blocks' ||
+  m === 'roadster' ||
+  m === 'falling' ||
   m === 'match' ||
   m === 'browse';
 
@@ -79,9 +84,13 @@ export function computeHash(state: RouteState): string {
             ? 'test'
             : state.mode === 'blocks'
               ? 'blocks'
-              : state.mode === 'match'
-                ? 'match'
-                : 'review';
+              : state.mode === 'roadster'
+                ? 'roadster'
+                : state.mode === 'falling'
+                  ? 'falling'
+                  : state.mode === 'match'
+                    ? 'match'
+                    : 'review';
     return `#/study/${encodeURIComponent(state.activeDeckId)}/${studySub}`;
   }
   if (state.currentNavView === 'global-srs') {
@@ -143,9 +152,13 @@ export function parseHash(hash: string): Partial<RouteState> | null {
             ? 'test'
             : subMode === 'blocks'
               ? 'blocks'
-              : subMode === 'match'
-                ? 'match'
-                : 'review';
+              : subMode === 'roadster'
+                ? 'roadster'
+                : subMode === 'falling'
+                  ? 'falling'
+                  : subMode === 'match'
+                    ? 'match'
+                    : 'review';
     return { activeDeckId: deckId, mode };
   }
   // #/deck/:deckId/edit
@@ -218,6 +231,8 @@ export default function App() {
   const [gamesHubFolderId, setGamesHubFolderId] = useState<string | null>(null);
   const [gamesHubDeckId, setGamesHubDeckId] = useState<string | null>(null);
   const [learnSubsetCardIds, setLearnSubsetCardIds] = useState<string[] | undefined>(undefined);
+  const [roadsterBreakOpen, setRoadsterBreakOpen] = useState(false);
+  const [sessionCardsCovered, setSessionCardsCovered] = useState(0);
 
   // History and modal dismissal tracking
   const isPopStateRef = useRef(false);
@@ -238,7 +253,8 @@ export default function App() {
     commandPaletteOpen ||
     weakSpotsModalOpen ||
     combineDecksOpen ||
-    gamesHubOpen;
+    gamesHubOpen ||
+    roadsterBreakOpen;
 
   anyModalOpenRef.current = hasOpenModal;
 
@@ -330,6 +346,36 @@ export default function App() {
       window.history.replaceState(null, '', initialHash);
     }
   }, []);
+
+  // 15-Card Study Break: Hovering Tesla Roadster
+  useEffect(() => {
+    const handleCardsCovered = (e: Event) => {
+      if (!isRoadsterIncentiveEnabled()) return;
+      const isStudying =
+        currentNavView === 'global-srs' ||
+        (activeDeckId !== null &&
+          (mode === 'review' ||
+            mode === 'learn' ||
+            mode === 'flashcards' ||
+            mode === 'test'));
+
+      if (!isStudying) return;
+
+      const detail = (e as CustomEvent<{ count?: number }>).detail;
+      const count = detail?.count ?? 1;
+
+      setSessionCardsCovered((prev) => {
+        const next = prev + count;
+        if ((prev > 0 && Math.floor(next / 15) > Math.floor(prev / 15)) || (prev === 0 && next >= 15)) {
+          setRoadsterBreakOpen(true);
+        }
+        return next;
+      });
+    };
+
+    window.addEventListener('slopcards:cards-covered', handleCardsCovered);
+    return () => window.removeEventListener('slopcards:cards-covered', handleCardsCovered);
+  }, [activeDeckId, currentNavView, mode]);
 
   // Global Cmd+K / Ctrl+K listener for Command Palette
   useEffect(() => {
@@ -464,7 +510,7 @@ export default function App() {
   }, []);
 
   const handleLaunchGame = useCallback(
-    (game: 'blocks' | 'match', source: GameSource) => {
+    (game: 'blocks' | 'match' | 'roadster' | 'falling', source: GameSource) => {
       if (source.type === 'deck') {
         openDeck(source.deckId, game);
       } else if (source.type === 'folder') {
@@ -762,6 +808,22 @@ export default function App() {
                       onExit={goHome}
                       onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
                       onSelectSource={(sourceId) => openDeck(sourceId, 'blocks')}
+                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                    />
+                  ) : mode === 'roadster' ? (
+                    <CrossyRoadMode
+                      deck={activeDeck}
+                      onExit={goHome}
+                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSelectSource={(sourceId) => openDeck(sourceId, 'roadster')}
+                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                    />
+                  ) : mode === 'falling' ? (
+                    <FallingMode
+                      deck={activeDeck}
+                      onExit={goHome}
+                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSelectSource={(sourceId) => openDeck(sourceId, 'falling')}
                       onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
                     />
                   ) : (
@@ -1093,6 +1155,16 @@ export default function App() {
           initialFolderId={gamesHubFolderId}
           initialDeckId={gamesHubDeckId}
           onLaunchGame={handleLaunchGame}
+        />
+      )}
+
+      {roadsterBreakOpen && activeDeck && (
+        <CrossyRoadBreakModal
+          open={roadsterBreakOpen}
+          deck={activeDeck}
+          cardsCoveredCount={sessionCardsCovered}
+          onClose={() => setRoadsterBreakOpen(false)}
+          onFinishBreak={() => setRoadsterBreakOpen(false)}
         />
       )}
     </div>

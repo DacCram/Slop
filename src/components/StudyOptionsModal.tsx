@@ -13,6 +13,8 @@ import {
   Sparkles,
   Tag,
   X,
+  Flame,
+  Rocket,
 } from 'lucide-react';
 import type { Deck, Folder, StudyMode } from '../types';
 import { getDeckCounts } from '../lib/counts';
@@ -150,6 +152,12 @@ export function StudyOptionsModal({
     }
     if (selectedMode === 'blocks') {
       return `Blocks 8x8 Puzzle: place jewel polyomino pieces to clear lines and answer active recall questions to earn more blocks.`;
+    }
+    if (selectedMode === 'roadster') {
+      return `Hovering Tesla Roadster: dodge cyber-traffic, hyperloop trains, and plasma canals across the retro-future grid.`;
+    }
+    if (selectedMode === 'falling') {
+      return `Falling Terms: defend against falling vocabulary capsules with 4-choice strikes, command typing, and shield power-ups.`;
     }
     return `Playing Match Game: timed scatter challenge with terms and definitions.`;
   };
@@ -438,6 +446,74 @@ export function StudyOptionsModal({
                   </div>
                   <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
                     Timed scatter challenge to match terms and definitions as fast as possible.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 7: Roadster Arcade Game */}
+              <div
+                onClick={() => setSelectedMode('roadster')}
+                data-testid="study-mode-option-roadster"
+                className={cx(
+                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5',
+                  selectedMode === 'roadster'
+                    ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
+                )}
+              >
+                <div className={cx(
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition',
+                  selectedMode === 'roadster'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+                    : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
+                )}>
+                  <Rocket className="h-4 w-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      Roadster
+                    </span>
+                    <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-rose-300 bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.2 rounded-full shrink-0">
+                      Crossy
+                    </span>
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                    Endless cyber-grid runner with hovering Tesla Roadster, hyperloop trains, and card revives.
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 8: Falling Terms Arcade Game */}
+              <div
+                onClick={() => setSelectedMode('falling')}
+                data-testid="study-mode-option-falling"
+                className={cx(
+                  'group relative rounded-xl border p-2.5 sm:p-3 cursor-pointer transition-all flex items-center sm:items-start gap-2.5',
+                  selectedMode === 'falling'
+                    ? 'border-[var(--accent)] bg-[var(--accent-subtle)] ring-1 sm:ring-2 ring-[var(--accent)]/20 shadow-xs'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
+                )}
+              >
+                <div className={cx(
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition',
+                  selectedMode === 'falling'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+                    : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)]',
+                )}>
+                  <Flame className="h-4 w-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      Falling Terms
+                    </span>
+                    <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-1.5 py-0.2 rounded-full shrink-0">
+                      Defense
+                    </span>
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                    Defend against falling vocabulary capsules with 4-choice strikes, typing, and shield power-ups.
                   </p>
                 </div>
               </div>
