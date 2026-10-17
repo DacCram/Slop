@@ -56,11 +56,9 @@ function splitSegmentLines(segment: string): string[] {
       current += char;
     } else if (parenDepth === 0 && (char === ',' || char === '\n' || char === ';')) {
       const rest = segment.slice(i + 1).trimStart();
-      // If the next non-whitespace token starts with Dr or Cr, this comma is a line separator
-      if (/^(?:dr|cr)\b/i.test(rest)) {
-        if (current.trim()) {
-          lines.push(current.trim());
-        }
+      // If the current buffer is a valid line and the next non-whitespace token starts with Dr or Cr, this is a line separator
+      if (/^(?:dr|cr)\b/i.test(rest) && parseLine(current) !== null) {
+        lines.push(current.trim());
         current = '';
         continue;
       } else {

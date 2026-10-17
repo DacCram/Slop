@@ -182,4 +182,58 @@ describe('DashboardHome - Surface Learn, Test, Blocks, Combine Sets', () => {
     });
     expect(handleOpenDeck).toHaveBeenCalledWith('deck-1', 'test');
   });
+
+  it('renders Time-to-Clear Today progress ring and opens Exam Countdown Modal', () => {
+    act(() => {
+      root.render(
+        createElement(DashboardHome, {
+          decks: [mockDeck],
+          folders: [mockFolder],
+          activeFolderId: 'f-ac116',
+          onOpenDeck: () => {},
+          onOpenGlobalSRS: () => {},
+          onSelectFolder: () => {},
+          onNewFolder: () => {},
+          onImport: () => {},
+          onDeckSettings: () => {},
+          onAssignFolder: () => {},
+        })
+      );
+    });
+
+    const buttons = Array.from(container.querySelectorAll('button'));
+    const examBtn = buttons.find((b) => b.textContent?.includes('Set Exam') || b.textContent?.includes('to Exam'));
+    expect(examBtn).toBeTruthy();
+
+    act(() => {
+      examBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // Modal should now be open
+    expect(container.textContent).toContain('Course Exam Countdown');
+    expect(container.textContent).toContain('AC116');
+  });
+
+  it('renders Time-to-Clear circular progress ring on main dashboard', () => {
+    act(() => {
+      root.render(
+        createElement(DashboardHome, {
+          decks: [mockDeck],
+          folders: [mockFolder],
+          activeFolderId: null,
+          statsDays: { '2026-10-16': 10 },
+          onOpenDeck: () => {},
+          onOpenGlobalSRS: () => {},
+          onSelectFolder: () => {},
+          onNewFolder: () => {},
+          onImport: () => {},
+          onDeckSettings: () => {},
+          onAssignFolder: () => {},
+        })
+      );
+    });
+
+    expect(container.textContent).toContain('Time to Clear');
+    expect(container.textContent).toContain('Cleared');
+  });
 });

@@ -9,9 +9,8 @@ const CHROME_PATH = fs.existsSync('C:\\Program Files\\Google\\Chrome\\Applicatio
   ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
   : 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:4173';
-
-export async function testDesktopAndMobileRegression() {
+export async function testDesktopAndMobileRegression(overrideUrl?: string) {
+  const BASE_URL = overrideUrl || process.env.BASE_URL || 'http://127.0.0.1:5188';
   const browser = await chromium.launch({
     executablePath: CHROME_PATH,
     headless: true,
@@ -21,7 +20,54 @@ export async function testDesktopAndMobileRegression() {
     // -------------------------------------------------------------------------
     // 1. DESKTOP VIEWPORT (1440 x 900)
     // -------------------------------------------------------------------------
+    const seedScript = `
+      try {
+        const seedData = {
+          version: 1,
+          decks: [
+            {
+              id: 'deck-sample',
+              name: 'Accounting Principles',
+              description: 'Debits, credits, and financial statements',
+              folderId: 'folder-1',
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+              settings: { newPerDay: 20, reviewsPerDay: 50 },
+              daily: { date: '2026-10-17', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+              matchScores: [],
+              cards: [
+                {
+                  id: 'card-1',
+                  front: 'What is an asset?',
+                  back: 'A resource with economic value that an individual or corporation owns or controls.',
+                  reps: 2,
+                  interval: 5,
+                  easeFactor: 2.5,
+                  dueDate: '2026-10-17',
+                  state: 'review',
+                },
+                {
+                  id: 'card-2',
+                  front: 'What is a liability?',
+                  back: 'Something a person or company owes, usually a sum of money.',
+                  reps: 0,
+                  interval: 0,
+                  easeFactor: 2.5,
+                  dueDate: '2026-10-17',
+                  state: 'new',
+                },
+              ],
+            },
+          ],
+          folders: [{ id: 'folder-1', name: 'AC116', color: 'indigo', deckIds: ['deck-sample'], createdAt: '2026-10-01' }],
+          stats: { days: { '2026-10-17': 5 } },
+        };
+        localStorage.setItem('recall.data.v1', JSON.stringify(seedData));
+      } catch (e) {}
+    `;
+
     const desktopPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await desktopPage.addInitScript(seedScript);
     await desktopPage.goto(BASE_URL, { waitUntil: 'networkidle' });
     await desktopPage.waitForTimeout(800);
 
@@ -56,7 +102,7 @@ export async function testDesktopAndMobileRegression() {
     await desktopPage.locator('text="DUE"').first().waitFor({ state: 'visible', timeout: 3000 });
 
     // Open StudyOptionsModal
-    const deckCard = desktopPage.locator('div[tabindex="0"]').filter({ hasText: 'cards' }).first();
+    const deckCard = desktopPage.locator('h3:has-text("Accounting Principles")').first();
     await deckCard.click();
     await desktopPage.waitForTimeout(500);
 
@@ -74,7 +120,7 @@ export async function testDesktopAndMobileRegression() {
 
     // Verify untruncated descriptions
     await desktopPage.locator('text="Scheduled reviews with Again, Hard, Good, and Easy rating buttons to build long-term memory."').waitFor({ state: 'visible', timeout: 3000 });
-    await desktopPage.locator('text="Free study with 3D flips, shuffle, flip direction, audio pronunciation, and no rating pressure."').waitFor({ state: 'visible', timeout: 3000 });
+    await desktopPage.locator('text="Free study with 3D flips, circular wheel carousel, shuffle, and no rating pressure."').waitFor({ state: 'visible', timeout: 3000 });
     await desktopPage.locator('text="Timed scatter challenge to match terms and definitions as fast as possible."').waitFor({ state: 'visible', timeout: 3000 });
 
     // Start SRS Review
@@ -104,11 +150,11 @@ export async function testDesktopAndMobileRegression() {
     await desktopPage.locator('aside button:has-text("Library")').click();
     await desktopPage.waitForTimeout(500);
 
-    const deckCardAgain = desktopPage.locator('div[tabindex="0"]').filter({ hasText: 'cards' }).first();
+    const deckCardAgain = desktopPage.locator('h3:has-text("Accounting Principles")').first();
     await deckCardAgain.click();
     await desktopPage.waitForTimeout(500);
 
-    const casualOption = desktopPage.locator('text=Casual Flashcards (Quizlet Style)');
+    const casualOption = desktopPage.locator('text="Casual Flashcards"').first();
     await casualOption.waitFor({ state: 'visible', timeout: 5000 });
     await casualOption.click();
     await desktopPage.waitForTimeout(200);
@@ -154,6 +200,7 @@ export async function testDesktopAndMobileRegression() {
       userAgent:
         'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
     });
+    await mobileContext.addInitScript(seedScript);
     const mobilePage = await mobileContext.newPage();
     await mobilePage.goto(BASE_URL, { waitUntil: 'networkidle' });
     await mobilePage.waitForTimeout(800);
@@ -171,7 +218,7 @@ export async function testDesktopAndMobileRegression() {
     await mobilePage.waitForTimeout(600);
 
     // Open StudyOptionsModal on Mobile
-    const mobileDeckCard = mobilePage.locator('div[tabindex="0"]').filter({ hasText: 'cards' }).first();
+    const mobileDeckCard = mobilePage.locator('h3:has-text("Accounting Principles")').first();
     await mobileDeckCard.click();
     await mobilePage.waitForTimeout(500);
 
@@ -203,11 +250,11 @@ export async function testDesktopAndMobileRegression() {
     await mobileLibraryNav2.click();
     await mobilePage.waitForTimeout(600);
 
-    const mobileDeckCard2 = mobilePage.locator('div[tabindex="0"]').filter({ hasText: 'cards' }).first();
+    const mobileDeckCard2 = mobilePage.locator('h3:has-text("Accounting Principles")').first();
     await mobileDeckCard2.click();
     await mobilePage.waitForTimeout(500);
 
-    const mobileCasualOption = mobilePage.locator('text=Casual Flashcards (Quizlet Style)');
+    const mobileCasualOption = mobilePage.locator('text="Casual Flashcards"').first();
     await mobileCasualOption.waitFor({ state: 'visible', timeout: 5000 });
     await mobileCasualOption.click();
     await mobilePage.waitForTimeout(200);

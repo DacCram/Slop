@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { StudyHistorySection } from './StudyHistorySection';
 import type { SRSCard } from '../types';
 import { setRepository } from '../lib/repo';
@@ -178,5 +178,64 @@ describe('StudyHistorySection Component (Heatmap & Weekly Retention)', () => {
     expect(container.textContent).toContain('Average Interval');
     expect(container.textContent).toContain('Daily Study Pace');
     expect(container.textContent).toContain('Mature Cards');
+  });
+
+  it('renders Accuracy Trend Sparkline (14d) and 14-Day Backlog Burn-Down Chart with sprint', () => {
+    // With zero backlog
+    act(() => {
+      root.render(
+        createElement(StudyHistorySection, {
+          cards: mockCards,
+          statsDays: { '2026-10-12': 5, '2026-10-13': 2 },
+          now,
+        })
+      );
+    });
+
+    let text = container.textContent || '';
+    expect(text).toContain('Accuracy Trend (14d)');
+    expect(text).toContain('14-Day Backlog Burn-Down');
+    expect(text).toContain('Zero backlog');
+
+    // With due backlog
+    const dueCards: SRSCard[] = [
+      ...mockCards,
+      {
+        id: 'c-due',
+        front: 'Due Q',
+        back: 'Due A',
+        reps: 1,
+        interval: 1,
+        easeFactor: 2.5,
+        dueDate: '2026-10-10', // Past due
+        state: 'review',
+      },
+    ];
+
+    const onStartSprint = vi.fn();
+
+    act(() => {
+      root.render(
+        createElement(StudyHistorySection, {
+          cards: dueCards,
+          statsDays: { '2026-10-12': 5 },
+          now,
+          onStartSprint,
+        })
+      );
+    });
+
+    text = container.textContent || '';
+    expect(text).toContain('Pace projection');
+    expect(text).toContain('Start 10-Card Sprint');
+
+    const sprintBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Start 10-Card Sprint')
+    );
+    expect(sprintBtn).toBeDefined();
+    act(() => {
+      sprintBtn?.click();
+    });
+    expect(onStartSprint).toHaveBeenCalledWith(10);
   });
 });

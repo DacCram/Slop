@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Flame, TrendingUp, Activity, X } from 'lucide-react';
+import { Flame, TrendingUp, Activity, X, Zap } from 'lucide-react';
 import type { SRSCard, Rating } from '../types';
 import { getReviewsPerDay, getWeeklyRetentionSeries } from '../lib/features/history';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { calculateStreak } from '../lib/stats';
-import { srsToday } from '../lib/date';
+import { srsToday, addDays } from '../lib/date';
 import { cx } from '../lib/util';
 
 interface StudyHistorySectionProps {
@@ -13,6 +13,7 @@ interface StudyHistorySectionProps {
   now?: number;
   className?: string;
   onOpenWeakSpots?: () => void;
+  onStartSprint?: (count: number) => void;
 }
 
 export function StudyHistorySection({
@@ -21,6 +22,7 @@ export function StudyHistorySection({
   now = Date.now(),
   className,
   onOpenWeakSpots,
+  onStartSprint,
 }: StudyHistorySectionProps) {
   const isEnabled = isFeatureEnabled('studyHistory');
 
@@ -205,6 +207,98 @@ export function StudyHistorySection({
       peakInterval,
     };
   }, [cards, activeDays, totalReviews12w]);
+
+  const todayKey = srsToday(now);
+
+  // 14-Day Accuracy Trend Series & Sparkline Path
+  const accuracyTrend14d = useMemo(() => {
+    const list: { date: string; label: string; acc: number | null; total: number }[] = [];
+    let sumAcc = 0;
+    let countAcc = 0;
+
+    for (let i = 13; i >= 0; i--) {
+      const dStr = addDays(todayKey, -i);
+      const acc = dailyAccuracyMap[dStr];
+      const count = dailyHistory.find((h) => h.date === dStr)?.count || 0;
+      if (acc !== undefined && acc !== null) {
+        list.push({ date: dStr, label: dStr.slice(5), acc, total: count });
+        sumAcc += acc;
+        countAcc++;
+      } else {
+        list.push({ date: dStr, label: dStr.slice(5), acc: null, total: count });
+      }
+    }
+
+    const avgAcc = countAcc > 0 ? Math.round(sumAcc / countAcc) : null;
+    return { points: list, avgAcc };
+  }, [dailyAccuracyMap, dailyHistory, todayKey]);
+
+  const accuracySparkPath = useMemo(() => {
+    const validPoints = accuracyTrend14d.points
+      .map((pt, i) => {
+        if (pt.acc === null) return null;
+        const x = (i / 13) * 260 + 10;
+        const y = 28 - (pt.acc / 100) * 24;
+        return { x, y };
+      })
+      .filter((p): p is { x: number; y: number } => p !== null);
+
+    if (validPoints.length === 0) {
+      return { line: '', area: '' };
+    }
+    if (validPoints.length === 1) {
+      const p = validPoints[0];
+      return {
+        line: `M 10 ${p.y} L 270 ${p.y}`,
+        area: `M 10 ${p.y} L 270 ${p.y} L 270 32 L 10 32 Z`,
+      };
+    }
+
+    const line = validPoints.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+    const first = validPoints[0];
+    const last = validPoints[validPoints.length - 1];
+    const area = `${line} L ${last.x.toFixed(1)} 32 L ${first.x.toFixed(1)} 32 Z`;
+    return { line, area };
+  }, [accuracyTrend14d]);
+
+  // Backlog Burn-Down Metrics & Projection Path
+  const currentDueCount = useMemo(() => {
+    return cards.filter((c) => c.state !== 'new' && c.dueDate && c.dueDate <= todayKey).length;
+  }, [cards, todayKey]);
+
+  const burnDownPace = Math.max(10, intervalsAndPace.studyPace || 15);
+
+  const burnDownSeries = useMemo(() => {
+    const series: { day: number; label: string; count: number }[] = [];
+    let remaining = currentDueCount;
+    for (let i = 0; i < 14; i++) {
+      const dStr = addDays(todayKey, i);
+      series.push({
+        day: i,
+        label: dStr.slice(5),
+        count: Math.max(0, remaining),
+      });
+      remaining = Math.max(0, remaining - burnDownPace);
+    }
+    const daysToZero = currentDueCount > 0 ? Math.ceil(currentDueCount / burnDownPace) : 0;
+    const zeroDate = daysToZero > 0 ? addDays(todayKey, daysToZero) : todayKey;
+    return { series, daysToZero, zeroDate };
+  }, [currentDueCount, burnDownPace, todayKey]);
+
+  const burnDownPath = useMemo(() => {
+    const maxVal = Math.max(currentDueCount, 1);
+    const pts = burnDownSeries.series.map((pt, i) => {
+      const x = (i / 13) * 260 + 10;
+      const y = 38 - (pt.count / maxVal) * 32;
+      return { x, y };
+    });
+
+    const line = pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    const area = `${line} L ${last.x.toFixed(1)} 42 L ${first.x.toFixed(1)} 42 Z`;
+    return { line, area };
+  }, [burnDownSeries, currentDueCount]);
 
   if (!isEnabled) return null;
 
@@ -401,6 +495,58 @@ export function StudyHistorySection({
                     </>
                   )}
                   <span className="text-[10px]">{heatmapMetric === 'reviews' ? 'More' : 'Higher'}</span>
+                </div>
+              </div>
+
+              {/* 14-Day Accuracy Trend Sparkline */}
+              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono">
+                  <span className="text-[var(--text-secondary)] font-bold uppercase tracking-wider flex items-center gap-1">
+                    <Activity className="h-3 w-3 text-emerald-400" />
+                    <span>Accuracy Trend (14d)</span>
+                  </span>
+                  <span className="text-emerald-400 font-bold">
+                    {accuracyTrend14d.avgAcc !== null ? `${accuracyTrend14d.avgAcc}% avg` : 'No logs yet'}
+                  </span>
+                </div>
+                <div className="h-8 w-full rounded-lg bg-[var(--surface-inset)]/60 p-1 flex items-center">
+                  <svg className="w-full h-full" viewBox="0 0 280 32" preserveAspectRatio="none">
+                    <defs>
+                      <linearGradient id="accSparkGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#10b981" stopOpacity="0.35" />
+                        <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
+                      </linearGradient>
+                    </defs>
+                    {accuracySparkPath.area && (
+                      <path d={accuracySparkPath.area} fill="url(#accSparkGrad)" />
+                    )}
+                    {accuracySparkPath.line && (
+                      <path
+                        d={accuracySparkPath.line}
+                        fill="none"
+                        stroke="#10b981"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+                    {accuracyTrend14d.points.map((pt, i) => {
+                      if (pt.acc === null) return null;
+                      const x = (i / 13) * 260 + 10;
+                      const y = 28 - (pt.acc / 100) * 24;
+                      return (
+                        <circle
+                          key={pt.date}
+                          cx={x}
+                          cy={y}
+                          r="2.5"
+                          className="fill-emerald-400 stroke-black stroke-1"
+                        >
+                          <title>{`${pt.date}: ${pt.acc}% accuracy (${pt.total} reviews)`}</title>
+                        </circle>
+                      );
+                    })}
+                  </svg>
                 </div>
               </div>
             </div>
@@ -963,6 +1109,103 @@ export function StudyHistorySection({
               </div>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* CARD 3: 14-DAY BACKLOG BURN-DOWN & MOMENTUM SPRINT */}
+      <div className="glass-panel relative rounded-2xl p-3 sm:p-4 shadow-card space-y-3">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            <Flame className="h-4 w-4 text-amber-400" />
+            <div>
+              <h3 className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                14-Day Backlog Burn-Down
+              </h3>
+              <p className="text-[11px] text-[var(--text-secondary)] font-mono">
+                {currentDueCount > 0
+                  ? `${currentDueCount} cards due · Pace projection ~${burnDownPace} cards/day`
+                  : 'All caught up · Zero backlog'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span
+              className={cx(
+                'px-2 py-0.5 rounded-full text-[10px] font-mono font-bold',
+                burnDownSeries.daysToZero === 0
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                  : burnDownSeries.daysToZero <= 3
+                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
+              )}
+            >
+              {burnDownSeries.daysToZero === 0 ? 'Caught Up' : `Clear in ~${burnDownSeries.daysToZero}d`}
+            </span>
+
+            {currentDueCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onStartSprint) onStartSprint(10);
+                  else if (onOpenWeakSpots) onOpenWeakSpots();
+                }}
+                className="btn-primary min-h-[30px] h-7 px-3 text-xs font-bold text-[#0a0c10] flex items-center gap-1 cursor-pointer"
+              >
+                <Zap className="h-3 w-3" />
+                <span>Start 10-Card Sprint</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Burn-Down SVG Chart */}
+        <div className="space-y-1">
+          <div className="h-14 w-full rounded-xl bg-[var(--surface-inset)]/70 p-2 flex items-center">
+            <svg className="w-full h-full" viewBox="0 0 280 44" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="burnDownGrad" x1="0%" y1="0%" x2="0%" y2="1">
+                  <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.3" />
+                  <stop offset="100%" stopColor="#10b981" stopOpacity="0.05" />
+                </linearGradient>
+              </defs>
+              {burnDownPath.area && (
+                <path d={burnDownPath.area} fill="url(#burnDownGrad)" />
+              )}
+              {burnDownPath.line && (
+                <path
+                  d={burnDownPath.line}
+                  fill="none"
+                  stroke="#f59e0b"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+              {burnDownSeries.series.map((pt, i) => {
+                const maxVal = Math.max(currentDueCount, 1);
+                const x = (i / 13) * 260 + 10;
+                const y = 38 - (pt.count / maxVal) * 32;
+                return (
+                  <circle
+                    key={pt.day}
+                    cx={x}
+                    cy={y}
+                    r={i === 0 ? 3.5 : 2}
+                    className={i === 0 ? "fill-amber-400 stroke-black stroke-1" : "fill-emerald-400"}
+                  >
+                    <title>{`Day ${pt.day} (${pt.label}): ${pt.count} cards remaining`}</title>
+                  </circle>
+                );
+              })}
+            </svg>
+          </div>
+          <div className="flex items-center justify-between text-[9px] font-mono text-[var(--text-secondary)] px-1">
+            <span>Today ({currentDueCount} due)</span>
+            <span>Day 7 (~{burnDownSeries.series[7]?.count ?? 0} due)</span>
+            <span>Day 14 ({burnDownSeries.series[13]?.count ?? 0} due)</span>
+          </div>
         </div>
       </div>
     </section>

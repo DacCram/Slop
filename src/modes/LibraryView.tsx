@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
   Brain,
+  Calendar,
   ClipboardCheck,
   Edit3,
   ExternalLink,
@@ -28,8 +29,12 @@ import { getCourseColor } from '../lib/courseColors';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { EditCardModal } from '../components/EditCardModal';
 import { CombineDecksModal } from '../components/CombineDecksModal';
-import { ExamReadinessBadge } from '../components/ExamReadinessBadge';
 import { findDuplicateDeckGroups, safeDeduplicateDecks } from '../lib/deckDeduplication';
+import {
+  loadFolderExamConfig,
+  calculateFolderExamMetrics,
+} from '../lib/examCountdown';
+import { ExamCountdownModal } from '../components/ExamCountdownModal';
 import { cx } from '../lib/util';
 
 export interface LibraryViewProps {
@@ -104,6 +109,20 @@ export function LibraryView({
   const activeFolder = useMemo(() => {
     return activeFolderId ? folders.find((f) => f.id === activeFolderId) : null;
   }, [folders, activeFolderId]);
+
+  const [examModalFolder, setExamModalFolder] = useState<Folder | null>(null);
+  const [examNonce, setExamNonce] = useState(0);
+
+  const selectedFolderExamConfig = useMemo(() => {
+    if (!activeFolder) return null;
+    return loadFolderExamConfig(activeFolder.id, activeFolder);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFolder, examNonce]);
+
+  const selectedFolderExamMetrics = useMemo(() => {
+    if (!selectedFolderExamConfig) return null;
+    return calculateFolderExamMetrics(selectedFolderExamConfig, allDecks);
+  }, [selectedFolderExamConfig, allDecks]);
 
   // Deck rows with individual counts
   const deckRows = useMemo(
@@ -745,20 +764,70 @@ export function LibraryView({
                 <span className="inline">Weak spots</span>
               </button>
             )}
+
+            {/* Exam Target pill */}
+            {activeFolder && (
+              <button
+                type="button"
+                onClick={() => setExamModalFolder(activeFolder)}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition shrink-0 cursor-pointer"
+                title="Configure Course Exam Target"
+              >
+                <Calendar className="h-3.5 w-3.5 text-amber-400" />
+                <span>{selectedFolderExamMetrics ? `${selectedFolderExamMetrics.daysRemaining}d to Exam` : 'Set Exam'}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Selected Course Exam Readiness Banner (if configured) */}
-        {(() => {
-          const selectedFolder = folders.find((f) => f.id === activeFolderId);
-          if (!selectedFolder?.settings?.examDate) return null;
-          const folderCards = allDecks
-            .filter((d) => d.folderId === selectedFolder.id)
-            .flatMap((d) => d.cards);
-          return (
-            <ExamReadinessBadge folder={selectedFolder} cards={folderCards} className="mt-2" />
-          );
-        })()}
+        {/* Selected Course Exam Countdown & Pacing Banner */}
+        {activeFolder && selectedFolderExamMetrics && (
+          <div className="relative mt-2 overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.6)] backdrop-blur-md p-3.5 sm:p-4 shadow-card">
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Calendar className="h-4 w-4 text-[var(--accent)]" />
+                  <h4 className="font-bold text-sm text-[var(--text-primary)]">
+                    {selectedFolderExamMetrics.config.examName}
+                  </h4>
+                  <span
+                    className={cx(
+                      'px-2 py-0.5 rounded-full text-[10px] font-mono font-bold',
+                      selectedFolderExamMetrics.examStatus === 'urgent' && 'bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse',
+                      selectedFolderExamMetrics.examStatus === 'approaching' && 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
+                      selectedFolderExamMetrics.examStatus === 'complete' && 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40',
+                      selectedFolderExamMetrics.examStatus === 'on-track' && 'bg-sky-500/20 text-sky-300 border border-sky-500/40',
+                    )}
+                  >
+                    {selectedFolderExamMetrics.isPast ? 'Exam Past' : `${selectedFolderExamMetrics.daysRemaining} Days Left`}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] font-mono">
+                  Target: {selectedFolderExamMetrics.config.targetDate} · Pace req: ~{selectedFolderExamMetrics.requiredDailyPace} new/day ({selectedFolderExamMetrics.coveragePercent}% mastered)
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {sortedRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpen(sortedRows[0].deck.id, 'review')}
+                    className="btn-primary min-h-[32px] h-8 px-3 text-xs font-bold text-[#0a0c10]"
+                  >
+                    Study for Exam
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setExamModalFolder(activeFolder)}
+                  className="btn-secondary min-h-[32px] h-8 px-3 text-xs font-medium cursor-pointer"
+                >
+                  Edit Target
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* -------------------------------------------------------------------------------------- */}
@@ -1474,6 +1543,19 @@ export function LibraryView({
           onOpen(newDeckId, 'browse');
         }}
       />
+
+      {examModalFolder && (
+        <ExamCountdownModal
+          open={Boolean(examModalFolder)}
+          folder={examModalFolder}
+          decks={allDecks}
+          initialConfig={loadFolderExamConfig(examModalFolder.id, examModalFolder)}
+          onClose={() => setExamModalFolder(null)}
+          onSaved={() => {
+            setExamNonce((n) => n + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

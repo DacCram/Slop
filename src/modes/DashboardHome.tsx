@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import {
   BookOpen,
   Brain,
+  Calendar,
   CalendarCheck,
   ClipboardCheck,
   FileUp,
@@ -31,6 +32,12 @@ import { addDays, srsToday } from '../lib/date';
 import { calculateStreak } from '../lib/stats';
 import { StudyHistorySection } from '../components/StudyHistorySection';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
+import {
+  loadFolderExamConfig,
+  calculateFolderExamMetrics,
+  type FolderExamConfig,
+} from '../lib/examCountdown';
+import { ExamCountdownModal } from '../components/ExamCountdownModal';
 
 interface DashboardHomeProps {
   decks: Deck[];
@@ -160,10 +167,36 @@ export function DashboardHome({
   const todayReviewed = statsDays[todayKey] || 0;
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const [selectedForecastDate, setSelectedForecastDate] = useState<string | null>(null);
+  const [examModalFolder, setExamModalFolder] = useState<Folder | null>(null);
+  const [examConfigNonce, setExamConfigNonce] = useState(0);
 
   const activeFolder = useMemo(() => {
     return activeFolderId ? folders.find((f) => f.id === activeFolderId) : null;
   }, [folders, activeFolderId]);
+
+  const activeExamConfig = useMemo(() => {
+    if (!activeFolder) return null;
+    return loadFolderExamConfig(activeFolder.id, activeFolder);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFolder, examConfigNonce]);
+
+  const activeExamMetrics = useMemo(() => {
+    if (!activeExamConfig) return null;
+    return calculateFolderExamMetrics(activeExamConfig, decks, todayKey);
+  }, [activeExamConfig, decks, todayKey]);
+
+  const upcomingExams = useMemo(() => {
+    return folders
+      .map((f) => {
+        const config = loadFolderExamConfig(f.id, f);
+        if (!config) return null;
+        const metrics = calculateFolderExamMetrics(config, decks, todayKey);
+        return { folder: f, config, metrics };
+      })
+      .filter((x): x is { folder: Folder; config: FolderExamConfig; metrics: ReturnType<typeof calculateFolderExamMetrics> } => x !== null)
+      .sort((a, b) => a.metrics.daysRemaining - b.metrics.daysRemaining);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folders, decks, todayKey, examConfigNonce]);
 
   // Filter decks if a course folder is actively selected
   const displayedDecks = useMemo(() => {
@@ -459,6 +492,21 @@ export function DashboardHome({
               )}
 
               <button
+                type="button"
+                onClick={() => setExamModalFolder(activeFolder)}
+                className={cx(
+                  "h-9 px-3 rounded-full btn-secondary text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer",
+                  activeExamMetrics
+                    ? "text-amber-400 hover:text-amber-300 border-amber-500/25"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+                )}
+                title={activeExamMetrics ? `Exam: ${activeExamMetrics.config.examName} (${activeExamMetrics.daysRemaining}d left)` : "Set Exam Target Date"}
+              >
+                <Calendar className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>{activeExamMetrics ? `${activeExamMetrics.daysRemaining}d to Exam` : 'Set Exam'}</span>
+              </button>
+
+              <button
                 onClick={() => onSelectFolder(null)}
                 className="flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-black/20 hover:bg-white/[0.08] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
                 title="Show all courses"
@@ -469,6 +517,79 @@ export function DashboardHome({
             </div>
           </div>
         </motion.div>
+
+        {/* ROW 1.5: Course Exam Countdown & Pacing Banner */}
+        {activeExamMetrics && (
+          <motion.div
+            initial={{ opacity: 0, y: -2 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.6)] backdrop-blur-md p-3.5 sm:p-4 shadow-card"
+          >
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Calendar className="h-4 w-4 text-[var(--accent)]" />
+                  <h4 className="font-bold text-sm sm:text-base text-[var(--text-primary)]">
+                    {activeExamMetrics.config.examName}
+                  </h4>
+                  <span
+                    className={cx(
+                      'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tracking-tight',
+                      activeExamMetrics.examStatus === 'urgent' &&
+                        'bg-rose-500/20 text-rose-300 border border-rose-500/40 shadow-[0_0_12px_rgba(244,63,94,0.3)] animate-pulse',
+                      activeExamMetrics.examStatus === 'approaching' &&
+                        'bg-amber-500/20 text-amber-300 border border-amber-500/40',
+                      activeExamMetrics.examStatus === 'complete' &&
+                        'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40',
+                      activeExamMetrics.examStatus === 'on-track' &&
+                        'bg-sky-500/20 text-sky-300 border border-sky-500/40',
+                    )}
+                  >
+                    {activeExamMetrics.isPast ? 'Exam Past' : `${activeExamMetrics.daysRemaining} Days Left`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] font-mono flex-wrap">
+                  <span>Target Date: {activeExamMetrics.config.targetDate}</span>
+                  <span>·</span>
+                  <span>Scope: {activeExamMetrics.totalCards} cards ({activeExamMetrics.targetDecks.length} {activeExamMetrics.targetDecks.length === 1 ? 'deck' : 'decks'})</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-3 text-xs font-mono">
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-[var(--text-secondary)] uppercase">Readiness</span>
+                    <span className="text-sm font-bold text-emerald-400">{activeExamMetrics.coveragePercent}% mastered</span>
+                  </div>
+                  <span className="text-[var(--border-subtle)]">|</span>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-[var(--text-secondary)] uppercase">Pace Req</span>
+                    <span className="text-sm font-bold text-amber-300">~{activeExamMetrics.requiredDailyPace}/day</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenGlobalSRS('all')}
+                    className="btn-primary min-h-[34px] h-8 px-3.5 text-xs font-bold shadow-card flex items-center gap-1.5 cursor-pointer text-[#0a0c10]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    <span>Study for Exam</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExamModalFolder(activeFolder)}
+                    className="btn-secondary min-h-[34px] h-8 px-3 text-xs font-medium cursor-pointer"
+                  >
+                    Edit Target
+                  </button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
 
         {/* ROW 2: Course Decks Grid (Above the fold!) */}
         <section className="space-y-2.5">
@@ -765,6 +886,20 @@ export function DashboardHome({
             </div>
           )}
         </section>
+
+        {/* Exam Countdown Modal */}
+        {examModalFolder && (
+          <ExamCountdownModal
+            open={Boolean(examModalFolder)}
+            folder={examModalFolder}
+            decks={decks}
+            initialConfig={loadFolderExamConfig(examModalFolder.id, examModalFolder)}
+            onClose={() => setExamModalFolder(null)}
+            onSaved={() => {
+              setExamConfigNonce((n) => n + 1);
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -842,12 +977,80 @@ export function DashboardHome({
               </p>
             </div>
 
+            {/* Time-to-Clear Today Progress Ring */}
+            {(() => {
+              const cardsCoveredToday = todayReviewed;
+              const totalTodayTarget = cardsCoveredToday + reviewStats.totalDue;
+              const clearProgressPct =
+                totalTodayTarget > 0
+                  ? Math.min(100, Math.round((cardsCoveredToday / totalTodayTarget) * 100))
+                  : 100;
+              const ringRadius = 28;
+              const ringCircumference = 2 * Math.PI * ringRadius; // ~175.93
+              const ringOffset = ringCircumference - (clearProgressPct / 100) * ringCircumference;
+
+              return (
+                <div className="flex items-center gap-3 p-2 sm:p-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] shrink-0 select-none shadow-xs">
+                  <div className="relative w-14 h-14 sm:w-16 sm:h-16 shrink-0 flex items-center justify-center">
+                    <svg className="w-14 h-14 sm:w-16 sm:h-16 -rotate-90 transform" viewBox="0 0 68 68">
+                      <defs>
+                        <linearGradient id="clearRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stopColor="#38bdf8" />
+                          <stop offset="100%" stopColor="#34d399" />
+                        </linearGradient>
+                      </defs>
+                      <circle
+                        cx="34"
+                        cy="34"
+                        r={ringRadius}
+                        className="stroke-[var(--border-subtle)]"
+                        strokeWidth="5"
+                        fill="transparent"
+                      />
+                      <circle
+                        cx="34"
+                        cy="34"
+                        r={ringRadius}
+                        stroke="url(#clearRingGrad)"
+                        strokeWidth="5"
+                        strokeLinecap="round"
+                        fill="transparent"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringOffset}
+                        className="transition-all duration-700 ease-out"
+                      />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center leading-none">
+                      <span className="text-xs sm:text-sm font-extrabold font-mono text-[var(--text-primary)] tabular-nums">
+                        {clearProgressPct}%
+                      </span>
+                      <span className="text-[7px] sm:text-[7.5px] uppercase font-sans font-bold text-[var(--text-secondary)] mt-0.5 tracking-tight">
+                        Cleared
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col justify-center min-w-[95px] pr-1">
+                    <span className="text-[9px] sm:text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                      Time to Clear
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                      {reviewStats.totalDue === 0 ? '0m · Done!' : `~${estimatedTimeStr}`}
+                    </span>
+                    <span className="text-[10px] font-mono text-[var(--text-secondary)] tabular-nums">
+                      {cardsCoveredToday} of {totalTodayTarget} cards
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Action Buttons: thumb-friendly row on mobile */}
             <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 w-full sm:w-auto">
               <button
                 onClick={() => onOpenGlobalSRS('all')}
                 disabled={reviewStats.totalDue === 0}
-                className="btn-primary w-full sm:w-auto min-h-[38px] px-5 text-xs font-bold shadow-card flex items-center justify-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="btn-primary w-full sm:w-auto min-h-[38px] px-5 text-xs font-bold shadow-card flex items-center justify-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)] text-[#0a0c10]"
               >
                 <Brain className="h-4 w-4" />
                 <span>{reviewStats.totalDue > 0 ? 'Study today' : 'Caught up'}</span>
@@ -911,6 +1114,39 @@ export function DashboardHome({
               </div>
             </div>
           </div>
+
+          {/* Upcoming Exam Ticker Strip */}
+          {upcomingExams.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto pt-2 border-t border-[var(--border-subtle)] scrollbar-none">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--text-secondary)] shrink-0 flex items-center gap-1">
+                <Calendar className="h-3 w-3 text-amber-400" />
+                <span>Exams:</span>
+              </span>
+              {upcomingExams.map(({ folder, metrics }) => (
+                <button
+                  key={folder.id}
+                  type="button"
+                  onClick={() => onSelectFolder(folder.id)}
+                  className="shrink-0 flex items-center gap-2 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:bg-[var(--surface-elevated)] transition cursor-pointer text-xs group"
+                  title={`View ${folder.name} Exam Plan`}
+                >
+                  <span className="font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)]">{folder.name}</span>
+                  <span
+                    className={cx(
+                      'px-1.5 py-0.5 rounded text-[10px] font-mono font-bold',
+                      metrics.examStatus === 'urgent' && 'bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse',
+                      metrics.examStatus === 'approaching' && 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
+                      metrics.examStatus === 'on-track' && 'bg-sky-500/20 text-sky-300 border border-sky-500/40',
+                      metrics.examStatus === 'complete' && 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40',
+                    )}
+                  >
+                    {metrics.daysRemaining}d
+                  </span>
+                  <span className="text-[10px] font-mono text-emerald-400 font-bold">{metrics.coveragePercent}%</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Queue Breakdown Pills: compact py-2.5 px-3.5 and interactive */}
           {(() => {
@@ -1229,6 +1465,20 @@ export function DashboardHome({
             </div>
           </div>
         </section>
+      )}
+
+      {/* Exam Countdown Modal */}
+      {examModalFolder && (
+        <ExamCountdownModal
+          open={Boolean(examModalFolder)}
+          folder={examModalFolder}
+          decks={decks}
+          initialConfig={loadFolderExamConfig(examModalFolder.id, examModalFolder)}
+          onClose={() => setExamModalFolder(null)}
+          onSaved={() => {
+            setExamConfigNonce((n) => n + 1);
+          }}
+        />
       )}
     </div>
   );

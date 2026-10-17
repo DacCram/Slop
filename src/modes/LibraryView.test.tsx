@@ -248,6 +248,21 @@ describe('LibraryView - Redesigned Command Header, Table View, and Deep Search',
     const toolbarDeduplicateBtn = container.querySelector('[data-testid="library-deduplicate-sets-btn"]');
     expect(toolbarDeduplicateBtn).toBeTruthy();
   });
+
+  it('renders Exam Target button when folder is active and opens ExamCountdownModal', () => {
+    renderLibrary({ activeFolderId: 'folder-ac116' });
+
+    const buttons = Array.from(container.querySelectorAll('button'));
+    const examBtn = buttons.find((b) => b.textContent?.includes('Set Exam') || b.textContent?.includes('to Exam'));
+    expect(examBtn).toBeTruthy();
+
+    act(() => {
+      examBtn?.click();
+    });
+
+    expect(container.textContent).toContain('Course Exam Countdown');
+    expect(container.textContent).toContain('AC116');
+  });
 });
 
 
