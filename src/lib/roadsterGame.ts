@@ -276,21 +276,32 @@ export function generateLane(index: number, seedBase = 101): LaneData {
   const difficultyScale = 1 + Math.min(1.45, index * 0.02);
   const dir = rng() > 0.5 ? 1 : -1;
 
-  // Safe Cyber-Plaza / Hazard Gate Zone (always leave at least 5 open columns)
+  // Safe Cyber-Plaza or Hazard Gate Zone (always leave at least 5 open columns)
   if (roll < 0.25 || index % CHECKPOINT_INTERVAL === 0) {
     const trees: number[] = [];
     const barriers: LaneBarrier[] = [];
     const isCheckpointRow = index > 0 && index % CHECKPOINT_INTERVAL === 0;
+    const isHazardZone = !isCheckpointRow && index >= 11 && roll >= 0.15;
 
     if (!isCheckpointRow) {
       for (let c = 0; c < GRID_COLS; c++) {
-        if (rng() < 0.24 && trees.length < 4 && c !== 4) {
+        const blockChance = isHazardZone ? 0.34 : 0.24;
+        if (rng() < blockChance && trees.length < 4 && c !== 4) {
           trees.push(c);
           const bRoll = rng();
+          const kind = isHazardZone
+            ? bRoll < 0.65
+              ? 'gate'
+              : 'block'
+            : bRoll < 0.45
+              ? 'tree'
+              : bRoll < 0.75
+                ? 'gate'
+                : 'block';
           barriers.push({
             col: c,
-            kind: bRoll < 0.45 ? 'tree' : bRoll < 0.75 ? 'gate' : 'block',
-            height: bRoll < 0.45 ? 28 : 22,
+            kind,
+            height: kind === 'tree' ? 28 : kind === 'gate' ? 24 : 20,
           });
         }
       }
@@ -300,18 +311,18 @@ export function generateLane(index: number, seedBase = 101): LaneData {
     const openCols = Array.from({ length: GRID_COLS }, (_, i) => i).filter(
       (c) => !trees.includes(c),
     );
-    if (openCols.length > 0 && rng() < 0.45) {
+    if (openCols.length > 0 && rng() < (isHazardZone ? 0.65 : 0.45)) {
       const itemCol = openCols[Math.floor(rng() * openCols.length)];
       items.push({
         col: itemCol,
-        kind: rng() < 0.24 ? 'shield' : 'chip',
+        kind: rng() < 0.28 ? 'shield' : 'chip',
         collected: false,
       });
     }
 
     return {
       index,
-      type: 'plaza',
+      type: isHazardZone ? 'hazard' : 'plaza',
       speed: 0,
       obstacles: [],
       trees,
@@ -713,6 +724,31 @@ function drawIsoPrism(
   ctx.restore();
 }
 
+function traceRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+    return;
+  }
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.arcTo(x + w, y, x + w, y + rad, rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.arcTo(x + w, y + h, x + w - rad, y + h, rad);
+  ctx.lineTo(x + rad, y + h);
+  ctx.arcTo(x, y + h, x, y + h - rad, rad);
+  ctx.lineTo(x, y + rad);
+  ctx.arcTo(x, y, x + rad, y, rad);
+  ctx.closePath();
+}
+
 /**
  * Draws the hovering SpaceX-package White Tesla Roadster in 2.5D back-quarter isometric perspective.
  */
@@ -776,6 +812,24 @@ function drawHoveringWhiteRoadster(
     Math.PI * 2,
   );
   ctx.fill();
+
+  // Hop Thruster Burst Shockwave Ring on ground
+  if (eng.thrustBurstTimer > 0) {
+    const burstProgress = 1 - Math.min(1, eng.thrustBurstTimer / 0.18);
+    ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - burstProgress) * 0.75})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(
+      groundPos.isoX,
+      groundPos.isoY,
+      tileW * (0.28 + burstProgress * 0.35),
+      tileH * (0.28 + burstProgress * 0.35),
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+  }
 
   // Crisp dark hover shadow directly underneath chassis
   ctx.fillStyle = 'rgba(2, 6, 23, 0.68)';
@@ -880,13 +934,13 @@ function drawHoveringWhiteRoadster(
   // Carbon lower side-skirt & rear diffuser base
   ctx.fillStyle = '#0f172a';
   ctx.beginPath();
-  ctx.roundRect(-20, -11, 40, 24, 8);
+  traceRoundRect(ctx, -20, -11, 40, 24, 8);
   ctx.fill();
 
   // Isometric 3D side quarter panel (lower-right shaded pearl white flank)
   ctx.fillStyle = isFlashingShield ? '#bae6fd' : '#cbd5e1';
   ctx.beginPath();
-  ctx.roundRect(-19, -6, 38, 17, 7);
+  traceRoundRect(ctx, -19, -6, 38, 17, 7);
   ctx.fill();
 
   // Sculpted Pearl White upper aerodynamic body shell
@@ -904,7 +958,7 @@ function drawHoveringWhiteRoadster(
   ctx.strokeStyle = '#94a3b8';
   ctx.lineWidth = 1.1;
   ctx.beginPath();
-  ctx.roundRect(-19, -12, 38, 20, 8);
+  traceRoundRect(ctx, -19, -12, 38, 20, 8);
   ctx.fill();
   ctx.stroke();
 
@@ -925,7 +979,7 @@ function drawHoveringWhiteRoadster(
   canopyGrad.addColorStop(1, '#0f172a');
   ctx.fillStyle = canopyGrad;
   ctx.beginPath();
-  ctx.roundRect(-10, -8.5, 21, 13.5, 5.5);
+  traceRoundRect(ctx, -10, -8.5, 21, 13.5, 5.5);
   ctx.fill();
 
   // Cockpit Specular Cyan/White Highlight Arc
@@ -948,7 +1002,7 @@ function drawHoveringWhiteRoadster(
   ctx.shadowBlur = 12;
   ctx.fillStyle = '#ef4444';
   ctx.beginPath();
-  ctx.roundRect(-19.5, -10.5, 3.2, 17, 2);
+  traceRoundRect(ctx, -19.5, -10.5, 3.2, 17, 2);
   ctx.fill();
   ctx.fillStyle = '#ffe4e6';
   ctx.fillRect(-19, -9.5, 1.5, 4.5);
@@ -1048,16 +1102,23 @@ export function renderRoadsterScene(
     for (let c = 0; c < GRID_COLS; c++) {
       if (lane.type === 'plaza' || lane.type === 'hazard') {
         const isAlt = (r + c) % 2 === 0;
+        const isHazard = lane.type === 'hazard';
         const topColor = isCheckpointRow
           ? isAlt
             ? '#0f293a'
             : '#0c2231'
-          : isAlt
-            ? '#161f33'
-            : '#111829';
+          : isHazard
+            ? isAlt
+              ? '#231320'
+              : '#1a0f1a'
+            : isAlt
+              ? '#161f33'
+              : '#111829';
         const borderColor = isCheckpointRow
           ? 'rgba(45, 212, 191, 0.35)'
-          : 'rgba(148, 163, 184, 0.12)';
+          : isHazard
+            ? 'rgba(251, 146, 60, 0.25)'
+            : 'rgba(148, 163, 184, 0.12)';
         drawIsoTile(
           ctx,
           r,

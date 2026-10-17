@@ -17,6 +17,7 @@ import {
   lerpCameraOffset,
   projectGridTile,
   projectIso,
+  renderRoadsterScene,
 } from './roadsterGame';
 
 describe('roadsterGame isometric math, physics, and state engine', () => {
@@ -132,4 +133,93 @@ describe('roadsterGame isometric math, physics, and state engine', () => {
     hyperloopLane.trainActive = true;
     expect(checkLaneCollision(hyperloopLane, 4).crashed).toBe(true);
   });
+
+  it('generates all 5 lane varieties (plaza, hazard, highway, hyperloop, canal) across a 60-row run', () => {
+    const seenTypes = new Set<string>();
+    for (let r = 0; r <= 60; r++) {
+      const lane = generateLane(r, 777);
+      seenTypes.add(lane.type);
+      // Checkpoint rows are always unobstructed safe plazas
+      if (r > 0 && r % CHECKPOINT_INTERVAL === 0) {
+        expect(lane.type).toBe('plaza');
+        expect(lane.trees.length).toBe(0);
+      }
+    }
+    expect(seenTypes.has('plaza')).toBe(true);
+    expect(seenTypes.has('hazard')).toBe(true);
+    expect(seenTypes.has('highway')).toBe(true);
+    expect(seenTypes.has('hyperloop')).toBe(true);
+    expect(seenTypes.has('canal')).toBe(true);
+  });
+
+  it('renders the 2.5D isometric scene and hovering White Roadster cleanly on Canvas 2D', () => {
+    const state = createInitialEngineState(false, 99);
+    state.hopProgress = 0.5;
+    state.hopZ = calculateHopZ(0.5);
+    state.thrustBurstTimer = 0.1;
+    state.invulnerableTimer = 0.5;
+    state.particles.push({
+      x: 4,
+      y: 0,
+      z: 8,
+      vx: 0,
+      vy: -1.5,
+      life: 0.05,
+      maxLife: 0.25,
+      color: '#38bdf8',
+      size: 2.5,
+      kind: 'thruster',
+    });
+    state.floatingTexts.push({
+      id: 1,
+      row: 0,
+      col: 4,
+      z: 24,
+      text: '+5 DATA CHIP',
+      color: '#2dd4bf',
+      life: 0.1,
+      maxLife: 0.8,
+    });
+
+    // Ensure hyperloop warning and active train branches execute
+    const hyperloopWarn = generateLane(2, 99);
+    hyperloopWarn.type = 'hyperloop';
+    hyperloopWarn.warningTimer = 2.6;
+    hyperloopWarn.trainActive = false;
+    state.lanes.set(2, hyperloopWarn);
+
+    const hyperloopTrain = generateLane(3, 99);
+    hyperloopTrain.type = 'hyperloop';
+    hyperloopTrain.warningTimer = 3.8;
+    hyperloopTrain.trainActive = true;
+    hyperloopTrain.trainPosition = 3.5;
+    state.lanes.set(3, hyperloopTrain);
+
+    const gradientStub = { addColorStop: () => {} };
+    const mockCtx = {
+      clearRect: () => {},
+      fillRect: () => {},
+      strokeRect: () => {},
+      beginPath: () => {},
+      closePath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      arc: () => {},
+      arcTo: () => {},
+      ellipse: () => {},
+      fill: () => {},
+      stroke: () => {},
+      save: () => {},
+      restore: () => {},
+      translate: () => {},
+      rotate: () => {},
+      scale: () => {},
+      fillText: () => {},
+      createLinearGradient: () => gradientStub,
+      createRadialGradient: () => gradientStub,
+    } as unknown as CanvasRenderingContext2D;
+
+    expect(() => renderRoadsterScene(mockCtx, state, 390, 664, 1200)).not.toThrow();
+  });
 });
+

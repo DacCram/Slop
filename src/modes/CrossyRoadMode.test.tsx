@@ -146,5 +146,15 @@ describe('CrossyRoadMode Engine & Components', () => {
     expect(container.querySelector('[data-testid="roadster-controls-banner"]')?.textContent).toContain(
       'TAP / SPACE to Hop • SWIPE or ARROWS to Steer',
     );
+
+    const hopBtn = container.querySelector('button[aria-label="Hop Forward"]');
+    expect(hopBtn).not.toBeNull();
+    expect(hopBtn?.className).toContain('text-[#0a0c10]');
+    expect(hopBtn?.className).toContain('font-semibold');
+    expect(hopBtn?.className).toContain('h-11');
+
+    // Zero em dashes in any UI copy
+    expect(container.textContent).not.toContain(String.fromCharCode(0x2014));
   });
 });
+

@@ -340,22 +340,48 @@ export function CrossyRoadMode({
   }, [queueHop, status]);
 
   // Multi-touch / Pointer swipe & tap gesture handling
-  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerStartRef = useRef<{ x: number; y: number; swiped: boolean } | null>(
+    null,
+  );
 
   const handleCanvasPointerDown = (
     e: React.PointerEvent<HTMLCanvasElement>,
   ) => {
     if (status !== 'playing') return;
-    pointerStartRef.current = { x: e.clientX, y: e.clientY };
+    pointerStartRef.current = { x: e.clientX, y: e.clientY, swiped: false };
+  };
+
+  const handleCanvasPointerMove = (
+    e: React.PointerEvent<HTMLCanvasElement>,
+  ) => {
+    if (
+      status !== 'playing' ||
+      !pointerStartRef.current ||
+      pointerStartRef.current.swiped
+    ) {
+      return;
+    }
+    const dx = e.clientX - pointerStartRef.current.x;
+    const dy = e.clientY - pointerStartRef.current.y;
+    if (Math.hypot(dx, dy) > 26) {
+      pointerStartRef.current.swiped = true;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        queueHop(0, dx > 0 ? 1 : -1);
+      } else {
+        queueHop(dy < 0 ? 1 : -1, 0);
+      }
+    }
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (status !== 'playing' || !pointerStartRef.current) return;
-    const dx = e.clientX - pointerStartRef.current.x;
-    const dy = e.clientY - pointerStartRef.current.y;
+    const { x, y, swiped } = pointerStartRef.current;
     pointerStartRef.current = null;
+    if (swiped) return;
 
-    if (Math.hypot(dx, dy) > 22) {
+    const dx = e.clientX - x;
+    const dy = e.clientY - y;
+    if (Math.hypot(dx, dy) > 20) {
       if (Math.abs(dx) > Math.abs(dy)) {
         queueHop(0, dx > 0 ? 1 : -1);
       } else {
@@ -922,7 +948,11 @@ export function CrossyRoadMode({
             height={canvasDims.height}
             data-testid="roadster-canvas"
             onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={() => {
+              pointerStartRef.current = null;
+            }}
             style={{ touchAction: 'none' }}
             className="w-full h-full block cursor-pointer touch-none select-none"
           />
@@ -939,12 +969,12 @@ export function CrossyRoadMode({
           {/* Bottom Controls Banner & Ergonomic Touch Pad */}
           {status === 'playing' && (
             <div className="absolute bottom-3 inset-x-3 z-20 flex flex-col items-center gap-2 pointer-events-none">
-              {/* Tactile Quick-Steer Touch Buttons for Mobile Ergonomics */}
+              {/* Tactile Quick-Steer Touch Buttons for Mobile Ergonomics (44px min touch targets) */}
               <div className="flex items-center gap-1.5 pointer-events-auto sm:hidden">
                 <button
                   type="button"
                   onClick={() => queueHop(0, -1)}
-                  className="h-10 w-11 rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
+                  className="h-11 min-w-[44px] rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
                   aria-label="Steer Left"
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -952,7 +982,7 @@ export function CrossyRoadMode({
                 <button
                   type="button"
                   onClick={() => queueHop(1, 0)}
-                  className="h-10 px-4 rounded-xl bg-white text-[#0a0c10] font-semibold text-xs flex items-center gap-1 shadow-lg active:scale-95"
+                  className="h-11 min-w-[76px] px-4 rounded-xl bg-white text-[#0a0c10] font-semibold text-xs flex items-center justify-center gap-1 shadow-lg active:scale-95"
                   aria-label="Hop Forward"
                 >
                   <ArrowUp className="h-4 w-4" />
@@ -961,7 +991,7 @@ export function CrossyRoadMode({
                 <button
                   type="button"
                   onClick={() => queueHop(-1, 0)}
-                  className="h-10 w-11 rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
+                  className="h-11 min-w-[44px] rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
                   aria-label="Hop Back"
                 >
                   <ArrowDown className="h-4 w-4" />
@@ -969,7 +999,7 @@ export function CrossyRoadMode({
                 <button
                   type="button"
                   onClick={() => queueHop(0, 1)}
-                  className="h-10 w-11 rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
+                  className="h-11 min-w-[44px] rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
                   aria-label="Steer Right"
                 >
                   <ArrowRight className="h-4 w-4" />
@@ -1064,7 +1094,7 @@ export function CrossyRoadMode({
                         value={writtenDraft}
                         onChange={(e) => setWrittenDraft(e.target.value)}
                         placeholder="Type accounting answer to revive..."
-                        className="w-full rounded-xl border border-white/20 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                        className="w-full rounded-xl border border-white/20 bg-black/50 px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400"
                         autoFocus
                       />
                       <button
