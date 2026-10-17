@@ -562,6 +562,7 @@ export function TestMode({
               currentMode="test"
               onSelectMode={onSwitchMode}
               compact
+              includeAllGames
             />
           </div>
         )}

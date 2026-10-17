@@ -520,6 +520,7 @@ export function ReviewMode({
                 currentMode="review"
                 onSelectMode={(m) => onSwitchMode(m === 'edit' ? 'browse' : m)}
                 compact
+                includeAllGames
               />
             </div>
 

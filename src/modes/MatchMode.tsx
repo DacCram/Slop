@@ -234,6 +234,7 @@ export function MatchMode({
               currentMode="match"
               onSelectMode={onSwitchMode}
               compact
+              includeAllGames
             />
           </div>
         )}

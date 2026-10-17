@@ -61,6 +61,18 @@ const isMode = (m: string | null): m is StudyMode =>
   m === 'match' ||
   m === 'browse';
 
+export function normalizeStudyMode(m: string | null | undefined): StudyMode {
+  if (m === 'crossy' || m === 'roadster') return 'roadster';
+  if (m === 'falling') return 'falling';
+  if (m === 'blocks') return 'blocks';
+  if (m === 'match') return 'match';
+  if (m === 'learn') return 'learn';
+  if (m === 'flashcards') return 'flashcards';
+  if (m === 'test') return 'test';
+  if (m === 'browse' || m === 'edit') return 'browse';
+  return 'review';
+}
+
 export type NavView = 'home' | 'library' | 'global-srs' | 'stats';
 
 export interface RouteState {
@@ -143,22 +155,7 @@ export function parseHash(hash: string): Partial<RouteState> | null {
   if (parts[0] === 'study' && parts[1]) {
     const deckId = parts[1];
     const subMode = parts[2];
-    const mode: StudyMode =
-      subMode === 'learn'
-        ? 'learn'
-        : subMode === 'flashcards'
-          ? 'flashcards'
-          : subMode === 'test'
-            ? 'test'
-            : subMode === 'blocks'
-              ? 'blocks'
-              : subMode === 'roadster'
-                ? 'roadster'
-                : subMode === 'falling'
-                  ? 'falling'
-                  : subMode === 'match'
-                    ? 'match'
-                    : 'review';
+    const mode: StudyMode = normalizeStudyMode(subMode);
     return { activeDeckId: deckId, mode };
   }
   // #/deck/:deckId/edit
@@ -411,8 +408,10 @@ export default function App() {
     if (activeDeckId.startsWith('folder:')) {
       const fid = activeDeckId.slice('folder:'.length);
       const folder = store.getFolder(fid);
-      const folderDecks = store.decks.filter((d) => d.folderId === fid);
-      const cards = folderDecks.flatMap((d) => d.cards);
+      const folderDecks = store.decks.filter(
+        (d) => d.folderId === fid || (folder?.deckIds && folder.deckIds.includes(d.id)),
+      );
+      const cards = (folderDecks.length > 0 ? folderDecks : store.decks).flatMap((d) => d.cards);
       return {
         id: activeDeckId,
         name: folder ? folder.name : 'Course Cards',
@@ -426,8 +425,8 @@ export default function App() {
         cards,
       };
     }
-    return store.getDeck(activeDeckId);
-  }, [activeDeckId, store]);
+    return store.getDeck(activeDeckId) ?? (mode !== 'browse' ? store.decks[0] : undefined);
+  }, [activeDeckId, store, mode]);
 
   const totalDue = useMemo(() => {
     return store.decks.reduce((acc, d) => acc + getDeckCounts(d).totalDue, 0);
@@ -436,7 +435,15 @@ export default function App() {
   const allCards = useMemo(() => store.decks.flatMap((d) => d.cards), [store.decks]);
 
   const isStudyView =
-    (!!activeDeck && (mode === 'review' || mode === 'flashcards' || mode === 'match' || mode === 'learn' || mode === 'test' || mode === 'blocks')) ||
+    (!!activeDeck &&
+      (mode === 'review' ||
+        mode === 'flashcards' ||
+        mode === 'match' ||
+        mode === 'learn' ||
+        mode === 'test' ||
+        mode === 'blocks' ||
+        mode === 'roadster' ||
+        mode === 'falling')) ||
     (!activeDeck && currentNavView === 'global-srs');
 
   useEffect(() => writeSetting(ACTIVE_DECK_KEY, activeDeck ? activeDeck.id : null), [activeDeck]);
@@ -499,9 +506,9 @@ export default function App() {
     }
   }, []);
 
-  const openDeck = useCallback((id: string, m?: StudyMode, cardId?: string) => {
+  const openDeck = useCallback((id: string, m?: StudyMode | 'crossy' | 'edit', cardId?: string) => {
     setActiveDeckId(id);
-    if (m) setMode(m);
+    if (m) setMode(normalizeStudyMode(m));
     setStudyOptionsDeck(null);
     setFocusEditorCardId(cardId ?? null);
     if (cardId !== undefined) {
@@ -510,15 +517,17 @@ export default function App() {
   }, []);
 
   const handleLaunchGame = useCallback(
-    (game: 'blocks' | 'match' | 'roadster' | 'falling', source: GameSource) => {
+    (game: 'blocks' | 'match' | 'roadster' | 'falling' | 'crossy', source: GameSource) => {
+      const targetMode = normalizeStudyMode(game);
+      setGamesHubOpen(false);
       if (source.type === 'deck') {
-        openDeck(source.deckId, game);
+        openDeck(source.deckId, targetMode);
       } else if (source.type === 'folder') {
         setActiveFolderId(source.folderId);
-        openDeck(`folder:${source.folderId}`, game);
+        openDeck(`folder:${source.folderId}`, targetMode);
       } else {
         setActiveFolderId(null);
-        openDeck('all', game);
+        openDeck('all', targetMode);
       }
     },
     [openDeck],
@@ -558,6 +567,17 @@ export default function App() {
     setActiveDeckId(null);
     setCurrentNavView('home');
   }, []);
+
+  const handleSwitchStudyMode = useCallback(
+    (m: string) => {
+      if (m === 'library') {
+        goHome();
+        return;
+      }
+      setMode(normalizeStudyMode(m));
+    },
+    [goHome],
+  );
 
 
   const handleFile = useCallback(
@@ -721,7 +741,7 @@ export default function App() {
               setActiveDeckId(null);
               setCurrentNavView('home');
             }}
-            onModeChange={setMode}
+            onModeChange={(m) => handleSwitchStudyMode(m)}
             onQuickImport={() => openImport()}
             onNewDeck={() => setCreateDeckOpen(true)}
             onNewFolder={() => {
@@ -761,7 +781,7 @@ export default function App() {
                       deck={activeDeck}
                       sessionLimit={studySessionLimit}
                       tagFilter={studySessionTags}
-                      onSwitchMode={(m) => (m === 'library' ? goHome() : setMode(m))}
+                      onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onOpenCardInEditor={(cardId) => {
                         setFocusEditorCardId(cardId);
                         setFocusNonce((n) => n + 1);
@@ -772,14 +792,14 @@ export default function App() {
                     <MatchMode
                       deck={activeDeck}
                       onExit={goHome}
-                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSwitchMode={(m) => handleSwitchStudyMode(m)}
                     />
                   ) : mode === 'learn' ? (
                     <LearnMode
                       deck={activeDeck}
                       initialCardIds={learnSubsetCardIds}
                       onExit={goHome}
-                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onSelectSource={(sourceId) => openDeck(sourceId, 'learn')}
                       onStartTest={() => {
                         setLearnSubsetCardIds(undefined);
@@ -794,7 +814,7 @@ export default function App() {
                     <TestMode
                       deck={activeDeck}
                       onExit={goHome}
-                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onSelectSource={(sourceId) => openDeck(sourceId, 'test')}
                       onPracticeMissedInLearn={(missedIds) => {
                         setLearnSubsetCardIds(missedIds);
@@ -806,7 +826,7 @@ export default function App() {
                     <BlocksMode
                       deck={activeDeck}
                       onExit={goHome}
-                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onSelectSource={(sourceId) => openDeck(sourceId, 'blocks')}
                       onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
                     />
@@ -814,7 +834,7 @@ export default function App() {
                     <CrossyRoadMode
                       deck={activeDeck}
                       onExit={goHome}
-                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onSelectSource={(sourceId) => openDeck(sourceId, 'roadster')}
                       onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
                     />
@@ -822,7 +842,7 @@ export default function App() {
                     <FallingMode
                       deck={activeDeck}
                       onExit={goHome}
-                      onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                      onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onSelectSource={(sourceId) => openDeck(sourceId, 'falling')}
                       onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
                     />
@@ -830,7 +850,7 @@ export default function App() {
                     <FlashcardMode
                       deck={activeDeck}
                       sessionLimit={studySessionLimit}
-                      onSwitchMode={(m) => (m === 'library' ? goHome() : setMode(m))}
+                      onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onOpenCardInEditor={(cardId) => {
                         setFocusEditorCardId(cardId);
                         setFocusNonce((n) => n + 1);
@@ -854,7 +874,7 @@ export default function App() {
           </main>
         ) : (
           <main className={cx(
-            "flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-24 sm:px-6 md:pt-5 md:pb-16 lg:px-8 scrollbar-thin bg-[var(--bg-app)]",
+            "flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-3 pb-24 sm:px-6 md:pt-5 md:pb-16 lg:px-8 scrollbar-thin bg-[var(--bg-app)]",
             !activeDeck && currentNavView === 'home' && "lg:py-4 lg:pb-12"
           )}>
             <AnimatePresence mode="wait">
@@ -870,7 +890,7 @@ export default function App() {
                     deck={activeDeck}
                     folders={store.folders}
                     onDone={() => setMode('review')}
-                    onSwitchMode={(m) => setMode(m === 'edit' ? 'browse' : m)}
+                    onSwitchMode={(m) => handleSwitchStudyMode(m)}
                     initialFocusCardId={focusEditorCardId}
                     focusNonce={focusNonce}
                   />
@@ -902,6 +922,15 @@ export default function App() {
                       cards={allCards}
                       statsDays={store.data.stats.days}
                       onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
+                      onStartSprint={(count) => {
+                        const targetDeck = (activeFolderId ? store.decks.find((d) => d.folderId === activeFolderId) : null) || store.decks[0];
+                        if (targetDeck) {
+                          handleStartSession(targetDeck.id, 'review', count);
+                        } else {
+                          setGlobalReviewFilter('all');
+                          setCurrentNavView('global-srs');
+                        }
+                      }}
                     />
                   </div>
                 ) : (
@@ -914,6 +943,15 @@ export default function App() {
                     onOpenGlobalSRS={(filter: 'all' | 'learned' | 'new' = 'all') => {
                       setGlobalReviewFilter(filter);
                       setCurrentNavView('global-srs');
+                    }}
+                    onStartSprint={(count) => {
+                      const targetDeck = (activeFolderId ? store.decks.find((d) => d.folderId === activeFolderId) : null) || store.decks[0];
+                      if (targetDeck) {
+                        handleStartSession(targetDeck.id, 'review', count);
+                      } else {
+                        setGlobalReviewFilter('all');
+                        setCurrentNavView('global-srs');
+                      }
                     }}
                     onSelectFolder={setActiveFolderId}
                     onNewFolder={() => {
@@ -942,7 +980,7 @@ export default function App() {
         {!isStudyView && (
           <BottomNav
             currentView={activeDeck ? 'deck' : currentNavView}
-            isGamesActive={Boolean(activeDeck && (mode === 'blocks' || mode === 'match'))}
+            isGamesActive={Boolean(activeDeck && (mode === 'blocks' || mode === 'match' || mode === 'roadster' || mode === 'falling'))}
             isMatchActive={Boolean(activeDeck && mode === 'match')}
             onNavigate={(v) => {
               if (v === 'global-srs') {

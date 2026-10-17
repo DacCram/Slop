@@ -939,6 +939,7 @@ export function CrossyRoadMode({
                 currentMode="roadster"
                 onSelectMode={onSwitchMode}
                 compact
+                includeAllGames
               />
             </div>
           )}

@@ -436,6 +436,7 @@ export function FallingMode({
                 currentMode="falling"
                 onSelectMode={onSwitchMode}
                 compact
+                includeAllGames
               />
             </div>
           )}

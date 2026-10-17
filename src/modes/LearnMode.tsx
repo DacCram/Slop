@@ -535,6 +535,7 @@ export function LearnMode({
               currentMode="learn"
               onSelectMode={onSwitchMode}
               compact
+              includeAllGames
             />
           </div>
         )}

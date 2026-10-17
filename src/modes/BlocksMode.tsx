@@ -734,6 +734,7 @@ export function BlocksMode({
                 currentMode="blocks"
                 onSelectMode={onSwitchMode}
                 compact
+                includeAllGames
               />
             </div>
           )}
