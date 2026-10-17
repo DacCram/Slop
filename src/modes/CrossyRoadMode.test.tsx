@@ -136,6 +136,15 @@ describe('CrossyRoadMode Engine & Components', () => {
     expect(container.querySelector('[data-testid="crossy-road-mode"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="roadster-canvas"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="roadster-score"]')?.textContent).toBe('0');
-    expect(container.querySelector('[data-testid="roadster-shields"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="roadster-shields"]')?.textContent).toContain('❤️');
+    expect(container.querySelector('[data-testid="roadster-stage-label"]')?.textContent).toBe(
+      'STAGE 01: THE OUTER HIGHWAY',
+    );
+    expect(container.querySelector('[data-testid="roadster-multiplier"]')?.textContent).toContain(
+      'MULTIPLIER x1.0',
+    );
+    expect(container.querySelector('[data-testid="roadster-controls-banner"]')?.textContent).toContain(
+      'TAP / SPACE to Hop • SWIPE or ARROWS to Steer',
+    );
   });
 });

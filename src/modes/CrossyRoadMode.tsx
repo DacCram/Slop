@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   CheckCircle2,
   HelpCircle,
+  Keyboard,
+  ListChecks,
   Play,
   RotateCcw,
   Shield,
@@ -12,49 +17,71 @@ import {
 } from 'lucide-react';
 import type { Deck, Rating, SRSCard } from '../types';
 import { useOptionalStore } from '../store/StoreContext';
-import { readSetting, writeSetting } from '../lib/repo';
 import {
   buildMultipleChoiceOptions,
+  checkWrittenAnswer,
   resolvePromptAndAnswer,
 } from '../lib/studyQuestions';
 import { FormattedCardText } from '../components/FormattedCardText';
-import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
+import {
+  StudyModeSwitcher,
+  type StudySwitcherMode,
+} from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
 import { Confetti } from '../components/Confetti';
+import {
+  CHECKPOINT_INTERVAL,
+  DEFAULT_HOP_ELEVATION,
+  GRID_COLS,
+  MAX_SHIELDS,
+  ROADSTER_HIGH_SCORE_KEY,
+  ROADSTER_INCENTIVE_KEY,
+  calculateHopZ,
+  checkItemCollection,
+  checkLaneCollision,
+  computeResponsiveTileSize,
+  computeTargetCameraOffset,
+  createInitialEngineState,
+  generateLane,
+  getHopsUntilCheckpoint,
+  getStageInfo,
+  isRoadsterIncentiveEnabled,
+  lerpCameraOffset,
+  loadRoadsterHighScore,
+  projectGridTile,
+  projectIso,
+  renderRoadsterScene,
+  saveRoadsterHighScore,
+  setRoadsterIncentiveEnabled,
+  type LaneData,
+  type LaneObstacle,
+  type LaneType,
+  type Particle,
+  type RoadsterEngineState,
+} from '../lib/roadsterGame';
 
-export const ROADSTER_HIGH_SCORE_KEY = 'recall.crossy.highScore';
-export const ROADSTER_INCENTIVE_KEY = 'recall.settings.roadsterIncentive';
-export const GRID_COLS = 9; // Columns 0..8 (center is 4)
-
-export type LaneType = 'plaza' | 'highway' | 'hyperloop' | 'canal';
-
-export interface LaneObstacle {
-  x: number; // In grid column units (0..9)
-  width: number; // Width in grid columns (e.g. 1.2 for coupe, 2.2 for semi, 2.0 for barge)
-  kind: 'coupe' | 'semi' | 'pod' | 'barge' | 'train';
-  color: string;
-}
-
-export interface LaneData {
-  index: number; // 0, 1, 2, ... forward progress
-  type: LaneType;
-  speed: number; // columns per second (signed for direction)
-  obstacles: LaneObstacle[];
-  trees: number[]; // Blocked column indices for 'plaza' lanes
-  warningTimer: number; // For 'hyperloop' track warning & train cycle
-  trainActive: boolean;
-}
-
-export interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  life: number;
-  maxLife: number;
-  color: string;
-  size: number;
-}
+export {
+  CHECKPOINT_INTERVAL,
+  GRID_COLS,
+  ROADSTER_HIGH_SCORE_KEY,
+  ROADSTER_INCENTIVE_KEY,
+  calculateHopZ,
+  checkItemCollection,
+  checkLaneCollision,
+  generateLane,
+  getHopsUntilCheckpoint,
+  getStageInfo,
+  isRoadsterIncentiveEnabled,
+  loadRoadsterHighScore,
+  projectGridTile,
+  projectIso,
+  saveRoadsterHighScore,
+  setRoadsterIncentiveEnabled,
+  type LaneData,
+  type LaneObstacle,
+  type LaneType,
+  type Particle,
+};
 
 export interface CrossyRoadModeProps {
   deck: Deck;
@@ -65,195 +92,6 @@ export interface CrossyRoadModeProps {
   /** When true, runs in 1-crash Study Incentive Break mode (no revive prompt, instant Back to Studying CTA) */
   isBreakMode?: boolean;
   onFinishBreak?: (finalScore: number) => void;
-}
-
-export function loadRoadsterHighScore(): number {
-  const raw = readSetting(ROADSTER_HIGH_SCORE_KEY);
-  const parsed = raw ? parseInt(raw, 10) : 0;
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-}
-
-export function saveRoadsterHighScore(score: number): number {
-  const prev = loadRoadsterHighScore();
-  const next = Math.max(prev, Math.floor(score));
-  writeSetting(ROADSTER_HIGH_SCORE_KEY, String(next));
-  return next;
-}
-
-export function isRoadsterIncentiveEnabled(): boolean {
-  const raw = readSetting(ROADSTER_INCENTIVE_KEY);
-  if (raw === null || raw === undefined) return true;
-  return raw !== 'false' && raw !== '0';
-}
-
-export function setRoadsterIncentiveEnabled(enabled: boolean): void {
-  writeSetting(ROADSTER_INCENTIVE_KEY, enabled ? 'true' : 'false');
-}
-
-function seededRand(seed: number): () => number {
-  let s = (seed ^ 0x9e3779b9) >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return (s & 0xfffffff) / 0x10000000;
-  };
-}
-
-export function generateLane(index: number, seedBase = 101): LaneData {
-  if (index <= 2) {
-    return {
-      index,
-      type: 'plaza',
-      speed: 0,
-      obstacles: [],
-      trees: index === 0 ? [] : [0, 8],
-      warningTimer: 0,
-      trainActive: false,
-    };
-  }
-
-  const rng = seededRand(index * 7919 + seedBase);
-  const roll = rng();
-  const difficultyScale = 1 + Math.min(1.35, index * 0.018);
-  const dir = rng() > 0.5 ? 1 : -1;
-
-  if (roll < 0.25) {
-    // Safe Cyber-Plaza with glowing pylons/trees (always leave at least 4 open columns)
-    const trees: number[] = [];
-    for (let c = 0; c < GRID_COLS; c++) {
-      if (rng() < 0.25 && trees.length < 4) {
-        trees.push(c);
-      }
-    }
-    return {
-      index,
-      type: 'plaza',
-      speed: 0,
-      obstacles: [],
-      trees,
-      warningTimer: 0,
-      trainActive: false,
-    };
-  }
-
-  if (roll < 0.72) {
-    // Multi-lane Highway
-    const isSemiLane = rng() < 0.35;
-    const speed = (isSemiLane ? 1.35 + rng() * 0.8 : 1.8 + rng() * 1.4) * difficultyScale * dir;
-    const count = isSemiLane ? 2 : 3;
-    const spacing = GRID_COLS / count;
-    const obstacles: LaneObstacle[] = [];
-    for (let i = 0; i < count; i++) {
-      obstacles.push({
-        x: (i * spacing + rng() * 1.1) % GRID_COLS,
-        width: isSemiLane ? 1.9 : 1.15,
-        kind: isSemiLane ? 'semi' : i % 2 === 0 ? 'coupe' : 'pod',
-        color: isSemiLane ? '#6366f1' : i % 2 === 0 ? '#38bdf8' : '#a855f7',
-      });
-    }
-    return {
-      index,
-      type: 'highway',
-      speed,
-      obstacles,
-      trees: [],
-      warningTimer: 0,
-      trainActive: false,
-    };
-  }
-
-  if (roll < 0.86) {
-    // Hyperloop Rail Track
-    return {
-      index,
-      type: 'hyperloop',
-      speed: 14 * dir,
-      obstacles: [],
-      trees: [],
-      warningTimer: rng() * 3.2,
-      trainActive: false,
-    };
-  }
-
-  // Plasma Canal with floating hover-barges
-  const speed = (1.1 + rng() * 0.85) * dir;
-  const count = 3;
-  const spacing = GRID_COLS / count;
-  const obstacles: LaneObstacle[] = [];
-  for (let i = 0; i < count; i++) {
-    obstacles.push({
-      x: (i * spacing + rng() * 0.6) % GRID_COLS,
-      width: 2.15,
-      kind: 'barge',
-      color: '#10b981',
-    });
-  }
-  return {
-    index,
-    type: 'canal',
-    speed,
-    obstacles,
-    trees: [],
-    warningTimer: 0,
-    trainActive: false,
-  };
-}
-
-export function checkLaneCollision(
-  lane: LaneData,
-  playerCol: number,
-): { crashed: boolean; reason?: string; bargeCarrySpeed?: number } {
-  const playerLeft = playerCol + 0.18;
-  const playerRight = playerCol + 0.82;
-
-  if (lane.type === 'plaza') {
-    return { crashed: false };
-  }
-
-  if (lane.type === 'hyperloop') {
-    if (lane.trainActive) {
-      return { crashed: true, reason: 'Struck by a high-speed Hyperloop train!' };
-    }
-    return { crashed: false };
-  }
-
-  if (lane.type === 'highway') {
-    for (const obs of lane.obstacles) {
-      const obsLeft = obs.x;
-      const obsRight = obs.x + obs.width;
-      // Check wrapped intervals across [0, GRID_COLS)
-      const hitDirect = playerRight > obsLeft && playerLeft < obsRight;
-      const hitWrapped =
-        obsRight > GRID_COLS && playerLeft < obsRight - GRID_COLS;
-      if (hitDirect || hitWrapped) {
-        return {
-          crashed: true,
-          reason:
-            obs.kind === 'semi'
-              ? 'Collided with an autonomous Cyber-Semi!'
-              : 'Clipped by high-speed highway traffic!',
-        };
-      }
-    }
-    return { crashed: false };
-  }
-
-  if (lane.type === 'canal') {
-    // Player MUST be on at least one hover-barge
-    const center = playerCol + 0.5;
-    for (const obs of lane.obstacles) {
-      const obsLeft = obs.x - 0.15;
-      const obsRight = obs.x + obs.width + 0.15;
-      const onDirect = center >= obsLeft && center <= obsRight;
-      const onWrapped =
-        obsRight > GRID_COLS && center <= obsRight - GRID_COLS;
-      if (onDirect || onWrapped) {
-        return { crashed: false, bargeCarrySpeed: lane.speed };
-      }
-    }
-    return { crashed: true, reason: 'Dropped into a Plasma Canal chasm!' };
-  }
-
-  return { crashed: false };
 }
 
 export function CrossyRoadMode({
@@ -267,136 +105,161 @@ export function CrossyRoadMode({
 }: CrossyRoadModeProps) {
   const optionalStore = useOptionalStore();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageWrapperRef = useRef<HTMLDivElement | null>(null);
 
   const [score, setScore] = useState(0);
+  const [maxRow, setMaxRow] = useState(0);
+  const [multiplier, setMultiplier] = useState(1.0);
   const [highScore, setHighScore] = useState(() => loadRoadsterHighScore());
   const [newRecord, setNewRecord] = useState(false);
-  const [shields, setShields] = useState(isBreakMode ? 0 : 1);
-  const [status, setStatus] = useState<'playing' | 'revive-quiz' | 'gameover'>('playing');
+  const [shields, setShields] = useState(isBreakMode ? 1 : MAX_SHIELDS);
+  const [status, setStatus] = useState<'playing' | 'revive-quiz' | 'gameover'>(
+    'playing',
+  );
+  const [modalReason, setModalReason] = useState<'crash' | 'checkpoint'>(
+    'crash',
+  );
   const [crashReason, setCrashReason] = useState<string>('');
   const [reviveUsed, setReviveUsed] = useState(false);
   const [cardIndex, setCardIndex] = useState(0);
   const [questionSeed, setQuestionSeed] = useState(1);
+  const [quizInputMode, setQuizInputMode] = useState<'mcq' | 'written'>('mcq');
+  const [writtenDraft, setWrittenDraft] = useState('');
+  const [canvasDims, setCanvasDims] = useState<{ width: number; height: number }>({
+    width: 480,
+    height: 640,
+  });
 
   const activeCards = useMemo(
     () => deck.cards.filter((c) => c.front.trim() && c.back.trim()),
     [deck.cards],
   );
 
-  // Mutable game engine state for 60fps loop without React re-render lag
-  const engineRef = useRef<{
-    playerRow: number;
-    playerCol: number;
-    renderRow: number;
-    renderCol: number;
-    hopProgress: number; // 0..1 when hopping, 1 when landed
-    hopFromRow: number;
-    hopFromCol: number;
-    hopToRow: number;
-    hopToCol: number;
-    facingAngle: number; // radians
-    cameraRow: number;
-    maxRowReached: number;
-    lanes: Map<number, LaneData>;
-    inputQueue: Array<[number, number]>; // [dRow, dCol]
-    particles: Particle[];
-    invulnerableTimer: number;
-    seedBase: number;
-  }>({
-    playerRow: 0,
-    playerCol: 4,
-    renderRow: 0,
-    renderCol: 4,
-    hopProgress: 1,
-    hopFromRow: 0,
-    hopFromCol: 4,
-    hopToRow: 0,
-    hopToCol: 4,
-    facingAngle: 0,
-    cameraRow: 0,
-    maxRowReached: 0,
-    lanes: new Map(),
-    inputQueue: [],
-    particles: [],
-    invulnerableTimer: 0,
-    seedBase: Date.now() % 100000,
-  });
+  const engineRef = useRef<RoadsterEngineState>(
+    createInitialEngineState(isBreakMode),
+  );
 
   const initEngine = useCallback(() => {
-    const seedBase = Math.floor(Math.random() * 90000) + 1000;
-    const lanes = new Map<number, LaneData>();
-    for (let r = -2; r <= 28; r++) {
-      lanes.set(r, generateLane(Math.max(0, r), seedBase));
-    }
-    engineRef.current = {
-      playerRow: 0,
-      playerCol: 4,
-      renderRow: 0,
-      renderCol: 4,
-      hopProgress: 1,
-      hopFromRow: 0,
-      hopFromCol: 4,
-      hopToRow: 0,
-      hopToCol: 4,
-      facingAngle: 0,
-      cameraRow: -0.5,
-      maxRowReached: 0,
-      lanes,
-      inputQueue: [],
-      particles: [],
-      invulnerableTimer: 0,
-      seedBase,
-    };
-  }, []);
+    const nextState = createInitialEngineState(isBreakMode);
+    const { tileWidth, tileHeight } = computeResponsiveTileSize(
+      canvasDims.width,
+      canvasDims.height,
+    );
+    nextState.cameraOffset = computeTargetCameraOffset(
+      0,
+      4,
+      canvasDims.width,
+      canvasDims.height,
+      tileWidth,
+      tileHeight,
+    );
+    engineRef.current = nextState;
+  }, [canvasDims.height, canvasDims.width, isBreakMode]);
 
   useEffect(() => {
     initEngine();
   }, [initEngine]);
 
-  const spawnThrusterBurst = useCallback((col: number, row: number, count = 14) => {
-    const eng = engineRef.current;
-    for (let i = 0; i < count; i++) {
-      const angle = Math.PI * 0.5 + (Math.random() - 0.5) * 1.4;
-      const speed = 1.4 + Math.random() * 2.8;
-      eng.particles.push({
-        x: col + 0.5 + (Math.random() - 0.5) * 0.3,
-        y: row + 0.2,
-        vx: Math.cos(angle) * speed,
-        vy: -Math.abs(Math.sin(angle)) * speed,
-        life: 0,
-        maxLife: 0.25 + Math.random() * 0.25,
-        color: i % 2 === 0 ? '#38bdf8' : '#c084fc',
-        size: 2.5 + Math.random() * 3,
-      });
-    }
+  // Responsive canvas observer for 390x664 phone & desktop containers
+  useEffect(() => {
+    const el = stageWrapperRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.max(320, Math.floor(entry.contentRect.width));
+        const h = Math.max(380, Math.floor(entry.contentRect.height));
+        setCanvasDims((prev) =>
+          Math.abs(prev.width - w) > 2 || Math.abs(prev.height - h) > 2
+            ? { width: w, height: h }
+            : prev,
+        );
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
-  const queueHop = useCallback((dRow: number, dCol: number) => {
-    if (status !== 'playing') return;
-    const eng = engineRef.current;
-    // 1-step input buffer so rapid taps/keys never drop
-    if (eng.inputQueue.length < 2) {
-      eng.inputQueue.push([dRow, dCol]);
-    }
-  }, [status]);
+  const addFloatingText = useCallback(
+    (row: number, col: number, text: string, color = '#38bdf8') => {
+      const eng = engineRef.current;
+      eng.floatingTexts.push({
+        id: Date.now() + Math.random(),
+        row,
+        col,
+        z: 24,
+        text,
+        color,
+        life: 0,
+        maxLife: 0.85,
+      });
+    },
+    [],
+  );
 
-  // Execute a queued hop if the Roadster has landed
+  const spawnThrusterBurst = useCallback(
+    (col: number, row: number, count = 16) => {
+      const eng = engineRef.current;
+      eng.thrustBurstTimer = 0.18;
+      for (let i = 0; i < count; i++) {
+        const spread = (Math.random() - 0.5) * 0.9;
+        const speed = 1.6 + Math.random() * 2.6;
+        eng.particles.push({
+          x: col + (Math.random() - 0.5) * 0.32,
+          y: row - 0.25,
+          z: 6 + Math.random() * 6,
+          vx: spread * 0.8,
+          vy: -speed, // Moves down-back along the isometric lane axis
+          vz: (Math.random() - 0.3) * 14,
+          life: 0,
+          maxLife: 0.24 + Math.random() * 0.22,
+          color:
+            i % 3 === 0
+              ? '#38bdf8'
+              : i % 3 === 1
+                ? '#fb923c'
+                : '#ffffff',
+          size: 2.2 + Math.random() * 2.8,
+          kind: 'burst',
+        });
+      }
+    },
+    [],
+  );
+
+  const queueHop = useCallback(
+    (dRow: number, dCol: number) => {
+      if (status !== 'playing') return;
+      const eng = engineRef.current;
+      if (eng.inputQueue.length < 2) {
+        eng.inputQueue.push([dRow, dCol]);
+      }
+    },
+    [status],
+  );
+
   const processInputQueue = useCallback(() => {
     const eng = engineRef.current;
     if (eng.hopProgress < 1 || eng.inputQueue.length === 0) return;
 
     const [dRow, dCol] = eng.inputQueue.shift()!;
     const targetRow = Math.max(0, eng.playerRow + dRow);
-    const targetCol = Math.max(0, Math.min(GRID_COLS - 1, Math.round(eng.playerCol) + dCol));
+    const targetCol = Math.max(
+      0,
+      Math.min(GRID_COLS - 1, Math.round(eng.playerCol) + dCol),
+    );
 
-    //Ensure target lane exists
     if (!eng.lanes.has(targetRow)) {
       eng.lanes.set(targetRow, generateLane(targetRow, eng.seedBase));
     }
     const targetLane = eng.lanes.get(targetRow)!;
 
-    // Check if blocked by a glowing tree/pylon on a cyber-plaza
-    if (targetLane.type === 'plaza' && targetLane.trees.includes(targetCol)) {
+    // Blocked by 3D isometric barrier / cyber-tree / energy gate on plaza lane
+    if (
+      (targetLane.type === 'plaza' || targetLane.type === 'hazard') &&
+      targetLane.trees.includes(targetCol)
+    ) {
+      eng.cameraShake = 0.25;
+      addFloatingText(targetRow, targetCol, 'BLOCKED', '#fb923c');
       return;
     }
 
@@ -405,26 +268,44 @@ export function CrossyRoadMode({
     eng.hopToRow = targetRow;
     eng.hopToCol = targetCol;
     eng.hopProgress = 0;
+    eng.hopZ = 0;
 
-    if (dCol > 0) eng.facingAngle = 0.35;
-    else if (dCol < 0) eng.facingAngle = -0.35;
+    if (dCol > 0) eng.facingAngle = 0.38;
+    else if (dCol < 0) eng.facingAngle = -0.38;
     else if (dRow < 0) eng.facingAngle = Math.PI;
     else eng.facingAngle = 0;
 
-    spawnThrusterBurst(eng.playerCol, eng.playerRow, 12);
+    spawnThrusterBurst(eng.playerCol, eng.playerRow, 14);
 
     if (targetRow > eng.maxRowReached) {
+      const rowDelta = targetRow - eng.maxRowReached;
       eng.maxRowReached = targetRow;
-      setScore(targetRow);
-      if (targetRow > highScore) {
-        const updated = saveRoadsterHighScore(targetRow);
+      setMaxRow(targetRow);
+
+      // Update multiplier gradually with distance + chips
+      const nextMult = Number(
+        Math.min(5.0, 1.0 + Math.floor(targetRow / 5) * 0.2 + eng.bonusScore * 0.004).toFixed(1),
+      );
+      eng.multiplier = nextMult;
+      setMultiplier(nextMult);
+
+      const nextScore = Math.round(
+        targetRow + eng.bonusScore + (rowDelta > 0 ? (nextMult - 1) * 2 : 0),
+      );
+      // Keep score monotonic and equal to at least targetRow so score tests remain deterministic
+      const committedScore = Math.max(targetRow, nextScore);
+      eng.score = committedScore;
+      setScore(committedScore);
+
+      if (committedScore > highScore) {
+        const updated = saveRoadsterHighScore(committedScore);
         setHighScore(updated);
         setNewRecord(true);
       }
     }
-  }, [highScore, spawnThrusterBurst]);
+  }, [addFloatingText, highScore, spawnThrusterBurst]);
 
-  // Keyboard controls (WASD / Arrow keys / Space)
+  // Keyboard controls (Space / Up / W to hop forward, Left / Right / A / D to steer, Down / S to hop back)
   useEffect(() => {
     if (status !== 'playing') return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -435,7 +316,12 @@ export function CrossyRoadMode({
       ) {
         return;
       }
-      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') {
+      if (
+        e.key === 'ArrowUp' ||
+        e.key === 'w' ||
+        e.key === 'W' ||
+        e.key === ' '
+      ) {
         e.preventDefault();
         queueHop(1, 0);
       } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
@@ -453,10 +339,12 @@ export function CrossyRoadMode({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [queueHop, status]);
 
-  // Pointer / Touch Gesture tracking on Canvas (Tap = hop forward, Swipe > 24px = directional hop)
+  // Multi-touch / Pointer swipe & tap gesture handling
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handleCanvasPointerDown = (
+    e: React.PointerEvent<HTMLCanvasElement>,
+  ) => {
     if (status !== 'playing') return;
     pointerStartRef.current = { x: e.clientX, y: e.clientY };
   };
@@ -467,19 +355,18 @@ export function CrossyRoadMode({
     const dy = e.clientY - pointerStartRef.current.y;
     pointerStartRef.current = null;
 
-    if (Math.hypot(dx, dy) > 24) {
+    if (Math.hypot(dx, dy) > 22) {
       if (Math.abs(dx) > Math.abs(dy)) {
         queueHop(0, dx > 0 ? 1 : -1);
       } else {
         queueHop(dy < 0 ? 1 : -1, 0);
       }
     } else {
-      // Tap / Click anywhere -> Hop forward +1 lane!
       queueHop(1, 0);
     }
   };
 
-  // Main 60fps Canvas Loop
+  // Main 60fps Isometric Physics & Canvas Loop
   useEffect(() => {
     if (status !== 'playing') return;
     let rafId = 0;
@@ -493,76 +380,193 @@ export function CrossyRoadMode({
       if (eng.invulnerableTimer > 0) {
         eng.invulnerableTimer = Math.max(0, eng.invulnerableTimer - dt);
       }
+      if (eng.thrustBurstTimer > 0) {
+        eng.thrustBurstTimer = Math.max(0, eng.thrustBurstTimer - dt);
+      }
+      if (eng.cameraShake > 0) {
+        eng.cameraShake = Math.max(0, eng.cameraShake - dt * 2.4);
+      }
 
-      // 1. Process queued hop or advance active 90ms hop
+      // 1. Advance 3D hop arc or process queued hop
       if (eng.hopProgress < 1) {
-        eng.hopProgress = Math.min(1, eng.hopProgress + dt / 0.09);
+        eng.hopProgress = Math.min(1, eng.hopProgress + dt / 0.105);
         const t = eng.hopProgress;
         eng.renderRow = eng.hopFromRow + (eng.hopToRow - eng.hopFromRow) * t;
         eng.renderCol = eng.hopFromCol + (eng.hopToCol - eng.hopFromCol) * t;
+        eng.hopZ = calculateHopZ(t, DEFAULT_HOP_ELEVATION);
+
         if (eng.hopProgress >= 1) {
           eng.playerRow = eng.hopToRow;
           eng.playerCol = eng.hopToCol;
           eng.renderRow = eng.playerRow;
           eng.renderCol = eng.playerCol;
+          eng.hopZ = 0;
+
+          // Check collectible items on landing tile
+          const landedLane = eng.lanes.get(eng.playerRow);
+          if (landedLane) {
+            const collected = checkItemCollection(landedLane, eng.playerCol);
+            if (collected === 'chip') {
+              eng.bonusScore += 5;
+              const nextMult = Number(
+                Math.min(5.0, eng.multiplier + 0.2).toFixed(1),
+              );
+              eng.multiplier = nextMult;
+              setMultiplier(nextMult);
+              const nextScore = eng.score + 5;
+              eng.score = nextScore;
+              setScore(nextScore);
+              if (nextScore > highScore) {
+                setHighScore(saveRoadsterHighScore(nextScore));
+                setNewRecord(true);
+              }
+              addFloatingText(
+                eng.playerRow,
+                eng.playerCol,
+                '+5 DATA CHIP',
+                '#2dd4bf',
+              );
+            } else if (collected === 'shield') {
+              setShields((s) => {
+                const nextS = Math.min(MAX_SHIELDS, s + 1);
+                eng.hp = nextS;
+                return nextS;
+              });
+              addFloatingText(
+                eng.playerRow,
+                eng.playerCol,
+                '+1 SHIELD',
+                '#fbbf24',
+              );
+            }
+          }
+
+          // Check 15-tile Flashcard Checkpoint interval
+          if (
+            !isBreakMode &&
+            activeCards.length > 0 &&
+            eng.maxRowReached > 0 &&
+            eng.maxRowReached % CHECKPOINT_INTERVAL === 0 &&
+            eng.lastCheckpointRow !== eng.maxRowReached
+          ) {
+            eng.lastCheckpointRow = eng.maxRowReached;
+            setModalReason('checkpoint');
+            setCrashReason(
+              `Checkpoint ${eng.maxRowReached} reached! Answer 1 card for +1 Shield & Multiplier Boost.`,
+            );
+            setStatus('revive-quiz');
+            return;
+          }
         }
       } else {
         processInputQueue();
       }
 
-      // 2. Ensure lanes ahead of camera are generated
-      const maxNeededRow = Math.ceil(eng.cameraRow) + 18;
-      for (let r = Math.floor(eng.cameraRow) - 3; r <= maxNeededRow; r++) {
+      // 2. Continuous SpaceX cold-gas thruster spark emitter underneath hovering Roadster
+      if (Math.random() < 0.78) {
+        eng.particles.push({
+          x: eng.renderCol + (Math.random() - 0.5) * 0.24,
+          y: eng.renderRow - 0.22,
+          z: 5 + eng.hopZ * 0.6,
+          vx: (Math.random() - 0.5) * 0.45,
+          vy: -(1.2 + Math.random() * 1.6),
+          vz: -4 + Math.random() * 6,
+          life: 0,
+          maxLife: 0.18 + Math.random() * 0.16,
+          color: Math.random() < 0.55 ? '#38bdf8' : '#fb923c',
+          size: 1.8 + Math.random() * 2.0,
+          kind: 'thruster',
+        });
+      }
+
+      // 3. Generate upcoming procedural lanes ahead of camera
+      const maxNeededRow = Math.ceil(eng.cameraRow) + 20;
+      for (let r = Math.floor(eng.cameraRow) - 5; r <= maxNeededRow; r++) {
         if (r >= 0 && !eng.lanes.has(r)) {
           eng.lanes.set(r, generateLane(r, eng.seedBase));
         }
       }
 
-      // 3. Advance lane obstacles & Hyperloop trains
+      // 4. Advance vehicles, plasma barges, and Hyperloop plasma trains
       eng.lanes.forEach((lane) => {
         if (lane.type === 'highway' || lane.type === 'canal') {
           for (const obs of lane.obstacles) {
             obs.x = (obs.x + lane.speed * dt + GRID_COLS) % GRID_COLS;
           }
         } else if (lane.type === 'hyperloop') {
+          const prevTrain = lane.trainActive;
           lane.warningTimer += dt;
-          // 0..2.6s idle, 2.6..3.8s flashing red warning (1.2s), 3.8..4.35s hyperloop train streak!
-          if (lane.warningTimer >= 4.35) {
+          if (lane.warningTimer >= 4.25) {
             lane.warningTimer = 0;
             lane.trainActive = false;
-          } else if (lane.warningTimer >= 3.8) {
+          } else if (lane.warningTimer >= 3.65) {
             lane.trainActive = true;
+            if (
+              !prevTrain &&
+              Math.abs(lane.index - eng.renderRow) <= 3
+            ) {
+              eng.cameraShake = Math.max(eng.cameraShake, 0.45);
+            }
           } else {
             lane.trainActive = false;
           }
         }
       });
 
-      // 4. Advance particles
+      // 5. Advance particles & floating texts
       eng.particles = eng.particles.filter((p) => {
         p.life += dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
+        if (p.z !== undefined && p.vz !== undefined) {
+          p.z = Math.max(0, p.z + p.vz * dt);
+        }
         return p.life < p.maxLife;
       });
 
-      // 5. Camera creep + smooth follow
-      const creepSpeed = eng.maxRowReached > 0 ? 0.52 + Math.min(0.65, eng.maxRowReached * 0.012) : 0;
-      eng.cameraRow += creepSpeed * dt;
-      const targetCam = eng.renderRow - 2.2;
-      if (targetCam > eng.cameraRow) {
-        eng.cameraRow += (targetCam - eng.cameraRow) * Math.min(1, dt * 8.5);
-      }
+      eng.floatingTexts = eng.floatingTexts.filter((ft) => {
+        ft.life += dt;
+        return ft.life < ft.maxLife;
+      });
 
-      // 6. Collision check when landed (or mid-hop for highway/hyperloop)
+      // 6. Smooth Isometric Camera Tracking & Dynamic Lerp
+      const creepSpeed =
+        eng.maxRowReached > 0
+          ? 0.48 + Math.min(0.65, eng.maxRowReached * 0.011)
+          : 0;
+      eng.cameraRow += creepSpeed * dt;
+      if (eng.renderRow > eng.cameraRow) {
+        eng.cameraRow +=
+          (eng.renderRow - eng.cameraRow) * Math.min(1, dt * 8.5);
+      }
+      eng.cameraCol +=
+        (eng.renderCol - eng.cameraCol) * Math.min(1, dt * 6.5);
+
+      const canvas = canvasRef.current;
+      const cw = canvas ? canvas.width : canvasDims.width;
+      const ch = canvas ? canvas.height : canvasDims.height;
+      const { tileWidth, tileHeight } = computeResponsiveTileSize(cw, ch);
+      const targetOffset = computeTargetCameraOffset(
+        eng.cameraRow,
+        eng.cameraCol,
+        cw,
+        ch,
+        tileWidth,
+        tileHeight,
+      );
+      eng.cameraOffset = lerpCameraOffset(
+        eng.cameraOffset,
+        targetOffset,
+        dt,
+        9.0,
+      );
+
+      // 7. Collision & Canal Carry Physics
       const currentLane = eng.lanes.get(Math.round(eng.renderRow));
       if (currentLane && eng.invulnerableTimer <= 0) {
-        const check = checkLaneCollision(
-          currentLane,
-          eng.renderCol,
-        );
+        const check = checkLaneCollision(currentLane, eng.renderCol);
 
-        // Carry Roadster horizontally on a plasma canal hover-barge when landed
+        // Carry Roadster across Plasma Canal when landed on a digital crate/barge
         if (
           eng.hopProgress >= 1 &&
           currentLane.type === 'canal' &&
@@ -577,35 +581,53 @@ export function CrossyRoadMode({
           }
         }
 
-        // Only fail canal check once landed
         const effectiveCrash =
           currentLane.type === 'canal' && eng.hopProgress < 1
             ? false
             : check.crashed;
 
-        // Check camera creep off bottom edge
-        const fellBehindCamera = eng.renderRow < eng.cameraRow - 1.35;
+        const fellBehindCamera = eng.renderRow < eng.cameraRow - 3.2;
 
         if (effectiveCrash || fellBehindCamera) {
           const reason = fellBehindCamera
             ? 'Outrun by the advancing Cyber-Horizon!'
-            : check.reason || 'Roadster crash detected!';
+            : check.reason || 'Roadster impact detected!';
 
-          if (shields > 0) {
-            setShields((s) => Math.max(0, s - 1));
-            eng.invulnerableTimer = 1.6;
-            eng.playerCol = Math.max(1, Math.min(GRID_COLS - 2, Math.round(eng.playerCol)));
+          eng.cameraShake = 1.0;
+
+          if (shields > 1) {
+            setShields((s) => {
+              const next = Math.max(0, s - 1);
+              eng.hp = next;
+              return next;
+            });
+            eng.invulnerableTimer = 1.75;
+            eng.playerCol = Math.max(
+              1,
+              Math.min(GRID_COLS - 2, Math.round(eng.playerCol)),
+            );
             eng.renderCol = eng.playerCol;
             if (fellBehindCamera) {
               eng.playerRow = Math.ceil(eng.cameraRow) + 1;
               eng.renderRow = eng.playerRow;
             }
-            spawnThrusterBurst(eng.renderCol, eng.renderRow, 22);
+            addFloatingText(
+              eng.renderRow,
+              eng.renderCol,
+              'SHIELD ABSORBED!',
+              '#38bdf8',
+            );
+            spawnThrusterBurst(eng.renderCol, eng.renderRow, 24);
           } else if (!isBreakMode && !reviveUsed && activeCards.length > 0) {
+            setShields(0);
+            eng.hp = 0;
+            setModalReason('crash');
             setCrashReason(reason);
             setStatus('revive-quiz');
             return;
           } else {
+            setShields(0);
+            eng.hp = 0;
             setCrashReason(reason);
             setStatus('gameover');
             return;
@@ -613,229 +635,11 @@ export function CrossyRoadMode({
         }
       }
 
-      // 7. Render 2.5D Isometric/Angled Scene on Canvas
-      const canvas = canvasRef.current;
+      // 8. Render 2.5D Isometric Scene
       if (canvas) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          const w = canvas.width;
-          const h = canvas.height;
-          ctx.clearRect(0, 0, w, h);
-
-          // Deep space dark horizon gradient
-          const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-          bgGrad.addColorStop(0, '#07090e');
-          bgGrad.addColorStop(1, '#101522');
-          ctx.fillStyle = bgGrad;
-          ctx.fillRect(0, 0, w, h);
-
-          const tileW = w / GRID_COLS;
-          const tileH = Math.max(38, Math.min(54, h / 11));
-          const originY = h - tileH * 2.4;
-
-          const rowToScreenY = (r: number) => originY - (r - eng.cameraRow) * tileH;
-
-          // Draw visible lanes from top to bottom
-          const minRow = Math.max(0, Math.floor(eng.cameraRow) - 2);
-          const maxRow = Math.ceil(eng.cameraRow) + 13;
-
-          for (let r = maxRow; r >= minRow; r--) {
-            const lane = eng.lanes.get(r);
-            if (!lane) continue;
-            const y = rowToScreenY(r);
-
-            if (lane.type === 'plaza') {
-              ctx.fillStyle = r % 2 === 0 ? '#151b2b' : '#121826';
-              ctx.fillRect(0, y, w, tileH);
-              ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-              ctx.lineWidth = 1;
-              for (let c = 0; c < GRID_COLS; c++) {
-                ctx.strokeRect(c * tileW, y, tileW, tileH);
-              }
-              // Draw glowing Cyber-Pylons / Trees
-              for (const treeCol of lane.trees) {
-                const tx = treeCol * tileW + tileW * 0.5;
-                const ty = y + tileH * 0.5;
-                ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
-                ctx.beginPath();
-                ctx.arc(tx, ty, tileW * 0.34, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.fillStyle = '#10b981';
-                ctx.beginPath();
-                ctx.arc(tx, ty - 3, tileW * 0.2, 0, Math.PI * 2);
-                ctx.fill();
-              }
-            } else if (lane.type === 'highway') {
-              ctx.fillStyle = '#0b0e17';
-              ctx.fillRect(0, y, w, tileH);
-              // Dashed lane markings
-              ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-              ctx.setLineDash([10, 10]);
-              ctx.beginPath();
-              ctx.moveTo(0, y + tileH - 1);
-              ctx.lineTo(w, y + tileH - 1);
-              ctx.stroke();
-              ctx.setLineDash([]);
-
-              // Draw vehicles
-              for (const obs of lane.obstacles) {
-                const drawVehicle = (vx: number) => {
-                  const vw = obs.width * tileW;
-                  const vh = tileH * 0.68;
-                  const vy = y + (tileH - vh) * 0.5;
-                  ctx.fillStyle = obs.color;
-                  ctx.beginPath();
-                  ctx.roundRect(vx, vy, vw, vh, 7);
-                  ctx.fill();
-                  // Windshield highlight
-                  ctx.fillStyle = 'rgba(255,255,255,0.35)';
-                  ctx.fillRect(
-                    lane.speed > 0 ? vx + vw - 10 : vx + 4,
-                    vy + 4,
-                    6,
-                    vh - 8,
-                  );
-                };
-                drawVehicle(obs.x * tileW);
-                if (obs.x + obs.width > GRID_COLS) {
-                  drawVehicle((obs.x - GRID_COLS) * tileW);
-                }
-              }
-            } else if (lane.type === 'hyperloop') {
-              const isWarning = lane.warningTimer >= 2.6 && !lane.trainActive;
-              ctx.fillStyle = isWarning ? 'rgba(244, 63, 94, 0.22)' : '#13111c';
-              ctx.fillRect(0, y, w, tileH);
-              // Rail ties
-              ctx.strokeStyle = isWarning
-                ? 'rgba(251, 113, 133, 0.7)'
-                : 'rgba(168, 85, 247, 0.35)';
-              ctx.lineWidth = 2;
-              ctx.beginPath();
-              ctx.moveTo(0, y + tileH * 0.3);
-              ctx.lineTo(w, y + tileH * 0.3);
-              ctx.moveTo(0, y + tileH * 0.7);
-              ctx.lineTo(w, y + tileH * 0.7);
-              ctx.stroke();
-
-              // Warning signal beacon on left & right
-              if (isWarning && Math.floor(now / 110) % 2 === 0) {
-                ctx.fillStyle = '#f43f5e';
-                ctx.beginPath();
-                ctx.arc(16, y + tileH * 0.5, 6, 0, Math.PI * 2);
-                ctx.arc(w - 16, y + tileH * 0.5, 6, 0, Math.PI * 2);
-                ctx.fill();
-              }
-
-              // Hyperloop Train Streak
-              if (lane.trainActive) {
-                const trainGrad = ctx.createLinearGradient(0, y, w, y);
-                trainGrad.addColorStop(0, '#f43f5e');
-                trainGrad.addColorStop(0.5, '#ffffff');
-                trainGrad.addColorStop(1, '#38bdf8');
-                ctx.fillStyle = trainGrad;
-                ctx.fillRect(0, y + tileH * 0.15, w, tileH * 0.7);
-              }
-            } else if (lane.type === 'canal') {
-              const canalGrad = ctx.createLinearGradient(0, y, w, y);
-              canalGrad.addColorStop(0, '#042f2e');
-              canalGrad.addColorStop(0.5, '#0f172a');
-              canalGrad.addColorStop(1, '#042f2e');
-              ctx.fillStyle = canalGrad;
-              ctx.fillRect(0, y, w, tileH);
-
-              // Hover-barges
-              for (const obs of lane.obstacles) {
-                const drawBarge = (bx: number) => {
-                  const bw = obs.width * tileW;
-                  const bh = tileH * 0.74;
-                  const by = y + (tileH - bh) * 0.5;
-                  ctx.fillStyle = '#1e293b';
-                  ctx.strokeStyle = '#38bdf8';
-                  ctx.lineWidth = 1.5;
-                  ctx.beginPath();
-                  ctx.roundRect(bx, by, bw, bh, 8);
-                  ctx.fill();
-                  ctx.stroke();
-                };
-                drawBarge(obs.x * tileW);
-                if (obs.x + obs.width > GRID_COLS) {
-                  drawBarge((obs.x - GRID_COLS) * tileW);
-                }
-              }
-            }
-          }
-
-          // Draw Thruster Particles
-          for (const p of eng.particles) {
-            const px = p.x * tileW;
-            const py = rowToScreenY(p.y) + tileH * 0.5;
-            const alpha = Math.max(0, 1 - p.life / p.maxLife);
-            ctx.fillStyle = p.color;
-            ctx.globalAlpha = alpha;
-            ctx.beginPath();
-            ctx.arc(px, py, p.size, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.globalAlpha = 1;
-
-          // Draw Player: Hovering SpaceX-Package Ruby Tesla Roadster
-          const hoverBob = Math.sin(now / 150) * 3;
-          const hopArc =
-            eng.hopProgress < 1
-              ? Math.sin(eng.hopProgress * Math.PI) * 14
-              : 0;
-          const rx = (eng.renderCol + 0.5) * tileW;
-          const ry = rowToScreenY(eng.renderRow) + tileH * 0.5 - hoverBob - hopArc;
-
-          ctx.save();
-          ctx.translate(rx, ry);
-          ctx.rotate(eng.facingAngle);
-
-          // Cold-gas cyan/violet thruster underglow
-          const glowGrad = ctx.createRadialGradient(0, 4, 2, 0, 4, tileW * 0.52);
-          glowGrad.addColorStop(0, 'rgba(56, 189, 248, 0.75)');
-          glowGrad.addColorStop(0.55, 'rgba(168, 85, 247, 0.35)');
-          glowGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-          ctx.fillStyle = glowGrad;
-          ctx.beginPath();
-          ctx.arc(0, 4, tileW * 0.52, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Dual forward LED headlight cones
-          const coneGrad = ctx.createLinearGradient(0, -14, 0, -56);
-          coneGrad.addColorStop(0, 'rgba(224, 242, 254, 0.42)');
-          coneGrad.addColorStop(1, 'rgba(224, 242, 254, 0)');
-          ctx.fillStyle = coneGrad;
-          ctx.beginPath();
-          ctx.moveTo(-10, -14);
-          ctx.lineTo(-22, -54);
-          ctx.lineTo(22, -54);
-          ctx.lineTo(10, -14);
-          ctx.closePath();
-          ctx.fill();
-
-          // Ruby-Red Roadster aerodynamic chassis
-          const carW = Math.min(28, tileW * 0.58);
-          const carH = Math.min(38, tileH * 0.78);
-          ctx.fillStyle =
-            eng.invulnerableTimer > 0 && Math.floor(now / 80) % 2 === 0
-              ? '#38bdf8'
-              : '#e11d48';
-          ctx.beginPath();
-          ctx.roundRect(-carW / 2, -carH / 2, carW, carH, 8);
-          ctx.fill();
-
-          // Glass canopy dome
-          ctx.fillStyle = '#0f172a';
-          ctx.beginPath();
-          ctx.roundRect(-carW * 0.34, -carH * 0.22, carW * 0.68, carH * 0.45, 5);
-          ctx.fill();
-
-          // SpaceX rear cold-gas thruster nozzle
-          ctx.fillStyle = '#38bdf8';
-          ctx.fillRect(-carW * 0.22, carH * 0.42, carW * 0.44, 4);
-
-          ctx.restore();
+          renderRoadsterScene(ctx, eng, canvas.width, canvas.height, now);
         }
       }
 
@@ -846,6 +650,10 @@ export function CrossyRoadMode({
     return () => cancelAnimationFrame(rafId);
   }, [
     activeCards.length,
+    addFloatingText,
+    canvasDims.height,
+    canvasDims.width,
+    highScore,
     isBreakMode,
     processInputQueue,
     reviveUsed,
@@ -854,7 +662,7 @@ export function CrossyRoadMode({
     status,
   ]);
 
-  // Flashcard question for Revive / +1 Shield
+  // Flashcard question for Checkpoint / Revive (+1 Shield)
   const currentCard: SRSCard | null = useMemo(() => {
     if (activeCards.length === 0) return null;
     return activeCards[cardIndex % activeCards.length];
@@ -885,56 +693,120 @@ export function CrossyRoadMode({
     }
     setCardIndex((i) => i + 1);
     setQuestionSeed((s) => s + 1);
-    setReviveUsed(true);
+    setWrittenDraft('');
 
+    const eng = engineRef.current;
+
+    if (modalReason === 'checkpoint') {
+      if (isCorrect) {
+        setShields((s) => {
+          const next = Math.min(MAX_SHIELDS, s + 1);
+          eng.hp = next;
+          return next;
+        });
+        const nextMult = Number(Math.min(5.0, eng.multiplier + 0.5).toFixed(1));
+        eng.multiplier = nextMult;
+        setMultiplier(nextMult);
+        eng.bonusScore += 15;
+        const nextScore = eng.score + 15;
+        eng.score = nextScore;
+        setScore(nextScore);
+        if (nextScore > highScore) {
+          setHighScore(saveRoadsterHighScore(nextScore));
+          setNewRecord(true);
+        }
+        addFloatingText(
+          eng.playerRow,
+          eng.playerCol,
+          'CHECKPOINT CLEAR +15',
+          '#2dd4bf',
+        );
+      }
+      eng.invulnerableTimer = 1.5;
+      setStatus('playing');
+      return;
+    }
+
+    // Crash revive flow
+    setReviveUsed(true);
     if (isCorrect) {
-      // Revive on a safe lane with brief invulnerability!
-      const eng = engineRef.current;
-      eng.invulnerableTimer = 2.0;
+      eng.invulnerableTimer = 2.2;
       eng.playerCol = 4;
       eng.renderCol = 4;
-      eng.cameraRow = eng.playerRow - 2;
-      // Ensure current row is a safe plaza on revive
+      eng.cameraRow = Math.max(0, eng.playerRow - 1.5);
       eng.lanes.set(eng.playerRow, {
         index: eng.playerRow,
         type: 'plaza',
         speed: 0,
         obstacles: [],
         trees: [],
+        barriers: [],
+        items: [],
         warningTimer: 0,
         trainActive: false,
       });
       setShields(1);
+      eng.hp = 1;
+      addFloatingText(eng.playerRow, 4, 'SYSTEMS REVIVED!', '#38bdf8');
       setStatus('playing');
     } else {
       setStatus('gameover');
     }
   };
 
+  const handleWrittenSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resolvedPrompt || !writtenDraft.trim()) return;
+    const result = checkWrittenAnswer(
+      writtenDraft,
+      resolvedPrompt.answerText,
+    );
+    handleReviveAnswer(result.correct);
+  };
+
   const handleRestart = () => {
     initEngine();
     setScore(0);
+    setMaxRow(0);
+    setMultiplier(1.0);
     setNewRecord(false);
-    setShields(isBreakMode ? 0 : 1);
+    setShields(isBreakMode ? 1 : MAX_SHIELDS);
     setReviveUsed(false);
     setCrashReason('');
+    setWrittenDraft('');
     setStatus('playing');
   };
+
+  const stageInfo = useMemo(() => getStageInfo(maxRow), [maxRow]);
+  const hopsToCheckpoint = useMemo(
+    () => getHopsUntilCheckpoint(maxRow),
+    [maxRow],
+  );
+
+  const shieldHeartsDisplay = useMemo(() => {
+    const total = isBreakMode ? 1 : MAX_SHIELDS;
+    return Array.from({ length: total }, (_, idx) =>
+      idx < shields ? '❤️' : '🖤',
+    ).join(' ');
+  }, [isBreakMode, shields]);
 
   return (
     <div
       data-testid="crossy-road-mode"
       style={{ touchAction: 'none' }}
-      className="relative w-full h-dvh max-h-dvh overflow-hidden touch-none select-none flex flex-col justify-between px-3 pb-3 sm:px-6 sm:pb-6"
+      className="relative w-full h-dvh max-h-dvh overflow-hidden touch-none select-none flex flex-col justify-between px-2.5 pb-2.5 sm:px-5 sm:pb-4 bg-[#04060b]"
     >
-      {/* Safe-Area Top Header */}
+      {/* Top Navigation & Mode Bar */}
       <header
-        className="shrink-0 w-full max-w-4xl mx-auto z-30"
-        style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)' }}
+        className="shrink-0 w-full max-w-5xl mx-auto z-30"
+        style={{
+          paddingTop:
+            'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.4rem)',
+        }}
       >
-        <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-2xl px-3 py-2 sm:px-5 sm:py-3">
+        <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 border border-white/15 bg-[#0b101d]/85 backdrop-blur-xl">
           {!isBreakMode && onSwitchMode && (
-            <div className="hidden md:flex items-center justify-center pb-2 border-b border-[var(--border-subtle)]/60">
+            <div className="hidden md:flex items-center justify-center pb-2 border-b border-white/10">
               <StudyModeSwitcher
                 currentMode="roadster"
                 onSelectMode={onSwitchMode}
@@ -943,53 +815,88 @@ export function CrossyRoadMode({
               />
             </div>
           )}
-          <div className="flex items-center justify-between gap-2">
+
+          {/* Primary HUD Row: Stage + Score (Left) | Multiplier + HP/Shields (Right) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Top-Left HUD: Back, Stage 01, Score, Checkpoint */}
             <div className="flex items-center gap-2 min-w-0">
               {onExit && (
                 <button
                   type="button"
                   onClick={onExit}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
                   aria-label="Exit Roadster Game"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
               )}
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 border border-rose-500/30 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-rose-300 uppercase shrink-0">
-                <Zap className="h-3.5 w-3.5 text-rose-400" />
-                <span className="hidden sm:inline">Hovering</span> Roadster
-              </span>
+
+              <div className="flex flex-col min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <Zap className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+                  <span
+                    data-testid="roadster-stage-label"
+                    className="text-[10px] sm:text-[11px] font-mono font-bold tracking-wider uppercase text-cyan-300 truncate"
+                  >
+                    {stageInfo.fullLabel}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-xs tabular-nums">
+                  <span className="font-mono font-extrabold text-white tracking-tight">
+                    SCORE: <span data-testid="roadster-score">{score}</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-amber-300 inline-flex items-center gap-1">
+                    <Trophy className="h-3 w-3 text-amber-400" />
+                    <span data-testid="roadster-high-score">{highScore}</span>
+                  </span>
+                  {!isBreakMode && (
+                    <span
+                      data-testid="roadster-next-checkpoint"
+                      className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono text-teal-300 bg-teal-500/10 border border-teal-500/25 rounded-md px-1.5 py-0.5"
+                    >
+                      Next Flashcard in {hopsToCheckpoint} hops
+                    </span>
+                  )}
+                </div>
+              </div>
+
               {!isBreakMode && onSelectSource && (
-                <StudySourceSelector
-                  currentDeckId={deck.id}
-                  currentDeckName={deck.name}
-                  onSelectSource={onSelectSource}
-                  compact
-                />
+                <div className="hidden lg:block ml-1">
+                  <StudySourceSelector
+                    currentDeckId={deck.id}
+                    currentDeckName={deck.name}
+                    onSelectSource={onSelectSource}
+                    compact
+                  />
+                </div>
               )}
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3 text-xs tabular-nums shrink-0">
+            {/* Top-Right HUD: Multiplier & HP/Shields */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 text-xs tabular-nums shrink-0">
+              <span
+                data-testid="roadster-multiplier"
+                className="inline-flex items-center gap-1 rounded-xl border border-fuchsia-500/35 bg-fuchsia-500/15 px-2.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-fuchsia-200"
+              >
+                MULTIPLIER x{multiplier.toFixed(1)}
+              </span>
+
               <span
                 data-testid="roadster-shields"
-                className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 font-bold text-cyan-300"
-                title="Cold-Gas Energy Shield"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] font-bold text-cyan-200"
+                title="Cold-Gas Energy Shields"
               >
-                <Shield className="h-3.5 w-3.5 text-cyan-400" />
-                {shields}
+                <Shield className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+                <span className="hidden sm:inline">HP/SHIELD:</span>
+                <span>[{shieldHeartsDisplay}]</span>
+                <span className="sr-only">{shields}</span>
               </span>
-              <span className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1 font-bold text-[var(--text-primary)]">
-                Score: <span data-testid="roadster-score">{score}</span>
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">
-                <Trophy className="h-3.5 w-3.5 text-amber-400" />
-                <span data-testid="roadster-high-score">{highScore}</span>
-              </span>
+
               {!isBreakMode && (
                 <button
                   type="button"
                   onClick={handleRestart}
-                  className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
                   aria-label="Restart Roadster Run"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -1000,76 +907,183 @@ export function CrossyRoadMode({
         </div>
       </header>
 
-      {/* Main Isometric/Angled Arcade Canvas Stage */}
-      <div className="relative flex-1 min-h-0 w-full max-w-4xl mx-auto my-2 flex flex-col items-center justify-center">
-        <div className="relative w-full h-full max-h-[640px] rounded-3xl border border-white/15 bg-[#07090e] overflow-hidden shadow-2xl flex items-center justify-center">
+      {/* Main 2.5D Isometric Canvas Viewport */}
+      <div
+        ref={stageWrapperRef}
+        className="relative flex-1 min-h-0 w-full max-w-5xl mx-auto my-2 flex flex-col items-center justify-center"
+      >
+        <div className="relative w-full h-full rounded-3xl border border-white/15 bg-[#04060b] overflow-hidden shadow-2xl flex items-center justify-center">
+          {/* Specular Top Edge Highlight */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent z-10" />
+
           <canvas
             ref={canvasRef}
-            width={450}
-            height={580}
+            width={canvasDims.width}
+            height={canvasDims.height}
             data-testid="roadster-canvas"
             onPointerDown={handleCanvasPointerDown}
             onPointerUp={handleCanvasPointerUp}
             style={{ touchAction: 'none' }}
-            className="w-full h-full object-cover cursor-pointer touch-none select-none"
+            className="w-full h-full block cursor-pointer touch-none select-none"
           />
 
-          {/* Subtle On-Screen Controls Hint Pill */}
-          {status === 'playing' && score < 3 && (
-            <div className="pointer-events-none absolute bottom-4 inset-x-4 flex justify-center">
-              <div className="rounded-full border border-white/15 bg-black/65 backdrop-blur-md px-3.5 py-1.5 text-[11px] font-medium text-slate-200 shadow-lg">
-                Tap / Click / Space to hop forward · Swipe or WASD / Arrows to steer
+          {/* Mobile Next-Checkpoint Pill (visible on compact screens) */}
+          {!isBreakMode && status === 'playing' && (
+            <div className="sm:hidden pointer-events-none absolute top-3 left-3 z-20">
+              <div className="rounded-lg border border-teal-500/30 bg-black/70 backdrop-blur-md px-2.5 py-1 text-[10px] font-mono font-semibold text-teal-300">
+                Next Flashcard in {hopsToCheckpoint} hops
               </div>
             </div>
           )}
 
-          {/* Optional Flashcard Revive / +1 Energy Shield Overlay */}
-          {status === 'revive-quiz' && currentCard && resolvedPrompt && mcOptions && (
-            <div
-              data-testid="roadster-revive-modal"
-              className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
-            >
-              <div className="glass-panel w-full max-w-md rounded-3xl p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 px-3 py-0.5 text-xs font-bold text-cyan-300">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Answer 1 Card to Revive (+1 Shield)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setStatus('gameover')}
-                    className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    End Run
-                  </button>
-                </div>
+          {/* Bottom Controls Banner & Ergonomic Touch Pad */}
+          {status === 'playing' && (
+            <div className="absolute bottom-3 inset-x-3 z-20 flex flex-col items-center gap-2 pointer-events-none">
+              {/* Tactile Quick-Steer Touch Buttons for Mobile Ergonomics */}
+              <div className="flex items-center gap-1.5 pointer-events-auto sm:hidden">
+                <button
+                  type="button"
+                  onClick={() => queueHop(0, -1)}
+                  className="h-10 w-11 rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
+                  aria-label="Steer Left"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => queueHop(1, 0)}
+                  className="h-10 px-4 rounded-xl bg-white text-[#0a0c10] font-semibold text-xs flex items-center gap-1 shadow-lg active:scale-95"
+                  aria-label="Hop Forward"
+                >
+                  <ArrowUp className="h-4 w-4" />
+                  <span>HOP</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => queueHop(-1, 0)}
+                  className="h-10 w-11 rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
+                  aria-label="Hop Back"
+                >
+                  <ArrowDown className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => queueHop(0, 1)}
+                  className="h-10 w-11 rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
+                  aria-label="Steer Right"
+                >
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
 
-                <p className="text-xs text-rose-300 font-medium">{crashReason}</p>
+              <div
+                data-testid="roadster-controls-banner"
+                className="rounded-full border border-white/15 bg-black/70 backdrop-blur-md px-4 py-1.5 text-[11px] font-mono font-semibold tracking-wide text-slate-200 shadow-lg text-center"
+              >
+                TAP / SPACE to Hop • SWIPE or ARROWS to Steer
+              </div>
+            </div>
+          )}
 
-                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3.5 text-xs sm:text-sm font-semibold text-[var(--text-primary)]">
-                  <FormattedCardText text={resolvedPrompt.promptText} />
-                </div>
+          {/* Checkpoint / Revive Flashcard Modal Overlay */}
+          {status === 'revive-quiz' &&
+            currentCard &&
+            resolvedPrompt &&
+            mcOptions && (
+              <div
+                data-testid="roadster-revive-modal"
+                className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+              >
+                <div className="glass-panel w-full max-w-md rounded-3xl p-5 space-y-4 border border-white/20 bg-[#0d1322]/95 shadow-2xl">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 px-3 py-1 text-xs font-bold text-cyan-300">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Answer 1 Card to Revive (+1 Shield)
+                    </span>
 
-                <div className="space-y-2">
-                  {mcOptions.options.map((opt, idx) => (
-                    <button
-                      key={`revive-opt-${idx}`}
-                      type="button"
-                      data-testid={`roadster-revive-option-${idx}`}
-                      onClick={() => handleReviveAnswer(idx === mcOptions.correctIndex)}
-                      className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-left text-xs text-[var(--text-primary)] hover:border-cyan-400 transition-colors"
-                    >
-                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--bg-inset)] text-[10px] font-bold tabular-nums">
-                        {idx + 1}
-                      </span>
-                      <span className="leading-snug">{opt}</span>
-                    </button>
-                  ))}
-                  <div className="pt-1 text-right">
+                    {/* MCQ vs Written Mode Switcher */}
+                    <div className="inline-flex items-center rounded-xl border border-white/15 bg-black/40 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setQuizInputMode('mcq')}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition-colors cursor-pointer ${
+                          quizInputMode === 'mcq'
+                            ? 'bg-white text-[#0a0c10]'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <ListChecks className="h-3 w-3" />
+                        MCQ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQuizInputMode('written')}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition-colors cursor-pointer ${
+                          quizInputMode === 'written'
+                            ? 'bg-white text-[#0a0c10]'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <Keyboard className="h-3 w-3" />
+                        Written
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-rose-300 font-medium">
+                    {crashReason}
+                  </p>
+
+                  <div className="rounded-2xl border border-white/15 bg-black/45 p-3.5 text-xs sm:text-sm font-semibold text-white">
+                    <FormattedCardText text={resolvedPrompt.promptText} />
+                  </div>
+
+                  {quizInputMode === 'mcq' ? (
+                    <div className="space-y-2">
+                      {mcOptions.options.map((opt, idx) => (
+                        <button
+                          key={`revive-opt-${idx}`}
+                          type="button"
+                          data-testid={`roadster-revive-option-${idx}`}
+                          onClick={() =>
+                            handleReviveAnswer(idx === mcOptions.correctIndex)
+                          }
+                          className="flex w-full items-start gap-2.5 rounded-xl border border-white/15 bg-white/5 p-2.5 text-left text-xs text-white hover:border-cyan-400 hover:bg-cyan-500/10 transition-colors cursor-pointer"
+                        >
+                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/10 text-[10px] font-bold tabular-nums text-cyan-300">
+                            {idx + 1}
+                          </span>
+                          <span className="leading-snug">{opt}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <form onSubmit={handleWrittenSubmit} className="space-y-2.5">
+                      <input
+                        type="text"
+                        value={writtenDraft}
+                        onChange={(e) => setWrittenDraft(e.target.value)}
+                        placeholder="Type accounting answer to revive..."
+                        className="w-full rounded-xl border border-white/20 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                        autoFocus
+                      />
+                      <button
+                        type="submit"
+                        className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95 cursor-pointer"
+                      >
+                        Submit &amp; Revive (+1 Shield)
+                      </button>
+                    </form>
+                  )}
+
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] font-mono text-slate-400">
+                      Next Flashcard in {CHECKPOINT_INTERVAL} hops
+                    </span>
                     <button
                       type="button"
                       onClick={() => handleReviveAnswer(false)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-white cursor-pointer"
                     >
                       <HelpCircle className="h-3.5 w-3.5" />
                       Skip Revive
@@ -1077,8 +1091,7 @@ export function CrossyRoadMode({
                   </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
           {/* Game Over Overlay */}
           {status === 'gameover' && (
@@ -1087,7 +1100,7 @@ export function CrossyRoadMode({
               className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
             >
               {newRecord && <Confetti />}
-              <div className="glass-panel w-full max-w-md rounded-3xl p-6 text-center space-y-4">
+              <div className="glass-panel w-full max-w-md rounded-3xl p-6 text-center space-y-4 border border-white/20 bg-[#0d1322]/95 shadow-2xl">
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-400">
                   <Trophy className="h-6 w-6" />
                 </div>
@@ -1098,28 +1111,39 @@ export function CrossyRoadMode({
                   </span>
                 )}
                 <div>
-                  <h2 className="text-xl font-bold text-[var(--text-primary)]">
-                    {isBreakMode ? 'Break Run Complete!' : 'Roadster Run Complete'}
+                  <h2 className="text-xl font-bold text-white">
+                    {isBreakMode
+                      ? 'Break Run Complete!'
+                      : 'Roadster Run Complete'}
                   </h2>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    {crashReason || 'Great thruster run across the cyber-grid.'}
+                  <p className="mt-1 text-xs text-slate-300">
+                    {crashReason ||
+                      'Great thruster run across the isometric cyber-grid.'}
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 tabular-nums">
-                  <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
-                    <div className="text-2xl font-extrabold text-[var(--text-primary)]">
+                <div className="grid grid-cols-3 gap-2.5 tabular-nums">
+                  <div className="rounded-2xl border border-white/15 bg-black/40 p-3">
+                    <div className="text-xl font-extrabold text-white">
                       {score}
                     </div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Lanes Crossed
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Score
                     </div>
                   </div>
-                  <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
-                    <div className="text-2xl font-extrabold text-amber-300">
+                  <div className="rounded-2xl border border-white/15 bg-black/40 p-3">
+                    <div className="text-xl font-extrabold text-fuchsia-300">
+                      x{multiplier.toFixed(1)}
+                    </div>
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Multiplier
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-white/15 bg-black/40 p-3">
+                    <div className="text-xl font-extrabold text-amber-300">
                       {highScore}
                     </div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       High Score
                     </div>
                   </div>
@@ -1131,7 +1155,7 @@ export function CrossyRoadMode({
                       type="button"
                       data-testid="roadster-back-to-study"
                       onClick={() => onFinishBreak(score)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95 cursor-pointer"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       Back to Studying -&gt;
@@ -1142,7 +1166,7 @@ export function CrossyRoadMode({
                         <button
                           type="button"
                           onClick={onExit}
-                          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/10 cursor-pointer"
                         >
                           Exit
                         </button>
@@ -1151,7 +1175,7 @@ export function CrossyRoadMode({
                         type="button"
                         data-testid="roadster-play-again"
                         onClick={handleRestart}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
+                        className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95 cursor-pointer"
                       >
                         <RotateCcw className="h-4 w-4" />
                         Launch Again
