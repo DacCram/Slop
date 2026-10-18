@@ -9,10 +9,12 @@ import {
   Keyboard,
   ListChecks,
   Play,
+  Rocket,
   RotateCcw,
-  Shield,
   Sparkles,
   Trophy,
+  Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react';
 import type { Deck, Rating, SRSCard } from '../types';
@@ -33,54 +35,76 @@ import {
   CHECKPOINT_INTERVAL,
   DEFAULT_HOP_ELEVATION,
   GRID_COLS,
-  MAX_SHIELDS,
+  ROADSTER_FLEET,
   ROADSTER_HIGH_SCORE_KEY,
   ROADSTER_INCENTIVE_KEY,
+  WORLD_WRAP_MAX,
+  WORLD_WRAP_MIN,
+  WORLD_WRAP_SPAN,
+  advanceLaneObstacles,
   calculateHopZ,
   checkItemCollection,
   checkLaneCollision,
+  computeCrossyScale,
   computeResponsiveTileSize,
   computeTargetCameraOffset,
   createInitialEngineState,
   generateLane,
+  getClearPositionsFromGrass,
   getHopsUntilCheckpoint,
   getStageInfo,
   isRoadsterIncentiveEnabled,
+  isRoadsterMuted,
   lerpCameraOffset,
   loadRoadsterHighScore,
+  loadRoadsterVehicle,
+  playRoadsterSound,
   projectGridTile,
   projectIso,
   renderRoadsterScene,
   saveRoadsterHighScore,
+  saveRoadsterVehicle,
   setRoadsterIncentiveEnabled,
+  setRoadsterMuted,
   type LaneData,
   type LaneObstacle,
   type LaneType,
   type Particle,
   type RoadsterEngineState,
+  type RoadsterVehicleId,
 } from '../lib/roadsterGame';
 
 export {
   CHECKPOINT_INTERVAL,
   GRID_COLS,
+  ROADSTER_FLEET,
   ROADSTER_HIGH_SCORE_KEY,
   ROADSTER_INCENTIVE_KEY,
+  WORLD_WRAP_MAX,
+  WORLD_WRAP_MIN,
+  WORLD_WRAP_SPAN,
+  advanceLaneObstacles,
   calculateHopZ,
   checkItemCollection,
   checkLaneCollision,
+  computeCrossyScale,
   generateLane,
+  getClearPositionsFromGrass,
   getHopsUntilCheckpoint,
   getStageInfo,
   isRoadsterIncentiveEnabled,
   loadRoadsterHighScore,
+  loadRoadsterVehicle,
   projectGridTile,
   projectIso,
   saveRoadsterHighScore,
+  saveRoadsterVehicle,
   setRoadsterIncentiveEnabled,
   type LaneData,
   type LaneObstacle,
   type LaneType,
   type Particle,
+  type RoadsterVehicleId,
 };
 
 export interface CrossyRoadModeProps {
@@ -112,7 +136,10 @@ export function CrossyRoadMode({
   const [multiplier, setMultiplier] = useState(1.0);
   const [highScore, setHighScore] = useState(() => loadRoadsterHighScore());
   const [newRecord, setNewRecord] = useState(false);
-  const [shields, setShields] = useState(isBreakMode ? 1 : MAX_SHIELDS);
+  const [vehicleId, setVehicleId] = useState<RoadsterVehicleId>(() =>
+    loadRoadsterVehicle(),
+  );
+  const [muted, setMuted] = useState(() => isRoadsterMuted());
   const [status, setStatus] = useState<'playing' | 'revive-quiz' | 'gameover'>(
     'playing',
   );
@@ -136,11 +163,15 @@ export function CrossyRoadMode({
   );
 
   const engineRef = useRef<RoadsterEngineState>(
-    createInitialEngineState(isBreakMode),
+    createInitialEngineState(isBreakMode, undefined, vehicleId),
   );
 
   const initEngine = useCallback(() => {
-    const nextState = createInitialEngineState(isBreakMode);
+    const nextState = createInitialEngineState(
+      isBreakMode,
+      undefined,
+      vehicleId,
+    );
     const { tileWidth, tileHeight } = computeResponsiveTileSize(
       canvasDims.width,
       canvasDims.height,
@@ -154,7 +185,7 @@ export function CrossyRoadMode({
       tileHeight,
     );
     engineRef.current = nextState;
-  }, [canvasDims.height, canvasDims.width, isBreakMode]);
+  }, [canvasDims.height, canvasDims.width, isBreakMode, vehicleId]);
 
   useEffect(() => {
     initEngine();
@@ -208,7 +239,7 @@ export function CrossyRoadMode({
           y: row - 0.25,
           z: 6 + Math.random() * 6,
           vx: spread * 0.8,
-          vy: -speed, // Moves down-back along the isometric lane axis
+          vy: -speed,
           vz: (Math.random() - 0.3) * 14,
           life: 0,
           maxLife: 0.24 + Math.random() * 0.22,
@@ -226,11 +257,52 @@ export function CrossyRoadMode({
     [],
   );
 
+  const handleSelectVehicle = useCallback(
+    (nextVehicle: RoadsterVehicleId) => {
+      setVehicleId(nextVehicle);
+      saveRoadsterVehicle(nextVehicle);
+      engineRef.current.vehicleId = nextVehicle;
+      spawnThrusterBurst(
+        engineRef.current.renderCol,
+        engineRef.current.renderRow,
+        14,
+      );
+      const spec = ROADSTER_FLEET.find((v) => v.id === nextVehicle);
+      if (spec) {
+        addFloatingText(
+          engineRef.current.renderRow,
+          engineRef.current.renderCol,
+          spec.shortLabel.toUpperCase(),
+          spec.accentColor,
+        );
+      }
+    },
+    [addFloatingText, spawnThrusterBurst],
+  );
+
+  const handleToggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      setRoadsterMuted(next);
+      return next;
+    });
+  }, []);
+
   const queueHop = useCallback(
     (dRow: number, dCol: number) => {
       if (status !== 'playing') return;
       const eng = engineRef.current;
-      if (eng.inputQueue.length < 2) {
+      eng.isPreparingHop = false;
+      // Expo-Crossy-Road CrossyPlayer.skipPendingMovement: snap & chain immediately on rapid taps
+      if (eng.hopProgress < 1 && eng.hopProgress >= 0.35 && eng.inputQueue.length === 0) {
+        eng.playerRow = eng.hopToRow;
+        eng.playerCol = eng.hopToCol;
+        eng.renderRow = eng.playerRow;
+        eng.renderCol = eng.playerCol;
+        eng.hopProgress = 1;
+        eng.hopZ = 0;
+      }
+      if (eng.inputQueue.length < 3) {
         eng.inputQueue.push([dRow, dCol]);
       }
     },
@@ -242,24 +314,68 @@ export function CrossyRoadMode({
     if (eng.hopProgress < 1 || eng.inputQueue.length === 0) return;
 
     const [dRow, dCol] = eng.inputQueue.shift()!;
+    const currentLane = eng.lanes.get(eng.playerRow);
     const targetRow = Math.max(0, eng.playerRow + dRow);
-    const targetCol = Math.max(
-      0,
-      Math.min(GRID_COLS - 1, Math.round(eng.playerCol) + dCol),
-    );
 
     if (!eng.lanes.has(targetRow)) {
-      eng.lanes.set(targetRow, generateLane(targetRow, eng.seedBase));
+      eng.lanes.set(
+        targetRow,
+        generateLane(targetRow, eng.seedBase, eng.lanes.get(targetRow - 1)),
+      );
     }
     const targetLane = eng.lanes.get(targetRow)!;
 
-    // Blocked by 3D isometric barrier / cyber-tree / energy gate on plaza lane
+    // Expo-Crossy-Road GameEngine.ts moveWithDirection:
+    // If jumping vertically onto a dynamic log canal, preserve exact x position so log-to-log hops land squarely.
+    // Otherwise snap to integer grid column with directional rounding when hopping off a moving log.
+    let targetCol: number;
+    if (
+      dCol === 0 &&
+      targetLane.type === 'canal' &&
+      targetLane.waterMode !== 'lilypad'
+    ) {
+      targetCol = Math.max(0, Math.min(GRID_COLS - 1, eng.playerCol));
+    } else {
+      let baseCol = Math.round(eng.playerCol);
+      if (
+        dCol === 0 &&
+        currentLane?.type === 'canal' &&
+        currentLane.speed !== 0
+      ) {
+        if (currentLane.speed < 0) {
+          baseCol = Math.floor(eng.playerCol + 0.35);
+        } else {
+          baseCol = Math.ceil(eng.playerCol - 0.35);
+        }
+      }
+      targetCol = Math.max(0, Math.min(GRID_COLS - 1, baseCol + dCol));
+
+      // If hopping off a moving log onto a grass/plaza row and the rounded column has a tree,
+      // check if the adjacent column under the player's hull is clear so the player isn't trapped.
+      if (
+        dCol === 0 &&
+        (targetLane.type === 'plaza' || targetLane.type === 'hazard') &&
+        targetLane.trees.includes(targetCol)
+      ) {
+        const altFloor = Math.max(0, Math.floor(eng.playerCol));
+        const altCeil = Math.min(GRID_COLS - 1, Math.ceil(eng.playerCol));
+        if (!targetLane.trees.includes(altFloor)) {
+          targetCol = altFloor;
+        } else if (!targetLane.trees.includes(altCeil)) {
+          targetCol = altCeil;
+        }
+      }
+    }
+
+    // Blocked by 3D isometric barrier / tree / boulder on plaza lane (GameEngine.ts treeCollision)
     if (
       (targetLane.type === 'plaza' || targetLane.type === 'hazard') &&
-      targetLane.trees.includes(targetCol)
+      targetLane.trees.includes(Math.round(targetCol))
     ) {
-      eng.cameraShake = 0.25;
-      addFloatingText(targetRow, targetCol, 'BLOCKED', '#fb923c');
+      eng.cameraShake = 0.22;
+      eng.landingBounceTimer = 0.14;
+      playRoadsterSound('blocked', muted);
+      addFloatingText(targetRow, Math.round(targetCol), 'BLOCKED', '#fb923c');
       return;
     }
 
@@ -275,6 +391,7 @@ export function CrossyRoadMode({
     else if (dRow < 0) eng.facingAngle = Math.PI;
     else eng.facingAngle = 0;
 
+    playRoadsterSound('hop', muted);
     spawnThrusterBurst(eng.playerCol, eng.playerRow, 14);
 
     if (targetRow > eng.maxRowReached) {
@@ -282,9 +399,11 @@ export function CrossyRoadMode({
       eng.maxRowReached = targetRow;
       setMaxRow(targetRow);
 
-      // Update multiplier gradually with distance + chips
       const nextMult = Number(
-        Math.min(5.0, 1.0 + Math.floor(targetRow / 5) * 0.2 + eng.bonusScore * 0.004).toFixed(1),
+        Math.min(
+          5.0,
+          1.0 + Math.floor(targetRow / 5) * 0.2 + eng.bonusScore * 0.004,
+        ).toFixed(1),
       );
       eng.multiplier = nextMult;
       setMultiplier(nextMult);
@@ -292,7 +411,6 @@ export function CrossyRoadMode({
       const nextScore = Math.round(
         targetRow + eng.bonusScore + (rowDelta > 0 ? (nextMult - 1) * 2 : 0),
       );
-      // Keep score monotonic and equal to at least targetRow so score tests remain deterministic
       const committedScore = Math.max(targetRow, nextScore);
       eng.score = committedScore;
       setScore(committedScore);
@@ -303,7 +421,7 @@ export function CrossyRoadMode({
         setNewRecord(true);
       }
     }
-  }, [addFloatingText, highScore, spawnThrusterBurst]);
+  }, [addFloatingText, highScore, muted, spawnThrusterBurst]);
 
   // Keyboard controls (Space / Up / W to hop forward, Left / Right / A / D to steer, Down / S to hop back)
   useEffect(() => {
@@ -339,7 +457,7 @@ export function CrossyRoadMode({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [queueHop, status]);
 
-  // Multi-touch / Pointer swipe & tap gesture handling
+  // Multi-touch / Pointer swipe & tap gesture handling with Crossy Road Posie pre-squash
   const pointerStartRef = useRef<{ x: number; y: number; swiped: boolean } | null>(
     null,
   );
@@ -348,6 +466,7 @@ export function CrossyRoadMode({
     e: React.PointerEvent<HTMLCanvasElement>,
   ) => {
     if (status !== 'playing') return;
+    engineRef.current.isPreparingHop = true;
     pointerStartRef.current = { x: e.clientX, y: e.clientY, swiped: false };
   };
 
@@ -365,6 +484,7 @@ export function CrossyRoadMode({
     const dy = e.clientY - pointerStartRef.current.y;
     if (Math.hypot(dx, dy) > 26) {
       pointerStartRef.current.swiped = true;
+      engineRef.current.isPreparingHop = false;
       if (Math.abs(dx) > Math.abs(dy)) {
         queueHop(0, dx > 0 ? 1 : -1);
       } else {
@@ -374,6 +494,7 @@ export function CrossyRoadMode({
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    engineRef.current.isPreparingHop = false;
     if (status !== 'playing' || !pointerStartRef.current) return;
     const { x, y, swiped } = pointerStartRef.current;
     pointerStartRef.current = null;
@@ -412,6 +533,12 @@ export function CrossyRoadMode({
       if (eng.cameraShake > 0) {
         eng.cameraShake = Math.max(0, eng.cameraShake - dt * 2.4);
       }
+      if (eng.landingBounceTimer > 0) {
+        eng.landingBounceTimer = Math.max(0, eng.landingBounceTimer - dt);
+      }
+      if (eng.bargeBounceTimer > 0) {
+        eng.bargeBounceTimer = Math.max(0, eng.bargeBounceTimer - dt);
+      }
 
       // 1. Advance 3D hop arc or process queued hop
       if (eng.hopProgress < 1) {
@@ -427,10 +554,13 @@ export function CrossyRoadMode({
           eng.renderRow = eng.playerRow;
           eng.renderCol = eng.playerCol;
           eng.hopZ = 0;
+          eng.landingBounceTimer = 0.14;
 
-          // Check collectible items on landing tile
           const landedLane = eng.lanes.get(eng.playerRow);
           if (landedLane) {
+            if (landedLane.type === 'canal') {
+              eng.bargeBounceTimer = 0.22;
+            }
             const collected = checkItemCollection(landedLane, eng.playerCol);
             if (collected === 'chip') {
               eng.bonusScore += 5;
@@ -446,28 +576,17 @@ export function CrossyRoadMode({
                 setHighScore(saveRoadsterHighScore(nextScore));
                 setNewRecord(true);
               }
+              playRoadsterSound('chip', muted);
               addFloatingText(
                 eng.playerRow,
                 eng.playerCol,
-                '+5 DATA CHIP',
+                '+5 FSD CHIP',
                 '#2dd4bf',
-              );
-            } else if (collected === 'shield') {
-              setShields((s) => {
-                const nextS = Math.min(MAX_SHIELDS, s + 1);
-                eng.hp = nextS;
-                return nextS;
-              });
-              addFloatingText(
-                eng.playerRow,
-                eng.playerCol,
-                '+1 SHIELD',
-                '#fbbf24',
               );
             }
           }
 
-          // Check 15-tile Flashcard Checkpoint interval
+          // Check 15-tile Supercharger Flashcard Checkpoint interval
           if (
             !isBreakMode &&
             activeCards.length > 0 &&
@@ -476,9 +595,10 @@ export function CrossyRoadMode({
             eng.lastCheckpointRow !== eng.maxRowReached
           ) {
             eng.lastCheckpointRow = eng.maxRowReached;
+            playRoadsterSound('chip', muted);
             setModalReason('checkpoint');
             setCrashReason(
-              `Checkpoint ${eng.maxRowReached} reached! Answer 1 card for +1 Shield & Multiplier Boost.`,
+              `Supercharger Checkpoint ${eng.maxRowReached} reached! Answer 1 card for +15 Score & Multiplier Boost.`,
             );
             setStatus('revive-quiz');
             return;
@@ -488,7 +608,7 @@ export function CrossyRoadMode({
         processInputQueue();
       }
 
-      // 2. Continuous SpaceX cold-gas thruster spark emitter underneath hovering Roadster
+      // 2. Continuous SpaceX cold-gas thruster spark emitter underneath hovering vehicle
       if (Math.random() < 0.78) {
         eng.particles.push({
           x: eng.renderCol + (Math.random() - 0.5) * 0.24,
@@ -505,37 +625,26 @@ export function CrossyRoadMode({
         });
       }
 
-      // 3. Generate upcoming procedural lanes ahead of camera
-      const maxNeededRow = Math.ceil(eng.cameraRow) + 20;
-      for (let r = Math.floor(eng.cameraRow) - 5; r <= maxNeededRow; r++) {
-        if (r >= 0 && !eng.lanes.has(r)) {
-          eng.lanes.set(r, generateLane(r, eng.seedBase));
+      // 3. Generate upcoming procedural lanes ahead of camera (CrossyGame.ts newRow with previousRow coordination)
+      const maxNeededRow = Math.ceil(eng.cameraRow) + 22;
+      for (let r = Math.floor(eng.cameraRow) - 6; r <= maxNeededRow; r++) {
+        if (r >= -5 && !eng.lanes.has(r)) {
+          eng.lanes.set(
+            r,
+            generateLane(r, eng.seedBase, eng.lanes.get(r - 1)),
+          );
         }
       }
 
-      // 4. Advance vehicles, plasma barges, and Hyperloop plasma trains
+      // 4. Advance Tesla traffic (Road.ts), ASDS logs/barges (Water.ts), and SpaceX Starship trains (RailRoad.ts)
       eng.lanes.forEach((lane) => {
-        if (lane.type === 'highway' || lane.type === 'canal') {
-          for (const obs of lane.obstacles) {
-            obs.x = (obs.x + lane.speed * dt + GRID_COLS) % GRID_COLS;
-          }
-        } else if (lane.type === 'hyperloop') {
-          const prevTrain = lane.trainActive;
-          lane.warningTimer += dt;
-          if (lane.warningTimer >= 4.25) {
-            lane.warningTimer = 0;
-            lane.trainActive = false;
-          } else if (lane.warningTimer >= 3.65) {
-            lane.trainActive = true;
-            if (
-              !prevTrain &&
-              Math.abs(lane.index - eng.renderRow) <= 3
-            ) {
-              eng.cameraShake = Math.max(eng.cameraShake, 0.45);
-            }
-          } else {
-            lane.trainActive = false;
-          }
+        const { starshipJustLaunched } = advanceLaneObstacles(lane, dt);
+        if (
+          starshipJustLaunched &&
+          Math.abs(lane.index - eng.renderRow) <= 4
+        ) {
+          eng.cameraShake = Math.max(eng.cameraShake, 0.5);
+          playRoadsterSound('train', muted);
         }
       });
 
@@ -555,18 +664,20 @@ export function CrossyRoadMode({
         return ft.life < ft.maxLife;
       });
 
-      // 6. Smooth Isometric Camera Tracking & Dynamic Lerp
+      // 6. Smooth Bird's-Eye Camera Tracking & Horizontal Clamp (Expo-Crossy-Road GameEngine.ts forwardScene)
       const creepSpeed =
         eng.maxRowReached > 0
-          ? 0.48 + Math.min(0.65, eng.maxRowReached * 0.011)
+          ? 0.22 + Math.min(0.35, eng.maxRowReached * 0.006)
           : 0;
       eng.cameraRow += creepSpeed * dt;
       if (eng.renderRow > eng.cameraRow) {
         eng.cameraRow +=
           (eng.renderRow - eng.cameraRow) * Math.min(1, dt * 8.5);
       }
+      // Horizontal camera clamp (GameEngine.ts targetCameraX = Math.max(-3, Math.min(2, ...)))
+      const clampedTargetCol = Math.max(2.0, Math.min(6.0, eng.renderCol));
       eng.cameraCol +=
-        (eng.renderCol - eng.cameraCol) * Math.min(1, dt * 6.5);
+        (clampedTargetCol - eng.cameraCol) * Math.min(1, dt * 6.5);
 
       const canvas = canvasRef.current;
       const cw = canvas ? canvas.width : canvasDims.width;
@@ -587,73 +698,84 @@ export function CrossyRoadMode({
         9.0,
       );
 
-      // 7. Collision & Canal Carry Physics
-      const currentLane = eng.lanes.get(Math.round(eng.renderRow));
+      // 7. Single-Life Crossy Road Collision & ASDS Barge / Log Riding Physics
+      const activeLaneRow =
+        eng.hopProgress < 1 ? Math.round(eng.renderRow) : eng.playerRow;
+      const currentLane = eng.lanes.get(activeLaneRow);
       if (currentLane && eng.invulnerableTimer <= 0) {
-        const check = checkLaneCollision(currentLane, eng.renderCol);
+        const checkCol =
+          eng.hopProgress < 1 ? eng.renderCol : eng.playerCol;
+        const check = checkLaneCollision(currentLane, checkCol);
 
-        // Carry Roadster across Plasma Canal when landed on a digital crate/barge
+        // Carry vehicle across Canal when landed on a moving log / SpaceX ASDS barge (CrossyPlayer.moveOnEntity)
         if (
           eng.hopProgress >= 1 &&
           currentLane.type === 'canal' &&
-          !check.crashed &&
-          check.bargeCarrySpeed
+          !check.crashed
         ) {
-          eng.playerCol += check.bargeCarrySpeed * dt;
-          eng.renderCol = eng.playerCol;
-          if (eng.playerCol < -0.3 || eng.playerCol > GRID_COLS - 0.7) {
-            check.crashed = true;
-            check.reason = 'Carried off the edge of the Plasma Canal!';
+          if (check.landedPadX !== undefined) {
+            eng.playerCol += (check.landedPadX - eng.playerCol) * Math.min(1, dt * 12);
+            eng.renderCol = eng.playerCol;
+          } else if (check.bargeCarrySpeed) {
+            eng.playerCol += check.bargeCarrySpeed * dt;
+            eng.renderCol = eng.playerCol;
+            if (eng.playerCol < -0.55 || eng.playerCol > GRID_COLS - 0.45) {
+              check.crashed = true;
+              check.reason = 'Carried off the edge of the Plasma Canal!';
+            }
           }
         }
 
+        // Water.ts line 200: only check water hazard drowning when !player.moving (hopProgress >= 1)
         const effectiveCrash =
           currentLane.type === 'canal' && eng.hopProgress < 1
             ? false
             : check.crashed;
 
-        const fellBehindCamera = eng.renderRow < eng.cameraRow - 3.2;
+        const fellBehindCamera = eng.renderRow < eng.cameraRow - 3.6;
 
         if (effectiveCrash || fellBehindCamera) {
           const reason = fellBehindCamera
-            ? 'Outrun by the advancing Cyber-Horizon!'
+            ? 'Outrun by the advancing Starbase Horizon!'
             : check.reason || 'Roadster impact detected!';
 
           eng.cameraShake = 1.0;
+          playRoadsterSound(
+            currentLane.type === 'canal' && !fellBehindCamera ? 'splash' : 'crash',
+            muted,
+          );
 
-          if (shields > 1) {
-            setShields((s) => {
-              const next = Math.max(0, s - 1);
-              eng.hp = next;
-              return next;
+          // Spawn Water.ts splash cubes or Feathers.ts impact debris cubes
+          const isWaterSplash = currentLane.type === 'canal' && !fellBehindCamera;
+          for (let i = 0; i < 15; i++) {
+            eng.particles.push({
+              x: eng.renderCol + (Math.random() - 0.5) * 0.45,
+              y: eng.renderRow + (Math.random() - 0.5) * 0.45,
+              z: 4 + Math.random() * 10,
+              vx: (Math.random() - 0.5) * 3.2,
+              vy: (Math.random() - 0.5) * 3.2,
+              vz: 12 + Math.random() * 18,
+              life: 0,
+              maxLife: 0.35 + Math.random() * 0.25,
+              color: isWaterSplash
+                ? i % 2 === 0
+                  ? '#71d7ff'
+                  : '#ffffff'
+                : i % 2 === 0
+                  ? '#fb7185'
+                  : '#fbbf24',
+              size: 2.6 + Math.random() * 2.2,
+              kind: isWaterSplash ? 'splash' : 'burst',
             });
-            eng.invulnerableTimer = 1.75;
-            eng.playerCol = Math.max(
-              1,
-              Math.min(GRID_COLS - 2, Math.round(eng.playerCol)),
-            );
-            eng.renderCol = eng.playerCol;
-            if (fellBehindCamera) {
-              eng.playerRow = Math.ceil(eng.cameraRow) + 1;
-              eng.renderRow = eng.playerRow;
-            }
-            addFloatingText(
-              eng.renderRow,
-              eng.renderCol,
-              'SHIELD ABSORBED!',
-              '#38bdf8',
-            );
-            spawnThrusterBurst(eng.renderCol, eng.renderRow, 24);
-          } else if (!isBreakMode && !reviveUsed && activeCards.length > 0) {
-            setShields(0);
-            eng.hp = 0;
+          }
+
+          eng.hp = 0;
+          if (!isBreakMode && !reviveUsed && activeCards.length > 0) {
             setModalReason('crash');
             setCrashReason(reason);
             setStatus('revive-quiz');
             return;
           } else {
-            setShields(0);
-            eng.hp = 0;
             setCrashReason(reason);
             setStatus('gameover');
             return;
@@ -661,7 +783,7 @@ export function CrossyRoadMode({
         }
       }
 
-      // 8. Render 2.5D Isometric Scene
+      // 8. Render Bird's-Eye Top-Down Crossy Road Scene
       if (canvas) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
@@ -681,14 +803,14 @@ export function CrossyRoadMode({
     canvasDims.width,
     highScore,
     isBreakMode,
+    muted,
     processInputQueue,
     reviveUsed,
-    shields,
     spawnThrusterBurst,
     status,
   ]);
 
-  // Flashcard question for Checkpoint / Revive (+1 Shield)
+  // Flashcard question for Checkpoint / Revive
   const currentCard: SRSCard | null = useMemo(() => {
     if (activeCards.length === 0) return null;
     return activeCards[cardIndex % activeCards.length];
@@ -709,76 +831,85 @@ export function CrossyRoadMode({
     );
   }, [activeCards, currentCard, questionSeed, resolvedPrompt]);
 
-  const handleReviveAnswer = (isCorrect: boolean) => {
-    if (currentCard) {
-      if (onSyncSrs) {
-        onSyncSrs(currentCard.id, isCorrect ? 3 : 1);
-      } else {
-        optionalStore?.recordCardsCovered(1);
-      }
-    }
-    setCardIndex((i) => i + 1);
-    setQuestionSeed((s) => s + 1);
-    setWrittenDraft('');
-
-    const eng = engineRef.current;
-
-    if (modalReason === 'checkpoint') {
-      if (isCorrect) {
-        setShields((s) => {
-          const next = Math.min(MAX_SHIELDS, s + 1);
-          eng.hp = next;
-          return next;
-        });
-        const nextMult = Number(Math.min(5.0, eng.multiplier + 0.5).toFixed(1));
-        eng.multiplier = nextMult;
-        setMultiplier(nextMult);
-        eng.bonusScore += 15;
-        const nextScore = eng.score + 15;
-        eng.score = nextScore;
-        setScore(nextScore);
-        if (nextScore > highScore) {
-          setHighScore(saveRoadsterHighScore(nextScore));
-          setNewRecord(true);
+  const handleReviveAnswer = useCallback(
+    (isCorrect: boolean) => {
+      if (currentCard) {
+        if (onSyncSrs) {
+          onSyncSrs(currentCard.id, isCorrect ? 3 : 1);
+        } else {
+          optionalStore?.recordCardsCovered(1);
         }
-        addFloatingText(
-          eng.playerRow,
-          eng.playerCol,
-          'CHECKPOINT CLEAR +15',
-          '#2dd4bf',
-        );
       }
-      eng.invulnerableTimer = 1.5;
-      setStatus('playing');
-      return;
-    }
+      setCardIndex((i) => i + 1);
+      setQuestionSeed((s) => s + 1);
+      setWrittenDraft('');
 
-    // Crash revive flow
-    setReviveUsed(true);
-    if (isCorrect) {
-      eng.invulnerableTimer = 2.2;
-      eng.playerCol = 4;
-      eng.renderCol = 4;
-      eng.cameraRow = Math.max(0, eng.playerRow - 1.5);
-      eng.lanes.set(eng.playerRow, {
-        index: eng.playerRow,
-        type: 'plaza',
-        speed: 0,
-        obstacles: [],
-        trees: [],
-        barriers: [],
-        items: [],
-        warningTimer: 0,
-        trainActive: false,
-      });
-      setShields(1);
-      eng.hp = 1;
-      addFloatingText(eng.playerRow, 4, 'SYSTEMS REVIVED!', '#38bdf8');
-      setStatus('playing');
-    } else {
-      setStatus('gameover');
-    }
-  };
+      const eng = engineRef.current;
+
+      if (modalReason === 'checkpoint') {
+        if (isCorrect) {
+          const nextMult = Number(
+            Math.min(5.0, eng.multiplier + 0.5).toFixed(1),
+          );
+          eng.multiplier = nextMult;
+          setMultiplier(nextMult);
+          eng.bonusScore += 15;
+          const nextScore = eng.score + 15;
+          eng.score = nextScore;
+          setScore(nextScore);
+          if (nextScore > highScore) {
+            setHighScore(saveRoadsterHighScore(nextScore));
+            setNewRecord(true);
+          }
+          playRoadsterSound('chip', muted);
+          addFloatingText(
+            eng.playerRow,
+            eng.playerCol,
+            'SUPERCHARGED +15',
+            '#2dd4bf',
+          );
+        }
+        eng.invulnerableTimer = 1.5;
+        setStatus('playing');
+        return;
+      }
+
+      // Crash revive flow (1-life rule: one flashcard chance per run)
+      setReviveUsed(true);
+      if (isCorrect) {
+        eng.invulnerableTimer = 2.2;
+        eng.playerCol = 4;
+        eng.renderCol = 4;
+        eng.cameraRow = Math.max(0, eng.playerRow - 1.5);
+        eng.lanes.set(eng.playerRow, {
+          index: eng.playerRow,
+          type: 'plaza',
+          speed: 0,
+          obstacles: [],
+          trees: [],
+          barriers: [],
+          items: [],
+          warningTimer: 0,
+          trainActive: false,
+        });
+        eng.hp = 1;
+        playRoadsterSound('chip', muted);
+        addFloatingText(eng.playerRow, 4, 'THRUSTERS ONLINE!', '#38bdf8');
+        setStatus('playing');
+      } else {
+        setStatus('gameover');
+      }
+    },
+    [
+      addFloatingText,
+      currentCard,
+      highScore,
+      modalReason,
+      muted,
+      onSyncSrs,
+      optionalStore,
+    ],
+  );
 
   const handleWrittenSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -790,67 +921,119 @@ export function CrossyRoadMode({
     handleReviveAnswer(result.correct);
   };
 
-  const handleRestart = () => {
+  const handleRestart = useCallback(() => {
     initEngine();
     setScore(0);
     setMaxRow(0);
     setMultiplier(1.0);
     setNewRecord(false);
-    setShields(isBreakMode ? 1 : MAX_SHIELDS);
     setReviveUsed(false);
     setCrashReason('');
     setWrittenDraft('');
     setStatus('playing');
-  };
+  }, [initEngine]);
+
+  // Keyboard shortcuts for Revive Quiz (1-4) and Game Over (Enter/Space)
+  useEffect(() => {
+    if (status === 'playing') return;
+    const onModalKey = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
+      if (status === 'revive-quiz' && quizInputMode === 'mcq' && mcOptions) {
+        const idx = parseInt(e.key, 10) - 1;
+        if (idx >= 0 && idx < mcOptions.options.length) {
+          e.preventDefault();
+          handleReviveAnswer(idx === mcOptions.correctIndex);
+        }
+      } else if (status === 'gameover') {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (isBreakMode && onFinishBreak) {
+            onFinishBreak(score);
+          } else {
+            handleRestart();
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', onModalKey);
+    return () => window.removeEventListener('keydown', onModalKey);
+  }, [
+    handleRestart,
+    handleReviveAnswer,
+    isBreakMode,
+    mcOptions,
+    onFinishBreak,
+    quizInputMode,
+    score,
+    status,
+  ]);
 
   const stageInfo = useMemo(() => getStageInfo(maxRow), [maxRow]);
   const hopsToCheckpoint = useMemo(
     () => getHopsUntilCheckpoint(maxRow),
     [maxRow],
   );
+  const checkpointProgressPct = useMemo(
+    () =>
+      Math.round(
+        ((CHECKPOINT_INTERVAL - hopsToCheckpoint) / CHECKPOINT_INTERVAL) * 100,
+      ),
+    [hopsToCheckpoint],
+  );
 
-  const shieldHeartsDisplay = useMemo(() => {
-    const total = isBreakMode ? 1 : MAX_SHIELDS;
-    return Array.from({ length: total }, (_, idx) =>
-      idx < shields ? '❤️' : '🖤',
-    ).join(' ');
-  }, [isBreakMode, shields]);
+  const activeVehicleSpec = useMemo(
+    () =>
+      ROADSTER_FLEET.find((v) => v.id === vehicleId) || ROADSTER_FLEET[0],
+    [vehicleId],
+  );
 
   return (
     <div
       data-testid="crossy-road-mode"
       style={{ touchAction: 'none' }}
-      className="relative w-full h-dvh max-h-dvh overflow-hidden touch-none select-none flex flex-col justify-between px-2.5 pb-2.5 sm:px-5 sm:pb-4 bg-[#04060b]"
+      className="relative w-full h-dvh max-h-dvh overflow-hidden touch-none select-none flex flex-col justify-between px-2.5 pb-2.5 sm:px-5 sm:pb-4 bg-[var(--bg-base)] text-[var(--text-primary)]"
     >
-      {/* Top Navigation & Mode Bar */}
+      {/* Top Liquid Glass Mission Telemetry Header (Consolidated Non-Overlapping Rows) */}
       <header
         className="shrink-0 w-full max-w-5xl mx-auto z-30"
         style={{
           paddingTop:
-            'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.4rem)',
+            'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.35rem)',
         }}
       >
-        <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 border border-white/15 bg-[#0b101d]/85 backdrop-blur-xl">
+        <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5">
           {!isBreakMode && onSwitchMode && (
-            <div className="hidden md:flex items-center justify-center pb-2 border-b border-white/10">
+            <div className="hidden md:flex items-center justify-between pb-1.5 border-b border-[var(--border-subtle)]">
               <StudyModeSwitcher
                 currentMode="roadster"
                 onSelectMode={onSwitchMode}
                 compact
                 includeAllGames
               />
+              {onSelectSource && (
+                <StudySourceSelector
+                  currentDeckId={deck.id}
+                  currentDeckName={deck.name}
+                  onSelectSource={onSelectSource}
+                  compact
+                />
+              )}
             </div>
           )}
 
-          {/* Primary HUD Row: Stage + Score (Left) | Multiplier + HP/Shields (Right) */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Top-Left HUD: Back, Stage 01, Score, Checkpoint */}
-            <div className="flex items-center gap-2 min-w-0">
+          {/* Row 1: Stage + Score + High Score (Left) | Multiplier + Audio + Restart (Right) */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
               {onExit && (
                 <button
                   type="button"
                   onClick={onExit}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition-colors duration-150 cursor-pointer"
                   aria-label="Exit Roadster Game"
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -859,88 +1042,118 @@ export function CrossyRoadMode({
 
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <Zap className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+                  <Rocket className="h-3.5 w-3.5 text-sky-400 shrink-0" />
                   <span
                     data-testid="roadster-stage-label"
-                    className="text-[10px] sm:text-[11px] font-mono font-bold tracking-wider uppercase text-cyan-300 truncate"
+                    className="text-[10px] sm:text-[11px] font-mono font-bold tracking-wider uppercase text-[var(--text-secondary)] truncate"
                   >
                     {stageInfo.fullLabel}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-xs tabular-nums">
-                  <span className="font-mono font-extrabold text-white tracking-tight">
+                <div className="flex items-center gap-2.5 text-xs tabular-nums">
+                  <span className="font-mono font-extrabold text-[var(--text-primary)] tracking-tight">
                     SCORE: <span data-testid="roadster-score">{score}</span>
                   </span>
-                  <span className="text-[10px] font-mono text-amber-300 inline-flex items-center gap-1">
-                    <Trophy className="h-3 w-3 text-amber-400" />
-                    <span data-testid="roadster-high-score">{highScore}</span>
+                  <span className="text-[11px] font-mono text-amber-500 dark:text-amber-400 inline-flex items-center gap-1 font-semibold">
+                    <Trophy className="h-3 w-3" />
+                    TOP <span data-testid="roadster-high-score">{highScore}</span>
                   </span>
-                  {!isBreakMode && (
-                    <span
-                      data-testid="roadster-next-checkpoint"
-                      className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono text-teal-300 bg-teal-500/10 border border-teal-500/25 rounded-md px-1.5 py-0.5"
-                    >
-                      Next Flashcard in {hopsToCheckpoint} hops
-                    </span>
-                  )}
                 </div>
               </div>
-
-              {!isBreakMode && onSelectSource && (
-                <div className="hidden lg:block ml-1">
-                  <StudySourceSelector
-                    currentDeckId={deck.id}
-                    currentDeckName={deck.name}
-                    onSelectSource={onSelectSource}
-                    compact
-                  />
-                </div>
-              )}
             </div>
 
-            {/* Top-Right HUD: Multiplier & HP/Shields */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5 text-xs tabular-nums shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-xs tabular-nums shrink-0">
               <span
                 data-testid="roadster-multiplier"
-                className="inline-flex items-center gap-1 rounded-xl border border-fuchsia-500/35 bg-fuchsia-500/15 px-2.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-fuchsia-200"
+                className="inline-flex items-center gap-1 rounded-xl glass-inset px-2 sm:px-2.5 py-1 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[var(--text-primary)]"
               >
                 MULTIPLIER x{multiplier.toFixed(1)}
               </span>
 
-              <span
-                data-testid="roadster-shields"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] font-bold text-cyan-200"
-                title="Cold-Gas Energy Shields"
+              <button
+                type="button"
+                data-testid="roadster-mute-toggle"
+                onClick={handleToggleMute}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition-colors duration-150 cursor-pointer"
+                aria-label={muted ? 'Unmute Roadster Audio' : 'Mute Roadster Audio'}
+                title={muted ? 'Unmute Arcade Audio' : 'Mute Arcade Audio'}
               >
-                <Shield className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
-                <span className="hidden sm:inline">HP/SHIELD:</span>
-                <span>[{shieldHeartsDisplay}]</span>
-                <span className="sr-only">{shields}</span>
-              </span>
+                {muted ? (
+                  <VolumeX className="h-3.5 w-3.5" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5" />
+                )}
+              </button>
 
               {!isBreakMode && (
                 <button
                   type="button"
                   onClick={handleRestart}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition-colors duration-150 cursor-pointer"
                   aria-label="Restart Roadster Run"
+                  title="Restart Run"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
           </div>
+
+          {/* Row 2: Dedicated Non-Overlapping Fleet Selector Bar & Next-Flashcard Checkpoint Progress */}
+          {!isBreakMode && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--border-subtle)]">
+              <div
+                data-testid="roadster-fleet-selector"
+                className="grid grid-cols-4 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-xl p-1 bg-[#090d16]/90 border border-white/10"
+                role="group"
+                aria-label="SpaceX and Tesla Vehicle Fleet"
+              >
+                {ROADSTER_FLEET.map((v) => {
+                  const active = v.id === vehicleId;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      data-testid={`roadster-vehicle-${v.id}`}
+                      onClick={() => handleSelectVehicle(v.id)}
+                      className={`px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-mono font-semibold text-center truncate transition-all duration-150 cursor-pointer ${
+                        active
+                          ? 'bg-white text-[#0a0c10] font-semibold shadow-xs'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                      title={v.subtitle}
+                    >
+                      {v.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                data-testid="roadster-next-checkpoint"
+                className="inline-flex items-center justify-between sm:justify-start w-full sm:w-auto gap-1.5 text-[10px] font-mono font-semibold tabular-nums text-[var(--text-secondary)] glass-inset rounded-lg px-2.5 py-1"
+              >
+                <span className="inline-flex items-center gap-1">
+                  <Zap className="h-3 w-3 text-teal-400 shrink-0" />
+                  Next Flashcard in {hopsToCheckpoint} hops
+                </span>
+                <span className="text-teal-400 font-bold">
+                  {checkpointProgressPct}%
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       </header>
 
-      {/* Main 2.5D Isometric Canvas Viewport */}
+      {/* Main Bird's-Eye Orthographic Crossy-Road Viewport */}
       <div
         ref={stageWrapperRef}
-        className="relative flex-1 min-h-0 w-full max-w-5xl mx-auto my-2 flex flex-col items-center justify-center"
+        className="relative flex-1 min-h-0 w-full max-w-5xl mx-auto my-1.5 sm:my-2 flex flex-col items-center justify-center"
       >
-        <div className="relative w-full h-full rounded-3xl border border-white/15 bg-[#04060b] overflow-hidden shadow-2xl flex items-center justify-center">
-          {/* Specular Top Edge Highlight */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent z-10" />
+        <div className="relative w-full h-full rounded-3xl border border-[var(--border-subtle)] bg-[#050811] overflow-hidden shadow-[var(--shadow-elevated)] flex items-center justify-center">
+          {/* Specular Top Edge Liquid Glass Highlight */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/35 to-transparent z-10" />
 
           <canvas
             ref={canvasRef}
@@ -951,30 +1164,45 @@ export function CrossyRoadMode({
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
             onPointerCancel={() => {
+              engineRef.current.isPreparingHop = false;
               pointerStartRef.current = null;
             }}
             style={{ touchAction: 'none' }}
             className="w-full h-full block cursor-pointer touch-none select-none"
           />
 
-          {/* Mobile Next-Checkpoint Pill (visible on compact screens) */}
-          {!isBreakMode && status === 'playing' && (
-            <div className="sm:hidden pointer-events-none absolute top-3 left-3 z-20">
-              <div className="rounded-lg border border-teal-500/30 bg-black/70 backdrop-blur-md px-2.5 py-1 text-[10px] font-mono font-semibold text-teal-300">
-                Next Flashcard in {hopsToCheckpoint} hops
+          {/* Non-Overlapping In-Canvas Top Telemetry Strip */}
+          {status === 'playing' && (
+            <div className="pointer-events-none absolute top-3 inset-x-3.5 z-20 flex items-start justify-between gap-2">
+              <div className="inline-flex items-baseline gap-2 rounded-2xl border border-white/15 bg-[#050811]/75 backdrop-blur-md px-3 py-1.5 tabular-nums shadow-lg">
+                <span className="font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-none">
+                  {score}
+                </span>
+                <span className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-300/95">
+                  TOP {highScore}
+                </span>
+              </div>
+
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#050811]/75 backdrop-blur-md px-2.5 py-1 text-[10px] font-mono text-slate-200 shadow-lg">
+                <span
+                  className="h-1.5 w-1.5 rounded-full animate-pulse"
+                  style={{ backgroundColor: activeVehicleSpec.accentColor }}
+                />
+                <span className="uppercase tracking-wider font-semibold">
+                  {activeVehicleSpec.shortLabel} · STARBASE NIGHT
+                </span>
               </div>
             </div>
           )}
 
-          {/* Bottom Controls Banner & Ergonomic Touch Pad */}
+          {/* Bottom Ergonomic Touch D-Pad & Telemetry Banner */}
           {status === 'playing' && (
             <div className="absolute bottom-3 inset-x-3 z-20 flex flex-col items-center gap-2 pointer-events-none">
-              {/* Tactile Quick-Steer Touch Buttons for Mobile Ergonomics (44px min touch targets) */}
               <div className="flex items-center gap-1.5 pointer-events-auto sm:hidden">
                 <button
                   type="button"
                   onClick={() => queueHop(0, -1)}
-                  className="h-11 min-w-[44px] rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
+                  className="h-11 min-w-[44px] rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95 transition-transform"
                   aria-label="Steer Left"
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -982,7 +1210,7 @@ export function CrossyRoadMode({
                 <button
                   type="button"
                   onClick={() => queueHop(1, 0)}
-                  className="h-11 min-w-[76px] px-4 rounded-xl bg-white text-[#0a0c10] font-semibold text-xs flex items-center justify-center gap-1 shadow-lg active:scale-95"
+                  className="h-11 min-w-[84px] px-4 rounded-xl bg-white text-[#0a0c10] font-semibold text-xs flex items-center justify-center gap-1 shadow-lg active:scale-95 transition-transform"
                   aria-label="Hop Forward"
                 >
                   <ArrowUp className="h-4 w-4" />
@@ -991,7 +1219,7 @@ export function CrossyRoadMode({
                 <button
                   type="button"
                   onClick={() => queueHop(-1, 0)}
-                  className="h-11 min-w-[44px] rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
+                  className="h-11 min-w-[44px] rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95 transition-transform"
                   aria-label="Hop Back"
                 >
                   <ArrowDown className="h-4 w-4" />
@@ -999,7 +1227,7 @@ export function CrossyRoadMode({
                 <button
                   type="button"
                   onClick={() => queueHop(0, 1)}
-                  className="h-11 min-w-[44px] rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
+                  className="h-11 min-w-[44px] rounded-xl border border-white/20 bg-black/70 backdrop-blur-md flex items-center justify-center text-white active:scale-95 transition-transform"
                   aria-label="Steer Right"
                 >
                   <ArrowRight className="h-4 w-4" />
@@ -1008,37 +1236,39 @@ export function CrossyRoadMode({
 
               <div
                 data-testid="roadster-controls-banner"
-                className="rounded-full border border-white/15 bg-black/70 backdrop-blur-md px-4 py-1.5 text-[11px] font-mono font-semibold tracking-wide text-slate-200 shadow-lg text-center"
+                className="rounded-full border border-white/15 bg-black/65 backdrop-blur-md px-4 py-1.5 text-[11px] font-mono font-semibold tracking-wide text-slate-200 shadow-lg text-center"
               >
                 TAP / SPACE to Hop • SWIPE or ARROWS to Steer
               </div>
             </div>
           )}
 
-          {/* Checkpoint / Revive Flashcard Modal Overlay */}
+          {/* Supercharger Checkpoint / Emergency Revive Flashcard Modal */}
           {status === 'revive-quiz' &&
             currentCard &&
             resolvedPrompt &&
             mcOptions && (
               <div
                 data-testid="roadster-revive-modal"
-                className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+                className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md"
               >
-                <div className="glass-panel w-full max-w-md rounded-3xl p-5 space-y-4 border border-white/20 bg-[#0d1322]/95 shadow-2xl">
+                <div className="glass-panel w-full max-w-md rounded-3xl p-5 sm:p-6 space-y-4 text-[var(--text-primary)] shadow-2xl">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 px-3 py-1 text-xs font-bold text-cyan-300">
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Answer 1 Card to Revive (+1 Shield)
+                    <span className="inline-flex items-center gap-1.5 rounded-full glass-inset px-3 py-1 text-xs font-mono font-bold text-[var(--text-primary)]">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
+                      {modalReason === 'checkpoint'
+                        ? 'Supercharger Checkpoint (+15 Score)'
+                        : 'Answer 1 Card to Revive'}
                     </span>
 
                     {/* MCQ vs Written Mode Switcher */}
-                    <div className="inline-flex items-center rounded-xl border border-white/15 bg-black/40 p-0.5 text-[11px]">
+                    <div className="inline-flex items-center rounded-xl bg-[#090d16]/90 border border-white/10 p-0.5 text-[11px]">
                       <button
                         type="button"
                         onClick={() => setQuizInputMode('mcq')}
                         className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition-colors cursor-pointer ${
                           quizInputMode === 'mcq'
-                            ? 'bg-white text-[#0a0c10]'
+                            ? 'bg-white text-[#0a0c10] font-semibold'
                             : 'text-slate-300 hover:text-white'
                         }`}
                       >
@@ -1050,7 +1280,7 @@ export function CrossyRoadMode({
                         onClick={() => setQuizInputMode('written')}
                         className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition-colors cursor-pointer ${
                           quizInputMode === 'written'
-                            ? 'bg-white text-[#0a0c10]'
+                            ? 'bg-white text-[#0a0c10] font-semibold'
                             : 'text-slate-300 hover:text-white'
                         }`}
                       >
@@ -1060,11 +1290,11 @@ export function CrossyRoadMode({
                     </div>
                   </div>
 
-                  <p className="text-xs text-rose-300 font-medium">
+                  <p className="text-xs font-mono text-[var(--text-secondary)]">
                     {crashReason}
                   </p>
 
-                  <div className="rounded-2xl border border-white/15 bg-black/45 p-3.5 text-xs sm:text-sm font-semibold text-white">
+                  <div className="rounded-2xl glass-inset p-4 text-sm sm:text-base font-serif font-medium text-[var(--text-primary)] leading-relaxed">
                     <FormattedCardText text={resolvedPrompt.promptText} />
                   </div>
 
@@ -1078,9 +1308,9 @@ export function CrossyRoadMode({
                           onClick={() =>
                             handleReviveAnswer(idx === mcOptions.correctIndex)
                           }
-                          className="flex w-full items-start gap-2.5 rounded-xl border border-white/15 bg-white/5 p-2.5 text-left text-xs text-white hover:border-cyan-400 hover:bg-cyan-500/10 transition-colors cursor-pointer"
+                          className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2.5 text-left text-xs text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--surface-elevated)] transition-colors duration-150 cursor-pointer"
                         >
-                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/10 text-[10px] font-bold tabular-nums text-cyan-300">
+                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md glass-inset font-mono text-[10px] font-bold tabular-nums text-[var(--text-secondary)]">
                             {idx + 1}
                           </span>
                           <span className="leading-snug">{opt}</span>
@@ -1093,27 +1323,27 @@ export function CrossyRoadMode({
                         type="text"
                         value={writtenDraft}
                         onChange={(e) => setWrittenDraft(e.target.value)}
-                        placeholder="Type accounting answer to revive..."
-                        className="w-full rounded-xl border border-white/20 bg-black/50 px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                        placeholder="Type answer to engage thrusters..."
+                        className="input"
                         autoFocus
                       />
                       <button
                         type="submit"
-                        className="w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95 cursor-pointer"
+                        className="w-full rounded-xl bg-white text-[#0a0c10] font-semibold py-2.5 text-xs cursor-pointer"
                       >
-                        Submit &amp; Revive (+1 Shield)
+                        Submit &amp; Revive
                       </button>
                     </form>
                   )}
 
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="text-[11px] font-mono text-slate-400">
+                  <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)]">
+                    <span className="text-[11px] font-mono text-[var(--text-tertiary)]">
                       Next Flashcard in {CHECKPOINT_INTERVAL} hops
                     </span>
                     <button
                       type="button"
                       onClick={() => handleReviveAnswer(false)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-white cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
                       <HelpCircle className="h-3.5 w-3.5" />
                       Skip Revive
@@ -1123,61 +1353,90 @@ export function CrossyRoadMode({
               </div>
             )}
 
-          {/* Game Over Overlay */}
+          {/* Liquid Glass Mission Debrief / Game Over Overlay */}
           {status === 'gameover' && (
             <div
               data-testid="roadster-gameover-modal"
-              className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+              className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md"
             >
               {newRecord && <Confetti />}
-              <div className="glass-panel w-full max-w-md rounded-3xl p-6 text-center space-y-4 border border-white/20 bg-[#0d1322]/95 shadow-2xl">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-400">
+              <div className="glass-panel w-full max-w-md rounded-3xl p-6 text-center space-y-4 text-[var(--text-primary)] shadow-2xl">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl glass-inset text-rose-500 dark:text-rose-400">
                   <Trophy className="h-6 w-6" />
                 </div>
                 {newRecord && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-3 py-0.5 text-xs font-bold text-amber-300">
+                  <span className="inline-flex items-center gap-1 rounded-full glass-inset px-3 py-0.5 text-xs font-mono font-bold text-amber-600 dark:text-amber-300">
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     New Roadster Distance Record!
                   </span>
                 )}
                 <div>
-                  <h2 className="text-xl font-bold text-white">
+                  <h2 className="text-xl font-serif font-bold tracking-tight text-[var(--text-primary)]">
                     {isBreakMode
                       ? 'Break Run Complete!'
                       : 'Roadster Run Complete'}
                   </h2>
-                  <p className="mt-1 text-xs text-slate-300">
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
                     {crashReason ||
-                      'Great thruster run across the isometric cyber-grid.'}
+                      'Telemetry logged across the Starbase corridor.'}
                   </p>
                 </div>
 
+                {/* Telemetry Readout Grid */}
                 <div className="grid grid-cols-3 gap-2.5 tabular-nums">
-                  <div className="rounded-2xl border border-white/15 bg-black/40 p-3">
-                    <div className="text-xl font-extrabold text-white">
+                  <div className="rounded-2xl glass-inset p-3">
+                    <div className="text-xl font-mono font-extrabold text-[var(--text-primary)]">
                       {score}
                     </div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
                       Score
                     </div>
                   </div>
-                  <div className="rounded-2xl border border-white/15 bg-black/40 p-3">
-                    <div className="text-xl font-extrabold text-fuchsia-300">
+                  <div className="rounded-2xl glass-inset p-3">
+                    <div className="text-xl font-mono font-extrabold text-[var(--text-primary)]">
                       x{multiplier.toFixed(1)}
                     </div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
                       Multiplier
                     </div>
                   </div>
-                  <div className="rounded-2xl border border-white/15 bg-black/40 p-3">
-                    <div className="text-xl font-extrabold text-amber-300">
+                  <div className="rounded-2xl glass-inset p-3">
+                    <div className="text-xl font-mono font-extrabold text-amber-600 dark:text-amber-400">
                       {highScore}
                     </div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
                       High Score
                     </div>
                   </div>
                 </div>
+
+                {/* Vehicle Fleet Quick-Select for Next Launch */}
+                {!isBreakMode && (
+                  <div className="pt-1">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] mb-1.5">
+                      Select Fleet Vehicle for Next Launch
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-[#090d16]/90 border border-white/10">
+                      {ROADSTER_FLEET.map((v) => {
+                        const active = v.id === vehicleId;
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => handleSelectVehicle(v.id)}
+                            className={`py-1.5 px-2 rounded-lg text-[11px] font-mono font-semibold transition-all cursor-pointer ${
+                              active
+                                ? 'bg-white text-[#0a0c10] font-semibold shadow-xs'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {v.shortLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-center gap-3 pt-2">
                   {isBreakMode && onFinishBreak ? (
@@ -1185,7 +1444,7 @@ export function CrossyRoadMode({
                       type="button"
                       data-testid="roadster-back-to-study"
                       onClick={() => onFinishBreak(score)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95 cursor-pointer"
+                      className="rounded-xl bg-white text-[#0a0c10] font-semibold inline-flex items-center gap-2 px-5 py-2.5 text-xs cursor-pointer shadow-md"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       Back to Studying -&gt;
@@ -1196,7 +1455,7 @@ export function CrossyRoadMode({
                         <button
                           type="button"
                           onClick={onExit}
-                          className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/10 cursor-pointer"
+                          className="btn-secondary px-4 py-2.5 text-xs cursor-pointer"
                         >
                           Exit
                         </button>
@@ -1205,7 +1464,7 @@ export function CrossyRoadMode({
                         type="button"
                         data-testid="roadster-play-again"
                         onClick={handleRestart}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95 cursor-pointer"
+                        className="rounded-xl bg-white text-[#0a0c10] font-semibold inline-flex items-center gap-2 px-5 py-2.5 text-xs cursor-pointer shadow-md"
                       >
                         <RotateCcw className="h-4 w-4" />
                         Launch Again

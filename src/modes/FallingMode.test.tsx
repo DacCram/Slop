@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FallingMode,
   loadFallingHighScore,
+  resolveFallingCapsuleSides,
   saveFallingHighScore,
 } from './FallingMode';
 import type { Deck, SRSCard } from '../types';
@@ -27,14 +28,30 @@ function makeCard(id: string, front: string, back: string): SRSCard {
 function makeDeck(): Deck {
   return {
     id: 'deck-falling-test',
-    name: 'Cost Accounting Terms',
+    name: 'Cost & Audit Terms',
     createdAt: 1000,
     updatedAt: 1000,
     cards: [
-      makeCard('c1', 'Sunk Cost', 'Cost already incurred that cannot be recovered.'),
-      makeCard('c2', 'Opportunity Cost', 'The benefit foregone by choosing one alternative over another.'),
-      makeCard('c3', 'Fixed Cost', 'A cost that does not change with the level of output.'),
-      makeCard('c4', 'Variable Cost', 'A cost that varies in direct proportion to changes in activity.'),
+      makeCard(
+        'c1',
+        'Business Risk',
+        'Business risk is the risk that an entity fails to achieve its business objectives or execute its strategies effectively.',
+      ),
+      makeCard(
+        'c2',
+        'Opportunity Cost',
+        'The benefit foregone by choosing one alternative course of action over the next best alternative.',
+      ),
+      makeCard(
+        'c3',
+        'Fixed Cost',
+        'A cost that does not change in total within the relevant range despite changes in the level of output.',
+      ),
+      makeCard(
+        'c4',
+        'Variable Cost',
+        'A cost that varies in direct proportion to changes in the level of operational activity or volume.',
+      ),
     ],
     settings: { newPerDay: 20, reviewsPerDay: 100 },
     daily: { date: '2026-10-16', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
@@ -65,15 +82,29 @@ describe('FallingMode (Falling Terms Arcade Game)', () => {
     expect(loadFallingHighScore()).toBe(saved);
   });
 
-  it('renders FallingMode with HUD, shields, defense line, and 4-choice strike options', () => {
+  it('always assigns opposite card sides to the falling capsule prompt and 4 strike options', () => {
+    const deck = makeDeck();
+    for (const card of deck.cards) {
+      const resolved = resolveFallingCapsuleSides(card);
+      expect(resolved.promptSide).toBe('front');
+      expect(resolved.answerSide).toBe('back');
+      expect(resolved.promptText).toBe(card.front);
+      expect(resolved.answerText).toBe(card.back);
+      expect(resolved.promptText).not.toBe(resolved.answerText);
+    }
+  });
+
+  it('renders FallingMode with an active capsule immediately and distinct prompt vs strike options', () => {
     const deck = makeDeck();
     const handleExit = vi.fn();
+    const handleSyncSrs = vi.fn();
 
     act(() => {
       root.render(
         createElement(FallingMode, {
           deck,
           onExit: handleExit,
+          onSyncSrs: handleSyncSrs,
         }),
       );
     });
@@ -83,6 +114,43 @@ describe('FallingMode (Falling Terms Arcade Game)', () => {
     expect(container.querySelector('[data-testid="falling-shields"]')?.textContent).toContain('3');
     expect(container.textContent).toContain('Falling Terms');
     expect(container.textContent).toContain('Wave 1');
+
+    // Immediate capsule spawn on mount
+    const capsuleEl = container.querySelector('[data-testid="falling-capsule"]');
+    expect(capsuleEl).not.toBeNull();
+    const targetPromptEl = container.querySelector('[data-testid="falling-target-prompt"]');
+    expect(targetPromptEl).not.toBeNull();
+    const promptText = targetPromptEl?.textContent?.trim() ?? '';
+    expect(promptText.length).toBeGreaterThan(0);
+
+    // 4 Strike options are immediately rendered and show definitions (never the same text as promptText)
+    const optionButtons = [0, 1, 2, 3].map((i) =>
+      container.querySelector<HTMLButtonElement>(`[data-testid="falling-strike-option-${i}"]`),
+    );
+    expect(optionButtons.every((b) => b !== null)).toBe(true);
+    for (const btn of optionButtons) {
+      expect(btn?.textContent).not.toBe(promptText);
+    }
+
+    // Find the matching card and click the correct definition option to destroy the capsule
+    const targetCard = deck.cards.find((c) => c.front === promptText)!;
+    expect(targetCard).toBeDefined();
+    const correctBtn = optionButtons.find((b) =>
+      b?.textContent?.includes(targetCard.back),
+    );
+    expect(correctBtn).toBeDefined();
+
+    act(() => {
+      correctBtn?.click();
+    });
+
+    // Score increments, SRS syncs, and a new capsule is immediately available
+    const updatedScore = Number(
+      container.querySelector('[data-testid="falling-score"]')?.textContent ?? '0',
+    );
+    expect(updatedScore).toBeGreaterThan(0);
+    expect(handleSyncSrs).toHaveBeenCalledWith(targetCard.id, 3);
+    expect(container.querySelector('[data-testid="falling-capsule"]')).not.toBeNull();
   });
 
   it('switches between 4-choice strike and type-to-destroy command bar', () => {

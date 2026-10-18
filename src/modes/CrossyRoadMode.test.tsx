@@ -67,7 +67,7 @@ describe('CrossyRoadMode Engine & Components', () => {
     expect(lane0.obstacles.length).toBe(0);
 
     const lane10 = generateLane(10, 42);
-    expect(['plaza', 'highway', 'hyperloop', 'canal']).toContain(lane10.type);
+    expect(['plaza', 'highway', 'hyperloop', 'canal', 'hazard']).toContain(lane10.type);
     expect(lane10.index).toBe(10);
   });
 
@@ -120,15 +120,17 @@ describe('CrossyRoadMode Engine & Components', () => {
     expect(isRoadsterIncentiveEnabled()).toBe(true);
   });
 
-  it('renders CrossyRoadMode with HUD, canvas, and controls', () => {
+  it('renders CrossyRoadMode with Liquid Glass HUD, Fleet Selector, canvas, and controls', () => {
     const deck = makeDeck();
     const handleExit = vi.fn();
+    const handleSwitchMode = vi.fn();
 
     act(() => {
       root.render(
         createElement(CrossyRoadMode, {
           deck,
           onExit: handleExit,
+          onSwitchMode: handleSwitchMode,
         }),
       );
     });
@@ -136,7 +138,7 @@ describe('CrossyRoadMode Engine & Components', () => {
     expect(container.querySelector('[data-testid="crossy-road-mode"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="roadster-canvas"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="roadster-score"]')?.textContent).toBe('0');
-    expect(container.querySelector('[data-testid="roadster-shields"]')?.textContent).toContain('❤️');
+    expect(container.querySelector('[data-testid="roadster-shields"]')).toBeNull();
     expect(container.querySelector('[data-testid="roadster-stage-label"]')?.textContent).toBe(
       'STAGE 01: THE OUTER HIGHWAY',
     );
@@ -146,6 +148,27 @@ describe('CrossyRoadMode Engine & Components', () => {
     expect(container.querySelector('[data-testid="roadster-controls-banner"]')?.textContent).toContain(
       'TAP / SPACE to Hop • SWIPE or ARROWS to Steer',
     );
+
+    // SpaceX / Tesla Fleet selector buttons (consolidated in top HUD without canvas overlap)
+    const fleetSelector = container.querySelector('[data-testid="roadster-fleet-selector"]');
+    expect(fleetSelector).not.toBeNull();
+    expect(fleetSelector?.className).not.toContain('hidden');
+
+    const cybertruckBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="roadster-vehicle-cybertruck"]',
+    );
+    expect(cybertruckBtn).not.toBeNull();
+    act(() => {
+      cybertruckBtn?.click();
+    });
+    expect(container.textContent).toContain('Cybertruck');
+    expect(cybertruckBtn?.className).toContain('text-[#0a0c10]');
+    expect(cybertruckBtn?.className).toContain('font-semibold');
+
+    // Next flashcard progress indicator is present in consolidated HUD
+    const nextCheckpoint = container.querySelector('[data-testid="roadster-next-checkpoint"]');
+    expect(nextCheckpoint).not.toBeNull();
+    expect(nextCheckpoint?.textContent).toContain('15');
 
     const hopBtn = container.querySelector('button[aria-label="Hop Forward"]');
     expect(hopBtn).not.toBeNull();
@@ -157,4 +180,3 @@ describe('CrossyRoadMode Engine & Components', () => {
     expect(container.textContent).not.toContain(String.fromCharCode(0x2014));
   });
 });
-

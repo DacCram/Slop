@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  Crosshair,
   Flame,
+  Keyboard,
+  ListChecks,
   RotateCcw,
   Shield,
   Sparkles,
@@ -16,7 +19,7 @@ import { readSetting, writeSetting } from '../lib/repo';
 import { FormattedCardText } from '../components/FormattedCardText';
 import {
   buildMultipleChoiceOptions,
-  resolvePromptAndAnswer,
+  checkWrittenAnswer,
 } from '../lib/studyQuestions';
 import { speak, ttsSupported } from '../lib/tts';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
@@ -26,14 +29,17 @@ import { cx } from '../lib/util';
 
 export const FALLING_HIGH_SCORE_KEY = 'recall.falling.highScore';
 
+export type CardSide = 'front' | 'back';
 export type PowerUpType = 'freeze' | 'zap' | 'shield';
 
 export interface FallingCapsule {
   id: string;
   card: SRSCard;
+  promptSide: CardSide;
+  answerSide: CardSide;
   promptText: string;
   answerText: string;
-  x: number; // Percentage 10% .. 90% across screen
+  x: number; // Percentage 16% .. 84% across screen
   y: number; // 0 (top) .. 100 (bottom defense line)
   speed: number; // y percentage per second
   isGold: boolean;
@@ -73,6 +79,91 @@ export function saveFallingHighScore(score: number): number {
   return next;
 }
 
+/**
+ * Resolves the concise Term side for the falling capsule and the opposite Definition/Answer side
+ * for the 4 Strike options so prompt and options never show the same side of a card.
+ */
+export function resolveFallingCapsuleSides(card: SRSCard): {
+  promptSide: CardSide;
+  answerSide: CardSide;
+  promptText: string;
+  answerText: string;
+} {
+  const front = card.front.trim();
+  const back = card.back.trim();
+  // Put the more concise side (the term) in the falling capsule, and the opposite side in the strike options
+  const useFrontAsPrompt = front.length <= back.length * 1.15;
+  if (useFrontAsPrompt) {
+    return {
+      promptSide: 'front',
+      answerSide: 'back',
+      promptText: front,
+      answerText: back,
+    };
+  }
+  return {
+    promptSide: 'back',
+    answerSide: 'front',
+    promptText: back,
+    answerText: front,
+  };
+}
+
+const SPAWN_COLUMNS = [22, 40, 60, 78];
+
+function createCapsuleForWave(
+  activeCards: SRSCard[],
+  wave: number,
+  existingCapsules: FallingCapsule[],
+  initialY = 6,
+): FallingCapsule | null {
+  if (activeCards.length === 0) return null;
+
+  // Prefer cards not currently active on screen when possible
+  const activeIds = new Set(existingCapsules.map((c) => c.card.id));
+  const pool =
+    activeCards.length > activeIds.size
+      ? activeCards.filter((c) => !activeIds.has(c.id))
+      : activeCards;
+  const randomCard = pool[Math.floor(Math.random() * pool.length)];
+  const resolved = resolveFallingCapsuleSides(randomCard);
+
+  const isGold = Math.random() < 0.18;
+  const powerUps: PowerUpType[] = ['freeze', 'zap', 'shield'];
+  const powerUp = isGold
+    ? powerUps[Math.floor(Math.random() * powerUps.length)]
+    : undefined;
+
+  // Pick a horizontal column that avoids overlapping capsules near the top
+  const upperCapsules = existingCapsules.filter((c) => c.y < 38);
+  const availableCols = SPAWN_COLUMNS.filter((col) =>
+    upperCapsules.every((c) => Math.abs(c.x - col) > 14),
+  );
+  const chosenCol =
+    availableCols.length > 0
+      ? availableCols[Math.floor(Math.random() * availableCols.length)]
+      : SPAWN_COLUMNS[Math.floor(Math.random() * SPAWN_COLUMNS.length)];
+  const jitter = (Math.random() - 0.5) * 6;
+
+  // Gentle, readable fall speed: Wave 1 ~ 4.8%/s (~19s top-to-bottom), scaling with wave
+  const baseSpeed = 4.6 + Math.min(8.5, (wave - 1) * 0.95);
+  const speed = baseSpeed * (0.9 + Math.random() * 0.2);
+
+  return {
+    id: `cap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    card: randomCard,
+    promptSide: resolved.promptSide,
+    answerSide: resolved.answerSide,
+    promptText: resolved.promptText,
+    answerText: resolved.answerText,
+    x: Math.max(16, Math.min(84, chosenCol + jitter)),
+    y: initialY,
+    speed,
+    isGold,
+    powerUp,
+  };
+}
+
 export function FallingMode({
   deck,
   onExit,
@@ -82,15 +173,21 @@ export function FallingMode({
 }: FallingModeProps) {
   const optionalStore = useOptionalStore();
 
+  const activeCards = useMemo(
+    () => deck.cards.filter((c) => c.front.trim() && c.back.trim()),
+    [deck.cards],
+  );
+
   const [score, setScore] = useState(0);
   const [highScore, setHighScore] = useState(() => loadFallingHighScore());
   const [newRecord, setNewRecord] = useState(false);
   const [wave, setWave] = useState(1);
   const [capsulesCleared, setCapsulesCleared] = useState(0);
   const [shields, setShields] = useState(3);
-  const [freezeTimer, setFreezeTimer] = useState(0); // seconds remaining of freeze
+  const [freezeTimer, setFreezeTimer] = useState(0);
   const [comboMultiplier, setComboMultiplier] = useState(1);
   const [comboToast, setComboToast] = useState<string | null>(null);
+  const [selectedCapsuleId, setSelectedCapsuleId] = useState<string | null>(null);
 
   const [controlMode, setControlMode] = useState<'strike' | 'type'>('strike');
   const [typedInput, setTypedInput] = useState('');
@@ -103,14 +200,53 @@ export function FallingMode({
     answerText: string;
   } | null>(null);
 
-  const activeCards = useMemo(
-    () => deck.cards.filter((c) => c.front.trim() && c.back.trim()),
-    [deck.cards],
-  );
-
-  const [capsules, setCapsules] = useState<FallingCapsule[]>([]);
+  const [capsules, setCapsules] = useState<FallingCapsule[]>(() => {
+    const first = createCapsuleForWave(activeCards, 1, [], 8);
+    return first ? [first] : [];
+  });
   const [particles, setParticles] = useState<Particle[]>([]);
-  const nextSpawnTimeRef = useRef(0.5);
+
+  // Mutable refs for 60fps loop so we never tear down requestAnimationFrame or call setState inside updaters
+  const capsulesRef = useRef<FallingCapsule[]>(capsules);
+  capsulesRef.current = capsules;
+  const waveRef = useRef(wave);
+  waveRef.current = wave;
+  const freezeTimerRef = useRef(freezeTimer);
+  freezeTimerRef.current = freezeTimer;
+  const shieldsRef = useRef(shields);
+  shieldsRef.current = shields;
+  const nextSpawnTimeRef = useRef(2.4);
+  const toastTimeoutRef = useRef<number | null>(null);
+
+  const showToast = useCallback((message: string, durationMs = 1500) => {
+    if (toastTimeoutRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(toastTimeoutRef.current);
+    }
+    setComboToast(message);
+    if (typeof window !== 'undefined') {
+      toastTimeoutRef.current = window.setTimeout(() => {
+        setComboToast(null);
+      }, durationMs);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimeoutRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(toastTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  // Re-seed initial capsule if deck changes
+  useEffect(() => {
+    const initial = createCapsuleForWave(activeCards, 1, [], 8);
+    const nextList = initial ? [initial] : [];
+    capsulesRef.current = nextList;
+    setCapsules(nextList);
+    setSelectedCapsuleId(initial?.id ?? null);
+    nextSpawnTimeRef.current = 2.4;
+  }, [activeCards]);
 
   const updateScore = useCallback(
     (pts: number) => {
@@ -129,9 +265,9 @@ export function FallingMode({
 
   const spawnExplosion = useCallback((x: number, y: number, color = '#38bdf8') => {
     const newParticles: Particle[] = [];
-    for (let i = 0; i < 16; i++) {
-      const angle = (Math.PI * 2 * i) / 16 + (Math.random() - 0.5) * 0.4;
-      const speed = 40 + Math.random() * 80;
+    for (let i = 0; i < 14; i++) {
+      const angle = (Math.PI * 2 * i) / 14 + (Math.random() - 0.5) * 0.4;
+      const speed = 36 + Math.random() * 68;
       newParticles.push({
         id: `p-${Date.now()}-${i}-${Math.random()}`,
         x,
@@ -140,56 +276,36 @@ export function FallingMode({
         vy: Math.sin(angle) * speed,
         color: i % 2 === 0 ? color : '#fcd34d',
         life: 0,
-        maxLife: 0.35 + Math.random() * 0.25,
+        maxLife: 0.35 + Math.random() * 0.2,
         size: 3 + Math.random() * 3,
       });
     }
     setParticles((prev) => [...prev, ...newParticles]);
   }, []);
 
-  // Spawn new capsule
-  const spawnCapsule = useCallback(() => {
-    if (activeCards.length === 0) return;
-    const randomCard = activeCards[Math.floor(Math.random() * activeCards.length)];
-    const resolved = resolvePromptAndAnswer(randomCard, 'smart', true);
-
-    const isGold = Math.random() < 0.18;
-    const powerUps: PowerUpType[] = ['freeze', 'zap', 'shield'];
-    const powerUp = isGold ? powerUps[Math.floor(Math.random() * powerUps.length)] : undefined;
-
-    // Base speed scales with wave: Wave 1 = 6% / s, Wave 5 = 12% / s
-    const baseSpeed = 5.5 + Math.min(10, wave * 1.15);
-    const speed = baseSpeed * (0.85 + Math.random() * 0.3);
-
-    const newCap: FallingCapsule = {
-      id: `cap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      card: randomCard,
-      promptText: resolved.promptText,
-      answerText: resolved.answerText,
-      x: 12 + Math.random() * 76,
-      y: 0,
-      speed,
-      isGold,
-      powerUp,
-    };
-
-    setCapsules((prev) => [...prev, newCap]);
-  }, [activeCards, wave]);
-
-  // Target capsule for Multiple Choice Strike Buttons: the lowest capsule on screen!
+  // Target capsule: user-selected capsule if still active, otherwise the lowest (most urgent) capsule on screen
   const targetCapsule = useMemo(() => {
     if (capsules.length === 0) return null;
+    if (selectedCapsuleId) {
+      const explicit = capsules.find((c) => c.id === selectedCapsuleId);
+      if (explicit) return explicit;
+    }
     return [...capsules].sort((a, b) => b.y - a.y)[0];
-  }, [capsules]);
+  }, [capsules, selectedCapsuleId]);
 
-  // Multiple Choice Options for the lowest capsule
+  // Multiple Choice Options for the target capsule - uses targetCapsule.answerSide so prompt & options NEVER collide!
   const mcOptions = useMemo(() => {
     if (!targetCapsule) return null;
+    // Deterministic seed per capsule ID
+    let hash = 0;
+    for (let i = 0; i < targetCapsule.id.length; i++) {
+      hash = (hash * 31 + targetCapsule.id.charCodeAt(i)) | 0;
+    }
     return buildMultipleChoiceOptions(
       targetCapsule.card,
       activeCards,
-      'back',
-      capsulesCleared + wave * 13,
+      targetCapsule.answerSide,
+      Math.abs(hash) + capsulesCleared * 7 + wave * 13,
     );
   }, [activeCards, capsulesCleared, targetCapsule, wave]);
 
@@ -197,7 +313,8 @@ export function FallingMode({
   const destroyCapsule = useCallback(
     (cap: FallingCapsule, wasCorrect: boolean) => {
       spawnExplosion(cap.x, cap.y, cap.isGold ? '#fbbf24' : '#38bdf8');
-      setCapsules((prev) => prev.filter((c) => c.id !== cap.id));
+
+      let remainingCaps = capsulesRef.current.filter((c) => c.id !== cap.id);
 
       if (wasCorrect) {
         if (onSyncSrs) {
@@ -206,175 +323,293 @@ export function FallingMode({
           optionalStore?.recordCardsCovered(1);
         }
 
-        const pts = (10 + wave * 2) * comboMultiplier;
+        const pts = (10 + waveRef.current * 2) * comboMultiplier;
         updateScore(pts);
         setComboMultiplier((m) => Math.min(5, m + 1));
 
         // Apply Gold Power-Up if present
         if (cap.powerUp === 'freeze') {
-          setFreezeTimer(3.5);
-          setComboToast('Freeze Activated! (3.5s)');
+          freezeTimerRef.current = 4.0;
+          setFreezeTimer(4.0);
+          showToast('Freeze Activated! (4.0s)');
         } else if (cap.powerUp === 'zap') {
-          setComboToast('Zap! Instant Defense Clear');
-          setCapsules((prev) => {
-            if (prev.length === 0) return prev;
-            const sorted = [...prev].sort((a, b) => b.y - a.y);
-            const lowest = sorted[0];
+          showToast('Zap! Bonus Capsule Cleared');
+          if (remainingCaps.length > 0) {
+            const lowest = [...remainingCaps].sort((a, b) => b.y - a.y)[0];
             spawnExplosion(lowest.x, lowest.y, '#e11d48');
-            return prev.filter((c) => c.id !== lowest.id);
-          });
+            remainingCaps = remainingCaps.filter((c) => c.id !== lowest.id);
+          }
         } else if (cap.powerUp === 'shield') {
-          setShields((s) => Math.min(3, s + 1));
-          setComboToast('+1 Energy Shield Restored!');
+          const nextShields = Math.min(3, shieldsRef.current + 1);
+          shieldsRef.current = nextShields;
+          setShields(nextShields);
+          showToast('+1 Defense Shield Restored!');
         }
 
-        setTimeout(() => setComboToast(null), 1800);
+        // If the arena was cleared, immediately spawn a fresh capsule so gameplay never stalls
+        if (remainingCaps.length === 0) {
+          const replacement = createCapsuleForWave(
+            activeCards,
+            waveRef.current,
+            [],
+            6,
+          );
+          if (replacement) {
+            remainingCaps = [replacement];
+            nextSpawnTimeRef.current = Math.max(1.8, 3.4 - waveRef.current * 0.25);
+          }
+        }
 
         setCapsulesCleared((n) => {
           const next = n + 1;
           if (next % 8 === 0) {
-            setWave((w) => w + 1);
-            setComboToast(`Wave ${Math.floor(next / 8) + 1}! Speed Up`);
+            const nextWave = Math.floor(next / 8) + 1;
+            waveRef.current = nextWave;
+            setWave(nextWave);
+            showToast(`Wave ${nextWave}! Speed Up`);
           }
           return next;
         });
       } else {
         setComboMultiplier(1);
       }
+
+      capsulesRef.current = remainingCaps;
+      setCapsules(remainingCaps);
     },
     [
+      activeCards,
       comboMultiplier,
       onSyncSrs,
       optionalStore,
+      showToast,
       spawnExplosion,
       updateScore,
-      wave,
     ],
   );
 
   // Answering via 4-Choice Strike Button
-  const handleStrikeOption = (selectedIndex: number) => {
-    if (!targetCapsule || !mcOptions || status !== 'playing') return;
-    const isCorrect = selectedIndex === mcOptions.correctIndex;
-    if (isCorrect) {
-      destroyCapsule(targetCapsule, true);
-    } else {
-      setComboMultiplier(1);
-      setComboToast('Strike Missed!');
-      setTimeout(() => setComboToast(null), 1200);
-    }
-  };
+  const handleStrikeOption = useCallback(
+    (selectedIndex: number) => {
+      if (!targetCapsule || !mcOptions || status !== 'playing') return;
+      const isCorrect = selectedIndex === mcOptions.correctIndex;
+      if (isCorrect) {
+        destroyCapsule(targetCapsule, true);
+      } else {
+        setComboMultiplier(1);
+        showToast('Strike Missed! Combo Reset', 1200);
+      }
+    },
+    [destroyCapsule, mcOptions, showToast, status, targetCapsule],
+  );
+
+  // Keyboard shortcuts 1-4 for 4-Choice Strike mode
+  useEffect(() => {
+    if (status !== 'playing' || controlMode !== 'strike') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      const idx = parseInt(e.key, 10) - 1;
+      if (idx >= 0 && idx < 4) {
+        e.preventDefault();
+        handleStrikeOption(idx);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [controlMode, handleStrikeOption, status]);
 
   // Answering via Type Command Bar
   const handleTypeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!typedInput.trim() || capsules.length === 0 || status !== 'playing') return;
-    const query = typedInput.trim().toLowerCase();
+    const raw = typedInput.trim();
+    if (!raw || capsulesRef.current.length === 0 || status !== 'playing') return;
+    const query = raw.toLowerCase();
 
-    // Find any falling capsule whose prompt or answer starts with or matches query
-    const match = capsules.find(
-      (c) =>
-        c.promptText.toLowerCase().startsWith(query) ||
-        c.promptText.toLowerCase().includes(query) ||
-        c.answerText.toLowerCase().startsWith(query),
-    );
+    // Check targetCapsule first, then any active capsule using fuzzy written check or prefix/substring match
+    const ordered = targetCapsule
+      ? [
+          targetCapsule,
+          ...capsulesRef.current.filter((c) => c.id !== targetCapsule.id),
+        ]
+      : capsulesRef.current;
+
+    const match = ordered.find((c) => {
+      const promptLower = c.promptText.toLowerCase();
+      const answerLower = c.answerText.toLowerCase();
+      if (
+        checkWrittenAnswer(raw, c.promptText).correct ||
+        checkWrittenAnswer(raw, c.answerText).correct
+      ) {
+        return true;
+      }
+      if (query.length >= 3) {
+        return (
+          promptLower.startsWith(query) ||
+          answerLower.startsWith(query) ||
+          promptLower.includes(query)
+        );
+      }
+      return promptLower === query || answerLower === query;
+    });
 
     if (match) {
       destroyCapsule(match, true);
       setTypedInput('');
     } else {
       setComboMultiplier(1);
+      showToast('No matching term found!', 1200);
       setTypedInput('');
     }
   };
 
-  // Main 60fps Animation Loop
+  // Main 60fps Arcade Physics Loop (ref-driven, no nested state updaters)
   useEffect(() => {
-    if (status !== 'playing') return;
+    if (status !== 'playing' || activeCards.length === 0) return;
 
     let rafId = 0;
     let lastTime = performance.now();
 
     const loop = (now: number) => {
-      const dt = Math.min(0.06, Math.max(0.001, (now - lastTime) / 1000));
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      // Decrement freeze timer
-      if (freezeTimer > 0) {
-        setFreezeTimer((t) => Math.max(0, t - dt));
+      // 1. Update freeze timer
+      if (freezeTimerRef.current > 0) {
+        const nextFreeze = Math.max(0, freezeTimerRef.current - dt);
+        freezeTimerRef.current = nextFreeze;
+        setFreezeTimer(nextFreeze);
       }
 
-      // Decrement next spawn timer
-      nextSpawnTimeRef.current -= dt;
-      if (nextSpawnTimeRef.current <= 0 && capsules.length < Math.min(5, 2 + wave)) {
-        spawnCapsule();
-        nextSpawnTimeRef.current = Math.max(1.8, 3.8 - wave * 0.35);
-      }
+      // 2. Spawn capsules on cadence
+      let workingCapsules = [...capsulesRef.current];
+      const maxConcurrent = Math.min(4, 2 + Math.floor(waveRef.current / 2));
 
-      // Update falling positions if not frozen
-      if (freezeTimer <= 0) {
-        setCapsules((prev) => {
-          let breachCap: FallingCapsule | null = null;
-          const nextCaps: FallingCapsule[] = [];
-
-          for (const cap of prev) {
-            const nextY = cap.y + cap.speed * dt;
-            if (nextY >= 92 && !breachCap) {
-              // Reached defense line!
-              breachCap = cap;
-            } else {
-              nextCaps.push({ ...cap, y: nextY });
-            }
+      if (workingCapsules.length === 0) {
+        const immediate = createCapsuleForWave(
+          activeCards,
+          waveRef.current,
+          [],
+          6,
+        );
+        if (immediate) {
+          workingCapsules.push(immediate);
+          nextSpawnTimeRef.current = Math.max(1.8, 3.4 - waveRef.current * 0.25);
+        }
+      } else {
+        nextSpawnTimeRef.current -= dt;
+        if (
+          nextSpawnTimeRef.current <= 0 &&
+          workingCapsules.length < maxConcurrent
+        ) {
+          const spawned = createCapsuleForWave(
+            activeCards,
+            waveRef.current,
+            workingCapsules,
+            4,
+          );
+          if (spawned) {
+            workingCapsules.push(spawned);
           }
-
-          if (breachCap) {
-            // Defense line breach: consume shield and show Learning Intercept Card!
-            setComboMultiplier(1);
-            setShields((s) => {
-              const remaining = s - 1;
-              if (remaining <= 0) {
-                setStatus('gameover');
-              } else {
-                setInterceptCard({
-                  card: breachCap.card,
-                  promptText: breachCap.promptText,
-                  answerText: breachCap.answerText,
-                });
-                setStatus('intercept');
-              }
-              return Math.max(0, remaining);
-            });
-          }
-
-          return nextCaps;
-        });
+          nextSpawnTimeRef.current = Math.max(1.8, 3.4 - waveRef.current * 0.25);
+        }
       }
 
-      // Update particles
+      // 3. Advance capsule fall positions when not frozen
+      let breachedCapsule: FallingCapsule | null = null;
+      if (freezeTimerRef.current <= 0) {
+        const updatedCapsules: FallingCapsule[] = [];
+        for (const cap of workingCapsules) {
+          const nextY = cap.y + cap.speed * dt;
+          if (nextY >= 88 && !breachedCapsule) {
+            breachedCapsule = cap;
+          } else {
+            updatedCapsules.push({ ...cap, y: nextY });
+          }
+        }
+        workingCapsules = updatedCapsules;
+      }
+
+      capsulesRef.current = workingCapsules;
+      setCapsules(workingCapsules);
+
+      // 4. Advance particle explosions
       setParticles((prev) =>
-        prev
-          .map((p) => ({
-            ...p,
-            life: p.life + dt,
-            x: p.x + (p.vx * dt) / 8,
-            y: p.y + (p.vy * dt) / 8,
-          }))
-          .filter((p) => p.life < p.maxLife),
+        prev.length === 0
+          ? prev
+          : prev
+              .map((p) => ({
+                ...p,
+                life: p.life + dt,
+                x: p.x + (p.vx * dt) / 8,
+                y: p.y + (p.vy * dt) / 8,
+              }))
+              .filter((p) => p.life < p.maxLife),
       );
+
+      // 5. Handle defense line breach cleanly outside state updaters
+      if (breachedCapsule) {
+        setComboMultiplier(1);
+        const nextShields = Math.max(0, shieldsRef.current - 1);
+        shieldsRef.current = nextShields;
+        setShields(nextShields);
+
+        if (onSyncSrs) {
+          onSyncSrs(breachedCapsule.card.id, 1);
+        }
+
+        if (nextShields <= 0) {
+          setStatus('gameover');
+          return;
+        } else {
+          setInterceptCard({
+            card: breachedCapsule.card,
+            promptText: breachedCapsule.promptText,
+            answerText: breachedCapsule.answerText,
+          });
+          setStatus('intercept');
+          return;
+        }
+      }
 
       rafId = requestAnimationFrame(loop);
     };
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [capsules.length, freezeTimer, spawnCapsule, status, wave]);
+  }, [activeCards, onSyncSrs, status]);
 
   const handleResumeFromIntercept = () => {
     setInterceptCard(null);
+    if (capsulesRef.current.length === 0) {
+      const nextCap = createCapsuleForWave(
+        activeCards,
+        waveRef.current,
+        [],
+        6,
+      );
+      if (nextCap) {
+        capsulesRef.current = [nextCap];
+        setCapsules([nextCap]);
+      }
+    }
     setStatus('playing');
   };
 
   const handleRestart = () => {
+    const first = createCapsuleForWave(activeCards, 1, [], 8);
+    const initialList = first ? [first] : [];
+    capsulesRef.current = initialList;
+    waveRef.current = 1;
+    freezeTimerRef.current = 0;
+    shieldsRef.current = 3;
+    nextSpawnTimeRef.current = 2.4;
+
     setScore(0);
     setNewRecord(false);
     setWave(1);
@@ -383,9 +618,11 @@ export function FallingMode({
     setFreezeTimer(0);
     setComboMultiplier(1);
     setComboToast(null);
-    setCapsules([]);
+    setCapsules(initialList);
+    setSelectedCapsuleId(first?.id ?? null);
     setParticles([]);
     setInterceptCard(null);
+    setTypedInput('');
     setStatus('playing');
   };
 
@@ -422,14 +659,14 @@ export function FallingMode({
     <div
       data-testid="falling-mode"
       style={{ touchAction: 'none' }}
-      className="relative w-full h-dvh max-h-dvh overflow-hidden touch-none select-none flex flex-col justify-between px-3 pb-3 sm:px-6 sm:pb-6"
+      className="relative w-full h-dvh max-h-dvh overflow-hidden touch-none select-none flex flex-col justify-between px-3 pb-3 sm:px-6 sm:pb-5"
     >
       {/* Safe-Area Top Header */}
       <header
         className="shrink-0 w-full max-w-4xl mx-auto z-30"
-        style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)' }}
+        style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.4rem)' }}
       >
-        <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-2xl px-3 py-2 sm:px-5 sm:py-3">
+        <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-2xl px-3 py-2 sm:px-5 sm:py-2.5">
           {onSwitchMode && (
             <div className="hidden md:flex items-center justify-center pb-2 border-b border-[var(--border-subtle)]/60">
               <StudyModeSwitcher
@@ -446,13 +683,13 @@ export function FallingMode({
                 <button
                   type="button"
                   onClick={onExit}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                   aria-label="Exit Falling Terms"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
               )}
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-amber-300 uppercase shrink-0">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-amber-500 dark:text-amber-300 uppercase shrink-0">
                 <Flame className="h-3.5 w-3.5 text-amber-400" />
                 Falling Terms
               </span>
@@ -466,26 +703,26 @@ export function FallingMode({
               )}
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3 text-xs tabular-nums shrink-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 text-xs tabular-nums shrink-0">
               <span
                 data-testid="falling-shields"
-                className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 font-bold text-cyan-300"
+                className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 font-bold text-cyan-600 dark:text-cyan-300"
                 title="Defense Shields Remaining"
               >
-                <Shield className="h-3.5 w-3.5 text-cyan-400" />
+                <Shield className="h-3.5 w-3.5 text-cyan-500 dark:text-cyan-400" />
                 {shields}
               </span>
               <span className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1 font-bold text-[var(--text-primary)]">
                 Score: <span data-testid="falling-score">{score}</span>
               </span>
-              <span className="inline-flex items-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-300">
-                <Trophy className="h-3.5 w-3.5 text-amber-400" />
+              <span className="inline-flex items-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-600 dark:text-amber-300">
+                <Trophy className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
                 <span data-testid="falling-high-score">{highScore}</span>
               </span>
               <button
                 type="button"
                 onClick={handleRestart}
-                className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 aria-label="Restart Falling Terms"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -500,7 +737,7 @@ export function FallingMode({
         <div className="relative w-full flex-1 min-h-0 rounded-3xl border border-white/15 bg-gradient-to-b from-[#07090e] via-[#0f1422] to-[#0a0d17] overflow-hidden shadow-2xl flex flex-col">
           {/* Top Status HUD: Wave & Combo Multiplier */}
           <div className="absolute top-3 inset-x-4 flex items-center justify-between z-10 pointer-events-none text-xs">
-            <span className="rounded-full bg-indigo-500/20 border border-indigo-400/30 px-3 py-0.5 font-bold text-indigo-300">
+            <span className="rounded-full bg-indigo-500/20 border border-indigo-400/30 px-3 py-0.5 font-bold text-indigo-200">
               Wave {wave} · {capsulesCleared} cleared
             </span>
 
@@ -524,35 +761,39 @@ export function FallingMode({
           </div>
 
           {/* Falling Term Capsules */}
-          <div className="relative flex-1 w-full overflow-hidden">
+          <div className="relative flex-1 min-h-[180px] w-full overflow-hidden">
             {capsules.map((cap) => {
               const isTarget = targetCapsule?.id === cap.id;
               return (
-                <div
+                <button
                   key={cap.id}
+                  type="button"
                   data-testid="falling-capsule"
+                  onClick={() => setSelectedCapsuleId(cap.id)}
                   className={cx(
-                    'absolute -translate-x-1/2 rounded-2xl px-3.5 py-2 text-xs font-bold shadow-xl border backdrop-blur-xl transition-all duration-75',
+                    'absolute -translate-x-1/2 rounded-2xl px-3.5 py-2 text-xs font-bold shadow-xl border backdrop-blur-xl transition-colors duration-100 text-left cursor-pointer max-w-[230px] sm:max-w-[300px]',
                     cap.isGold
-                      ? 'border-amber-400/80 bg-amber-500/25 text-amber-200 shadow-amber-500/20'
+                      ? 'border-amber-400/90 bg-amber-500/25 text-amber-100 shadow-amber-500/20'
                       : isTarget
-                        ? 'border-cyan-400/80 bg-cyan-500/25 text-cyan-100 ring-2 ring-cyan-400/40 shadow-cyan-500/20'
-                        : 'border-white/20 bg-white/10 text-white',
+                        ? 'border-cyan-400/90 bg-cyan-500/25 text-cyan-50 ring-2 ring-cyan-400/45 shadow-cyan-500/25 z-10'
+                        : 'border-white/20 bg-slate-900/80 text-slate-100 hover:border-white/40',
                   )}
                   style={{
                     left: `${cap.x}%`,
                     top: `${cap.y}%`,
                   }}
                 >
-                  <div className="flex items-center gap-1.5">
-                    {cap.isGold && (
-                      <Sparkles className="h-3.5 w-3.5 text-amber-300 animate-spin" />
-                    )}
-                    <span className="max-w-[200px] sm:max-w-[280px] truncate">
+                  <div className="flex items-start gap-1.5">
+                    {cap.isGold ? (
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-300 animate-spin" />
+                    ) : isTarget ? (
+                      <Crosshair className="h-3.5 w-3.5 shrink-0 mt-0.5 text-cyan-300" />
+                    ) : null}
+                    <span className="whitespace-normal break-words leading-snug line-clamp-3">
                       {cap.promptText}
                     </span>
                     {cap.powerUp && (
-                      <span className="text-[10px] px-1 rounded bg-black/40 text-amber-300 font-mono">
+                      <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-black/50 text-amber-300 font-mono">
                         {cap.powerUp === 'freeze'
                           ? 'FREEZE'
                           : cap.powerUp === 'zap'
@@ -561,7 +802,7 @@ export function FallingMode({
                       </span>
                     )}
                   </div>
-                </div>
+                </button>
               );
             })}
 
@@ -586,20 +827,42 @@ export function FallingMode({
             <div className="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-cyan-500 via-rose-500 to-cyan-500 shadow-[0_0_12px_rgba(244,63,94,0.8)]" />
           </div>
 
-          {/* Bottom Controls Stage: Strike 4-Choice Buttons or Type Bar */}
-          <div className="shrink-0 p-3 sm:p-4 border-t border-white/10 bg-black/40 backdrop-blur-2xl">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                {controlMode === 'strike' ? 'Strike Tap (Lowest Capsule)' : 'Type to Destroy'}
-              </span>
+          {/* Bottom Controls Stage: Locked Target Prompt + Strike 4-Choice Buttons or Type Bar */}
+          <div className="shrink-0 p-3 sm:p-4 border-t border-white/10 bg-slate-950/85 backdrop-blur-2xl space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <span className="inline-flex items-center gap-1 rounded-md bg-cyan-500/15 border border-cyan-400/30 px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-300 shrink-0">
+                  <Crosshair className="h-3 w-3" />
+                  Locked Target
+                </span>
+                {targetCapsule && (
+                  <span
+                    data-testid="falling-target-prompt"
+                    className="text-xs sm:text-sm font-semibold text-white whitespace-normal break-words leading-snug"
+                  >
+                    {targetCapsule.promptText}
+                  </span>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={() =>
                   setControlMode((m) => (m === 'strike' ? 'type' : 'strike'))
                 }
-                className="text-[11px] font-medium text-[var(--text-muted)] underline hover:text-[var(--text-primary)]"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition-colors cursor-pointer shrink-0"
               >
-                {controlMode === 'strike' ? 'Switch to Type-In' : 'Switch to 4-Choice Strike'}
+                {controlMode === 'strike' ? (
+                  <>
+                    <Keyboard className="h-3 w-3" />
+                    Switch to Type-In
+                  </>
+                ) : (
+                  <>
+                    <ListChecks className="h-3 w-3" />
+                    Switch to 4-Choice Strike
+                  </>
+                )}
               </button>
             </div>
 
@@ -612,12 +875,14 @@ export function FallingMode({
                       type="button"
                       data-testid={`falling-strike-option-${idx}`}
                       onClick={() => handleStrikeOption(idx)}
-                      className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] hover:border-cyan-400 p-2.5 text-left text-xs text-[var(--text-primary)] transition-all cursor-pointer"
+                      className="flex items-start gap-2.5 rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] hover:border-cyan-400 p-2.5 text-left text-xs text-slate-100 transition-all cursor-pointer"
                     >
-                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-black/30 text-[10px] font-bold tabular-nums">
+                      <span className="inline-flex h-5 w-5 shrink-0 mt-0.5 items-center justify-center rounded-md bg-black/40 border border-white/10 text-[10px] font-mono font-bold text-cyan-300 tabular-nums">
                         {idx + 1}
                       </span>
-                      <span className="leading-snug truncate">{opt}</span>
+                      <span className="leading-snug whitespace-normal break-words line-clamp-3">
+                        {opt}
+                      </span>
                     </button>
                   ))
                 ) : (
@@ -627,23 +892,33 @@ export function FallingMode({
                 )}
               </div>
             ) : (
-              <form onSubmit={handleTypeSubmit} className="flex gap-2">
-                <input
-                  type="text"
-                  value={typedInput}
-                  onChange={(e) => setTypedInput(e.target.value)}
-                  placeholder="Type term to destroy..."
-                  autoFocus
-                  data-testid="falling-type-input"
-                  className="flex-1 rounded-xl border border-white/20 bg-black/50 px-3.5 py-2.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                />
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
-                >
-                  Fire
-                </button>
-              </form>
+              <div className="space-y-2">
+                {targetCapsule && (
+                  <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-slate-300 leading-relaxed">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-cyan-400 mr-2">
+                      Clue:
+                    </span>
+                    {targetCapsule.answerText}
+                  </div>
+                )}
+                <form onSubmit={handleTypeSubmit} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={typedInput}
+                    onChange={(e) => setTypedInput(e.target.value)}
+                    placeholder="Type term or answer to destroy..."
+                    autoFocus
+                    data-testid="falling-type-input"
+                    className="flex-1 rounded-xl border border-white/20 bg-black/50 px-3.5 py-2.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-[var(--accent-foreground)] shadow-sm hover:opacity-95 cursor-pointer"
+                  >
+                    Fire
+                  </button>
+                </form>
+              </div>
             )}
           </div>
 
@@ -663,7 +938,7 @@ export function FallingMode({
                     <button
                       type="button"
                       onClick={() => speak(interceptCard.answerText)}
-                      className="text-slate-400 hover:text-white"
+                      className="text-slate-400 hover:text-white cursor-pointer"
                       aria-label="Speak answer"
                     >
                       <Volume2 className="h-4 w-4" />
@@ -675,16 +950,16 @@ export function FallingMode({
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
                     Missed Term
                   </div>
-                  <div className="text-sm font-bold text-white">
+                  <div className="text-sm font-bold text-[var(--text-primary)]">
                     <FormattedCardText text={interceptCard.promptText} />
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-white/10 bg-black/40 p-3.5 space-y-1">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-400 font-mono">
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3.5 space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-500 dark:text-cyan-400 font-mono">
                     Definition / Answer
                   </div>
-                  <div className="text-xs sm:text-sm text-slate-200 leading-relaxed font-medium">
+                  <div className="text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed font-medium">
                     <FormattedCardText text={interceptCard.answerText} />
                   </div>
                 </div>
@@ -693,7 +968,7 @@ export function FallingMode({
                   type="button"
                   data-testid="falling-resume-button"
                   onClick={handleResumeFromIntercept}
-                  className="w-full rounded-xl bg-[var(--accent)] py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
+                  className="w-full rounded-xl bg-[var(--accent)] py-2.5 text-xs font-semibold text-[var(--accent-foreground)] shadow-sm hover:opacity-95 cursor-pointer"
                 >
                   Resume Defense -&gt;
                 </button>
@@ -737,7 +1012,7 @@ export function FallingMode({
                     </div>
                   </div>
                   <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
-                    <div className="text-2xl font-extrabold text-amber-300">
+                    <div className="text-2xl font-extrabold text-amber-500 dark:text-amber-300">
                       {highScore}
                     </div>
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -751,7 +1026,7 @@ export function FallingMode({
                     <button
                       type="button"
                       onClick={onExit}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
                       Exit
                     </button>
@@ -760,7 +1035,7 @@ export function FallingMode({
                     type="button"
                     data-testid="falling-play-again"
                     onClick={handleRestart}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[var(--accent-foreground)] shadow-sm hover:opacity-95 cursor-pointer"
                   >
                     <RotateCcw className="h-4 w-4" />
                     Play Again

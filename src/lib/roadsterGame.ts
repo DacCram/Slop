@@ -2,29 +2,102 @@ import { readSetting, writeSetting } from './repo';
 
 export const ROADSTER_HIGH_SCORE_KEY = 'recall.crossy.highScore';
 export const ROADSTER_INCENTIVE_KEY = 'recall.settings.roadsterIncentive';
-export const GRID_COLS = 9; // Columns 0..8 (center is 4)
-export const DEFAULT_TILE_WIDTH = 80;
-export const DEFAULT_TILE_HEIGHT = 40;
+export const ROADSTER_VEHICLE_KEY = 'recall.crossy.vehicle';
+export const ROADSTER_MUTED_KEY = 'recall.crossy.muted';
+
+export const GRID_COLS = 9; // Playable columns 0..8 (center is 4, matching -4..+4 in Expo-Crossy-Road)
+export const APRON_COLS_LEFT = -8; // Full-bleed Crossy-Road boundary apron left
+export const APRON_COLS_RIGHT = 16; // Full-bleed Crossy-Road boundary apron right
+
+/**
+ * Expo-Crossy-Road Road.ts & Water.ts off-screen wrap bounds:
+ * Center is col 4, offset is +-11 columns -> [-7, 15] (22-column loop).
+ * Vehicles & logs enter/exit far off-screen and never pop or wrap inside 0..8.
+ */
+export const WORLD_WRAP_MIN = -7;
+export const WORLD_WRAP_MAX = 15;
+export const WORLD_WRAP_SPAN = WORLD_WRAP_MAX - WORLD_WRAP_MIN; // 22 columns
+
+export const DEFAULT_TILE_WIDTH = 68;
+export const DEFAULT_TILE_HEIGHT = 52;
 export const DEFAULT_HOP_ELEVATION = 26;
 export const CHECKPOINT_INTERVAL = 15;
-export const MAX_SHIELDS = 3;
+export const MAX_SHIELDS = 1;
+
+/**
+ * Crossy Road Bird's-Eye Camera Projection Factors (cloned from Expo-Crossy-Road CrossyCamera (-1, 2.8, -2.9)):
+ * - Lanes run nearly horizontally across the viewport with a gentle downward-right tilt (CROSSY_COL_SLANT_Y).
+ * - Hopping forward (+laneRow) moves steeply UP the screen (-tileHeight) with a slight rightward orthographic angle (CROSSY_ROW_SKEW_X).
+ */
+export const CROSSY_ROW_SKEW_X = 0.22;
+export const CROSSY_COL_SLANT_Y = 0.24;
+
+export type RoadsterVehicleId = 'roadster' | 'cybertruck' | 'starship' | 'optimus';
+
+export interface RoadsterVehicleSpec {
+  id: RoadsterVehicleId;
+  name: string;
+  shortLabel: string;
+  subtitle: string;
+  accentColor: string;
+}
+
+export const ROADSTER_FLEET: RoadsterVehicleSpec[] = [
+  {
+    id: 'roadster',
+    name: 'Flying Tesla Roadster',
+    shortLabel: 'Roadster',
+    subtitle: 'SpaceX Package · Starman & Cold-Gas COPV Thrusters',
+    accentColor: '#e11d48',
+  },
+  {
+    id: 'cybertruck',
+    name: 'Cybertruck Beast',
+    shortLabel: 'Cybertruck',
+    subtitle: 'Tri-Motor Exoskeleton · Full-Width Laser Lightbar',
+    accentColor: '#94a3b8',
+  },
+  {
+    id: 'starship',
+    name: 'Starship Prototype',
+    shortLabel: 'Starship',
+    subtitle: 'Starbase Orbital Hopper · Methalox Raptor Plume',
+    accentColor: '#38bdf8',
+  },
+  {
+    id: 'optimus',
+    name: 'Optimus Gen-2',
+    shortLabel: 'Optimus',
+    subtitle: 'Bi-Pedal Tesla Bot · Neural Vision Actuator Stride',
+    accentColor: '#f59e0b',
+  },
+];
 
 export type LaneType = 'plaza' | 'highway' | 'hyperloop' | 'canal' | 'hazard';
 
-export type ObstacleKind = 'coupe' | 'semi' | 'pod' | 'barge' | 'train' | 'gate';
+export type ObstacleKind =
+  | 'coupe'
+  | 'semi'
+  | 'pod'
+  | 'barge'
+  | 'lilypad'
+  | 'train'
+  | 'gate';
 
 export interface LaneObstacle {
-  x: number; // In grid column units (0..9)
-  width: number; // Width in grid columns (e.g. 1.2 for coupe, 2.0 for semi/barge)
+  x: number; // Position in grid column units (moves across WORLD_WRAP_MIN..WORLD_WRAP_MAX)
+  width: number; // Width in grid columns (e.g. 1.15 for car, 1.85 for semi, 2.7 for log/barge)
   kind: ObstacleKind;
   color: string;
   elevation?: number;
+  variant?: string;
 }
 
 export interface LaneBarrier {
   col: number;
   kind: 'tree' | 'gate' | 'block';
   height: number;
+  variant?: number;
 }
 
 export interface LaneItem {
@@ -34,16 +107,21 @@ export interface LaneItem {
 }
 
 export interface LaneData {
-  index: number; // 0, 1, 2, ... forward progress
+  index: number; // 0, 1, 2, ... forward progress (negative rows for back apron)
   type: LaneType;
   speed: number; // columns per second (signed for direction)
   obstacles: LaneObstacle[];
-  trees: number[]; // Blocked column indices for 'plaza' / 'hazard' lanes
+  trees: number[]; // Blocked column indices for 'plaza' / 'hazard' lanes (Grass.ts obstacleMap)
   barriers?: LaneBarrier[];
   items?: LaneItem[];
-  warningTimer: number; // For 'hyperloop' track warning & train cycle
+  warningTimer: number; // For 'hyperloop' (RailRoad.ts) Starship crossing cycle
   trainActive: boolean;
   trainPosition?: number;
+  trainWidth?: number;
+  trainMoving?: boolean;
+  waterMode?: 'log' | 'lilypad';
+  lilyPadPositions?: number[];
+  isFirstRoadLane?: boolean;
 }
 
 export interface Particle {
@@ -57,7 +135,7 @@ export interface Particle {
   maxLife: number;
   color: string;
   size: number;
-  kind?: 'thruster' | 'spark' | 'burst' | 'trail';
+  kind?: 'thruster' | 'spark' | 'burst' | 'trail' | 'splash' | 'foam' | 'smoke';
 }
 
 export interface FloatingText {
@@ -76,6 +154,45 @@ export interface IsoOffset {
   y: number;
 }
 
+export type Point2D = IsoOffset;
+
+export type Vertex3D = readonly [col: number, row: number, zPx: number];
+
+export interface IsometricMetrics {
+  tileWidth: number;
+  tileHeight: number;
+}
+
+export interface Poly3DGradientSpec {
+  from: Vertex3D;
+  to: Vertex3D;
+  stops: ReadonlyArray<readonly [number, string]>;
+}
+
+export interface Poly3DOptions {
+  metrics?: IsometricMetrics;
+  cameraOffset?: Point2D;
+  fill?: string | CanvasGradient;
+  gradient?: Poly3DGradientSpec;
+  stroke?: string;
+  lineWidth?: number;
+  specularEdge?: readonly [number, number] | boolean;
+  specularColor?: string;
+  aoShadow?: boolean | string;
+  glowColor?: string;
+  glowBlur?: number;
+  alpha?: number;
+}
+
+export interface Wheel3DOptions {
+  rimColor?: string;
+  tireColor?: string;
+  accentColor?: string;
+  wellColor?: string;
+  widthCols?: number;
+  orientation?: 'col' | 'row';
+}
+
 export interface RoadsterEngineState {
   playerRow: number;
   playerCol: number;
@@ -87,7 +204,7 @@ export interface RoadsterEngineState {
   hopFromCol: number;
   hopToRow: number;
   hopToCol: number;
-  facingAngle: number; // 0 = forward, 0.35 = right, -0.35 = left, Math.PI = back
+  facingAngle: number; // 0 = forward, 0.38 = right, -0.38 = left, Math.PI = back
   cameraRow: number;
   cameraCol: number;
   cameraOffset: IsoOffset;
@@ -105,10 +222,30 @@ export interface RoadsterEngineState {
   invulnerableTimer: number;
   thrustBurstTimer: number;
   seedBase: number;
+  /** Crossy Road squash-and-stretch ("posie") & landing bounce states (CrossyPlayer.ts / Water.ts) */
+  vehicleId: RoadsterVehicleId;
+  isPreparingHop: boolean;
+  landingBounceTimer: number;
+  bargeBounceTimer: number;
+}
+
+const inMemorySettings = new Map<string, string>();
+
+function readRoadsterPref(key: string): string | null {
+  const fromRepo = readSetting(key);
+  if (fromRepo !== null && fromRepo !== undefined) {
+    return fromRepo;
+  }
+  return inMemorySettings.get(key) ?? null;
+}
+
+function writeRoadsterPref(key: string, value: string): void {
+  inMemorySettings.set(key, value);
+  writeSetting(key, value);
 }
 
 export function loadRoadsterHighScore(): number {
-  const raw = readSetting(ROADSTER_HIGH_SCORE_KEY);
+  const raw = readRoadsterPref(ROADSTER_HIGH_SCORE_KEY);
   const parsed = raw ? parseInt(raw, 10) : 0;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
@@ -116,23 +253,153 @@ export function loadRoadsterHighScore(): number {
 export function saveRoadsterHighScore(score: number): number {
   const prev = loadRoadsterHighScore();
   const next = Math.max(prev, Math.floor(score));
-  writeSetting(ROADSTER_HIGH_SCORE_KEY, String(next));
+  writeRoadsterPref(ROADSTER_HIGH_SCORE_KEY, String(next));
   return next;
 }
 
 export function isRoadsterIncentiveEnabled(): boolean {
-  const raw = readSetting(ROADSTER_INCENTIVE_KEY);
+  const raw = readRoadsterPref(ROADSTER_INCENTIVE_KEY);
   if (raw === null || raw === undefined) return true;
   return raw !== 'false' && raw !== '0';
 }
 
 export function setRoadsterIncentiveEnabled(enabled: boolean): void {
-  writeSetting(ROADSTER_INCENTIVE_KEY, enabled ? 'true' : 'false');
+  writeRoadsterPref(ROADSTER_INCENTIVE_KEY, enabled ? 'true' : 'false');
+}
+
+export function loadRoadsterVehicle(): RoadsterVehicleId {
+  const raw = readRoadsterPref(ROADSTER_VEHICLE_KEY);
+  if (
+    raw === 'roadster' ||
+    raw === 'cybertruck' ||
+    raw === 'starship' ||
+    raw === 'optimus'
+  ) {
+    return raw;
+  }
+  return 'roadster';
+}
+
+export function saveRoadsterVehicle(vehicle: RoadsterVehicleId): void {
+  writeRoadsterPref(ROADSTER_VEHICLE_KEY, vehicle);
+}
+
+export function isRoadsterMuted(): boolean {
+  const raw = readRoadsterPref(ROADSTER_MUTED_KEY);
+  return raw === 'true' || raw === '1';
+}
+
+export function setRoadsterMuted(muted: boolean): void {
+  writeRoadsterPref(ROADSTER_MUTED_KEY, muted ? 'true' : 'false');
 }
 
 /**
- * Core Isometric Projection:
- * Translates (row, col) grid coordinates to 2D canvas isometric space.
+ * Lightweight Web Audio synthesizer for Crossy Road / SpaceX arcade feedback.
+ * Safely no-ops in headless/test environments or when muted.
+ */
+let sharedAudioCtx: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return null;
+  if (!sharedAudioCtx) {
+    try {
+      sharedAudioCtx = new Ctx();
+    } catch {
+      return null;
+    }
+  }
+  return sharedAudioCtx;
+}
+
+export function playRoadsterSound(
+  effect: 'hop' | 'chip' | 'shield' | 'crash' | 'train' | 'blocked' | 'splash',
+  muted = false,
+): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (effect === 'hop') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(440, now + 0.065);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } else if (effect === 'chip') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(587.33, now);
+      osc.frequency.setValueAtTime(880, now + 0.055);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    } else if (effect === 'shield') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.setValueAtTime(659.25, now + 0.05);
+      osc.frequency.setValueAtTime(1046.5, now + 0.11);
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    } else if (effect === 'blocked') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(130, now);
+      osc.frequency.setValueAtTime(95, now + 0.04);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.start(now);
+      osc.stop(now + 0.095);
+    } else if (effect === 'train') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(680, now);
+      osc.frequency.exponentialRampToValueAtTime(180, now + 0.22);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    } else if (effect === 'splash') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(75, now + 0.18);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.start(now);
+      osc.stop(now + 0.21);
+    } else if (effect === 'crash') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    }
+  } catch {
+    // Ignore audio context errors in restricted environments
+  }
+}
+
+/**
+ * Crossy Road Bird's-Eye Top-Down Orthographic Projection:
+ * Translates (row, col) grid coordinates to 2D canvas space looking down from a steep bird's-eye angle:
+ * - Moving across columns (+col) runs nearly horizontally with a gentle downward-right slant (CROSSY_COL_SLANT_Y).
+ * - Moving forward across rows (-row / +laneRow) moves steeply UP the screen (-tileHeight) and slightly right (+CROSSY_ROW_SKEW_X).
  */
 export function projectIso(
   row: number,
@@ -142,15 +409,15 @@ export function projectIso(
   offset: IsoOffset = { x: 0, y: 0 },
   z = 0,
 ): { isoX: number; isoY: number } {
-  const isoX = (col - row) * (tileWidth / 2) + offset.x;
-  const isoY = (col + row) * (tileHeight / 2) + offset.y - z;
+  const isoX = col * tileWidth - row * (tileWidth * CROSSY_ROW_SKEW_X) + offset.x;
+  const isoY = row * tileHeight + col * (tileHeight * CROSSY_COL_SLANT_Y) + offset.y - z;
   return { isoX, isoY };
 }
 
 /**
  * Maps forward game lane index `laneRow` (0, 1, 2...) and `col` (0..8)
- * to screen isometric coordinates so advancing forward moves up-right
- * and upcoming lanes scroll downward diagonally toward the player.
+ * to screen bird's-eye coordinates so hopping forward moves steeply UP the screen
+ * and upcoming lanes scroll downward toward the player.
  */
 export function projectGridTile(
   laneRow: number,
@@ -164,6 +431,205 @@ export function projectGridTile(
 }
 
 /**
+ * Continuous 3D world-to-screen vertex helper.
+ * Supports fractional `col` and `row` coordinates (e.g., local vertex offsets `(dx, dy, dz)`
+ * relative to an entity's center `(col, row)`) and vertical elevation `zPx`.
+ */
+export function projectWorld3D(
+  col: number,
+  row: number,
+  zPx: number,
+  metrics: IsometricMetrics = {
+    tileWidth: DEFAULT_TILE_WIDTH,
+    tileHeight: DEFAULT_TILE_HEIGHT,
+  },
+  cameraOffset: Point2D = { x: 0, y: 0 },
+): Point2D {
+  const { isoX, isoY } = projectGridTile(
+    row,
+    col,
+    metrics.tileWidth,
+    metrics.tileHeight,
+    cameraOffset,
+    zPx,
+  );
+  return { x: isoX, y: isoY };
+}
+
+/**
+ * Projects an array of `[col, row, zPx]` 3D vertices via `projectWorld3D` and renders
+ * filled/stroked polygon faces with linear gradients, 1px specular highlight edges,
+ * and subtle ambient occlusion shadows.
+ */
+export function drawPoly3D(
+  ctx: CanvasRenderingContext2D,
+  vertices3D: ReadonlyArray<Vertex3D>,
+  options: Poly3DOptions = {},
+): Point2D[] {
+  const metrics = options.metrics ?? {
+    tileWidth: DEFAULT_TILE_WIDTH,
+    tileHeight: DEFAULT_TILE_HEIGHT,
+  };
+  const cam = options.cameraOffset ?? { x: 0, y: 0 };
+  const pts = vertices3D.map(([c, r, z]) =>
+    projectWorld3D(c, r, z, metrics, cam),
+  );
+  if (pts.length < 3) return pts;
+
+  ctx.save();
+  if (options.alpha !== undefined) {
+    ctx.globalAlpha = options.alpha;
+  }
+
+  // Subtle ambient occlusion under-shadow
+  if (options.aoShadow) {
+    ctx.fillStyle =
+      typeof options.aoShadow === 'string'
+        ? options.aoShadow
+        : 'rgba(2, 6, 23, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x - 1.5, pts[0].y + 2.2);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x - 1.5, pts[i].y + 2.2);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  if (options.glowColor) {
+    ctx.shadowColor = options.glowColor;
+    ctx.shadowBlur = options.glowBlur ?? 10;
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineTo(pts[i].x, pts[i].y);
+  }
+  ctx.closePath();
+
+  if (options.gradient) {
+    const gFrom = projectWorld3D(
+      options.gradient.from[0],
+      options.gradient.from[1],
+      options.gradient.from[2],
+      metrics,
+      cam,
+    );
+    const gTo = projectWorld3D(
+      options.gradient.to[0],
+      options.gradient.to[1],
+      options.gradient.to[2],
+      metrics,
+      cam,
+    );
+    const grad = ctx.createLinearGradient(gFrom.x, gFrom.y, gTo.x, gTo.y);
+    for (const [stop, color] of options.gradient.stops) {
+      grad.addColorStop(stop, color);
+    }
+    ctx.fillStyle = grad;
+    ctx.fill();
+  } else if (options.fill) {
+    ctx.fillStyle = options.fill;
+    ctx.fill();
+  }
+
+  if (options.stroke) {
+    ctx.strokeStyle = options.stroke;
+    ctx.lineWidth = options.lineWidth ?? 1.0;
+    ctx.stroke();
+  }
+
+  if (options.specularEdge) {
+    const [idxA, idxB] = Array.isArray(options.specularEdge)
+      ? options.specularEdge
+      : [0, 1];
+    const pA = pts[idxA % pts.length];
+    const pB = pts[idxB % pts.length];
+    if (pA && pB) {
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = options.specularColor ?? 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.moveTo(pA.x, pA.y);
+      ctx.lineTo(pB.x, pB.y);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+  return pts;
+}
+
+/**
+ * Renders a 3D dark alloy wheel inside a recessed wheel well in bird's-eye 2.5D space.
+ */
+export function drawWheel3D(
+  ctx: CanvasRenderingContext2D,
+  centerCol: number,
+  centerRow: number,
+  zCenterPx: number,
+  radiusPx: number,
+  metrics: IsometricMetrics = {
+    tileWidth: DEFAULT_TILE_WIDTH,
+    tileHeight: DEFAULT_TILE_HEIGHT,
+  },
+  cameraOffset: Point2D = { x: 0, y: 0 },
+  options: Wheel3DOptions = {},
+): Point2D {
+  const hub = projectWorld3D(
+    centerCol,
+    centerRow,
+    zCenterPx,
+    metrics,
+    cameraOffset,
+  );
+  const wellColor = options.wellColor ?? '#020617';
+  const tireColor = options.tireColor ?? '#090d16';
+  const rimColor = options.rimColor ?? '#94a3b8';
+  const accentColor = options.accentColor ?? '#38bdf8';
+  const rx = radiusPx * 1.05;
+  const ry = radiusPx * 0.88;
+
+  ctx.save();
+  // 1. Dark recessed wheel-arch cutout
+  ctx.fillStyle = wellColor;
+  ctx.beginPath();
+  ctx.ellipse(hub.x, hub.y - 1.2, rx * 1.22, ry * 1.18, 0.18, Math.PI, 0);
+  ctx.fill();
+
+  // 2. 3D Tire cylinder tread depth
+  ctx.fillStyle = '#050811';
+  ctx.beginPath();
+  ctx.ellipse(hub.x - 1.2, hub.y + 0.8, rx, ry, 0.18, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3. Outer tire sidewall
+  ctx.fillStyle = tireColor;
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(hub.x, hub.y, rx, ry, 0.18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 4. Multi-spoke dark alloy rim & cyber caliper accent
+  ctx.fillStyle = rimColor;
+  ctx.beginPath();
+  ctx.ellipse(hub.x, hub.y, rx * 0.56, ry * 0.56, 0.18, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.arc(hub.x, hub.y, Math.max(1.2, radiusPx * 0.32), -0.8, 0.9);
+  ctx.stroke();
+
+  ctx.restore();
+  return hub;
+}
+
+/**
  * Dynamic hop elevation arc: z = Math.sin(progress * Math.PI) * hopElevationHeight
  */
 export function calculateHopZ(
@@ -174,13 +640,51 @@ export function calculateHopZ(
   return Math.sin(clamped * Math.PI) * hopElevationHeight;
 }
 
+/**
+ * Crossy Road squash-and-stretch scale factors (cloned from CrossyPlayer.ts PlayerScaleAnimation & runPosieAnimation)
+ */
+export function computeCrossyScale(
+  hopProgress: number,
+  isPreparingHop = false,
+  landingBounceTimer = 0,
+): { scaleX: number; scaleY: number } {
+  if (isPreparingHop && hopProgress >= 1) {
+    return { scaleX: 1.2, scaleY: 0.75 };
+  }
+  if (hopProgress < 1) {
+    if (hopProgress < 0.25) {
+      const t = hopProgress / 0.25;
+      return {
+        scaleX: 1.15 - 0.23 * t,
+        scaleY: 0.78 + 0.38 * t,
+      };
+    }
+    if (hopProgress < 0.78) {
+      return { scaleX: 0.92, scaleY: 1.16 };
+    }
+    const t = (hopProgress - 0.78) / 0.22;
+    return {
+      scaleX: 0.92 + 0.22 * t,
+      scaleY: 1.16 - 0.32 * t,
+    };
+  }
+  if (landingBounceTimer > 0) {
+    const bounce = Math.sin((landingBounceTimer / 0.14) * Math.PI);
+    return {
+      scaleX: 1 + bounce * 0.12,
+      scaleY: 1 - bounce * 0.12,
+    };
+  }
+  return { scaleX: 1, scaleY: 1 };
+}
+
 export function computeResponsiveTileSize(
   canvasWidth: number,
   canvasHeight: number,
 ): { tileWidth: number; tileHeight: number } {
-  const minDim = Math.min(canvasWidth * 1.15, canvasHeight * 0.95);
-  const tileWidth = Math.max(52, Math.min(84, Math.round(minDim / 7.2)));
-  const tileHeight = Math.round(tileWidth / 2);
+  const minDim = Math.min(canvasWidth * 1.12, canvasHeight * 0.95);
+  const tileWidth = Math.max(48, Math.min(76, Math.round(minDim / 8.0)));
+  const tileHeight = Math.round(tileWidth * 0.76);
   return { tileWidth, tileHeight };
 }
 
@@ -193,8 +697,12 @@ export function computeTargetCameraOffset(
   tileHeight = DEFAULT_TILE_HEIGHT,
 ): IsoOffset {
   const isoRow = -cameraRow;
-  const targetX = canvasWidth * 0.48 - (cameraCol - isoRow) * (tileWidth / 2);
-  const targetY = canvasHeight * 0.68 - (cameraCol + isoRow) * (tileHeight / 2);
+  const targetX =
+    canvasWidth * 0.48 -
+    (cameraCol * tileWidth - isoRow * (tileWidth * CROSSY_ROW_SKEW_X));
+  const targetY =
+    canvasHeight * 0.68 -
+    (isoRow * tileHeight + cameraCol * (tileHeight * CROSSY_COL_SLANT_Y));
   return { x: targetX, y: targetY };
 }
 
@@ -221,10 +729,10 @@ export function getStageInfo(row: number): {
   const stageCode = String(stageNumber).padStart(2, '0');
   const titles = [
     'THE OUTER HIGHWAY',
-    'HYPERLOOP SECTOR',
-    'PLASMA CANAL CORE',
-    'CYBER CITADEL GRID',
-    'ORBITAL STARLINK LANE',
+    'STARSHIP LAUNCH CORRIDOR',
+    'ASDS BOOSTER CANAL',
+    'STARBASE BOCA CHICA',
+    'ORBITAL STARLINK GRID',
   ];
   const title = titles[(stageNumber - 1) % titles.length];
   return {
@@ -251,57 +759,147 @@ function seededRand(seed: number): () => number {
   };
 }
 
-export function generateLane(index: number, seedBase = 101): LaneData {
+/**
+ * Helper from Expo-Crossy-Road CrossyGame.ts:
+ * Returns all unblocked playable columns (0..8) from a grass/plaza row.
+ */
+export function getClearPositionsFromGrass(lane?: LaneData): number[] {
+  const blocked = new Set(lane?.trees ?? []);
+  const clear: number[] = [];
+  for (let c = 0; c < GRID_COLS; c++) {
+    if (!blocked.has(c)) {
+      clear.push(c);
+    }
+  }
+  return clear;
+}
+
+const TESLA_TRAFFIC_PALETTE = [
+  { variant: 'red_car', color: '#e11d48' }, // Model S Plaid Midnight Crimson
+  { variant: 'blue_car', color: '#0ea5e9' }, // Model Y Electric Cyan
+  { variant: 'taxi', color: '#eab308' }, // Tesla Cybercab Robotaxi Gold
+  { variant: 'green_car', color: '#10b981' }, // Roadster Gunmetal Emerald
+  { variant: 'orange_car', color: '#cbd5e1' }, // Brushed Gunmetal Silver
+  { variant: 'purple_car', color: '#8b5cf6' }, // Ultraviolet Cyber-Coupe
+  { variant: 'police_car', color: '#38bdf8' }, // Starbase Security Interceptor
+];
+
+/**
+ * Cloned & adapted from Expo-Crossy-Road-master (`CrossyGame.ts`, `Row/Grass.ts`, `Row/Road.ts`, `Row/Water.ts`, `Row/RailRoad.ts`):
+ * - Uses wide [-7, 15] off-screen spawn/wrap span (22 columns) so cars and logs never pop or bunch up.
+ * - Coordinates adjacent grass & water rows (`requiredClearPositions` / `lilyPadPositions`) to guarantee a winnable path.
+ * - Uses SpaceX Starships as high-speed trains on RailRoad (`hyperloop`) tracks.
+ */
+export function generateLane(
+  index: number,
+  seedBase = 101,
+  previousLane?: LaneData,
+): LaneData {
+  // Back wall rows behind starting area (CrossyGame.ts Fill.solid)
+  if (index < -2) {
+    const solidTrees = Array.from({ length: GRID_COLS }, (_, c) => c);
+    return {
+      index,
+      type: 'plaza',
+      speed: 0,
+      obstacles: [],
+      trees: solidTrees,
+      barriers: solidTrees.map((c) => ({
+        col: c,
+        kind: c % 2 === 0 ? 'tree' : 'block',
+        height: 28,
+        variant: c % 3,
+      })),
+      items: [],
+      warningTimer: 0,
+      trainActive: false,
+      trainPosition: -18,
+      trainWidth: 11,
+      trainMoving: false,
+    };
+  }
+
+  // Safe starting Starbase launch pad zone (CrossyGame.ts Fill.empty around startingRow)
   if (index <= 2) {
-    const initialTrees = index === 0 ? [] : [0, 8];
+    const initialTrees = index <= 0 ? [] : [0, 8];
     return {
       index,
       type: 'plaza',
       speed: 0,
       obstacles: [],
       trees: initialTrees,
-      barriers: initialTrees.map((c) => ({ col: c, kind: 'tree', height: 26 })),
-      items:
-        index === 2
-          ? [{ col: 4, kind: 'chip', collected: false }]
-          : [],
+      barriers: initialTrees.map((c, idx) => ({
+        col: c,
+        kind: 'tree',
+        height: 26 + (idx % 2) * 4,
+        variant: idx % 3,
+      })),
+      items: index === 2 ? [{ col: 4, kind: 'chip', collected: false }] : [],
       warningTimer: 0,
       trainActive: false,
-      trainPosition: -4,
+      trainPosition: -18,
+      trainWidth: 11,
+      trainMoving: false,
     };
   }
 
   const rng = seededRand(index * 7919 + seedBase);
   const roll = rng();
-  const difficultyScale = 1 + Math.min(1.45, index * 0.02);
-  const dir = rng() > 0.5 ? 1 : -1;
+  // Alternate direction on consecutive lanes so moving logs/cars cross cleanly
+  const prevDir =
+    previousLane && previousLane.speed !== 0
+      ? Math.sign(previousLane.speed)
+      : 0;
+  const dir =
+    prevDir !== 0 && rng() < 0.7 ? -prevDir : rng() > 0.5 ? 1 : -1;
 
-  // Safe Cyber-Plaza or Hazard Gate Zone (always leave at least 5 open columns)
-  if (roll < 0.25 || index % CHECKPOINT_INTERVAL === 0) {
+  // 1. Grass / Starbase Plaza or Megapack Hazard Row (Row/Grass.ts)
+  // Also forced every 15 rows for Supercharger Flashcard Checkpoints
+  if (roll < 0.30 || (index > 0 && index % CHECKPOINT_INTERVAL === 0)) {
+    const isCheckpointRow = index > 0 && index % CHECKPOINT_INTERVAL === 0;
+    const isHazardZone = !isCheckpointRow && index >= 9 && roll >= 0.18;
+
+    // Coordinate with preceding Water row (`CrossyGame.ts` lines 282-291):
+    // Keep all lilyPadPositions (and center corridor) clear so player is never trapped!
+    const requiredClear = new Set<number>([4]);
+    if (previousLane?.type === 'canal' && previousLane.lilyPadPositions) {
+      for (const padCol of previousLane.lilyPadPositions) {
+        requiredClear.add(Math.round(padCol));
+      }
+    }
+
     const trees: number[] = [];
     const barriers: LaneBarrier[] = [];
-    const isCheckpointRow = index > 0 && index % CHECKPOINT_INTERVAL === 0;
-    const isHazardZone = !isCheckpointRow && index >= 11 && roll >= 0.15;
 
     if (!isCheckpointRow) {
+      // Cloned from Row/Grass.ts treeGen: only 1 to 3 obstacles in the 9-col playable area!
+      const maxObstacles = Math.round(rng() * 2) + 1;
       for (let c = 0; c < GRID_COLS; c++) {
-        const blockChance = isHazardZone ? 0.34 : 0.24;
-        if (rng() < blockChance && trees.length < 4 && c !== 4) {
+        if (trees.length >= maxObstacles) break;
+        if (requiredClear.has(c)) continue;
+        if (rng() > 0.62) {
           trees.push(c);
-          const bRoll = rng();
-          const kind = isHazardZone
-            ? bRoll < 0.65
+          // Row/Grass.ts HAS_VARIETY: 40% boulder/block, 60% tree/supercharger gate
+          const vRoll = rng();
+          const kind: 'tree' | 'gate' | 'block' = isHazardZone
+            ? vRoll < 0.55
               ? 'gate'
               : 'block'
-            : bRoll < 0.45
+            : vRoll < 0.6
               ? 'tree'
-              : bRoll < 0.75
-                ? 'gate'
-                : 'block';
+              : vRoll < 0.82
+                ? 'block'
+                : 'gate';
           barriers.push({
             col: c,
             kind,
-            height: kind === 'tree' ? 28 : kind === 'gate' ? 24 : 20,
+            height:
+              kind === 'tree'
+                ? 26 + Math.floor(rng() * 8)
+                : kind === 'gate'
+                  ? 25
+                  : 19,
+            variant: Math.floor(rng() * 4),
           });
         }
       }
@@ -311,11 +909,11 @@ export function generateLane(index: number, seedBase = 101): LaneData {
     const openCols = Array.from({ length: GRID_COLS }, (_, i) => i).filter(
       (c) => !trees.includes(c),
     );
-    if (openCols.length > 0 && rng() < (isHazardZone ? 0.65 : 0.45)) {
+    if (openCols.length > 0 && rng() < (isHazardZone ? 0.58 : 0.38)) {
       const itemCol = openCols[Math.floor(rng() * openCols.length)];
       items.push({
         col: itemCol,
-        kind: rng() < 0.28 ? 'shield' : 'chip',
+        kind: 'chip',
         collected: false,
       });
     }
@@ -330,42 +928,59 @@ export function generateLane(index: number, seedBase = 101): LaneData {
       items,
       warningTimer: 0,
       trainActive: false,
-      trainPosition: -4,
+      trainPosition: -18,
+      trainWidth: 11,
+      trainMoving: false,
     };
   }
 
-  // Multi-lane Autonomous Cyber Highway
-  if (roll < 0.72) {
-    const isSemiLane = rng() < 0.36;
-    const speed =
-      (isSemiLane ? 1.35 + rng() * 0.85 : 1.85 + rng() * 1.45) *
-      difficultyScale *
-      dir;
-    const count = isSemiLane ? 2 : 3;
-    const spacing = GRID_COLS / count;
+  // 2. Road Row (`Row/Road.ts`) - Autonomous Tesla Traffic across 22-col span [-7, 15]
+  if (roll < 0.68) {
+    const isSemiLane = rng() < 0.32;
+    // Speeds modeled after Road.ts (0.02..0.07 per frame @ 60fps = 1.4..3.6 cols/sec)
+    const baseSpeed = isSemiLane
+      ? 1.45 + rng() * 0.95
+      : 1.85 + rng() * 1.55;
+    const speedScale = 1 + Math.min(0.45, index * 0.006);
+    const speed = baseSpeed * speedScale * dir;
+
+    // Cloned from Road.ts: 2 trucks or 2-3 cars across the 22-column span [-7, 15],
+    // spaced 7 to 11 columns apart so there is ALWAYS a huge, fair gap to cross!
+    const numCars = isSemiLane ? 2 : rng() < 0.55 ? 2 : 3;
+    const spacing = WORLD_WRAP_SPAN / numCars; // 11.0 cols for 2 cars, 7.33 cols for 3 cars
+    const phaseOffset = rng() * spacing;
     const obstacles: LaneObstacle[] = [];
-    for (let i = 0; i < count; i++) {
-      const kind: ObstacleKind = isSemiLane
-        ? 'semi'
-        : i % 2 === 0
-          ? 'coupe'
-          : 'pod';
-      obstacles.push({
-        x: (i * spacing + rng() * 1.1) % GRID_COLS,
-        width: isSemiLane ? 1.9 : 1.15,
-        kind,
-        color:
-          kind === 'semi'
-            ? '#f8fafc' // Neon white Cyber-Semi
-            : kind === 'coupe'
-              ? '#e879f9' // Luminescent magenta hovercar
-              : '#38bdf8', // Flying cyan transport pod
-        elevation: kind === 'pod' ? 7 : 0,
-      });
+
+    for (let i = 0; i < numCars; i++) {
+      const rawX =
+        WORLD_WRAP_MIN + ((phaseOffset + i * spacing + rng() * 0.9) % WORLD_WRAP_SPAN);
+      if (isSemiLane) {
+        obstacles.push({
+          x: rawX,
+          width: 1.85,
+          kind: 'semi',
+          color: i % 2 === 0 ? '#f8fafc' : '#3b82f6',
+          variant: i % 2 === 0 ? 'white_semi' : 'blue_truck',
+        });
+      } else {
+        const pick =
+          TESLA_TRAFFIC_PALETTE[
+            Math.floor(rng() * TESLA_TRAFFIC_PALETTE.length)
+          ];
+        const kind: ObstacleKind = rng() < 0.28 ? 'pod' : 'coupe';
+        obstacles.push({
+          x: rawX,
+          width: 1.15,
+          kind,
+          color: pick.color,
+          variant: pick.variant,
+          elevation: kind === 'pod' ? 4 : 0,
+        });
+      }
     }
 
     const items: LaneItem[] = [];
-    if (rng() < 0.28) {
+    if (rng() < 0.25) {
       items.push({
         col: Math.floor(rng() * (GRID_COLS - 2)) + 1,
         kind: 'chip',
@@ -383,16 +998,20 @@ export function generateLane(index: number, seedBase = 101): LaneData {
       items,
       warningTimer: 0,
       trainActive: false,
-      trainPosition: -4,
+      trainPosition: -18,
+      trainWidth: 11,
+      trainMoving: false,
+      isFirstRoadLane: previousLane ? previousLane.type !== 'highway' : true,
     };
   }
 
-  // Hyperloop Laser Rail Track
-  if (roll < 0.86) {
+  // 3. RailRoad Row (`Row/RailRoad.ts`) - SpaceX Starship Supersonic Launch Track!
+  if (roll < 0.82) {
+    const trainWidth = 11;
     return {
       index,
       type: 'hyperloop',
-      speed: 15 * dir,
+      speed: 28 * dir,
       obstacles: [],
       trees: [],
       barriers: [],
@@ -401,30 +1020,108 @@ export function generateLane(index: number, seedBase = 101): LaneData {
           ? [
               {
                 col: Math.floor(rng() * (GRID_COLS - 2)) + 1,
-                kind: rng() < 0.35 ? 'shield' : 'chip',
+                kind: 'chip',
                 collected: false,
               },
             ]
           : [],
-      warningTimer: rng() * 2.8,
+      warningTimer: rng() * 2.1,
       trainActive: false,
-      trainPosition: dir > 0 ? -4 : GRID_COLS + 4,
+      trainPosition: dir > 0 ? -16 : GRID_COLS + 16,
+      trainWidth,
+      trainMoving: false,
     };
   }
 
-  // Indigo Plasma Canal with glowing digital crates / energy barges
-  const speed = (1.1 + rng() * 0.85) * Math.min(1.35, difficultyScale) * dir;
-  const count = 3;
-  const spacing = GRID_COLS / count;
+  // 4. Water Row (`Row/Water.ts`) - Dynamic Logs/Barges OR Static LilyPad Drone Pads
+  // In Water.ts: static lilypad rows and dynamic driftwood/barge log rows!
+  // We use dynamic moving logs/barges for most water rows, and static lilypad rows when
+  // index % 4 === 0 (never two static rows without aligned pads).
+  const isLilyPadRow =
+    index > 6 &&
+    index % 4 === 0 &&
+    previousLane?.waterMode !== 'lilypad';
+
+  if (isLilyPadRow) {
+    // Cloned from Row/Water.ts generateStatic(clearPositions)
+    const clearPositions =
+      previousLane &&
+      (previousLane.type === 'plaza' || previousLane.type === 'hazard')
+        ? getClearPositionsFromGrass(previousLane)
+        : [1, 2, 3, 4, 5, 6, 7];
+
+    const numPads = Math.floor(rng() * 2) + 3; // 3 to 4 pads across 0..8
+    const positions: number[] = [];
+    let colPos = Math.floor(rng() * 2) + 1;
+    for (let i = 0; i < numPads; i++) {
+      if (colPos < GRID_COLS - 1) {
+        positions.push(colPos);
+      }
+      colPos += Math.floor(rng() * 2) + 2;
+    }
+
+    // Ensure at least one lily pad is at a clear position from the previous grass row (Water.ts lines 57-71)
+    if (clearPositions.length > 0) {
+      const hasAccessiblePad = positions.some((p) =>
+        clearPositions.includes(p),
+      );
+      if (!hasAccessiblePad) {
+        const clearPick =
+          clearPositions[Math.floor(rng() * clearPositions.length)];
+        positions[0] = clearPick;
+        positions.sort((a, b) => a - b);
+      }
+    }
+
+    const obstacles: LaneObstacle[] = positions.map((p) => ({
+      x: p - 0.1,
+      width: 1.2,
+      kind: 'lilypad',
+      color: '#10b981',
+    }));
+
+    return {
+      index,
+      type: 'canal',
+      speed: 0,
+      obstacles,
+      trees: [],
+      barriers: [],
+      items: [],
+      warningTimer: 0,
+      trainActive: false,
+      trainPosition: -18,
+      trainWidth: 11,
+      trainMoving: false,
+      waterMode: 'lilypad',
+      lilyPadPositions: positions,
+    };
+  }
+
+  // Cloned from Row/Water.ts generateDynamic:
+  // 3 long logs / SpaceX ASDS recovery barges distributed across the 22-col [-7, 15] span,
+  // with 1-2 barges ALWAYS inside the playable 0..8 corridor so logs never fail to appear!
+  const speed = (1.25 + rng() * 0.95) * dir;
+  const numLogs = 3;
+  const logSpacing = WORLD_WRAP_SPAN / numLogs; // 7.33 columns apart
+  const logWidth = 2.65; // Generous 2.65-column barge/log length
+  // Anchor first log inside playable corridor [1..5] so player never waits for an empty river
+  const firstX = 1.2 + rng() * 3.2;
   const obstacles: LaneObstacle[] = [];
-  for (let i = 0; i < count; i++) {
+
+  for (let i = 0; i < numLogs; i++) {
+    let x = firstX + i * logSpacing;
+    while (x > WORLD_WRAP_MAX) x -= WORLD_WRAP_SPAN;
+    while (x < WORLD_WRAP_MIN) x += WORLD_WRAP_SPAN;
     obstacles.push({
-      x: (i * spacing + rng() * 0.6) % GRID_COLS,
-      width: 2.15,
+      x,
+      width: logWidth,
       kind: 'barge',
       color: '#38bdf8',
+      variant: i % 2 === 0 ? 'asds_barge' : 'oak_log',
     });
   }
+
   return {
     index,
     type: 'canal',
@@ -435,14 +1132,73 @@ export function generateLane(index: number, seedBase = 101): LaneData {
     items: [],
     warningTimer: 0,
     trainActive: false,
-    trainPosition: -4,
+    trainPosition: -18,
+    trainWidth: 11,
+    trainMoving: false,
+    waterMode: 'log',
   };
+}
+
+/**
+ * Advances all lane obstacles (Road.ts drive, Water.ts move, RailRoad.ts Starship train drive)
+ * across the 22-column off-screen wrap range [WORLD_WRAP_MIN, WORLD_WRAP_MAX].
+ */
+export function advanceLaneObstacles(lane: LaneData, dt: number): {
+  starshipJustLaunched: boolean;
+} {
+  let starshipJustLaunched = false;
+
+  if (lane.type === 'highway' || lane.type === 'canal') {
+    if (lane.speed === 0) return { starshipJustLaunched: false };
+    for (const obs of lane.obstacles) {
+      if (obs.kind === 'lilypad') continue;
+      obs.x += lane.speed * dt;
+      if (lane.speed > 0 && obs.x > WORLD_WRAP_MAX) {
+        obs.x -= WORLD_WRAP_SPAN;
+      } else if (lane.speed < 0 && obs.x < WORLD_WRAP_MIN) {
+        obs.x += WORLD_WRAP_SPAN;
+      }
+    }
+  } else if (lane.type === 'hyperloop') {
+    const prevTrain = lane.trainActive;
+    const trainWidth = lane.trainWidth ?? 11;
+    const dir = lane.speed >= 0 ? 1 : -1;
+    lane.warningTimer += dt;
+
+    // RailRoad.ts cycle:
+    // 0.0..2.1s: Clear track
+    // 2.1..3.2s: Crossing signal lights ring/flash (startRingingLight)
+    // 3.2..4.5s: SpaceX Starship streaks across the launch track from off-screen left to right (or right to left)
+    if (lane.warningTimer >= 4.5) {
+      lane.warningTimer = 0;
+      lane.trainActive = false;
+      lane.trainMoving = false;
+      lane.trainPosition = dir > 0 ? -trainWidth - 5 : GRID_COLS + 5;
+    } else if (lane.warningTimer >= 3.2) {
+      lane.trainActive = true;
+      lane.trainMoving = true;
+      const passProgress = (lane.warningTimer - 3.2) / 1.3; // 0..1
+      const startX = dir > 0 ? -trainWidth - 3 : GRID_COLS + 3;
+      const endX = dir > 0 ? GRID_COLS + 4 : -trainWidth - 4;
+      lane.trainPosition = startX + (endX - startX) * passProgress;
+      if (!prevTrain) {
+        starshipJustLaunched = true;
+      }
+    } else {
+      lane.trainActive = false;
+      lane.trainMoving = false;
+      lane.trainPosition = dir > 0 ? -trainWidth - 5 : GRID_COLS + 5;
+    }
+  }
+
+  return { starshipJustLaunched };
 }
 
 export function checkLaneCollision(
   lane: LaneData,
   playerCol: number,
-): { crashed: boolean; reason?: string; bargeCarrySpeed?: number } {
+): { crashed: boolean; reason?: string; bargeCarrySpeed?: number; landedPadX?: number } {
+  // CrossyPlayer heroWidth = 0.64 centered on [playerCol, playerCol + 1]
   const playerLeft = playerCol + 0.18;
   const playerRight = playerCol + 0.82;
 
@@ -452,9 +1208,20 @@ export function checkLaneCollision(
 
   if (lane.type === 'hyperloop') {
     if (lane.trainActive) {
+      if (lane.trainMoving && lane.trainPosition !== undefined) {
+        const trainLeft = lane.trainPosition;
+        const trainRight = lane.trainPosition + (lane.trainWidth ?? 11);
+        if (playerRight > trainLeft && playerLeft < trainRight) {
+          return {
+            crashed: true,
+            reason: 'Struck by a supersonic SpaceX Starship on the launch rail!',
+          };
+        }
+        return { crashed: false };
+      }
       return {
         crashed: true,
-        reason: 'Struck by an ultra-high-speed Hyperloop plasma train!',
+        reason: 'Struck by a supersonic SpaceX Starship on the launch rail!',
       };
     }
     return { crashed: false };
@@ -464,18 +1231,15 @@ export function checkLaneCollision(
     for (const obs of lane.obstacles) {
       const obsLeft = obs.x;
       const obsRight = obs.x + obs.width;
-      const hitDirect = playerRight > obsLeft && playerLeft < obsRight;
-      const hitWrapped =
-        obsRight > GRID_COLS && playerLeft < obsRight - GRID_COLS;
-      if (hitDirect || hitWrapped) {
+      if (playerRight > obsLeft && playerLeft < obsRight) {
         return {
           crashed: true,
           reason:
             obs.kind === 'semi'
               ? 'Collided with an autonomous Cyber-Semi!'
               : obs.kind === 'pod'
-                ? 'Intercepted by a low-altitude Flying Transport!'
-                : 'Clipped by high-speed magenta hovercar traffic!',
+                ? 'Intercepted by a Boring Co. Flying Transport Pod!'
+                : 'Clipped by high-speed Autopilot Cybercab traffic!',
         };
       }
     }
@@ -485,13 +1249,16 @@ export function checkLaneCollision(
   if (lane.type === 'canal') {
     const center = playerCol + 0.5;
     for (const obs of lane.obstacles) {
-      const obsLeft = obs.x - 0.15;
-      const obsRight = obs.x + obs.width + 0.15;
-      const onDirect = center >= obsLeft && center <= obsRight;
-      const onWrapped =
-        obsRight > GRID_COLS && center <= obsRight - GRID_COLS;
-      if (onDirect || onWrapped) {
-        return { crashed: false, bargeCarrySpeed: lane.speed };
+      // Forgiving Crossy Road Water.ts collisionBox margin (+0.28 on each end of log/pad)
+      const obsLeft = obs.x - 0.28;
+      const obsRight = obs.x + obs.width + 0.28;
+      if (center >= obsLeft && center <= obsRight) {
+        return {
+          crashed: false,
+          bargeCarrySpeed: obs.kind === 'lilypad' ? 0 : lane.speed,
+          landedPadX:
+            obs.kind === 'lilypad' ? Math.round(obs.x + 0.1) : undefined,
+        };
       }
     }
     return { crashed: true, reason: 'Dropped into a Plasma Canal chasm!' };
@@ -518,12 +1285,16 @@ export function checkItemCollection(
 export function createInitialEngineState(
   isBreakMode = false,
   seedOverride?: number,
+  vehicleId: RoadsterVehicleId = 'roadster',
 ): RoadsterEngineState {
   const seedBase =
     seedOverride ?? Math.floor(Math.random() * 90000) + 1000;
   const lanes = new Map<number, LaneData>();
-  for (let r = -3; r <= 30; r++) {
-    lanes.set(r, generateLane(Math.max(0, r), seedBase));
+  let prevLane: LaneData | undefined;
+  for (let r = -6; r <= 32; r++) {
+    const lane = generateLane(r, seedBase, prevLane);
+    lanes.set(r, lane);
+    prevLane = lane;
   }
   const initialOffset = computeTargetCameraOffset(
     0,
@@ -562,11 +1333,16 @@ export function createInitialEngineState(
     invulnerableTimer: 0,
     thrustBurstTimer: 0,
     seedBase,
+    vehicleId,
+    isPreparingHop: false,
+    landingBounceTimer: 0,
+    bargeBounceTimer: 0,
   };
 }
 
 /**
- * Draws an isometric diamond tile with 3D extruded slab edges.
+ * Draws a bird's-eye orthographic ground tile by projecting all 4 grid corners
+ * `[laneRow - 0.5 .. laneRow + 0.5] x [col - 0.5 .. col + 0.5]` with 3D slab bevels.
  */
 function drawIsoTile(
   ctx: CanvasRenderingContext2D,
@@ -579,58 +1355,42 @@ function drawIsoTile(
   leftEdgeColor: string,
   rightEdgeColor: string,
   borderColor?: string,
-  slabDepth = 7,
+  slabDepth = 6,
 ) {
-  const { isoX: cx, isoY: cy } = projectGridTile(
-    laneRow,
-    col,
-    tileW,
-    tileH,
-    offset,
-    0,
-  );
-  const hw = tileW / 2;
-  const hh = tileH / 2;
-
-  // Top diamond vertices: Top, Right, Bottom, Left
-  const topX = cx;
-  const topY = cy - hh;
-  const rightX = cx + hw;
-  const rightY = cy;
-  const bottomX = cx;
-  const bottomY = cy + hh;
-  const leftX = cx - hw;
-  const leftY = cy;
+  const tBL = projectGridTile(laneRow + 0.5, col - 0.5, tileW, tileH, offset, 0);
+  const tBR = projectGridTile(laneRow + 0.5, col + 0.5, tileW, tileH, offset, 0);
+  const tFR = projectGridTile(laneRow - 0.5, col + 0.5, tileW, tileH, offset, 0);
+  const tFL = projectGridTile(laneRow - 0.5, col - 0.5, tileW, tileH, offset, 0);
 
   if (slabDepth > 0) {
-    // Bottom-left 3D slab bevel
+    // Front 3D slab bevel (tFL -> tFR)
     ctx.fillStyle = leftEdgeColor;
     ctx.beginPath();
-    ctx.moveTo(leftX, leftY);
-    ctx.lineTo(bottomX, bottomY);
-    ctx.lineTo(bottomX, bottomY + slabDepth);
-    ctx.lineTo(leftX, leftY + slabDepth);
+    ctx.moveTo(tFL.isoX, tFL.isoY);
+    ctx.lineTo(tFR.isoX, tFR.isoY);
+    ctx.lineTo(tFR.isoX, tFR.isoY + slabDepth);
+    ctx.lineTo(tFL.isoX, tFL.isoY + slabDepth);
     ctx.closePath();
     ctx.fill();
 
-    // Bottom-right 3D slab bevel
+    // Right 3D slab bevel (tFR -> tBR)
     ctx.fillStyle = rightEdgeColor;
     ctx.beginPath();
-    ctx.moveTo(bottomX, bottomY);
-    ctx.lineTo(rightX, rightY);
-    ctx.lineTo(rightX, rightY + slabDepth);
-    ctx.lineTo(bottomX, bottomY + slabDepth);
+    ctx.moveTo(tFR.isoX, tFR.isoY);
+    ctx.lineTo(tBR.isoX, tBR.isoY);
+    ctx.lineTo(tBR.isoX, tBR.isoY + slabDepth);
+    ctx.lineTo(tFR.isoX, tFR.isoY + slabDepth);
     ctx.closePath();
     ctx.fill();
   }
 
-  // Top surface diamond
+  // Top bird's-eye surface quad
   ctx.fillStyle = topColor;
   ctx.beginPath();
-  ctx.moveTo(topX, topY);
-  ctx.lineTo(rightX, rightY);
-  ctx.lineTo(bottomX, bottomY);
-  ctx.lineTo(leftX, leftY);
+  ctx.moveTo(tBL.isoX, tBL.isoY);
+  ctx.lineTo(tBR.isoX, tBR.isoY);
+  ctx.lineTo(tFR.isoX, tFR.isoY);
+  ctx.lineTo(tFL.isoX, tFL.isoY);
   ctx.closePath();
   ctx.fill();
 
@@ -642,7 +1402,8 @@ function drawIsoTile(
 }
 
 /**
- * Draws a 3D extruded isometric prism box over [col, col + widthCols] at laneRow.
+ * Draws a 3D extruded voxel prism box in Crossy Road bird's-eye top-down perspective
+ * over [colStart, colStart + widthCols] at laneRow.
  */
 function drawIsoPrism(
   ctx: CanvasRenderingContext2D,
@@ -663,50 +1424,61 @@ function drawIsoPrism(
     glow?: string;
   },
 ) {
-  const rFront = laneRow + depthRows * 0.5;
-  const rBack = laneRow - depthRows * 0.5;
+  const rNear = laneRow - depthRows * 0.5; // Front edge (closer to bottom of screen)
+  const rFar = laneRow + depthRows * 0.5; // Back edge (further up the screen)
   const cLeft = colStart - 0.5;
   const cRight = colStart - 0.5 + widthCols;
 
-  // 4 base corners at zBase
-  const bFL = projectGridTile(rFront, cLeft, tileW, tileH, offset, zBase); // Top-most on screen
-  const bFR = projectGridTile(rFront, cRight, tileW, tileH, offset, zBase); // Right-most on screen
-  const bBR = projectGridTile(rBack, cRight, tileW, tileH, offset, zBase); // Bottom-most on screen
-  const bBL = projectGridTile(rBack, cLeft, tileW, tileH, offset, zBase); // Left-most on screen
+  const bFL = projectGridTile(rNear, cLeft, tileW, tileH, offset, zBase);
+  const bFR = projectGridTile(rNear, cRight, tileW, tileH, offset, zBase);
+  const bBR = projectGridTile(rFar, cRight, tileW, tileH, offset, zBase);
+  const bBL = projectGridTile(rFar, cLeft, tileW, tileH, offset, zBase);
 
-  // 4 roof corners at zBase + heightPx
   const tFL = { isoX: bFL.isoX, isoY: bFL.isoY - heightPx };
   const tFR = { isoX: bFR.isoX, isoY: bFR.isoY - heightPx };
   const tBR = { isoX: bBR.isoX, isoY: bBR.isoY - heightPx };
   const tBL = { isoX: bBL.isoX, isoY: bBL.isoY - heightPx };
 
   ctx.save();
+
+  // Crisp Crossy Road directional ground shadow when close to ground
+  if (zBase <= 4 && heightPx >= 8) {
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.24)';
+    ctx.beginPath();
+    ctx.moveTo(bFL.isoX - 4, bFL.isoY + 3);
+    ctx.lineTo(bFR.isoX - 2, bFR.isoY + 4);
+    ctx.lineTo(bBR.isoX - 2, bBR.isoY + 3);
+    ctx.lineTo(bBL.isoX - 5, bBL.isoY + 2);
+    ctx.closePath();
+    ctx.fill();
+  }
+
   if (colors.glow) {
     ctx.shadowColor = colors.glow;
     ctx.shadowBlur = 10;
   }
 
-  // Left-back visible vertical face (bBL -> bBR)
+  // Front vertical face facing viewer at bottom of screen (bFL -> bFR)
   ctx.fillStyle = colors.left;
   ctx.beginPath();
-  ctx.moveTo(bBL.isoX, bBL.isoY);
-  ctx.lineTo(bBR.isoX, bBR.isoY);
-  ctx.lineTo(tBR.isoX, tBR.isoY);
-  ctx.lineTo(tBL.isoX, tBL.isoY);
-  ctx.closePath();
-  ctx.fill();
-
-  // Right-front visible vertical face (bBR -> bFR)
-  ctx.fillStyle = colors.right;
-  ctx.beginPath();
-  ctx.moveTo(bBR.isoX, bBR.isoY);
+  ctx.moveTo(bFL.isoX, bFL.isoY);
   ctx.lineTo(bFR.isoX, bFR.isoY);
   ctx.lineTo(tFR.isoX, tFR.isoY);
-  ctx.lineTo(tBR.isoX, tBR.isoY);
+  ctx.lineTo(tFL.isoX, tFL.isoY);
   ctx.closePath();
   ctx.fill();
 
-  // Top roof face
+  // Right vertical side face (bFR -> bBR)
+  ctx.fillStyle = colors.right;
+  ctx.beginPath();
+  ctx.moveTo(bFR.isoX, bFR.isoY);
+  ctx.lineTo(bBR.isoX, bBR.isoY);
+  ctx.lineTo(tBR.isoX, tBR.isoY);
+  ctx.lineTo(tFR.isoX, tFR.isoY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Prominent bird's-eye top roof face (tFL -> tFR -> tBR -> tBL)
   ctx.fillStyle = colors.top;
   ctx.beginPath();
   ctx.moveTo(tFL.isoX, tFL.isoY);
@@ -718,7 +1490,7 @@ function drawIsoPrism(
 
   if (colors.stroke) {
     ctx.strokeStyle = colors.stroke;
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.1;
     ctx.stroke();
   }
   ctx.restore();
@@ -750,9 +1522,1389 @@ function traceRoundRect(
 }
 
 /**
- * Draws the hovering SpaceX-package White Tesla Roadster in 2.5D back-quarter isometric perspective.
+ * Draws the 3D Crossing Signal Light (`TrainLight.ts` & `RailRoad.ts` from Expo-Crossy-Road).
+ * Features alternating `active_light_a` and `active_light_b` every 200ms (`ringLight`).
  */
-function drawHoveringWhiteRoadster(
+function drawStarshipSignalGantry(
+  ctx: CanvasRenderingContext2D,
+  laneRow: number,
+  col: number,
+  isWarning: boolean,
+  trainActive: boolean,
+  tileW: number,
+  tileH: number,
+  offset: IsoOffset,
+  now: number,
+) {
+  // Striped crossing signal mast (RailRoad.ts light.position.z = -0.5)
+  drawIsoPrism(ctx, laneRow - 0.3, col + 0.38, 0.22, 0.22, 26, 0, tileW, tileH, offset, {
+    top: '#f8fafc',
+    left: '#334155',
+    right: '#64748b',
+  });
+  // Crossarm signal housing
+  drawIsoPrism(ctx, laneRow - 0.3, col + 0.14, 0.7, 0.26, 8, 20, tileW, tileH, offset, {
+    top: '#1e293b',
+    left: '#090d16',
+    right: '#0f172a',
+    stroke: isWarning || trainActive ? '#f43f5e' : '#64748b',
+  });
+
+  // Alternating dual red signal lamps (active_0 / active_1 from RailRoad.ts ringLight 200ms)
+  const lampCenter = projectGridTile(laneRow - 0.3, col, tileW, tileH, offset, 24);
+  const phase = Math.floor(now / 180) % 2 === 0;
+  const active = isWarning || trainActive;
+
+  ctx.save();
+  // Lamp A
+  const lampAOn = active && phase;
+  ctx.fillStyle = lampAOn ? '#ff2a55' : '#4c0519';
+  if (lampAOn) {
+    ctx.shadowColor = '#f43f5e';
+    ctx.shadowBlur = 14;
+  }
+  ctx.beginPath();
+  ctx.arc(lampCenter.isoX - 5.5, lampCenter.isoY, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Lamp B
+  const lampBOn = active && !phase;
+  ctx.shadowBlur = lampBOn ? 14 : 0;
+  ctx.fillStyle = lampBOn ? '#ff2a55' : '#4c0519';
+  ctx.beginPath();
+  ctx.arc(lampCenter.isoX + 5.5, lampCenter.isoY, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draws the SpaceX Hyperloop / Starship Maglev Train streaking across a `hyperloop` corridor.
+ * Features a sleek tapered 3D aerodynamic nosecone, articulated high-speed fuselage cars
+ * with illuminated cabin windows, and trailing red/cyan plasma streaks.
+ */
+function drawSpaceXStarshipTrain(
+  ctx: CanvasRenderingContext2D,
+  laneRow: number,
+  trainStartCol: number,
+  trainWidthCols: number,
+  speed: number,
+  tileW: number,
+  tileH: number,
+  offset: IsoOffset,
+  now: number,
+) {
+  const clampedStart = Math.max(APRON_COLS_LEFT - 1, trainStartCol);
+  const clampedEnd = Math.min(APRON_COLS_RIGHT + 1, trainStartCol + trainWidthCols);
+  const visibleLen = clampedEnd - clampedStart;
+  if (visibleLen <= 0.3) return;
+
+  const metrics: IsometricMetrics = { tileWidth: tileW, tileHeight: tileH };
+  const movingRight = speed >= 0;
+  const rNear = laneRow - 0.36;
+  const rFar = laneRow + 0.36;
+  const rMid = laneRow;
+  const cStart = clampedStart - 0.5;
+  const cEnd = clampedEnd - 0.5;
+
+  // 1. Trailing Red & Cyan Plasma Laser Streaks along the induction rails
+  const trailStart = movingRight ? Math.max(APRON_COLS_LEFT - 1, cStart - 3.5) : cEnd;
+  const trailEnd = movingRight ? cStart : Math.min(APRON_COLS_RIGHT + 1, cEnd + 3.5);
+  if (trailEnd > trailStart) {
+    drawPoly3D(
+      ctx,
+      [
+        [trailStart, laneRow - 0.28, 2],
+        [trailEnd, laneRow - 0.28, 2],
+        [trailEnd, laneRow + 0.28, 2],
+        [trailStart, laneRow + 0.28, 2],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        gradient: {
+          from: [movingRight ? trailEnd : trailStart, laneRow, 2],
+          to: [movingRight ? trailStart : trailEnd, laneRow, 2],
+          stops: [
+            [0, 'rgba(255, 42, 75, 0.72)'],
+            [0.5, 'rgba(56, 189, 248, 0.38)'],
+            [1, 'rgba(255, 42, 75, 0)'],
+          ],
+        },
+        glowColor: '#ff2a4b',
+        glowBlur: 12,
+      },
+    );
+  }
+
+  // 2. Dark Thermal-Protection Induction Undercarriage Skirt (z = 2..8)
+  drawPoly3D(
+    ctx,
+    [
+      [cStart, rNear, 2],
+      [cEnd, rNear, 2],
+      [cEnd, rNear, 8],
+      [cStart, rNear, 8],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      fill: '#090d16',
+      stroke: '#1e293b',
+      aoShadow: true,
+    },
+  );
+
+  // 3. Contoured Stainless-Steel Lower Side Fuselage (z = 8..16)
+  drawPoly3D(
+    ctx,
+    [
+      [cStart, rNear, 8],
+      [cEnd, rNear, 8],
+      [cEnd, rNear + 0.06, 16],
+      [cStart, rNear + 0.06, 16],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: [cStart, rNear, 8],
+        to: [cStart, rNear, 16],
+        stops: [
+          [0, '#64748b'],
+          [0.55, '#cbd5e1'],
+          [1, '#f8fafc'],
+        ],
+      },
+      stroke: '#475569',
+    },
+  );
+
+  // 4. Tapered Upper Crown Roof (z = 16..22)
+  drawPoly3D(
+    ctx,
+    [
+      [cStart, rNear + 0.06, 16],
+      [cEnd, rNear + 0.06, 16],
+      [cEnd, rFar - 0.06, 16],
+      [cStart, rFar - 0.06, 16],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: [cStart, rNear, 20],
+        to: [cEnd, rFar, 20],
+        stops: [
+          [0, '#e2e8f0'],
+          [0.5, '#f8fafc'],
+          [1, '#94a3b8'],
+        ],
+      },
+      stroke: '#cbd5e1',
+      specularEdge: [0, 1],
+      specularColor: '#ffffff',
+    },
+  );
+
+  // 5. Longitudinal Crimson Laser Guide-Line & Articulated Car Couplers + Illuminated Cabin Windows
+  drawPoly3D(
+    ctx,
+    [
+      [cStart, rNear, 8.5],
+      [cEnd, rNear, 8.5],
+      [cEnd, rNear, 10.2],
+      [cStart, rNear, 10.2],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      fill: '#ff2a4b',
+      glowColor: '#ff2a4b',
+      glowBlur: 8,
+    },
+  );
+
+  const segStart = Math.ceil(cStart + 0.4);
+  const segEnd = Math.floor(cEnd - 0.4);
+  for (let c = segStart; c <= segEnd; c += 0.65) {
+    const isJoint = Math.abs((c - segStart) % 2.6) < 0.3;
+    if (isJoint) {
+      // Articulated dark accordion inter-car coupler ring
+      drawPoly3D(
+        ctx,
+        [
+          [c - 0.08, rNear, 7],
+          [c + 0.08, rNear, 7],
+          [c + 0.08, rFar, 16],
+          [c - 0.08, rFar, 16],
+        ],
+        {
+          metrics,
+          cameraOffset: offset,
+          fill: '#0f172a',
+          stroke: '#334155',
+        },
+      );
+    } else {
+      // Illuminated high-speed passenger cabin window
+      drawPoly3D(
+        ctx,
+        [
+          [c - 0.16, rNear + 0.02, 11.2],
+          [c + 0.16, rNear + 0.02, 11.2],
+          [c + 0.14, rNear + 0.04, 14.5],
+          [c - 0.14, rNear + 0.04, 14.5],
+        ],
+        {
+          metrics,
+          cameraOffset: offset,
+          fill: '#bae6fd',
+          stroke: '#0284c7',
+          glowColor: '#38bdf8',
+          glowBlur: 6,
+        },
+      );
+    }
+  }
+
+  // 6. Sleek Tapered 3D Aerodynamic Bullet Nosecone at Leading End
+  const noseBaseCol = movingRight ? cEnd : cStart;
+  const noseTipCol = movingRight ? cEnd + 1.15 : cStart - 1.15;
+  if (noseBaseCol >= APRON_COLS_LEFT - 1 && noseBaseCol <= APRON_COLS_RIGHT + 1) {
+    // Nosecone lower wedge
+    drawPoly3D(
+      ctx,
+      [
+        [noseBaseCol, rNear, 3],
+        [noseTipCol, rMid, 4],
+        [noseBaseCol, rNear + 0.06, 15],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        gradient: {
+          from: [noseBaseCol, rNear, 15],
+          to: [noseTipCol, rMid, 4],
+          stops: [
+            [0, '#f8fafc'],
+            [0.6, '#cbd5e1'],
+            [1, '#475569'],
+          ],
+        },
+        stroke: '#94a3b8',
+      },
+    );
+    // Nosecone upper cockpit shield
+    drawPoly3D(
+      ctx,
+      [
+        [noseBaseCol, rNear + 0.06, 15],
+        [noseTipCol, rMid, 4],
+        [noseBaseCol, rFar - 0.06, 15],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        fill: '#0f172a',
+        stroke: '#38bdf8',
+        specularEdge: [0, 1],
+        specularColor: '#7dd3fc',
+      },
+    );
+  }
+
+  // 7. Blazing Raptor / Maglev Plasma Thruster Plume at Trailing Skirt
+  const tailBaseCol = movingRight ? cStart : cEnd;
+  const plumeLen = (1.7 + Math.sin(now * 0.09) * 0.45) * (movingRight ? -1 : 1);
+  if (tailBaseCol >= APRON_COLS_LEFT - 2 && tailBaseCol <= APRON_COLS_RIGHT + 2) {
+    drawPoly3D(
+      ctx,
+      [
+        [tailBaseCol, rNear + 0.08, 6],
+        [tailBaseCol + plumeLen, rMid, 9],
+        [tailBaseCol, rFar - 0.08, 14],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        gradient: {
+          from: [tailBaseCol, rMid, 10],
+          to: [tailBaseCol + plumeLen, rMid, 9],
+          stops: [
+            [0, '#ffffff'],
+            [0.45, '#38bdf8'],
+            [0.8, '#ff2a4b'],
+            [1, 'rgba(255, 42, 75, 0)'],
+          ],
+        },
+        glowColor: '#38bdf8',
+        glowBlur: 14,
+      },
+    );
+  }
+}
+
+/**
+ * Renders a 3-Tiered Sculpted Cyber-Pine Tree on Starbase Bio-Terraces (`plaza` / `hazard`).
+ * Features a dark metallic trunk with a bioluminescent base ring and 3 stacked tapered
+ * pyramidal/octagonal foliage tiers with directional facet shading and neon wireframe bevels.
+ */
+function drawCyberPine3D(
+  ctx: CanvasRenderingContext2D,
+  laneRow: number,
+  col: number,
+  height: number,
+  metrics: IsometricMetrics,
+  offset: Point2D,
+  isBoundary = false,
+) {
+  const basePt = projectWorld3D(col, laneRow, 1, metrics, offset);
+
+  // 1. Subtle Bioluminescent Base Ring on the Bio-Terrace Tile
+  ctx.save();
+  ctx.strokeStyle = isBoundary
+    ? 'rgba(16, 185, 129, 0.32)'
+    : 'rgba(52, 211, 153, 0.62)';
+  ctx.fillStyle = 'rgba(6, 78, 59, 0.45)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(
+    basePt.x,
+    basePt.y,
+    metrics.tileWidth * 0.25,
+    metrics.tileHeight * 0.22,
+    0,
+    0,
+    Math.PI * 2,
+  );
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. Dark Carbon/Metallic Trunk Core
+  drawIsoPrism(
+    ctx,
+    laneRow,
+    col + 0.34,
+    0.32,
+    0.32,
+    8,
+    0,
+    metrics.tileWidth,
+    metrics.tileHeight,
+    offset,
+    {
+      top: '#1e293b',
+      left: '#090d16',
+      right: '#0f172a',
+      stroke: '#334155',
+    },
+  );
+
+  // 3. Three Stacked Tapered Pyramidal/Octagonal Foliage Tiers
+  const tiers = [
+    { zBot: 6, zTop: 6 + height * 0.44, rad: 0.38 },
+    { zBot: 6 + height * 0.3, zTop: 6 + height * 0.74, rad: 0.3 },
+    { zBot: 6 + height * 0.58, zTop: 6 + height * 1.04, rad: 0.22 },
+  ];
+
+  for (let ti = 0; ti < tiers.length; ti++) {
+    const { zBot, zTop, rad } = tiers[ti];
+    const apex: Vertex3D = [col, laneRow, zTop];
+    const fLeft: Vertex3D = [col - rad, laneRow - rad * 0.45, zBot];
+    const fCenter: Vertex3D = [col, laneRow - rad, zBot];
+    const fRight: Vertex3D = [col + rad, laneRow - rad * 0.45, zBot];
+    const bRight: Vertex3D = [col + rad * 0.75, laneRow + rad * 0.65, zBot];
+    const bLeft: Vertex3D = [col - rad * 0.75, laneRow + rad * 0.65, zBot];
+
+    // Back-left shadow facet
+    drawPoly3D(ctx, [bLeft, fLeft, apex], {
+      metrics,
+      cameraOffset: offset,
+      fill: '#064e3b',
+      stroke: '#10b981',
+      lineWidth: 0.9,
+    });
+    // Back-right mid-lit facet
+    drawPoly3D(ctx, [fRight, bRight, apex], {
+      metrics,
+      cameraOffset: offset,
+      fill: '#047857',
+      stroke: '#34d399',
+      lineWidth: 0.9,
+    });
+    // Front-left facet (#059669)
+    drawPoly3D(ctx, [fLeft, fCenter, apex], {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: fLeft,
+        to: apex,
+        stops: [
+          [0, '#047857'],
+          [1, '#059669'],
+        ],
+      },
+      stroke: '#34d399',
+      lineWidth: 1.0,
+      aoShadow: ti === 0,
+    });
+    // Front-right sunlit/cyber-lit facet (#10b981 -> #34d399)
+    drawPoly3D(ctx, [fCenter, fRight, apex], {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: fRight,
+        to: apex,
+        stops: [
+          [0, '#10b981'],
+          [1, '#34d399'],
+        ],
+      },
+      stroke: '#6ee7b7',
+      lineWidth: 1.05,
+      specularEdge: [1, 2],
+      specularColor: '#a7f3d0',
+    });
+  }
+}
+
+/**
+ * Renders a Multi-Faceted Dark Basalt Crystal Outcrop with glowing cyan/amber mineral seams.
+ */
+function drawBasaltCrystal3D(
+  ctx: CanvasRenderingContext2D,
+  laneRow: number,
+  col: number,
+  variant: number,
+  metrics: IsometricMetrics,
+  offset: Point2D,
+) {
+  const seamColor = variant % 2 === 0 ? '#38bdf8' : '#f59e0b';
+  const hMain = 18 + (variant % 3) * 3;
+
+  // Base bevelled basalt plinth
+  const bFL: Vertex3D = [col - 0.34, laneRow - 0.3, 0];
+  const bFR: Vertex3D = [col + 0.34, laneRow - 0.28, 0];
+  const bBR: Vertex3D = [col + 0.3, laneRow + 0.32, 0];
+  const mFL: Vertex3D = [col - 0.24, laneRow - 0.2, 10];
+  const mFR: Vertex3D = [col + 0.26, laneRow - 0.18, 11];
+  const mBR: Vertex3D = [col + 0.2, laneRow + 0.22, 10];
+  const mBL: Vertex3D = [col - 0.22, laneRow + 0.2, 9];
+  const apex: Vertex3D = [col + 0.04, laneRow - 0.02, hMain];
+
+  // Front dark basalt wall
+  drawPoly3D(ctx, [bFL, bFR, mFR, mFL], {
+    metrics,
+    cameraOffset: offset,
+    fill: '#0f172a',
+    stroke: '#334155',
+    aoShadow: true,
+  });
+  // Right basalt wall
+  drawPoly3D(ctx, [bFR, bBR, mBR, mFR], {
+    metrics,
+    cameraOffset: offset,
+    fill: '#1e293b',
+    stroke: '#475569',
+  });
+  // Upper crystal facets
+  drawPoly3D(ctx, [mBL, mFL, apex], {
+    metrics,
+    cameraOffset: offset,
+    fill: '#090d16',
+    stroke: '#334155',
+  });
+  drawPoly3D(ctx, [mFL, mFR, apex], {
+    metrics,
+    cameraOffset: offset,
+    gradient: {
+      from: mFL,
+      to: apex,
+      stops: [
+        [0, '#1e293b'],
+        [1, '#334155'],
+      ],
+    },
+    stroke: seamColor,
+    lineWidth: 1.15,
+    glowColor: seamColor,
+    glowBlur: 6,
+  });
+  drawPoly3D(ctx, [mFR, mBR, apex], {
+    metrics,
+    cameraOffset: offset,
+    gradient: {
+      from: mBR,
+      to: apex,
+      stops: [
+        [0, '#334155'],
+        [1, '#64748b'],
+      ],
+    },
+    stroke: '#94a3b8',
+    specularEdge: [0, 2],
+    specularColor: seamColor,
+  });
+}
+
+/**
+ * Renders a Metallic Starbase Perimeter Bollard / Laser Tower Beacon with pulsing red warning light.
+ */
+function drawStarbaseBeacon3D(
+  ctx: CanvasRenderingContext2D,
+  laneRow: number,
+  col: number,
+  height: number,
+  metrics: IsometricMetrics,
+  offset: Point2D,
+  now: number,
+) {
+  // 1. Bevelled Octagonal Base Pedestal
+  drawIsoPrism(
+    ctx,
+    laneRow,
+    col + 0.16,
+    0.68,
+    0.58,
+    5,
+    0,
+    metrics.tileWidth,
+    metrics.tileHeight,
+    offset,
+    {
+      top: '#334155',
+      left: '#090d16',
+      right: '#1e293b',
+      stroke: '#475569',
+    },
+  );
+
+  // 2. Tapered Metallic Starbase Pylon Tower
+  const zBot = 5;
+  const zTop = height;
+  const bFL: Vertex3D = [col - 0.24, laneRow - 0.18, zBot];
+  const bFR: Vertex3D = [col + 0.24, laneRow - 0.18, zBot];
+  const bBR: Vertex3D = [col + 0.24, laneRow + 0.18, zBot];
+  const tFL: Vertex3D = [col - 0.17, laneRow - 0.13, zTop];
+  const tFR: Vertex3D = [col + 0.17, laneRow - 0.13, zTop];
+  const tBR: Vertex3D = [col + 0.17, laneRow + 0.13, zTop];
+  const tBL: Vertex3D = [col - 0.17, laneRow + 0.13, zTop];
+
+  drawPoly3D(ctx, [bFL, bFR, tFR, tFL], {
+    metrics,
+    cameraOffset: offset,
+    gradient: {
+      from: bFL,
+      to: tFR,
+      stops: [
+        [0, '#0f172a'],
+        [1, '#1e293b'],
+      ],
+    },
+    stroke: '#475569',
+  });
+  drawPoly3D(ctx, [bFR, bBR, tBR, tFR], {
+    metrics,
+    cameraOffset: offset,
+    gradient: {
+      from: bFR,
+      to: tBR,
+      stops: [
+        [0, '#1e293b'],
+        [1, '#475569'],
+      ],
+    },
+    stroke: '#64748b',
+  });
+  drawPoly3D(ctx, [tFL, tFR, tBR, tBL], {
+    metrics,
+    cameraOffset: offset,
+    fill: '#cbd5e1',
+    stroke: '#f8fafc',
+  });
+
+  // 3. Vertical Crimson Laser Seam & Pulsing Red Warning Beacon at Top
+  const seamBot = projectWorld3D(col, laneRow - 0.18, zBot + 3, metrics, offset);
+  const seamTop = projectWorld3D(col, laneRow - 0.14, zTop - 2, metrics, offset);
+  const crown = projectWorld3D(col, laneRow, zTop + 2.5, metrics, offset);
+  const pulse = 0.65 + Math.sin(now * 0.012 + col) * 0.35;
+
+  ctx.save();
+  ctx.strokeStyle = '#ff2a4b';
+  ctx.shadowColor = '#ff2a4b';
+  ctx.shadowBlur = 10 * pulse;
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(seamBot.x, seamBot.y);
+  ctx.lineTo(seamTop.x, seamTop.y);
+  ctx.stroke();
+
+  ctx.fillStyle = pulse > 0.7 ? '#ffffff' : '#ff2a4b';
+  ctx.beginPath();
+  ctx.arc(crown.x, crown.y, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Renders a SpaceX Autonomous Spaceport Drone Ship (ASDS) Barge on Cryo-Plasma Canals (`canal`).
+ * Replaces flat wooden logs with bevelled dark-steel marine barges featuring yellow/cyan hazard
+ * deck striping, a central octagonal landing pad target (`X` inside a glowing ring), corner
+ * thruster pods, and white thruster wash ripples at the bow and stern.
+ */
+function drawAsdsBarge3D(
+  ctx: CanvasRenderingContext2D,
+  laneRow: number,
+  clampedStart: number,
+  visibleWidth: number,
+  speed: number,
+  metrics: IsometricMetrics,
+  offset: Point2D,
+  now: number,
+) {
+  const cLeft = clampedStart - 0.5;
+  const cRight = clampedStart - 0.5 + visibleWidth;
+  const cMid = (cLeft + cRight) * 0.5;
+  const rNear = laneRow - 0.38;
+  const rFar = laneRow + 0.38;
+  const bevel = Math.min(0.18, visibleWidth * 0.12);
+  const wakeBias = Math.sign(speed) * 0.04;
+
+  // 1. White & Ice-Cyan Station-Keeping Thruster Wash Ripples at Bow & Stern
+  const ripplePulse = (Math.sin(now * 0.012 + clampedStart) + 1) * 0.5;
+  for (const endCol of [cLeft - 0.08 - wakeBias, cRight + 0.08 - wakeBias]) {
+    const washPt = projectWorld3D(endCol, laneRow, 1, metrics, offset);
+    ctx.save();
+    ctx.strokeStyle = `rgba(224, 242, 254, ${0.45 + ripplePulse * 0.35})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(
+      washPt.x,
+      washPt.y,
+      metrics.tileWidth * (0.14 + ripplePulse * 0.06),
+      metrics.tileHeight * 0.18,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 2. Bevelled Dark-Steel Marine Hull (Front & Right Extruded Walls)
+  const hullBotZ = 1;
+  const hullTopZ = 8.5;
+  const deckFL: Vertex3D = [cLeft + bevel, rNear, hullTopZ];
+  const deckFR: Vertex3D = [cRight - bevel, rNear, hullTopZ];
+  const deckMidR: Vertex3D = [cRight, laneRow, hullTopZ];
+  const deckBR: Vertex3D = [cRight - bevel, rFar, hullTopZ];
+  const deckBL: Vertex3D = [cLeft + bevel, rFar, hullTopZ];
+  const deckMidL: Vertex3D = [cLeft, laneRow, hullTopZ];
+
+  // Front hull plate
+  drawPoly3D(
+    ctx,
+    [
+      [cLeft, laneRow, hullBotZ],
+      [cLeft + bevel, rNear, hullBotZ],
+      [cRight - bevel, rNear, hullBotZ],
+      [cRight, laneRow, hullBotZ],
+      deckMidR,
+      deckFR,
+      deckFL,
+      deckMidL,
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: [cLeft, rNear, hullBotZ],
+        to: [cRight, rNear, hullTopZ],
+        stops: [
+          [0, '#050811'],
+          [0.5, '#0f172a'],
+          [1, '#1e293b'],
+        ],
+      },
+      stroke: '#334155',
+      aoShadow: 'rgba(2, 6, 23, 0.55)',
+    },
+  );
+
+  // Top Octagonal Marine Deck Surface
+  drawPoly3D(ctx, [deckMidL, deckFL, deckFR, deckMidR, deckBR, deckBL], {
+    metrics,
+    cameraOffset: offset,
+    gradient: {
+      from: deckFL,
+      to: deckBR,
+      stops: [
+        [0, '#1e293b'],
+        [0.5, '#0f172a'],
+        [1, '#1e293b'],
+      ],
+    },
+    stroke: '#38bdf8',
+    lineWidth: 1.2,
+    specularEdge: [1, 2],
+    specularColor: 'rgba(56, 189, 248, 0.65)',
+  });
+
+  // 3. Yellow/Cyan Hazard Deck Perimeter Striping + Central SpaceX Landing Pad Target ('X' in Ring)
+  if (visibleWidth >= 0.9) {
+    const insetC = Math.min(0.26, visibleWidth * 0.18);
+    drawPoly3D(
+      ctx,
+      [
+        [cLeft + insetC, rNear + 0.08, hullTopZ + 0.5],
+        [cRight - insetC, rNear + 0.08, hullTopZ + 0.5],
+        [cRight - insetC, rFar - 0.08, hullTopZ + 0.5],
+        [cLeft + insetC, rFar - 0.08, hullTopZ + 0.5],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        stroke: '#facc15',
+        lineWidth: 1.35,
+      },
+    );
+
+    // Corner Equipment / Station-Keeping Pods at Bow and Stern
+    if (visibleWidth >= 1.6) {
+      for (const podCol of [cLeft + 0.22, cRight - 0.36]) {
+        drawIsoPrism(
+          ctx,
+          laneRow,
+          podCol + 0.5,
+          0.22,
+          0.42,
+          4.5,
+          hullTopZ,
+          metrics.tileWidth,
+          metrics.tileHeight,
+          offset,
+          {
+            top: '#cbd5e1',
+            left: '#334155',
+            right: '#64748b',
+          },
+        );
+      }
+    }
+
+    // Central Octagonal/Elliptical SpaceX 'X' Landing Target
+    const padCenter = projectWorld3D(
+      cMid,
+      laneRow,
+      hullTopZ + 0.8,
+      metrics,
+      offset,
+    );
+    const rx = metrics.tileWidth * 0.22;
+    const ry = metrics.tileHeight * 0.19;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(padCenter.x, padCenter.y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Glowing SpaceX 'X' mark inside the target circle
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 6;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(padCenter.x - rx * 0.48, padCenter.y - ry * 0.45);
+    ctx.lineTo(padCenter.x + rx * 0.48, padCenter.y + ry * 0.45);
+    ctx.moveTo(padCenter.x + rx * 0.52, padCenter.y - ry * 0.48);
+    ctx.lineTo(padCenter.x - rx * 0.48, padCenter.y + ry * 0.45);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/**
+ * Renders a Static SpaceX Octagonal Recovery Drone Pad (`lilypad` mode on `canal`).
+ */
+function drawCyberDronePad3D(
+  ctx: CanvasRenderingContext2D,
+  laneRow: number,
+  startCol: number,
+  widthCols: number,
+  metrics: IsometricMetrics,
+  offset: Point2D,
+) {
+  const cMid = startCol + widthCols * 0.5 - 0.5;
+  const rx = 0.44;
+  const ry = 0.38;
+  const zTop = 6.5;
+
+  const octTop: Vertex3D[] = [
+    [cMid - rx * 0.5, laneRow - ry, zTop],
+    [cMid + rx * 0.5, laneRow - ry, zTop],
+    [cMid + rx, laneRow - ry * 0.4, zTop],
+    [cMid + rx, laneRow + ry * 0.4, zTop],
+    [cMid + rx * 0.5, laneRow + ry, zTop],
+    [cMid - rx * 0.5, laneRow + ry, zTop],
+    [cMid - rx, laneRow + ry * 0.4, zTop],
+    [cMid - rx, laneRow - ry * 0.4, zTop],
+  ];
+
+  // Dark steel side skirt
+  drawIsoPrism(
+    ctx,
+    laneRow,
+    startCol + 0.08,
+    widthCols - 0.16,
+    0.72,
+    5.5,
+    1,
+    metrics.tileWidth,
+    metrics.tileHeight,
+    offset,
+    {
+      top: '#1e293b',
+      left: '#090d16',
+      right: '#0f172a',
+    },
+  );
+
+  // Octagonal top deck
+  drawPoly3D(ctx, octTop, {
+    metrics,
+    cameraOffset: offset,
+    fill: '#1e293b',
+    stroke: '#2dd4bf',
+    lineWidth: 1.4,
+    glowColor: '#14b8a6',
+    glowBlur: 8,
+  });
+
+  const padCenter = projectWorld3D(cMid, laneRow, zTop + 0.5, metrics, offset);
+  ctx.save();
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.ellipse(
+    padCenter.x,
+    padCenter.y,
+    metrics.tileWidth * 0.16,
+    metrics.tileHeight * 0.15,
+    0,
+    0,
+    Math.PI * 2,
+  );
+  ctx.stroke();
+
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(padCenter.x - 4, padCenter.y - 3);
+  ctx.lineTo(padCenter.x + 4, padCenter.y + 3);
+  ctx.moveTo(padCenter.x + 4, padCenter.y - 3);
+  ctx.lineTo(padCenter.x - 4, padCenter.y + 3);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Renders a Contoured 6-Part 3D NPC Vehicle Mesh (Cybercab, Model S Plaid, Interceptor Coupe)
+ * with lower chassis, tapered hood, sloped front windshield, cabin roof, angled rear fastback
+ * glass, 4 dark alloy wheels in wheel arches, glowing front headlights with ground cones, and
+ * crimson tail-lights.
+ */
+function drawNpcCar3D(
+  ctx: CanvasRenderingContext2D,
+  laneRow: number,
+  clampedStart: number,
+  visibleWidth: number,
+  speed: number,
+  obs: LaneObstacle,
+  metrics: IsometricMetrics,
+  offset: Point2D,
+) {
+  const dir = speed >= 0 ? 1 : -1;
+  const cCenter = clampedStart - 0.5 + visibleWidth * 0.5;
+  const halfLen = Math.min(0.56, visibleWidth * 0.5);
+  const cRear = cCenter - dir * halfLen;
+  const cFront = cCenter + dir * halfLen;
+  const cHoodBase = cCenter + dir * (halfLen * 0.34);
+  const cRoofFront = cCenter + dir * (halfLen * 0.12);
+  const cRoofRear = cCenter - dir * (halfLen * 0.42);
+
+  const rNear = laneRow - 0.31;
+  const rFar = laneRow + 0.31;
+  const rGlassNear = laneRow - 0.24;
+  const rGlassFar = laneRow + 0.24;
+
+  const baseZ = (obs.elevation ?? 0) + 2;
+  const beltZ = baseZ + 6.5;
+  const roofZ = baseZ + 12.5;
+  const primaryColor = obs.color || '#e11d48';
+
+  // 1. Volumetric Ground Headlight Cones on Wet Asphalt
+  const beamEndCol = cFront + dir * 0.95;
+  drawPoly3D(
+    ctx,
+    [
+      [cFront, rNear + 0.06, 1],
+      [beamEndCol, rNear - 0.14, 1],
+      [beamEndCol, rFar + 0.14, 1],
+      [cFront, rFar - 0.06, 1],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: [cFront, laneRow, 1],
+        to: [beamEndCol, laneRow, 1],
+        stops: [
+          [0, 'rgba(224, 242, 254, 0.38)'],
+          [0.5, 'rgba(56, 189, 248, 0.14)'],
+          [1, 'rgba(56, 189, 248, 0)'],
+        ],
+      },
+    },
+  );
+
+  // Far-side wheels (drawn behind body)
+  const wRearCol = cCenter - dir * (halfLen * 0.56);
+  const wFrontCol = cCenter + dir * (halfLen * 0.56);
+  drawWheel3D(ctx, wRearCol, rFar, baseZ + 1, 3.8, metrics, offset);
+  drawWheel3D(ctx, wFrontCol, rFar, baseZ + 1, 3.8, metrics, offset);
+
+  // 2. Sculpted Lower Chassis Side Panel & Carbon Skirt (Part 1)
+  drawPoly3D(
+    ctx,
+    [
+      [cRear, rNear, baseZ],
+      [cFront, rNear, baseZ],
+      [cFront, rNear, beltZ - 1],
+      [cHoodBase, rNear, beltZ],
+      [cRear, rNear, beltZ],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: [cRear, rNear, baseZ],
+        to: [cFront, rNear, beltZ],
+        stops: [
+          [0, '#0f172a'],
+          [0.45, primaryColor],
+          [1, '#1e293b'],
+        ],
+      },
+      stroke: 'rgba(248, 250, 252, 0.28)',
+      aoShadow: 'rgba(2, 6, 23, 0.52)',
+    },
+  );
+
+  // Front or Rear End Bumper/Diffuser Facet facing right
+  const cRightEnd = dir > 0 ? cFront : cRear;
+  drawPoly3D(
+    ctx,
+    [
+      [cRightEnd, rNear, baseZ],
+      [cRightEnd, rFar, baseZ],
+      [cRightEnd, rFar, beltZ - 0.5],
+      [cRightEnd, rNear, beltZ - 0.5],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      fill: '#0f172a',
+      stroke: '#334155',
+    },
+  );
+
+  // 3. Tapered Aerodynamic Front Hood (Part 2)
+  drawPoly3D(
+    ctx,
+    [
+      [cHoodBase, rNear, beltZ],
+      [cFront, rNear + 0.03, beltZ - 1],
+      [cFront, rFar - 0.03, beltZ - 1],
+      [cHoodBase, rFar, beltZ],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: [cHoodBase, rNear, beltZ],
+        to: [cFront, rFar, beltZ - 1],
+        stops: [
+          [0, primaryColor],
+          [1, '#f8fafc'],
+        ],
+      },
+      stroke: 'rgba(255, 255, 255, 0.35)',
+      specularEdge: [0, 1],
+    },
+  );
+
+  // 4. Sloped Smoked-Glass Front Windshield (Part 3)
+  drawPoly3D(
+    ctx,
+    [
+      [cRoofFront, rGlassNear, roofZ],
+      [cHoodBase, rNear + 0.03, beltZ],
+      [cHoodBase, rFar - 0.03, beltZ],
+      [cRoofFront, rGlassFar, roofZ],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: [cRoofFront, rGlassNear, roofZ],
+        to: [cHoodBase, rFar, beltZ],
+        stops: [
+          [0, '#090d16'],
+          [0.55, '#1e293b'],
+          [1, '#38bdf8'],
+        ],
+      },
+      stroke: '#7dd3fc',
+      specularEdge: [0, 1],
+      specularColor: 'rgba(224, 242, 254, 0.85)',
+    },
+  );
+
+  // Side Smoked Greenhouse Window
+  drawPoly3D(
+    ctx,
+    [
+      [cRoofRear, rNear + 0.02, beltZ],
+      [cHoodBase, rNear + 0.02, beltZ],
+      [cRoofFront, rGlassNear, roofZ],
+      [cRoofRear, rGlassNear, roofZ],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      fill: '#090d16',
+      stroke: '#475569',
+    },
+  );
+
+  // 5. Contoured Metallic Cabin Roof (Part 4)
+  drawPoly3D(
+    ctx,
+    [
+      [cRoofRear, rGlassNear, roofZ],
+      [cRoofFront, rGlassNear, roofZ],
+      [cRoofFront, rGlassFar, roofZ],
+      [cRoofRear, rGlassFar, roofZ],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      fill: primaryColor,
+      stroke: '#e2e8f0',
+      specularEdge: [0, 1],
+    },
+  );
+
+  // 6. Angled Rear Fastback Glass & Decklid (Part 5)
+  drawPoly3D(
+    ctx,
+    [
+      [cRear, rNear + 0.03, beltZ],
+      [cRoofRear, rGlassNear, roofZ],
+      [cRoofRear, rGlassFar, roofZ],
+      [cRear, rFar - 0.03, beltZ],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      fill: '#0f172a',
+      stroke: '#475569',
+    },
+  );
+
+  // Starbase Security Patrol Lightbar for police_car variant
+  if (obs.variant === 'police_car') {
+    drawPoly3D(
+      ctx,
+      [
+        [cCenter - 0.08, rGlassNear + 0.04, roofZ + 1.8],
+        [cCenter + 0.08, rGlassNear + 0.04, roofZ + 1.8],
+        [cCenter + 0.08, rGlassFar - 0.04, roofZ + 1.8],
+        [cCenter - 0.08, rGlassFar - 0.04, roofZ + 1.8],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        fill: '#38bdf8',
+        stroke: '#ffffff',
+        glowColor: '#ff2a4b',
+        glowBlur: 8,
+      },
+    );
+  }
+
+  // 7. Near-side 3D Alloy Wheels in Recessed Arches (Part 6)
+  drawWheel3D(ctx, wRearCol, rNear, baseZ + 1, 4.3, metrics, offset, {
+    accentColor: primaryColor,
+  });
+  drawWheel3D(ctx, wFrontCol, rNear, baseZ + 1, 4.3, metrics, offset, {
+    accentColor: '#38bdf8',
+  });
+
+  // 8. Crisp Front LED Headlights & Crimson Rear LED Tail-Strip
+  drawPoly3D(
+    ctx,
+    [
+      [cFront, rNear + 0.04, beltZ - 2],
+      [cFront, rFar - 0.04, beltZ - 2],
+      [cFront, rFar - 0.04, beltZ - 0.4],
+      [cFront, rNear + 0.04, beltZ - 0.4],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      fill: '#ffffff',
+      glowColor: '#38bdf8',
+      glowBlur: 9,
+    },
+  );
+
+  drawPoly3D(
+    ctx,
+    [
+      [cRear, rNear + 0.04, beltZ - 1.8],
+      [cRear, rFar - 0.04, beltZ - 1.8],
+      [cRear, rFar - 0.04, beltZ - 0.3],
+      [cRear, rNear + 0.04, beltZ - 0.3],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      fill: '#ff2a4b',
+      glowColor: '#ff2a4b',
+      glowBlur: 9,
+    },
+  );
+}
+
+/**
+ * Renders an Autonomous Tesla Semi Heavy Hauler with aerodynamic sloped bullet-nose tractor cab,
+ * wraparound dark windshield visor, glowing side marker strips, ribbed metallic cargo trailer,
+ * and dual rear axles.
+ */
+function drawTeslaSemi3D(
+  ctx: CanvasRenderingContext2D,
+  laneRow: number,
+  clampedStart: number,
+  visibleWidth: number,
+  speed: number,
+  obs: LaneObstacle,
+  metrics: IsometricMetrics,
+  offset: Point2D,
+) {
+  const dir = speed >= 0 ? 1 : -1;
+  const cLeft = clampedStart - 0.5;
+  const cRight = clampedStart - 0.5 + visibleWidth;
+  const rNear = laneRow - 0.35;
+  const rFar = laneRow + 0.35;
+  const isBlue = obs.variant === 'blue_truck';
+
+  const cabLen = Math.min(0.58, visibleWidth * 0.34);
+  const cCabFront = dir > 0 ? cRight : cLeft;
+  const cCabBack = dir > 0 ? cRight - cabLen : cLeft + cabLen;
+  const cTrailerFront = dir > 0 ? cCabBack - 0.05 : cCabBack + 0.05;
+  const cTrailerRear = dir > 0 ? cLeft : cRight;
+
+  const tMin = Math.min(cTrailerFront, cTrailerRear);
+  const tMax = Math.max(cTrailerFront, cTrailerRear);
+
+  // 1. Forward Headlight Volumetric Cone
+  const beamTip = cCabFront + dir * 1.1;
+  drawPoly3D(
+    ctx,
+    [
+      [cCabFront, rNear, 1],
+      [beamTip, rNear - 0.16, 1],
+      [beamTip, rFar + 0.16, 1],
+      [cCabFront, rFar, 1],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: [cCabFront, laneRow, 1],
+        to: [beamTip, laneRow, 1],
+        stops: [
+          [0, 'rgba(240, 249, 255, 0.42)'],
+          [1, 'rgba(56, 189, 248, 0)'],
+        ],
+      },
+    },
+  );
+
+  // 2. Ribbed Metallic Cargo Trailer (z = 3..22)
+  if (tMax - tMin > 0.2) {
+    // Trailer front/side wall
+    drawPoly3D(
+      ctx,
+      [
+        [tMin, rNear, 3],
+        [tMax, rNear, 3],
+        [tMax, rNear, 22],
+        [tMin, rNear, 22],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        gradient: {
+          from: [tMin, rNear, 3],
+          to: [tMax, rNear, 22],
+          stops: isBlue
+            ? [
+                [0, '#1e3a8a'],
+                [0.5, '#2563eb'],
+                [1, '#60a5fa'],
+              ]
+            : [
+                [0, '#475569'],
+                [0.5, '#94a3b8'],
+                [1, '#e2e8f0'],
+              ],
+        },
+        stroke: '#cbd5e1',
+        aoShadow: 'rgba(2, 6, 23, 0.55)',
+      },
+    );
+
+    // Trailer top roof
+    drawPoly3D(
+      ctx,
+      [
+        [tMin, rNear, 22],
+        [tMax, rNear, 22],
+        [tMax, rFar, 22],
+        [tMin, rFar, 22],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        fill: isBlue ? '#93c5fd' : '#f8fafc',
+        stroke: '#e2e8f0',
+        specularEdge: [0, 1],
+      },
+    );
+
+    // Vertical structural ribs + amber/cyan side marker strip
+    for (let rc = tMin + 0.25; rc < tMax - 0.15; rc += 0.32) {
+      const ribBot = projectWorld3D(rc, rNear, 4, metrics, offset);
+      const ribTop = projectWorld3D(rc, rNear, 21, metrics, offset);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(ribBot.x, ribBot.y);
+      ctx.lineTo(ribTop.x, ribTop.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Glowing side marker strip along lower trailer edge
+    drawPoly3D(
+      ctx,
+      [
+        [tMin, rNear, 4.2],
+        [tMax, rNear, 4.2],
+        [tMax, rNear, 5.4],
+        [tMin, rNear, 5.4],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        fill: '#38bdf8',
+        glowColor: '#38bdf8',
+        glowBlur: 6,
+      },
+    );
+  }
+
+  // 3. Aerodynamic Sloped Bullet-Nose Tractor Cab
+  const cMidCab = (cCabFront + cCabBack) * 0.5;
+  // Cab side body
+  drawPoly3D(
+    ctx,
+    [
+      [cCabBack, rNear, 2.5],
+      [cCabFront, rNear, 2.5],
+      [cCabFront, rNear, 10],
+      [cMidCab, rNear, 19],
+      [cCabBack, rNear, 21],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      fill: '#1e293b',
+      stroke: '#64748b',
+    },
+  );
+  // Sloped wraparound dark windshield visor
+  drawPoly3D(
+    ctx,
+    [
+      [cMidCab, rNear + 0.02, 19],
+      [cCabFront, rNear + 0.03, 9.5],
+      [cCabFront, rFar - 0.03, 9.5],
+      [cMidCab, rFar - 0.02, 19],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      gradient: {
+        from: [cMidCab, rNear, 19],
+        to: [cCabFront, rFar, 9.5],
+        stops: [
+          [0, '#090d16'],
+          [0.6, '#1e293b'],
+          [1, '#38bdf8'],
+        ],
+      },
+      stroke: '#38bdf8',
+      specularEdge: [0, 1],
+    },
+  );
+  // Cab roof fairing
+  drawPoly3D(
+    ctx,
+    [
+      [cCabBack, rNear + 0.02, 21],
+      [cMidCab, rNear + 0.02, 19],
+      [cMidCab, rFar - 0.02, 19],
+      [cCabBack, rFar - 0.02, 21],
+    ],
+    {
+      metrics,
+      cameraOffset: offset,
+      fill: '#cbd5e1',
+      stroke: '#f8fafc',
+    },
+  );
+
+  // 4. Dual Rear Axles & Steer Axle 3D Wheels
+  drawWheel3D(ctx, tMin + 0.22, rNear, 3.2, 4.4, metrics, offset);
+  drawWheel3D(ctx, tMin + 0.48, rNear, 3.2, 4.4, metrics, offset);
+  drawWheel3D(ctx, cMidCab, rNear, 3.2, 4.4, metrics, offset, {
+    accentColor: '#38bdf8',
+  });
+}
+
+/**
+ * Draws the player's SpaceX Flying White Tesla Roadster (with 3 Vertical Cold-Gas Thruster
+ * Plumes & Volumetric Ground-Effect Smoke Cushion) or selected Fleet Vehicle (Cybertruck,
+ * Starship, Optimus) as a multi-faceted 3D miniature with dynamic lighting.
+ */
+export function drawPlayerFleetVehicle(
   ctx: CanvasRenderingContext2D,
   eng: RoadsterEngineState,
   tileW: number,
@@ -760,14 +2912,22 @@ function drawHoveringWhiteRoadster(
   offset: IsoOffset,
   now: number,
 ) {
-  // Continuous 5-10px hover float + hop arc elevation
-  const hoverFloat = 7.5 + Math.sin(now / 130) * 2.2;
+  const vehicle = eng.vehicleId || 'roadster';
+  const baseHoverZ =
+    vehicle === 'optimus'
+      ? 3.5 + Math.abs(Math.sin(now * 0.008)) * 2.5
+      : 9.5 + Math.sin(now * 0.01) * 2.2;
   const hopZ =
     eng.hopProgress < 1
       ? calculateHopZ(eng.hopProgress, DEFAULT_HOP_ELEVATION)
       : 0;
-  const totalZ = hoverFloat + hopZ;
+  const bargeDip =
+    eng.bargeBounceTimer > 0
+      ? -Math.sin((eng.bargeBounceTimer / 0.22) * Math.PI) * 4.0
+      : 0;
+  const totalZ = Math.max(2, baseHoverZ + hopZ + bargeDip);
 
+  const metrics: IsometricMetrics = { tileWidth: tileW, tileHeight: tileH };
   const groundPos = projectGridTile(
     eng.renderRow,
     eng.renderCol,
@@ -787,26 +2947,35 @@ function drawHoveringWhiteRoadster(
 
   ctx.save();
 
-  // 1. Ground Shadow & Cold-Gas Thruster Ground Reflection Pool
-  const shadowScale = Math.max(0.55, 1 - hopZ / (DEFAULT_HOP_ELEVATION * 2.1));
+  // 1. Volumetric Ground-Effect Vapor/Smoke Cushion & Spotlight Reflection Pool on Tile
+  const shadowScale = Math.max(0.58, 1 - hopZ / (DEFAULT_HOP_ELEVATION * 2.2));
+  const pulse = 0.88 + Math.sin(now * 0.014) * 0.12;
+
+  // Ambient cyan/crimson ground spotlight pool beneath vehicle
   const poolGrad = ctx.createRadialGradient(
     groundPos.isoX,
     groundPos.isoY,
     2,
     groundPos.isoX,
     groundPos.isoY,
-    tileW * 0.46,
+    tileW * 0.48,
   );
-  poolGrad.addColorStop(0, 'rgba(56, 189, 248, 0.55)');
-  poolGrad.addColorStop(0.45, 'rgba(249, 115, 22, 0.28)');
+  poolGrad.addColorStop(
+    0,
+    vehicle === 'starship'
+      ? 'rgba(192, 132, 252, 0.62)'
+      : 'rgba(248, 250, 252, 0.58)',
+  );
+  poolGrad.addColorStop(0.45, 'rgba(56, 189, 248, 0.38)');
+  poolGrad.addColorStop(0.78, 'rgba(255, 42, 75, 0.14)');
   poolGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
   ctx.fillStyle = poolGrad;
   ctx.beginPath();
   ctx.ellipse(
     groundPos.isoX,
     groundPos.isoY,
-    tileW * 0.42 * shadowScale,
-    tileH * 0.42 * shadowScale,
+    tileW * 0.44 * shadowScale * pulse,
+    tileH * 0.42 * shadowScale * pulse,
     0,
     0,
     Math.PI * 2,
@@ -816,14 +2985,14 @@ function drawHoveringWhiteRoadster(
   // Hop Thruster Burst Shockwave Ring on ground
   if (eng.thrustBurstTimer > 0) {
     const burstProgress = 1 - Math.min(1, eng.thrustBurstTimer / 0.18);
-    ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - burstProgress) * 0.75})`;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(125, 211, 252, ${(1 - burstProgress) * 0.85})`;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.ellipse(
       groundPos.isoX,
       groundPos.isoY,
-      tileW * (0.28 + burstProgress * 0.35),
-      tileH * (0.28 + burstProgress * 0.35),
+      tileW * (0.26 + burstProgress * 0.38),
+      tileH * (0.24 + burstProgress * 0.36),
       0,
       0,
       Math.PI * 2,
@@ -831,199 +3000,706 @@ function drawHoveringWhiteRoadster(
     ctx.stroke();
   }
 
-  // Crisp dark hover shadow directly underneath chassis
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.68)';
-  ctx.beginPath();
-  ctx.ellipse(
-    groundPos.isoX,
-    groundPos.isoY,
-    tileW * 0.27 * shadowScale,
-    tileH * 0.25 * shadowScale,
-    -0.42,
-    0,
-    Math.PI * 2,
-  );
-  ctx.fill();
+  // 2. SpaceX 3-Plume Vertical Cold-Gas Hover System & Ground Vapor Clouds (in World/Screen Space)
+  if (vehicle !== 'optimus') {
+    const thrusterMounts: ReadonlyArray<readonly [number, number, number]> = [
+      [-0.18, 0.04, 0.92], // Left vertical thruster
+      [0.0, -0.17, 1.08], // Center-rear main COPV vertical thruster
+      [0.18, 0.04, 0.92], // Right vertical thruster
+    ];
 
-  // 2. Translate to elevated 2.5D Roadster position
+    // 2A. Billowing Ground-Effect Vapor/Smoke Cushions directly beneath the 3 vertical thrusters
+    for (let ti = 0; ti < thrusterMounts.length; ti++) {
+      const [dCol, dRow, scale] = thrusterMounts[ti];
+      const gThruster = projectWorld3D(
+        eng.renderCol + dCol,
+        eng.renderRow + dRow,
+        1.5,
+        metrics,
+        offset,
+      );
+
+      // Soft radial mist pad
+      const mistGrad = ctx.createRadialGradient(
+        gThruster.x,
+        gThruster.y,
+        1,
+        gThruster.x,
+        gThruster.y,
+        tileW * 0.22 * scale,
+      );
+      mistGrad.addColorStop(0, '#f8fafc');
+      mistGrad.addColorStop(0.45, 'rgba(186, 230, 253, 0.78)');
+      mistGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = mistGrad;
+      ctx.beginPath();
+      ctx.ellipse(
+        gThruster.x,
+        gThruster.y,
+        tileW * 0.2 * scale * pulse,
+        tileH * 0.16 * scale * pulse,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+
+      // Clustered volumetric 3D vapor/smoke puffs around each thruster impact zone
+      for (let pi = 0; pi < 4; pi++) {
+        const angle = (pi * Math.PI) / 2 + now * 0.004 + ti;
+        const puffDist = (4.2 + (pi % 2) * 2.4) * scale;
+        const px = gThruster.x + Math.cos(angle) * puffDist;
+        const py = gThruster.y + Math.sin(angle) * (puffDist * 0.62);
+        const pr = (3.4 + Math.sin(now * 0.015 + pi + ti) * 0.9) * scale;
+
+        ctx.fillStyle = pi % 2 === 0 ? '#cbd5e1' : '#e0f2fe';
+        ctx.beginPath();
+        ctx.arc(px, py + 1.1, pr, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.arc(px, py, pr * 0.88, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2B. 3 Distinct Vertical Cold-Gas Thruster Plumes shooting straight down from chassis to ground
+    for (let ti = 0; ti < thrusterMounts.length; ti++) {
+      const [dCol, dRow, scale] = thrusterMounts[ti];
+      const topNozzle = projectWorld3D(
+        eng.renderCol + dCol,
+        eng.renderRow + dRow,
+        Math.max(4, totalZ - 1.5),
+        metrics,
+        offset,
+      );
+      const botImpact = projectWorld3D(
+        eng.renderCol + dCol,
+        eng.renderRow + dRow,
+        1.8,
+        metrics,
+        offset,
+      );
+
+      const beamHalfW = (3.6 + (eng.hopProgress < 1 ? 1.2 : 0)) * scale;
+      const plumeGrad = ctx.createLinearGradient(
+        topNozzle.x,
+        topNozzle.y,
+        botImpact.x,
+        botImpact.y,
+      );
+      plumeGrad.addColorStop(0, '#ffffff');
+      plumeGrad.addColorStop(
+        0.38,
+        vehicle === 'starship' ? '#c084fc' : '#38bdf8',
+      );
+      plumeGrad.addColorStop(0.82, 'rgba(56, 189, 248, 0.85)');
+      plumeGrad.addColorStop(1, 'rgba(248, 250, 252, 0.15)');
+
+      ctx.save();
+      ctx.shadowColor = vehicle === 'starship' ? '#a855f7' : '#38bdf8';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = plumeGrad;
+      ctx.beginPath();
+      ctx.moveTo(topNozzle.x - beamHalfW, topNozzle.y);
+      ctx.lineTo(topNozzle.x + beamHalfW, topNozzle.y);
+      ctx.lineTo(botImpact.x + beamHalfW * 0.42, botImpact.y);
+      ctx.lineTo(botImpact.x - beamHalfW * 0.42, botImpact.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Intense white supersonic core inside each vertical cold-gas plume
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(topNozzle.x - beamHalfW * 0.45, topNozzle.y);
+      ctx.lineTo(topNozzle.x + beamHalfW * 0.45, topNozzle.y);
+      ctx.lineTo(botImpact.x, botImpact.y - 1.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  } else {
+    // Crisp dark contact shadow underneath Optimus boots
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.65)';
+    ctx.beginPath();
+    ctx.ellipse(
+      groundPos.isoX,
+      groundPos.isoY,
+      tileW * 0.22 * shadowScale,
+      tileH * 0.22 * shadowScale,
+      0.2,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+  }
+
+  // 3. Translate to Elevated 3D Vehicle Origin & Orient Along Heading
   ctx.translate(carPos.isoX, carPos.isoY);
 
-  // Isometric forward axis angle is -26.565 deg (-Math.atan2(tileH, tileW))
-  const isoForwardAngle = -Math.atan2(tileH, tileW);
-  const steerTilt = eng.facingAngle * 0.45;
+  const birdEyeForwardAngle = Math.atan2(-tileH, tileW * CROSSY_ROW_SKEW_X);
+  let headingOffset = 0;
+  if (eng.facingAngle > 2.0) {
+    headingOffset = Math.PI;
+  } else if (eng.facingAngle > 0.1) {
+    headingOffset = 0.78;
+  } else if (eng.facingAngle < -0.1) {
+    headingOffset = -0.78;
+  }
   const hopPitch =
     eng.hopProgress < 1
-      ? Math.cos(eng.hopProgress * Math.PI) * -0.14
+      ? Math.cos(eng.hopProgress * Math.PI) * -0.08
       : 0;
-  ctx.rotate(isoForwardAngle + steerTilt + hopPitch);
+  ctx.rotate(birdEyeForwardAngle + headingOffset + hopPitch);
 
-  const scale = Math.max(0.72, Math.min(1.15, tileW / 76));
-  ctx.scale(scale, scale);
+  const baseScale = Math.max(0.78, Math.min(1.18, tileW / 68));
+  const { scaleX, scaleY } = computeCrossyScale(
+    eng.hopProgress,
+    eng.isPreparingHop,
+    eng.landingBounceTimer,
+  );
+  ctx.scale(baseScale * scaleX, baseScale * scaleY);
 
-  // 3. Forward Bright Headlight Volumetric Beams (extending forward +X in local rotated frame)
-  const beamGrad = ctx.createLinearGradient(14, 0, 68, 0);
-  beamGrad.addColorStop(0, 'rgba(224, 242, 254, 0.55)');
-  beamGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.22)');
-  beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = beamGrad;
-  // Left headlight cone
-  ctx.beginPath();
-  ctx.moveTo(15, -9);
-  ctx.lineTo(66, -24);
-  ctx.lineTo(66, -3);
-  ctx.lineTo(15, -4);
-  ctx.closePath();
-  ctx.fill();
-  // Right headlight cone
-  ctx.beginPath();
-  ctx.moveTo(15, 4);
-  ctx.lineTo(66, 3);
-  ctx.lineTo(66, 24);
-  ctx.lineTo(15, 9);
-  ctx.closePath();
-  ctx.fill();
-
-  // 4. Continuous SpaceX Cold-Gas Thruster Plumes (rear/underneath shooting down-back -X)
-  const flamePulse = 1 + Math.sin(now * 0.065) * 0.24 + (eng.hopProgress < 1 ? 0.55 : 0);
-  const plumeLen = 24 * flamePulse;
-
-  // Outer orange/amber plasma fire cone
-  const outerFire = ctx.createLinearGradient(-14, 0, -14 - plumeLen, 0);
-  outerFire.addColorStop(0, 'rgba(251, 146, 60, 0.95)');
-  outerFire.addColorStop(0.55, 'rgba(249, 115, 22, 0.65)');
-  outerFire.addColorStop(1, 'rgba(234, 88, 12, 0)');
-  ctx.fillStyle = outerFire;
-  ctx.beginPath();
-  ctx.moveTo(-14, -7);
-  ctx.lineTo(-16 - plumeLen, -12);
-  ctx.lineTo(-20 - plumeLen * 1.1, 0);
-  ctx.lineTo(-16 - plumeLen, 12);
-  ctx.lineTo(-14, 7);
-  ctx.closePath();
-  ctx.fill();
-
-  // Inner electric blue/cyan SpaceX thruster jet core
-  const innerFire = ctx.createLinearGradient(-13, 0, -13 - plumeLen * 0.78, 0);
-  innerFire.addColorStop(0, '#ffffff');
-  innerFire.addColorStop(0.4, '#38bdf8');
-  innerFire.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = innerFire;
-  ctx.beginPath();
-  ctx.moveTo(-13, -4.5);
-  ctx.lineTo(-13 - plumeLen * 0.78, -2);
-  ctx.lineTo(-15 - plumeLen * 0.85, 0);
-  ctx.lineTo(-13 - plumeLen * 0.78, 2);
-  ctx.lineTo(-13, 4.5);
-  ctx.closePath();
-  ctx.fill();
-
-  // Downward levitation thruster jets under rear/mid chassis
-  const hoverJetGrad = ctx.createLinearGradient(0, 6, -6, 19);
-  hoverJetGrad.addColorStop(0, 'rgba(56, 189, 248, 0.9)');
-  hoverJetGrad.addColorStop(0.6, 'rgba(249, 115, 22, 0.5)');
-  hoverJetGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
-  ctx.fillStyle = hoverJetGrad;
-  ctx.beginPath();
-  ctx.ellipse(-4, 11, 8, 5, 0.3, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 5. 2.5D Isometric White Tesla Roadster Body
   const isFlashingShield =
     eng.invulnerableTimer > 0 && Math.floor(now / 75) % 2 === 0;
 
-  // Carbon lower side-skirt & rear diffuser base
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  traceRoundRect(ctx, -20, -11, 40, 24, 8);
-  ctx.fill();
+  // 4. Forward Volumetric Headlight Beams (+X is forward nose)
+  if (vehicle !== 'optimus') {
+    const beamGrad = ctx.createLinearGradient(16, 0, 62, 0);
+    beamGrad.addColorStop(0, 'rgba(255, 255, 255, 0.58)');
+    beamGrad.addColorStop(0.45, 'rgba(56, 189, 248, 0.24)');
+    beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(16, -10.5);
+    ctx.lineTo(60, -22);
+    ctx.lineTo(60, -3);
+    ctx.lineTo(16, -4.5);
+    ctx.closePath();
+    ctx.fill();
 
-  // Isometric 3D side quarter panel (lower-right shaded pearl white flank)
-  ctx.fillStyle = isFlashingShield ? '#bae6fd' : '#cbd5e1';
-  ctx.beginPath();
-  traceRoundRect(ctx, -19, -6, 38, 17, 7);
-  ctx.fill();
-
-  // Sculpted Pearl White upper aerodynamic body shell
-  const bodyGrad = ctx.createLinearGradient(-20, -12, 20, 8);
-  if (isFlashingShield) {
-    bodyGrad.addColorStop(0, '#e0f2fe');
-    bodyGrad.addColorStop(0.5, '#7dd3fc');
-    bodyGrad.addColorStop(1, '#38bdf8');
-  } else {
-    bodyGrad.addColorStop(0, '#ffffff');
-    bodyGrad.addColorStop(0.65, '#f8fafc');
-    bodyGrad.addColorStop(1, '#e2e8f0');
+    ctx.beginPath();
+    ctx.moveTo(16, 4.5);
+    ctx.lineTo(60, 3);
+    ctx.lineTo(60, 22);
+    ctx.lineTo(16, 10.5);
+    ctx.closePath();
+    ctx.fill();
   }
-  ctx.fillStyle = bodyGrad;
-  ctx.strokeStyle = '#94a3b8';
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  traceRoundRect(ctx, -19, -12, 38, 20, 8);
-  ctx.fill();
-  ctx.stroke();
 
-  // Wheel arches / dark turbine hover-hubs on visible flank
-  ctx.fillStyle = '#090d16';
-  ctx.beginPath();
-  ctx.ellipse(-10, 9.5, 4.8, 2.8, 0, 0, Math.PI * 2);
-  ctx.ellipse(10, 9.5, 4.8, 2.8, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
+  // 5. Twin Angled Rear Blue/White COPV Plasma Thrusters (-X is rear tail)
+  const flamePulse =
+    1 + Math.sin(now * 0.065) * 0.24 + (eng.hopProgress < 1 ? 0.75 : 0);
+  const plumeLen = (vehicle === 'starship' ? 28 : 20) * flamePulse;
 
-  // Glass Dome Cockpit (swept panoramic dark canopy)
-  const canopyGrad = ctx.createLinearGradient(-10, -9, 10, 5);
-  canopyGrad.addColorStop(0, '#090d16');
-  canopyGrad.addColorStop(0.6, '#1e293b');
-  canopyGrad.addColorStop(1, '#0f172a');
-  ctx.fillStyle = canopyGrad;
-  ctx.beginPath();
-  traceRoundRect(ctx, -10, -8.5, 21, 13.5, 5.5);
-  ctx.fill();
+  for (const nozzleY of [-4.6, 4.6]) {
+    const copvGrad = ctx.createLinearGradient(-17, nozzleY, -17 - plumeLen, nozzleY);
+    copvGrad.addColorStop(0, '#ffffff');
+    copvGrad.addColorStop(
+      0.38,
+      vehicle === 'starship' ? '#c084fc' : '#38bdf8',
+    );
+    copvGrad.addColorStop(0.75, 'rgba(14, 165, 233, 0.45)');
+    copvGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = copvGrad;
+    ctx.beginPath();
+    ctx.moveTo(-17, nozzleY - 2.6);
+    ctx.lineTo(-18 - plumeLen, nozzleY - 4.2);
+    ctx.lineTo(-22 - plumeLen * 1.08, nozzleY);
+    ctx.lineTo(-18 - plumeLen, nozzleY + 4.2);
+    ctx.lineTo(-17, nozzleY + 2.6);
+    ctx.closePath();
+    ctx.fill();
+  }
 
-  // Cockpit Specular Cyan/White Highlight Arc
-  ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  ctx.moveTo(-6, -6.5);
-  ctx.lineTo(6, -6.5);
-  ctx.stroke();
+  if (vehicle === 'cybertruck') {
+    // --- 3D ANGULAR BRUSHED STAINLESS-STEEL CYBERTRUCK EXOSHELL ---
+    // 1. 4 Rugged Off-Road Tires in Flared Dark Trapezoid Fenders
+    ctx.fillStyle = '#090d16';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1;
+    for (const [wx, wy] of [
+      [-13.5, -13.2],
+      [12.5, -13.2],
+      [-13.5, 13.2],
+      [12.5, 13.2],
+    ]) {
+      ctx.beginPath();
+      ctx.ellipse(wx, wy, 5.2, 2.7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.ellipse(wx, wy, 2.4, 1.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#090d16';
+    }
 
-  // SpaceX Rear Cold-Gas Thruster Nozzle Housing
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(-20.5, -5, 3, 7);
-  ctx.fillStyle = '#38bdf8';
-  ctx.fillRect(-21, -3.5, 2, 4);
+    // 2. Lower Dark Armored Rocker Chassis Extrusion
+    ctx.fillStyle = '#111827';
+    ctx.beginPath();
+    ctx.moveTo(-21, -11.8);
+    ctx.lineTo(18, -11.5);
+    ctx.lineTo(21.5, 0);
+    ctx.lineTo(18, 11.5);
+    ctx.lineTo(-21, 11.8);
+    ctx.closePath();
+    ctx.fill();
 
-  // Glowing Red Back Taillights (signature full-width cyber crimson bar + twin blades)
-  ctx.save();
-  ctx.shadowColor = '#f43f5e';
-  ctx.shadowBlur = 12;
-  ctx.fillStyle = '#ef4444';
-  ctx.beginPath();
-  traceRoundRect(ctx, -19.5, -10.5, 3.2, 17, 2);
-  ctx.fill();
-  ctx.fillStyle = '#ffe4e6';
-  ctx.fillRect(-19, -9.5, 1.5, 4.5);
-  ctx.fillRect(-19, 1, 1.5, 4.5);
-  ctx.restore();
+    // 3. Directional Facet-Shaded Stainless Steel Exoshell (#d1d5db, #9ca3af, #4b5563)
+    const leftFacetGrad = ctx.createLinearGradient(-20, -11.5, 20, 0);
+    leftFacetGrad.addColorStop(0, '#9ca3af');
+    leftFacetGrad.addColorStop(0.5, '#d1d5db');
+    leftFacetGrad.addColorStop(1, '#f3f4f6');
+    ctx.fillStyle = isFlashingShield ? '#7dd3fc' : leftFacetGrad;
+    ctx.strokeStyle = '#4b5563';
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.moveTo(-20, -11.2);
+    ctx.lineTo(17.5, -10.8);
+    ctx.lineTo(20.5, 0);
+    ctx.lineTo(-20, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-  // Bright Front Headlights (twin white-cyan LED blades at nose +X)
-  ctx.save();
-  ctx.shadowColor = '#38bdf8';
-  ctx.shadowBlur = 10;
-  ctx.fillStyle = '#e0f2fe';
-  ctx.fillRect(16.5, -10, 2.8, 4.2);
-  ctx.fillRect(16.5, 2, 2.8, 4.2);
-  ctx.restore();
+    const rightFacetGrad = ctx.createLinearGradient(-20, 0, 20, 11.5);
+    rightFacetGrad.addColorStop(0, '#d1d5db');
+    rightFacetGrad.addColorStop(0.5, '#9ca3af');
+    rightFacetGrad.addColorStop(1, '#4b5563');
+    ctx.fillStyle = isFlashingShield ? '#38bdf8' : rightFacetGrad;
+    ctx.beginPath();
+    ctx.moveTo(-20, 0);
+    ctx.lineTo(20.5, 0);
+    ctx.lineTo(17.5, 10.8);
+    ctx.lineTo(-20, 11.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-  // Active Shield / Invulnerability Energy Ring
-  if (eng.invulnerableTimer > 0) {
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+    // 4. Recessed Dark Vault Tonneau Bed with Horizontal Slats (-X rear)
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#475569';
+    ctx.beginPath();
+    ctx.moveTo(-18.5, -9.2);
+    ctx.lineTo(-3.5, -9.2);
+    ctx.lineTo(-3.5, 9.2);
+    ctx.lineTo(-18.5, 9.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 0.9;
+    for (let sx = -16.5; sx <= -5.5; sx += 2.6) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -8.4);
+      ctx.lineTo(sx, 8.4);
+      ctx.stroke();
+    }
+
+    // 5. Sharp Triangular Roof Peak & Sloped Planar Armor-Glass Windshield
+    const glassGrad = ctx.createLinearGradient(-3, -9, 14, 9);
+    glassGrad.addColorStop(0, '#090d16');
+    glassGrad.addColorStop(0.55, '#1e293b');
+    glassGrad.addColorStop(1, '#0f172a');
+    ctx.fillStyle = glassGrad;
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-3.2, -9.2);
+    ctx.lineTo(13.5, -8.4);
+    ctx.lineTo(13.5, 8.4);
+    ctx.lineTo(-3.2, 9.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Triangular Apex Roof Ridge Line & Diagonal Windshield Specular Slash
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(2.5, -9.4);
+    ctx.lineTo(2.5, 9.4);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.78)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(5.5, -6.5);
+    ctx.lineTo(11.5, 2.5);
+    ctx.stroke();
+
+    // 6. Full-Width Front Laser Lightbar & Red Rear Tailgate Light Strip
+    ctx.save();
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(17.5, -10.2, 2.4, 20.4);
+    ctx.restore();
+
+    ctx.save();
+    ctx.shadowColor = '#ff2a4b';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#ff2a4b';
+    ctx.fillRect(-20.4, -10.2, 2.2, 20.4);
+    ctx.restore();
+  } else if (vehicle === 'starship') {
+    // --- 3D SPACEX STARSHIP ORBITAL HOPPER (STAINLESS OCTAGONAL FUSELAGE + TPS BELLY) ---
+    // 1. Aft Stabilizing Delta Fins & Forward Aero Flaps (#0f172a TPS tiled)
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1.1;
+    // Aft fins
+    ctx.beginPath();
+    ctx.moveTo(-18, -9.5);
+    ctx.lineTo(-13, -16.5);
+    ctx.lineTo(-7, -15.5);
+    ctx.lineTo(-8, -9.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-18, 9.5);
+    ctx.lineTo(-13, 16.5);
+    ctx.lineTo(-7, 15.5);
+    ctx.lineTo(-8, 9.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Forward aero flaps
+    ctx.beginPath();
+    ctx.moveTo(8, -8.5);
+    ctx.lineTo(12, -14.2);
+    ctx.lineTo(17, -11.5);
+    ctx.lineTo(15, -7.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(8, 8.5);
+    ctx.lineTo(12, 14.2);
+    ctx.lineTo(17, 11.5);
+    ctx.lineTo(15, 7.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 2. Black Thermal-Protection Heat-Shield Tile Belly (#0f172a lower shell)
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.moveTo(-19.5, -11.2);
+    ctx.lineTo(10, -11.2);
+    ctx.quadraticCurveTo(23.5, -10.5, 25.5, 0);
+    ctx.quadraticCurveTo(23.5, 10.5, 10, 11.2);
+    ctx.lineTo(-19.5, 11.2);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. Gleaming Cryogenic 304L Stainless-Steel Multi-Faceted Fuselage (#e2e8f0 / #64748b)
+    const hullGrad = ctx.createLinearGradient(-18, -10, 18, 10);
+    hullGrad.addColorStop(0, '#f8fafc');
+    hullGrad.addColorStop(0.35, '#e2e8f0');
+    hullGrad.addColorStop(0.7, '#94a3b8');
+    hullGrad.addColorStop(1, '#64748b');
+    ctx.fillStyle = isFlashingShield ? '#bae6fd' : hullGrad;
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-18.5, -9.8);
+    ctx.lineTo(10.5, -9.8);
+    ctx.quadraticCurveTo(22.5, -9.2, 24.5, 0);
+    ctx.quadraticCurveTo(22.5, 9.2, 10.5, 9.8);
+    ctx.lineTo(-18.5, 9.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Circumferential weld seams & specular dorsal spine
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
+    ctx.lineWidth = 1;
+    for (const wx of [-11, -3, 5]) {
+      ctx.beginPath();
+      ctx.moveTo(wx, -9.4);
+      ctx.lineTo(wx, 9.4);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-17.5, -2.5);
+    ctx.lineTo(19.5, -1.2);
+    ctx.stroke();
+
+    // Illuminated Orbital Crew Viewport Array
+    ctx.fillStyle = '#090d16';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(9.5, 0, 4.2, 5.4, 0, -1.1, 1.1);
+    ctx.fill();
+    ctx.stroke();
+
+    // 4. 3 Glowing Violet/Cyan-White Sea-Level Raptor Engine Nozzles at Aft Skirt
+    for (const ry of [-5.2, 0, 5.2]) {
+      ctx.save();
+      ctx.shadowColor = '#a855f7';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-19.2, ry, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (vehicle === 'optimus') {
+    // --- 3D ARTICULATED TESLA OPTIMUS GEN-2 HUMANOID BIOMECH ---
+    const stride =
+      eng.hopProgress < 1
+        ? Math.sin(eng.hopProgress * Math.PI * 2) * 5.5
+        : Math.sin(now * 0.008) * 1.5;
+
+    // 1. Dual Micro-Thruster Boots & Lower Legs
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    traceRoundRect(ctx, -6 - stride, -8.5, 8.5, 4.2, 2);
+    traceRoundRect(ctx, -6 + stride, 4.3, 8.5, 4.2, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Micro-thruster boot cyan plasma glow
+    ctx.save();
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#7dd3fc';
+    ctx.beginPath();
+    ctx.arc(-6 - stride, -6.4, 2.1, 0, Math.PI * 2);
+    ctx.arc(-6 + stride, 6.4, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Swinging Articulated Arms & Obsidian Shoulder Actuator Joints
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    traceRoundRect(ctx, -4 + stride * 0.8, -12.8, 10, 3.6, 1.8);
+    traceRoundRect(ctx, -4 - stride * 0.8, 9.2, 10, 3.6, 1.8);
+    ctx.fill();
+    ctx.stroke();
+
+    // 3. Sculpted Silver-and-Obsidian Thoracic Chest Plate
+    const torsoGrad = ctx.createLinearGradient(-8, -9.5, 8, 9.5);
+    torsoGrad.addColorStop(0, '#f8fafc');
+    torsoGrad.addColorStop(0.55, '#e2e8f0');
+    torsoGrad.addColorStop(1, '#94a3b8');
+    ctx.fillStyle = isFlashingShield ? '#7dd3fc' : torsoGrad;
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    traceRoundRect(ctx, -7.8, -9.4, 15.6, 18.8, 5.2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Chest Cyber Core Seam
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(4.2, -4.5);
+    ctx.lineTo(6.8, 0);
+    ctx.lineTo(4.2, 4.5);
+    ctx.stroke();
+
+    // 4. Glossy Black Dome Visor Head with Glowing Cyan Optic Strip
+    ctx.fillStyle = '#050811';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(1.8, 0, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 10;
+    ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.ellipse(0, -1, 25, 16, 0, 0, Math.PI * 2);
+    ctx.arc(3.2, 0, 4.4, -0.75, 0.75);
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    // --- 3D FLYING TESLA ROADSTER (SPACEX COLD-GAS THRUSTER PEARLESCENT WHITE EDITION) ---
+    // 1. Dark Carbon Front Splitter & Rear Venturi Diffuser Undertray
+    ctx.fillStyle = '#090d16';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    traceRoundRect(ctx, -21.5, -12.2, 43, 24.4, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // 2. 4 Dark Alloy Turbine Wheels in Recessed Wheel Wells on Both Sides
+    for (const [wx, wy] of [
+      [-12.5, -12.6],
+      [12.2, -12.6],
+      [-12.5, 12.6],
+      [12.2, 12.6],
+    ]) {
+      ctx.fillStyle = '#050811';
+      ctx.beginPath();
+      ctx.ellipse(wx, wy, 4.9, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.ellipse(wx, wy, 2.6, 1.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Sculpted Pearlescent White Wide-Body Coupe Shell (#f8fafc -> #cbd5e1 with #94a3b8 side contours)
+    // Flared rear haunches, pinched mid-section waist, and tapered aerodynamic nose
+    const sideBevelGrad = ctx.createLinearGradient(-20, -12, 20, 12);
+    sideBevelGrad.addColorStop(0, '#94a3b8');
+    sideBevelGrad.addColorStop(0.5, '#cbd5e1');
+    sideBevelGrad.addColorStop(1, '#64748b');
+    ctx.fillStyle = sideBevelGrad;
+    ctx.beginPath();
+    ctx.moveTo(-20.2, -11.4);
+    ctx.quadraticCurveTo(-2, -9.8, 18.2, -10.8);
+    ctx.quadraticCurveTo(22.2, 0, 18.2, 10.8);
+    ctx.quadraticCurveTo(-2, 9.8, -20.2, 11.4);
+    ctx.closePath();
+    ctx.fill();
+
+    const pearlGrad = ctx.createLinearGradient(-19.5, -11, 20.5, 11);
+    if (isFlashingShield) {
+      pearlGrad.addColorStop(0, '#e0f2fe');
+      pearlGrad.addColorStop(0.5, '#7dd3fc');
+      pearlGrad.addColorStop(1, '#38bdf8');
+    } else {
+      pearlGrad.addColorStop(0, '#f8fafc');
+      pearlGrad.addColorStop(0.45, '#ffffff');
+      pearlGrad.addColorStop(0.8, '#e2e8f0');
+      pearlGrad.addColorStop(1, '#cbd5e1');
+    }
+    ctx.fillStyle = pearlGrad;
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    // Flared rear haunches (-19.5, +-11.6), pinched waist (0, +-9.6), flared front fenders (16, +-10.6), tapered nose (20.8, 0)
+    ctx.moveTo(-19.5, -11.6);
+    ctx.bezierCurveTo(-11, -12.4, -3, -9.5, 4, -9.8);
+    ctx.bezierCurveTo(10, -10.2, 15, -11.2, 18.5, -9.6);
+    ctx.quadraticCurveTo(21.4, 0, 18.5, 9.6);
+    ctx.bezierCurveTo(15, 11.2, 10, 10.2, 4, 9.8);
+    ctx.bezierCurveTo(-3, 9.5, -11, 12.4, -19.5, 11.6);
+    ctx.quadraticCurveTo(-21.2, 0, -19.5, -11.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Sloped Hood Crease Lines & Rear Haunch Aero Contours (#94a3b8)
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.72)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(7.5, -6.8);
+    ctx.lineTo(18.2, -4.2);
+    ctx.moveTo(7.5, 6.8);
+    ctx.lineTo(18.2, 4.2);
+    ctx.moveTo(-18.5, -7.8);
+    ctx.lineTo(-9.5, -6.2);
+    ctx.moveTo(-18.5, 7.8);
+    ctx.lineTo(-9.5, 6.2);
+    ctx.stroke();
+
+    // 4. Sleek Tapered Smoked-Glass Windshield & Panoramic Targa Roof (#0f172a to #1e293b)
+    const canopyGrad = ctx.createLinearGradient(-11, -8.5, 9, 8.5);
+    canopyGrad.addColorStop(0, '#0f172a');
+    canopyGrad.addColorStop(0.55, '#1e293b');
+    canopyGrad.addColorStop(1, '#090d16');
+    ctx.fillStyle = canopyGrad;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.8)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-11.5, -6.8);
+    ctx.lineTo(3.5, -8.2);
+    ctx.quadraticCurveTo(9.2, 0, 3.5, 8.2);
+    ctx.lineTo(-11.5, 6.8);
+    ctx.quadraticCurveTo(-13.8, 0, -11.5, -6.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Body-colored B-Pillar Targa Roof Arch
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(-4.2, -7.4);
+    ctx.lineTo(-4.2, 7.4);
+    ctx.stroke();
+
+    // Visible Cockpit Interior Cyan Telemetry Glow & Starman Helmet
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(1.2, -2.2, 3.2, 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(-0.8, -2.2, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Diagonal Cyan/White Specular Reflection Slash across Smoked Windshield
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.92)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(1.5, -5.8);
+    ctx.lineTo(6.2, 2.4);
+    ctx.stroke();
+
+    // 5. Rear SpaceX Cold-Gas Composite Overwrapped Pressure Vessel (COPV) Nozzle Bay
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-20.8, -5.2, 2.8, 10.4);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(-21.2, -3.6, 1.8, 7.2);
+
+    // 6. Continuous Crimson-Red Rear LED Tail-Strip (#ff2a4b)
+    ctx.save();
+    ctx.shadowColor = '#ff2a4b';
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = '#ff2a4b';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-19.4, -10.2);
+    ctx.quadraticCurveTo(-20.8, 0, -19.4, 10.2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 7. Full-Width Crisp White LED Front Cyber Lightbar (#ffffff)
+    ctx.save();
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(17.8, -9.2);
+    ctx.quadraticCurveTo(20.6, 0, 17.8, 9.2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Brief Post-Revive Invulnerability Energy Ring
+  if (eng.invulnerableTimer > 0) {
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 24, 16, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -1031,7 +3707,9 @@ function drawHoveringWhiteRoadster(
 }
 
 /**
- * Full 2.5D Isometric Scene Renderer
+ * Full 2.5D Starbase Midnight / Cyber-Metropolis Diorama Renderer
+ * Preserves Crossy Road bird's-eye camera projection (`CROSSY_ROW_SKEW_X = 0.22`, `CROSSY_COL_SLANT_Y = 0.24`)
+ * while rendering sculpted 3D polygon vehicles, Starbase bio-terraces, cryo-plasma canals, and ASDS barges.
  */
 export function renderRoadsterScene(
   ctx: CanvasRenderingContext2D,
@@ -1042,37 +3720,21 @@ export function renderRoadsterScene(
 ): void {
   ctx.clearRect(0, 0, canvasWidth, canvasHeight);
 
-  // 1. Deep Cyber-Space Horizon Backdrop
+  // 1. Starbase Midnight / Cyber-Metropolis Night Backdrop
   const bgGrad = ctx.createLinearGradient(0, 0, 0, canvasHeight);
-  bgGrad.addColorStop(0, '#04060b');
-  bgGrad.addColorStop(0.5, '#090d18');
-  bgGrad.addColorStop(1, '#0f172a');
+  bgGrad.addColorStop(0, '#050811');
+  bgGrad.addColorStop(0.45, '#0b1324');
+  bgGrad.addColorStop(1, '#070b14');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-
-  // Subtle ambient cyber-grid perspective lines in background void
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.04)';
-  ctx.lineWidth = 1;
-  const gridStep = 48;
-  for (let gx = 0; gx < canvasWidth; gx += gridStep) {
-    ctx.beginPath();
-    ctx.moveTo(gx, 0);
-    ctx.lineTo(gx, canvasHeight);
-    ctx.stroke();
-  }
-  for (let gy = 0; gy < canvasHeight; gy += gridStep) {
-    ctx.beginPath();
-    ctx.moveTo(0, gy);
-    ctx.lineTo(canvasWidth, gy);
-    ctx.stroke();
-  }
 
   const { tileWidth: tileW, tileHeight: tileH } = computeResponsiveTileSize(
     canvasWidth,
     canvasHeight,
   );
+  const metrics: IsometricMetrics = { tileWidth: tileW, tileHeight: tileH };
 
-  // Apply dynamic camera shake
+  // Apply dynamic camera shake (CrossyScene.rumble)
   const shakeX =
     eng.cameraShake > 0.01
       ? Math.sin(now * 0.095) * eng.cameraShake * 7
@@ -1087,38 +3749,56 @@ export function renderRoadsterScene(
     y: eng.cameraOffset.y + shakeY,
   };
 
-  const minRow = Math.max(0, Math.floor(eng.cameraRow) - 4);
-  const maxRow = Math.ceil(eng.cameraRow) + 15;
+  const minRow = Math.max(-5, Math.floor(eng.cameraRow) - 7);
+  const maxRow = Math.ceil(eng.cameraRow) + 16;
   const playerRoundedRow = Math.round(eng.renderRow);
+  const playerRoundedCol = Math.round(eng.renderCol);
 
-  // 2. Render Isometric Lanes Back-to-Front (from maxRow down to minRow)
+  // 2. Render Bird's-Eye Lanes Back-to-Front (from maxRow down to minRow)
   for (let r = maxRow; r >= minRow; r--) {
-    const lane = eng.lanes.get(r);
+    const lane = eng.lanes.get(r) || eng.lanes.get(Math.max(0, r));
     if (!lane) continue;
 
+    const prevLane = eng.lanes.get(r - 1);
     const isCheckpointRow = r > 0 && r % CHECKPOINT_INTERVAL === 0;
 
-    // 2A. Draw Tiles across Columns 0..GRID_COLS-1
-    for (let c = 0; c < GRID_COLS; c++) {
+    // 2A. Draw Full-Bleed Tiles across Outer Apron + Playable Corridor (APRON_COLS_LEFT .. APRON_COLS_RIGHT)
+    for (let c = APRON_COLS_LEFT; c <= APRON_COLS_RIGHT; c++) {
+      const isOutOfBounds = c < 0 || c >= GRID_COLS;
+
       if (lane.type === 'plaza' || lane.type === 'hazard') {
-        const isAlt = (r + c) % 2 === 0;
+        // Starbase Bio-Terraces: Rich dark emerald-slate cyber-terraces (#0d1f1d & #112825)
+        const isAltTile = ((r + c) & 1) === 0;
         const isHazard = lane.type === 'hazard';
-        const topColor = isCheckpointRow
-          ? isAlt
-            ? '#0f293a'
-            : '#0c2231'
-          : isHazard
-            ? isAlt
-              ? '#231320'
-              : '#1a0f1a'
-            : isAlt
-              ? '#161f33'
-              : '#111829';
-        const borderColor = isCheckpointRow
-          ? 'rgba(45, 212, 191, 0.35)'
-          : isHazard
-            ? 'rgba(251, 146, 60, 0.25)'
-            : 'rgba(148, 163, 184, 0.12)';
+
+        let topColor: string;
+        let leftEdgeColor = '#071210';
+        let rightEdgeColor = '#0a1917';
+
+        if (isOutOfBounds) {
+          topColor = isAltTile ? '#081413' : '#0a1816';
+          leftEdgeColor = '#040b0a';
+          rightEdgeColor = '#06100f';
+        } else if (isCheckpointRow) {
+          topColor = isAltTile ? '#0f2e2b' : '#133b37';
+          leftEdgeColor = '#091d1b';
+          rightEdgeColor = '#0d2624';
+        } else if (isHazard) {
+          topColor = isAltTile ? '#131b29' : '#182232';
+          leftEdgeColor = '#0b1019';
+          rightEdgeColor = '#0f1622';
+        } else {
+          topColor = isAltTile ? '#0d1f1d' : '#112825';
+        }
+
+        const borderColor = isOutOfBounds
+          ? 'rgba(20, 184, 166, 0.05)'
+          : isCheckpointRow
+            ? 'rgba(45, 212, 191, 0.55)'
+            : isHazard
+              ? 'rgba(245, 158, 11, 0.16)'
+              : '#14b8a622';
+
         drawIsoTile(
           ctx,
           r,
@@ -1127,82 +3807,105 @@ export function renderRoadsterScene(
           tileH,
           offset,
           topColor,
-          '#090d16',
-          '#0d1322',
+          leftEdgeColor,
+          rightEdgeColor,
           borderColor,
-          7,
-        );
-      } else if (lane.type === 'highway') {
-        drawIsoTile(
-          ctx,
-          r,
-          c,
-          tileW,
-          tileH,
-          offset,
-          '#0d121d',
-          '#060911',
-          '#090d18',
-          'rgba(56, 189, 248, 0.08)',
-          6,
-        );
-        // Pulsing cyan/green dashed isometric lane markers
-        const { isoX: cx, isoY: cy } = projectGridTile(
-          r,
-          c,
-          tileW,
-          tileH,
-          offset,
-          0,
-        );
-        const pulseAlpha = 0.45 + Math.sin(now / 240 + c * 0.6) * 0.25;
-        ctx.strokeStyle =
-          r % 2 === 0
-            ? `rgba(34, 211, 238, ${pulseAlpha})`
-            : `rgba(16, 185, 129, ${pulseAlpha})`;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(cx - tileW * 0.16, cy - tileH * 0.16);
-        ctx.lineTo(cx + tileW * 0.16, cy + tileH * 0.16);
-        ctx.stroke();
-      } else if (lane.type === 'hyperloop') {
-        const isWarning = lane.warningTimer >= 2.3 && !lane.trainActive;
-        const flashOn = isWarning && Math.floor(now / 95) % 2 === 0;
-        const topColor = flashOn
-          ? '#3b0a1e'
-          : isWarning
-            ? '#270918'
-            : '#150d24';
-        drawIsoTile(
-          ctx,
-          r,
-          c,
-          tileW,
-          tileH,
-          offset,
-          topColor,
-          '#090511',
-          '#11081d',
-          isWarning
-            ? 'rgba(244, 63, 94, 0.65)'
-            : 'rgba(244, 63, 94, 0.28)',
           6,
         );
 
-        // Vivid glowing red magnetic/laser track rails along the lane
-        const pLeft = projectGridTile(r, c - 0.5, tileW, tileH, offset, 1);
-        const pRight = projectGridTile(r, c + 0.5, tileW, tileH, offset, 1);
-        ctx.strokeStyle = isWarning ? '#fb7185' : '#e11d48';
-        ctx.lineWidth = isWarning ? 2.4 : 1.7;
-        ctx.beginPath();
-        ctx.moveTo(pLeft.isoX - tileW * 0.12, pLeft.isoY + tileH * 0.12);
-        ctx.lineTo(pRight.isoX - tileW * 0.12, pRight.isoY + tileH * 0.12);
-        ctx.moveTo(pLeft.isoX + tileW * 0.12, pLeft.isoY - tileH * 0.12);
-        ctx.lineTo(pRight.isoX + tileW * 0.12, pRight.isoY - tileH * 0.12);
-        ctx.stroke();
-      } else if (lane.type === 'canal') {
-        const wave = Math.sin(now / 320 + c * 0.8 + r) * 0.5 + 0.5;
-        const topColor = wave > 0.5 ? '#1e1b4b' : '#2e1065';
+        // Specular Top Edge Highlight on Playable Bio-Terrace Tiles
+        if (!isOutOfBounds) {
+          const tBL = projectGridTile(r + 0.5, c - 0.5, tileW, tileH, offset, 0.5);
+          const tBR = projectGridTile(r + 0.5, c + 0.5, tileW, tileH, offset, 0.5);
+          ctx.strokeStyle = isCheckpointRow
+            ? 'rgba(153, 246, 228, 0.65)'
+            : 'rgba(45, 212, 191, 0.22)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(tBL.isoX, tBL.isoY);
+          ctx.lineTo(tBR.isoX, tBR.isoY);
+          ctx.stroke();
+        }
+
+        // SpaceX Supercharger Checkpoint Chevron Markings
+        if (isCheckpointRow && !isOutOfBounds) {
+          const { isoX: cx, isoY: cy } = projectGridTile(r, c, tileW, tileH, offset, 1);
+          ctx.strokeStyle = c === 4 ? '#ffffff' : 'rgba(94, 234, 212, 0.72)';
+          ctx.lineWidth = c === 4 ? 2.2 : 1.4;
+          ctx.beginPath();
+          ctx.moveTo(cx - tileW * 0.15, cy + tileH * 0.05);
+          ctx.lineTo(cx + tileW * 0.03, cy - tileH * 0.16);
+          ctx.lineTo(cx + tileW * 0.16, cy + tileH * 0.08);
+          ctx.stroke();
+        }
+      } else if (lane.type === 'highway') {
+        // Deep Carbon-Asphalt Highway Lanes (#0b0f17 / #111827) with metallic curbs & neon-cyan dividers
+        const isAltAsphalt = ((r + c) & 1) === 0;
+        drawIsoTile(
+          ctx,
+          r,
+          c,
+          tileW,
+          tileH,
+          offset,
+          isOutOfBounds ? '#070a10' : isAltAsphalt ? '#0b0f17' : '#111827',
+          '#050811',
+          '#090d16',
+          isOutOfBounds
+            ? 'rgba(148, 163, 184, 0.03)'
+            : 'rgba(56, 189, 248, 0.08)',
+          5,
+        );
+
+        // Metallic highway curb & glowing neon guide-strip along front edge of first road lane
+        if (lane.isFirstRoadLane) {
+          const curbL = projectGridTile(r - 0.49, c - 0.5, tileW, tileH, offset, 1.2);
+          const curbR = projectGridTile(r - 0.49, c + 0.5, tileW, tileH, offset, 1.2);
+          ctx.strokeStyle = isOutOfBounds ? '#1e293b' : '#38bdf8';
+          ctx.lineWidth = isOutOfBounds ? 1.4 : 2.0;
+          ctx.beginPath();
+          ctx.moveTo(curbL.isoX, curbL.isoY);
+          ctx.lineTo(curbR.isoX, curbR.isoY);
+          ctx.stroke();
+        }
+
+        if (!isOutOfBounds) {
+          const isMultiLaneDivider = prevLane?.type === 'highway';
+          if (isMultiLaneDivider) {
+            // Dashed neon-cyan / amber highway lane divider between consecutive road lanes
+            const dLeft = projectGridTile(r - 0.48, c - 0.26, tileW, tileH, offset, 1);
+            const dRight = projectGridTile(r - 0.48, c + 0.26, tileW, tileH, offset, 1);
+            ctx.strokeStyle =
+              (r & 1) === 0
+                ? 'rgba(56, 189, 248, 0.78)'
+                : 'rgba(251, 146, 60, 0.78)';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(dLeft.isoX, dLeft.isoY);
+            ctx.lineTo(dRight.isoX, dRight.isoY);
+            ctx.stroke();
+          } else {
+            // Subtle wet-asphalt center guide micro-dash
+            const cLeft = projectGridTile(r, c - 0.16, tileW, tileH, offset, 1);
+            const cRight = projectGridTile(r, c + 0.16, tileW, tileH, offset, 1);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.moveTo(cLeft.isoX, cLeft.isoY);
+            ctx.lineTo(cRight.isoX, cRight.isoY);
+            ctx.stroke();
+          }
+        }
+      } else if (lane.type === 'hyperloop') {
+        // Dark Recessed Ballast Trench with Twin Raised Metallic Induction Rails & Glowing Crimson Laser Guide-Lines
+        const isWarning = lane.warningTimer >= 2.1 && !lane.trainActive;
+        const flashOn =
+          (isWarning || lane.trainActive) && Math.floor(now / 110) % 2 === 0;
+        const topColor = isOutOfBounds
+          ? '#070a12'
+          : flashOn
+            ? '#2d0b1a'
+            : '#0c101b';
         drawIsoTile(
           ctx,
           r,
@@ -1211,30 +3914,155 @@ export function renderRoadsterScene(
           tileH,
           offset,
           topColor,
-          '#0f0c29',
-          '#17133a',
-          'rgba(99, 102, 241, 0.22)',
-          4,
+          '#05070d',
+          '#080b14',
+          isWarning && !isOutOfBounds
+            ? 'rgba(255, 42, 75, 0.65)'
+            : 'rgba(148, 163, 184, 0.10)',
+          5,
         );
-        // Indigo/cyan energy current ripple
-        const { isoX: cx, isoY: cy } = projectGridTile(
+
+        // Recessed induction cross-tie
+        const tieNear = projectGridTile(r - 0.34, c, tileW, tileH, offset, 1);
+        const tieFar = projectGridTile(r + 0.34, c, tileW, tileH, offset, 1);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(tieNear.isoX, tieNear.isoY);
+        ctx.lineTo(tieFar.isoX, tieFar.isoY);
+        ctx.stroke();
+
+        // Twin raised metallic induction rails
+        const r1Left = projectGridTile(r - 0.22, c - 0.5, tileW, tileH, offset, 1.8);
+        const r1Right = projectGridTile(r - 0.22, c + 0.5, tileW, tileH, offset, 1.8);
+        const r2Left = projectGridTile(r + 0.22, c - 0.5, tileW, tileH, offset, 1.8);
+        const r2Right = projectGridTile(r + 0.22, c + 0.5, tileW, tileH, offset, 1.8);
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(r1Left.isoX, r1Left.isoY);
+        ctx.lineTo(r1Right.isoX, r1Right.isoY);
+        ctx.moveTo(r2Left.isoX, r2Left.isoY);
+        ctx.lineTo(r2Right.isoX, r2Right.isoY);
+        ctx.stroke();
+
+        // Glowing crimson laser guide-lines along the corridor
+        const laserNearL = projectGridTile(r - 0.08, c - 0.5, tileW, tileH, offset, 2.0);
+        const laserNearR = projectGridTile(r - 0.08, c + 0.5, tileW, tileH, offset, 2.0);
+        const laserFarL = projectGridTile(r + 0.08, c - 0.5, tileW, tileH, offset, 2.0);
+        const laserFarR = projectGridTile(r + 0.08, c + 0.5, tileW, tileH, offset, 2.0);
+        ctx.save();
+        ctx.strokeStyle =
+          isWarning || lane.trainActive
+            ? '#ff2a4b'
+            : 'rgba(255, 42, 75, 0.68)';
+        if (isWarning || lane.trainActive) {
+          ctx.shadowColor = '#ff2a4b';
+          ctx.shadowBlur = 10;
+        }
+        ctx.lineWidth = isWarning || lane.trainActive ? 2.4 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(laserNearL.isoX, laserNearL.isoY);
+        ctx.lineTo(laserNearR.isoX, laserNearR.isoY);
+        ctx.moveTo(laserFarL.isoX, laserFarL.isoY);
+        ctx.lineTo(laserFarR.isoX, laserFarR.isoY);
+        ctx.stroke();
+        ctx.restore();
+      } else if (lane.type === 'canal') {
+        // Cryo-Plasma Canals: Deep luminous abyssal-cyan water (#061826 to #0c4a6e)
+        const wave = Math.sin(now / 320 + c * 0.8 + r) * 0.5 + 0.5;
+        const topColor = isOutOfBounds
+          ? '#061826'
+          : wave > 0.55
+            ? '#0c4a6e'
+            : '#082f49';
+        drawIsoTile(
+          ctx,
           r,
           c,
           tileW,
           tileH,
           offset,
-          0,
+          topColor,
+          '#04101a',
+          '#061826',
+          'rgba(34, 211, 238, 0.24)',
+          4,
         );
-        ctx.strokeStyle = 'rgba(129, 140, 248, 0.35)';
-        ctx.lineWidth = 1.2;
+
+        // Luminous cyan canal bank trim & animated current chevrons
+        if (!isOutOfBounds) {
+          const drift = ((now / 600 + c * 0.35) % 1) - 0.5;
+          const dirSign = lane.speed >= 0 ? 1 : -1;
+          const chevCenter = projectGridTile(
+            r,
+            c + drift * 0.25 * dirSign,
+            tileW,
+            tileH,
+            offset,
+            1,
+          );
+          ctx.strokeStyle =
+            wave > 0.5
+              ? 'rgba(34, 211, 238, 0.65)'
+              : 'rgba(56, 189, 248, 0.38)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(chevCenter.isoX - 5 * dirSign, chevCenter.isoY - 3);
+          ctx.lineTo(chevCenter.isoX + 2 * dirSign, chevCenter.isoY);
+          ctx.lineTo(chevCenter.isoX - 5 * dirSign, chevCenter.isoY + 3);
+          ctx.stroke();
+        }
+      }
+
+      // Autopilot Target Landing Reticle on the immediate forward tile (playerRow + 1, playerCol)
+      if (
+        r === Math.round(eng.playerRow) + 1 &&
+        c === playerRoundedCol &&
+        !isOutOfBounds
+      ) {
+        const { isoX: tx, isoY: ty } = projectGridTile(r, c, tileW, tileH, offset, 1);
+        const pulse = 0.45 + Math.sin(now / 150) * 0.2;
+        ctx.strokeStyle = `rgba(56, 189, 248, ${pulse})`;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(cx - tileW * 0.18, cy - tileH * 0.18);
-        ctx.lineTo(cx + tileW * 0.12, cy + tileH * 0.12);
+        ctx.ellipse(tx, ty, tileW * 0.22, tileH * 0.22, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
 
-    // 2B. Draw Collectible Data Chips & Golden Shields on this lane
+    // 2B. Outer Boundary Corridor Cyber-Pines & Canal Bank Foam
+    if (lane.type === 'plaza' || lane.type === 'hazard') {
+      for (const wallCol of [-3, -2, -1, GRID_COLS, GRID_COLS + 1, GRID_COLS + 2]) {
+        drawCyberPine3D(ctx, r, wallCol, 22, metrics, offset, true);
+      }
+    } else if (lane.type === 'canal') {
+      for (const edgeCol of [-0.4, GRID_COLS - 0.6]) {
+        for (let fi = 0; fi < 3; fi++) {
+          const drift = ((now / 450 + fi * 0.33) % 1) * 0.45;
+          const dirSign = edgeCol < 0 ? 1 : -1;
+          const foamPos = projectGridTile(
+            r + (fi - 1) * 0.22,
+            edgeCol + drift * dirSign,
+            tileW,
+            tileH,
+            offset,
+            2,
+          );
+          const foamRadius = (1 - drift) * 4.2 + 1.4;
+          ctx.save();
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.78)';
+          ctx.shadowColor = '#22d3ee';
+          ctx.shadowBlur = 6;
+          ctx.beginPath();
+          ctx.arc(foamPos.isoX, foamPos.isoY, foamRadius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
+    // 2C. Draw Collectible FSD Data Chips & Cold-Gas Golden Shields on this lane
     if (lane.items) {
       for (const item of lane.items) {
         if (item.collected) continue;
@@ -1252,8 +4080,8 @@ export function renderRoadsterScene(
           ctx.shadowColor = '#2dd4bf';
           ctx.shadowBlur = 10;
           ctx.fillStyle = '#14b8a6';
-          ctx.strokeStyle = '#99f6e4';
-          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(isoX, isoY - 8);
           ctx.lineTo(isoX + 8, isoY);
@@ -1277,7 +4105,7 @@ export function renderRoadsterScene(
       }
     }
 
-    // 2C. Draw 3D Isometric Barriers (Cyber-Trees, Energy Gates, Hazard Blocks)
+    // 2D. Draw 3D Sculpted Obstacles on Bio-Terraces (Multi-Tiered Cyber-Pines, Faceted Basalt Crystals, Starbase Beacons)
     const barriers: LaneBarrier[] =
       lane.barriers && lane.barriers.length > 0
         ? lane.barriers
@@ -1285,220 +4113,141 @@ export function renderRoadsterScene(
 
     for (const b of barriers) {
       if (b.kind === 'tree') {
-        // Pedestal base
-        drawIsoPrism(ctx, r, b.col + 0.15, 0.7, 0.7, 8, 0, tileW, tileH, offset, {
-          top: '#1e293b',
-          left: '#0f172a',
-          right: '#334155',
-        });
-        // Glowing emerald/cyan crystal spire canopy
-        drawIsoPrism(
-          ctx,
-          r,
-          b.col + 0.22,
-          0.56,
-          0.56,
-          b.height,
-          8,
-          tileW,
-          tileH,
-          offset,
-          {
-            top: '#34d399',
-            left: '#059669',
-            right: '#10b981',
-            stroke: '#a7f3d0',
-            glow: '#10b981',
-          },
-        );
+        drawCyberPine3D(ctx, r, b.col, b.height, metrics, offset, false);
       } else if (b.kind === 'gate') {
-        // Pulsing orange/red energy gate blockade
-        drawIsoPrism(
-          ctx,
-          r,
-          b.col + 0.1,
-          0.8,
-          0.45,
-          b.height,
-          0,
-          tileW,
-          tileH,
-          offset,
-          {
-            top: '#fb923c',
-            left: '#c2410c',
-            right: '#ea580c',
-            stroke: '#fed7aa',
-            glow: '#f97316',
-          },
-        );
+        drawStarbaseBeacon3D(ctx, r, b.col, b.height, metrics, offset, now);
       } else {
-        // 3D Isometric Hazard Blockade
-        drawIsoPrism(
+        drawBasaltCrystal3D(
           ctx,
           r,
-          b.col + 0.1,
-          0.8,
-          0.75,
-          18,
-          0,
-          tileW,
-          tileH,
+          b.col,
+          b.variant ?? b.col,
+          metrics,
           offset,
-          {
-            top: '#f43f5e',
-            left: '#9f1239',
-            right: '#e11d48',
-            stroke: '#fda4af',
-          },
         );
       }
     }
 
-    // 2D. Draw Lane Obstacles (Canal Digital Crates, Highway Autonomous Vehicles, Hyperloop Trains)
+    // 2E. Draw Lane Obstacles (SpaceX ASDS Barges & Drone Pads, 6-Part 3D NPC Cars & Tesla Semis, Maglev Trains)
     if (lane.type === 'canal') {
       for (const obs of lane.obstacles) {
-        const renderBargeAt = (colX: number) => {
-          const clampedStart = Math.max(-0.5, colX);
-          const clampedEnd = Math.min(GRID_COLS - 0.5, colX + obs.width);
-          const visibleWidth = clampedEnd - clampedStart;
-          if (visibleWidth <= 0.15) return;
+        if (obs.kind === 'lilypad') {
+          drawCyberDronePad3D(ctx, r, obs.x, obs.width, metrics, offset);
+          continue;
+        }
 
-          drawIsoPrism(
+        const clampedStart = Math.max(APRON_COLS_LEFT, obs.x);
+        const clampedEnd = Math.min(APRON_COLS_RIGHT + 1, obs.x + obs.width);
+        const visibleWidth = clampedEnd - clampedStart;
+        if (visibleWidth <= 0.15) continue;
+
+        drawAsdsBarge3D(
+          ctx,
+          r,
+          clampedStart,
+          visibleWidth,
+          lane.speed,
+          metrics,
+          offset,
+          now,
+        );
+      }
+    } else if (lane.type === 'highway') {
+      const sortedObs = [...lane.obstacles].sort((a, b) => a.x - b.x);
+      for (const obs of sortedObs) {
+        const clampedStart = Math.max(APRON_COLS_LEFT, obs.x);
+        const clampedEnd = Math.min(APRON_COLS_RIGHT + 1, obs.x + obs.width);
+        const visibleWidth = clampedEnd - clampedStart;
+        if (visibleWidth <= 0.15) continue;
+
+        if (obs.kind === 'semi') {
+          drawTeslaSemi3D(
             ctx,
             r,
             clampedStart,
             visibleWidth,
-            0.78,
-            8,
-            0,
-            tileW,
-            tileH,
+            lane.speed,
+            obs,
+            metrics,
             offset,
-            {
-              top: '#1e293b',
-              left: '#0f172a',
-              right: '#334155',
-              stroke: '#38bdf8',
-              glow: '#0ea5e9',
-            },
           );
-        };
-        renderBargeAt(obs.x);
-        if (obs.x + obs.width > GRID_COLS) {
-          renderBargeAt(obs.x - GRID_COLS);
-        }
-      }
-    } else if (lane.type === 'highway') {
-      // Sort vehicles by x so lower col draws first (Painter's algorithm)
-      const sortedObs = [...lane.obstacles].sort((a, b) => a.x - b.x);
-      for (const obs of sortedObs) {
-        const renderVehicleAt = (colX: number) => {
-          const clampedStart = Math.max(-0.5, colX);
-          const clampedEnd = Math.min(GRID_COLS - 0.5, colX + obs.width);
-          const visibleWidth = clampedEnd - clampedStart;
-          if (visibleWidth <= 0.15) return;
-
-          if (obs.kind === 'semi') {
-            // Neon White Cyber-Truck / Autonomous Semi
-            drawIsoPrism(
-              ctx,
-              r,
-              clampedStart,
-              visibleWidth,
-              0.74,
-              20,
-              0,
-              tileW,
-              tileH,
-              offset,
-              {
-                top: '#f8fafc',
-                left: '#94a3b8',
-                right: '#cbd5e1',
-                stroke: '#38bdf8',
-                glow: '#38bdf8',
-              },
-            );
-          } else if (obs.kind === 'coupe') {
-            // Luminescent Magenta Hovercar
-            drawIsoPrism(
-              ctx,
-              r,
-              clampedStart,
-              visibleWidth,
-              0.68,
-              13,
-              3,
-              tileW,
-              tileH,
-              offset,
-              {
-                top: '#f0abfc',
-                left: '#a21caf',
-                right: '#d946ef',
-                stroke: '#fae8ff',
-                glow: '#d946ef',
-              },
-            );
-          } else {
-            // Flying Cyan Transport Shuttle
-            drawIsoPrism(
-              ctx,
-              r,
-              clampedStart,
-              visibleWidth,
-              0.68,
-              14,
-              7,
-              tileW,
-              tileH,
-              offset,
-              {
-                top: '#7dd3fc',
-                left: '#0369a1',
-                right: '#0ea5e9',
-                stroke: '#e0f2fe',
-                glow: '#38bdf8',
-              },
-            );
-          }
-        };
-        renderVehicleAt(obs.x);
-        if (obs.x + obs.width > GRID_COLS) {
-          renderVehicleAt(obs.x - GRID_COLS);
+        } else {
+          drawNpcCar3D(
+            ctx,
+            r,
+            clampedStart,
+            visibleWidth,
+            lane.speed,
+            obs,
+            metrics,
+            offset,
+          );
         }
       }
     } else if (lane.type === 'hyperloop') {
-      const isWarning = lane.warningTimer >= 2.3 && !lane.trainActive;
+      const isWarning = lane.warningTimer >= 2.1 && !lane.trainActive;
+
+      drawStarshipSignalGantry(
+        ctx,
+        r,
+        1,
+        isWarning,
+        lane.trainActive,
+        tileW,
+        tileH,
+        offset,
+        now,
+      );
+      drawStarshipSignalGantry(
+        ctx,
+        r,
+        7,
+        isWarning,
+        lane.trainActive,
+        tileW,
+        tileH,
+        offset,
+        now,
+      );
+
       if (isWarning) {
-        const centerWarning = projectGridTile(r, 4, tileW, tileH, offset, 14);
+        const centerWarning = projectGridTile(r, 4, tileW, tileH, offset, 16);
         ctx.save();
         ctx.font = '800 11px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle =
-          Math.floor(now / 90) % 2 === 0 ? '#fda4af' : '#f43f5e';
-        ctx.shadowColor = '#f43f5e';
+          Math.floor(now / 90) % 2 === 0 ? '#ffffff' : '#fb7185';
+        ctx.shadowColor = '#e11d48';
         ctx.shadowBlur = 10;
-        ctx.fillText('▲ HYPERLOOP WARNING ▲', centerWarning.isoX, centerWarning.isoY);
+        ctx.fillText('▲ STARSHIP INBOUND ▲', centerWarning.isoX, centerWarning.isoY);
         ctx.restore();
       }
 
       if (lane.trainActive) {
-        // Ultra-high-speed Hyperloop Plasma Train spanning the track
-        drawIsoPrism(ctx, r, 0, GRID_COLS - 0.5, 0.72, 22, 2, tileW, tileH, offset, {
-          top: '#ffffff',
-          left: '#e11d48',
-          right: '#38bdf8',
-          stroke: '#fda4af',
-          glow: '#f43f5e',
-        });
+        const starshipStart =
+          lane.trainMoving && lane.trainPosition !== undefined
+            ? lane.trainPosition
+            : 0;
+        const starshipWidth =
+          lane.trainMoving && lane.trainWidth !== undefined
+            ? lane.trainWidth
+            : GRID_COLS - 0.5;
+        drawSpaceXStarshipTrain(
+          ctx,
+          r,
+          starshipStart,
+          starshipWidth,
+          lane.speed,
+          tileW,
+          tileH,
+          offset,
+          now,
+        );
       }
     }
 
-    // 2E. Draw Player Roadster & Thruster Particles at its depth layer
+    // 2F. Draw Player Flying Roadster & Thruster/Splash/Debris Particles at its depth layer
     if (r === playerRoundedRow) {
-      // Render thruster & spark particles in isometric coordinates
       for (const p of eng.particles) {
         const { isoX: px, isoY: py } = projectGridTile(
           p.y,
@@ -1513,18 +4262,16 @@ export function renderRoadsterScene(
         ctx.globalAlpha = alpha;
         ctx.fillStyle = p.color;
         ctx.shadowColor = p.color;
-        ctx.shadowBlur = 6;
-        ctx.beginPath();
-        ctx.arc(px, py, p.size, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.shadowBlur = 5;
+        ctx.fillRect(px - p.size, py - p.size, p.size * 2, p.size * 2);
         ctx.restore();
       }
 
-      drawHoveringWhiteRoadster(ctx, eng, tileW, tileH, offset, now);
+      drawPlayerFleetVehicle(ctx, eng, tileW, tileH, offset, now);
     }
   }
 
-  // 3. Draw Floating Score / Callout Texts on top
+  // 3. Draw Floating Score / Telemetry Callouts on top
   for (const ft of eng.floatingTexts) {
     const progress = ft.life / ft.maxLife;
     const alpha = Math.max(0, 1 - progress);
