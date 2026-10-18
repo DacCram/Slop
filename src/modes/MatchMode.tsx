@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Crown, LayoutGrid, Play, RotateCcw, Timer, Trophy, X } from 'lucide-react';
+import { ArrowLeft, Crown, LayoutGrid, Play, RotateCcw, Shuffle, Timer, Trophy, X } from 'lucide-react';
 import type { Deck } from '../types';
 import { useStore } from '../store/StoreContext';
 import { Confetti } from '../components/Confetti';
@@ -135,6 +135,21 @@ export function MatchMode({
     setPhase('playing');
   };
 
+  const reshuffleRemainingTiles = () => {
+    setTiles((prev) => {
+      const activeTiles = prev.filter((t) => !matchedRef.current.has(t.id));
+      const shuffledActive = shuffle(activeTiles).map((t) => ({
+        ...t,
+        r: (Math.random() - 0.5) * 4,
+      }));
+      let activeIdx = 0;
+      return prev.map((t) => {
+        if (matchedRef.current.has(t.id)) return t;
+        return shuffledActive[activeIdx++];
+      });
+    });
+  };
+
   const finish = (ms: number) => {
     const prev = deck.matchScores.filter((s) => s.pairs === actualPairs).sort((a, b) => a.ms - b.ms);
     const rank = prev.filter((s) => s.ms < ms).length + 1;
@@ -267,9 +282,21 @@ export function MatchMode({
             </AnimatePresence>
           </div>
           {phase === 'playing' && (
-            <button className="btn-ghost !px-2.5 !min-h-[36px] text-xs" onClick={() => setPhase('idle')}>
-              <X className="h-4 w-4" /> Quit
-            </button>
+            <>
+              <button
+                type="button"
+                data-testid="match-shuffle-button"
+                className="btn-ghost !px-2.5 !min-h-[36px] text-xs flex items-center gap-1 cursor-pointer"
+                onClick={reshuffleRemainingTiles}
+                title="Reshuffle Tiles on Grid"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Shuffle</span>
+              </button>
+              <button className="btn-ghost !px-2.5 !min-h-[36px] text-xs cursor-pointer" onClick={() => setPhase('idle')}>
+                <X className="h-4 w-4" /> Quit
+              </button>
+            </>
           )}
         </div>
       </header>

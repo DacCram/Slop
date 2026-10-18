@@ -9,6 +9,7 @@ import {
   Clock,
   Filter,
   RotateCcw,
+  Shuffle,
   Sparkles,
   Trophy,
   X,
@@ -106,6 +107,7 @@ export function TestMode({
   const [enableWritten, setEnableWritten] = useState(true);
   const [direction, setDirection] = useState<PromptDirection>('smart');
   const [testFormat, setTestFormat] = useState<TestFormat>('exam');
+  const [shuffleQuestions, setShuffleQuestions] = useState(true);
 
   // Active test state
   const [questions, setQuestions] = useState<TestQuestion[]>([]);
@@ -166,7 +168,8 @@ export function TestMode({
 
   const buildTestQuestions = useCallback(
     (cardsToUse: SRSCard[], maxCount: number): TestQuestion[] => {
-      const selectedCards = shuffle([...cardsToUse]).slice(0, maxCount);
+      const pool = shuffleQuestions ? shuffle([...cardsToUse]) : [...cardsToUse];
+      const selectedCards = pool.slice(0, maxCount);
       const enabledTypes: TestQuestionType[] = [];
       if (enableMc) enabledTypes.push('mc');
       if (enableTf) enabledTypes.push('tf');
@@ -267,8 +270,18 @@ export function TestMode({
 
       return generated;
     },
-    [allVisibleCards, direction, enableMatching, enableMc, enableTf, enableWritten],
+    [allVisibleCards, direction, enableMatching, enableMc, enableTf, enableWritten, shuffleQuestions],
   );
+
+  const handleReshuffle = useCallback(() => {
+    if (phase !== 'taking') return;
+    const fresh = buildTestQuestions(effectivePool, questionCount);
+    setQuestions(fresh);
+    setCurrentIdx(0);
+    setResponses({});
+    setFlagged({});
+    setActiveMatchingPromptId(fresh[0]?.matchingItems?.[0]?.cardId ?? null);
+  }, [buildTestQuestions, effectivePool, questionCount, phase]);
 
   const startTest = useCallback(
     (overrideCards?: SRSCard[]) => {
@@ -814,6 +827,31 @@ export function TestMode({
                   ))}
                 </div>
               </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                  Question Order
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShuffleQuestions((v) => !v)}
+                  data-testid="test-shuffle-toggle"
+                  className={cx(
+                    'flex w-full cursor-pointer items-center justify-between rounded-xl border border-[var(--border-subtle)] px-3.5 py-2.5 text-xs font-medium transition-all',
+                    shuffleQuestions
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-inset)] text-[var(--text-secondary)]',
+                  )}
+                >
+                  <span className="flex items-center gap-2">
+                    <Shuffle className="h-4 w-4" />
+                    Shuffle Question Order
+                  </span>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider font-mono">
+                    {shuffleQuestions ? 'On' : 'Off'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -855,6 +893,16 @@ export function TestMode({
               </div>
 
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleReshuffle}
+                  data-testid="test-reshuffle-button"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 sm:px-3 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  title="Reshuffle Question Order"
+                >
+                  <Shuffle className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Shuffle</span>
+                </button>
                 <button
                   type="button"
                   onClick={() =>

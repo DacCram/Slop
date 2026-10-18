@@ -13,6 +13,7 @@ import {
   Minimize2,
   Pencil,
   RotateCcw,
+  Shuffle,
   Sparkles,
   Star,
   Target,
@@ -30,7 +31,7 @@ import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { previewLabels, RATING_LABELS } from '../lib/sm2';
 import { getFolderCounts, getQueueCounts, findNextQueueItem } from '../lib/counts';
 import { speak, ttsSupported } from '../lib/tts';
-import { cx } from '../lib/util';
+import { cx, shuffle } from '../lib/util';
 import { resolveSwipeRating } from '../lib/srsSwipe';
 import { getCompletedStudySessions, recordCompletedStudySession, shouldFadeKeyboardHints } from '../lib/studySessions';
 import {
@@ -187,6 +188,25 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
 
   // Card state filter: 'all' | 'learned' | 'new'
   const [cardFilter, setCardFilter] = useState<CardStateFilter>(initialCardFilter || 'all');
+  const [isShuffled, setIsShuffled] = useState(false);
+  const [shuffleNonce, setShuffleNonce] = useState(0);
+
+  const toggleShuffle = useCallback(() => {
+    setIsShuffled((prev) => {
+      const next = !prev;
+      toast.push(next ? 'Shuffle on' : 'Shuffle off', { kind: 'info', duration: 1500 });
+      return next;
+    });
+    setShuffleNonce((n) => n + 1);
+  }, [toast]);
+
+  const effectiveDecks = useMemo(() => {
+    if (!isShuffled) return activeDecks;
+    return activeDecks.map((d) => ({
+      ...d,
+      cards: shuffle(d.cards),
+    }));
+  }, [activeDecks, isShuffled, shuffleNonce]);
 
   // Track the currently active card/deck in explicit state so it is NEVER preempted during review or on flip
   const [activeItemRef, setActiveItemRef] = useState<{ cardId: string; deckId: string } | null>(() => {
@@ -236,7 +256,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
   // Pick a card ONLY if nothing is currently active (e.g. idle or current card was removed / filtered out)
   useEffect(() => {
     if (currentItem || editing) return;
-    const next = findNextGlobalItem(activeDecks, folders, now, undefined, cardFilter);
+    const next = findNextGlobalItem(effectiveDecks, folders, now, undefined, cardFilter);
     if (next) {
       setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
       setFlipped(false);
@@ -244,7 +264,19 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
     } else if (activeItemRef) {
       setActiveItemRef(null);
     }
-  }, [currentItem, activeItemRef, activeDecks, folders, now, editing, cardFilter]);
+  }, [currentItem, activeItemRef, effectiveDecks, folders, now, editing, cardFilter]);
+
+  // When shuffle is explicitly toggled, pick a fresh card from the newly shuffled slice if unrevealed
+  useEffect(() => {
+    if (shuffleNonce === 0) return;
+    if (editing || flipped) return;
+    const next = findNextGlobalItem(effectiveDecks, folders, now, activeItemRef?.cardId, cardFilter);
+    if (next) {
+      setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
+      setFlipped(false);
+      setShownAt((n) => n + 1);
+    }
+  }, [shuffleNonce]);
 
   // Record session completion once when user finishes queue
   useEffect(() => {
@@ -340,7 +372,10 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
 
         // Advance to next card now that current has been categorized
         const updatedDecks = activeDecks.map((d) => (d.id === res.deck.id ? res.deck : d));
-        const next = findNextGlobalItem(updatedDecks, folders, t, currentItem.card.id, cardFilter);
+        const decksToQuery = isShuffled
+          ? updatedDecks.map((d) => ({ ...d, cards: shuffle(d.cards) }))
+          : updatedDecks;
+        const next = findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter);
         if (next) {
           setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
           setShownAt((n) => n + 1);
@@ -349,7 +384,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
         }
       }
     },
-    [currentItem, flipped, store, activeDecks, folders, cardFilter],
+    [currentItem, flipped, store, activeDecks, folders, cardFilter, isShuffled],
   );
 
   const handleUndo = useCallback(() => {
@@ -389,6 +424,12 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
 
     const k = e.key;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+
+    if ((k === 'r' || k === 'R') && plain && !flipped) {
+      e.preventDefault();
+      toggleShuffle();
+      return;
+    }
 
     if (((k === 'u' || k === 'U' || k === 'z' || k === 'Z') && plain) || ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z')) {
       e.preventDefault();
@@ -684,51 +725,68 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
           </button>
         </div>
 
-        {/* SRS-Only Quick Toggles */}
-        {isFeatureEnabled('srsOptions') && (
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-            <button
-              type="button"
-              onClick={() => {
-                setIsReverse((prev) => {
-                  const next = !prev;
-                  setSrsReverseEnabled(next);
-                  return next;
-                });
-              }}
-              className={cx(
-                'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
-                isReverse
-                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
-              )}
-              title="Reverse mode: Prompt with answer and recall question"
-            >
-              <ArrowLeftRight className="h-3 w-3" />
-              <span>Reverse</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsTypeIn((prev) => {
-                  const next = !prev;
-                  setSrsTypeInEnabled(next);
-                  return next;
-                });
-              }}
-              className={cx(
-                'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
-                isTypeIn
-                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
-              )}
-              title="Type-in answer mode: type your answer before flipping"
-            >
-              <Keyboard className="h-3 w-3" />
-              <span>Type-In</span>
-            </button>
-          </div>
-        )}
+        {/* Review Quick Toggles */}
+        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+          <button
+            type="button"
+            onClick={toggleShuffle}
+            data-testid="global-review-shuffle-button"
+            className={cx(
+              'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+              isShuffled
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+            )}
+            title="Toggle shuffle (R)"
+          >
+            <Shuffle className="h-3 w-3" />
+            <span>Shuffle</span>
+          </button>
+          {isFeatureEnabled('srsOptions') && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsReverse((prev) => {
+                    const next = !prev;
+                    setSrsReverseEnabled(next);
+                    return next;
+                  });
+                }}
+                className={cx(
+                  'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+                  isReverse
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                    : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+                )}
+                title="Reverse mode: Prompt with answer and recall question"
+              >
+                <ArrowLeftRight className="h-3 w-3" />
+                <span>Reverse</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsTypeIn((prev) => {
+                    const next = !prev;
+                    setSrsTypeInEnabled(next);
+                    return next;
+                  });
+                }}
+                className={cx(
+                  'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+                  isTypeIn
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                    : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+                )}
+                title="Type-in answer mode: type your answer before flipping"
+              >
+                <Keyboard className="h-3 w-3" />
+                <span>Type-In</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1048,10 +1106,6 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                       setFlipped(true);
                     }
                     handleAnswer(rating);
-                  } else if (!flipped) {
-                    if (info.offset.y < -50 || Math.abs(info.offset.x) > 40) {
-                      handleFlip();
-                    }
                   }
                 }}
               >

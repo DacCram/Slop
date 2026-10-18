@@ -86,6 +86,7 @@ export function StudyOptionsModal({
   // SRS-only study options (reverse mode and type-in mode)
   const [isReverse, setIsReverse] = useState(() => isSrsReverseEnabled());
   const [isTypeIn, setIsTypeIn] = useState(() => isSrsTypeInEnabled());
+  const [isShuffle, setIsShuffle] = useState(false);
 
   // Reset custom count and tags when deck changes
   useEffect(() => {
@@ -619,6 +620,19 @@ export function StudyOptionsModal({
                   <div className="text-xs">
                     <div className="font-bold text-[var(--text-primary)]">Type-In Answer</div>
                     <div className="text-[var(--text-secondary)] mt-0.5">Type to verify spelling & active recall</div>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] cursor-pointer transition sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={isShuffle}
+                    onChange={(e) => setIsShuffle(e.target.checked)}
+                    className="mt-0.5 rounded border-[var(--border-subtle)] text-[var(--accent)] focus:ring-[var(--accent)]"
+                  />
+                  <div className="text-xs">
+                    <div className="font-bold text-[var(--text-primary)]">Shuffle Order</div>
+                    <div className="text-[var(--text-secondary)] mt-0.5">Randomize card queue during study</div>
                   </div>
                 </label>
               </div>

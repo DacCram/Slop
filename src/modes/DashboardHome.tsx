@@ -801,27 +801,6 @@ export function DashboardHome({
                 </div>
               );
             })}
-
-            {/* Compact "+ Drop CSV to Add Deck" Card */}
-            <button
-              onClick={onImport}
-              className="group flex min-h-[175px] sm:min-h-[185px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-white/[0.12] p-4 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/20 text-[var(--text-secondary)] transition group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)]">
-                <FileUp className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="font-sans font-bold text-xs text-[var(--text-primary)]">
-                  + Drop CSV to Add Deck
-                </p>
-                <p className="mt-0.5 text-[10px] text-[var(--text-secondary)] font-mono">
-                  Gemini Notebook CSV
-                </p>
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] font-mono">
-                <Sparkles className="h-2.5 w-2.5" /> One-drop import
-              </span>
-            </button>
           </div>
         </section>
 

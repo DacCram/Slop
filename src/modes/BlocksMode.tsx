@@ -6,6 +6,7 @@ import {
   Grid,
   HelpCircle,
   RotateCcw,
+  Shuffle,
   Sparkles,
   Trophy,
   Volume2,
@@ -22,7 +23,7 @@ import {
 } from '../lib/studyQuestions';
 import { speak, ttsSupported } from '../lib/tts';
 import { readSetting, writeSetting } from '../lib/repo';
-import { cx } from '../lib/util';
+import { cx, shuffle } from '../lib/util';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
 
@@ -569,10 +570,17 @@ export function BlocksMode({
     [handlePlacePieceAt, phase, resolveBoardCellFromPoint],
   );
 
+  const [isShuffled, setIsShuffled] = useState(false);
+
+  const orderedCards = useMemo(() => {
+    if (!isShuffled) return activeCards;
+    return shuffle(activeCards);
+  }, [activeCards, isShuffled]);
+
   const currentQuestionCard: SRSCard | null = useMemo(() => {
-    if (activeCards.length === 0) return null;
-    return activeCards[cardIndex % activeCards.length];
-  }, [activeCards, cardIndex]);
+    if (orderedCards.length === 0) return null;
+    return orderedCards[cardIndex % orderedCards.length];
+  }, [orderedCards, cardIndex]);
 
   const resolvedQuestion = useMemo(() => {
     if (!currentQuestionCard) return null;
@@ -784,8 +792,24 @@ export function BlocksMode({
               </span>
               <button
                 type="button"
+                onClick={() => setIsShuffled((v) => !v)}
+                data-testid="blocks-shuffle-button"
+                className={cx(
+                  'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 font-semibold text-xs transition cursor-pointer',
+                  isShuffled
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                )}
+                aria-label="Toggle Shuffle Question Order"
+                title="Toggle Shuffle Question Order"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Shuffle</span>
+              </button>
+              <button
+                type="button"
                 onClick={handlePlayAgain}
-                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 sm:px-3 py-1.5 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 sm:px-3 py-1.5 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 aria-label="Restart Blocks Game"
               >
                 <RotateCcw className="h-3.5 w-3.5" />

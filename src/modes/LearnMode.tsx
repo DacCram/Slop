@@ -8,6 +8,7 @@ import {
   HelpCircle,
   RotateCcw,
   Settings2,
+  Shuffle,
   Sparkles,
   Star,
   Trophy,
@@ -604,9 +605,28 @@ export function LearnMode({
 
             <button
               type="button"
+              onClick={() => {
+                setOptions((o) => ({ ...o, shuffleCards: !o.shuffleCards }));
+              }}
+              data-testid="learn-shuffle-button"
+              className={cx(
+                'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 text-xs font-semibold transition-colors cursor-pointer',
+                options.shuffleCards
+                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              )}
+              title="Toggle Shuffle"
+              aria-label="Toggle Shuffle"
+            >
+              <Shuffle className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Shuffle</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setOptionsOpen((v) => !v)}
               data-testid="learn-options-button"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] cursor-pointer"
               title="Learn Options"
               aria-label="Learn Options"
             >

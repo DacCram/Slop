@@ -8,6 +8,7 @@ import {
   ListChecks,
   RotateCcw,
   Shield,
+  Shuffle,
   Sparkles,
   Trophy,
   Volume2,
@@ -182,6 +183,7 @@ export function FallingMode({
   const [highScore, setHighScore] = useState(() => loadFallingHighScore());
   const [newRecord, setNewRecord] = useState(false);
   const [wave, setWave] = useState(1);
+  const [isShuffled, setIsShuffled] = useState(true);
   const [capsulesCleared, setCapsulesCleared] = useState(0);
   const [shields, setShields] = useState(3);
   const [freezeTimer, setFreezeTimer] = useState(0);
@@ -719,6 +721,21 @@ export function FallingMode({
                 <Trophy className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
                 <span data-testid="falling-high-score">{highScore}</span>
               </span>
+              <button
+                type="button"
+                data-testid="falling-shuffle-toggle"
+                onClick={() => setIsShuffled((v) => !v)}
+                className={`inline-flex h-8 px-2 sm:px-2.5 items-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors duration-150 cursor-pointer ${
+                  isShuffled
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+                aria-label="Toggle Shuffle Capsules"
+                title="Toggle Shuffle Capsules"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Shuffle</span>
+              </button>
               <button
                 type="button"
                 onClick={handleRestart}

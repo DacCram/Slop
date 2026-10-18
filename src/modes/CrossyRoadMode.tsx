@@ -11,6 +11,7 @@ import {
   Play,
   Rocket,
   RotateCcw,
+  Shuffle,
   Sparkles,
   Trophy,
   Volume2,
@@ -31,6 +32,7 @@ import {
 } from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
 import { Confetti } from '../components/Confetti';
+import { shuffle } from '../lib/util';
 import {
   CHECKPOINT_INTERVAL,
   DEFAULT_HOP_ELEVATION,
@@ -810,11 +812,18 @@ export function CrossyRoadMode({
     status,
   ]);
 
+  const [isShuffled, setIsShuffled] = useState(false);
+
+  const orderedCards = useMemo(() => {
+    if (!isShuffled) return activeCards;
+    return shuffle(activeCards);
+  }, [activeCards, isShuffled]);
+
   // Flashcard question for Checkpoint / Revive
   const currentCard: SRSCard | null = useMemo(() => {
-    if (activeCards.length === 0) return null;
-    return activeCards[cardIndex % activeCards.length];
-  }, [activeCards, cardIndex]);
+    if (orderedCards.length === 0) return null;
+    return orderedCards[cardIndex % orderedCards.length];
+  }, [orderedCards, cardIndex]);
 
   const resolvedPrompt = useMemo(() => {
     if (!currentCard) return null;
@@ -1086,15 +1095,32 @@ export function CrossyRoadMode({
               </button>
 
               {!isBreakMode && (
-                <button
-                  type="button"
-                  onClick={handleRestart}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition-colors duration-150 cursor-pointer"
-                  aria-label="Restart Roadster Run"
-                  title="Restart Run"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-testid="roadster-shuffle-toggle"
+                    onClick={() => setIsShuffled((v) => !v)}
+                    className={`inline-flex h-8 px-2 sm:px-2.5 items-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors duration-150 cursor-pointer ${
+                      isShuffled
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]'
+                    }`}
+                    aria-label="Toggle Shuffle Flashcards"
+                    title="Toggle Shuffle Flashcards"
+                  >
+                    <Shuffle className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Shuffle</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRestart}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition-colors duration-150 cursor-pointer"
+                    aria-label="Restart Roadster Run"
+                    title="Restart Run"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                </>
               )}
             </div>
           </div>
