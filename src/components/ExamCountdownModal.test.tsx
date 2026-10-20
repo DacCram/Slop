@@ -105,4 +105,52 @@ describe('ExamCountdownModal', () => {
     );
     expect(handleClose).toHaveBeenCalled();
   });
+
+  it('supports direct keyboard text entry for target date via fallback input', () => {
+    const handleClose = vi.fn();
+    const handleSaved = vi.fn();
+
+    act(() => {
+      root.render(
+        createElement(ExamCountdownModal, {
+          open: true,
+          folder: mockFolder,
+          decks: [mockDeck],
+          onClose: handleClose,
+          onSaved: handleSaved,
+        }),
+      );
+    });
+
+    const fallbackInput = container.querySelector(
+      '#exam-date-text-fallback',
+    ) as HTMLInputElement;
+    expect(fallbackInput).toBeTruthy();
+
+    act(() => {
+      const nativeSetter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      nativeSetter?.call(fallbackInput, '2026-12-15');
+      fallbackInput.dispatchEvent(new Event('input', { bubbles: true }));
+      fallbackInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Save Exam Target'),
+    );
+    expect(saveBtn).toBeTruthy();
+
+    act(() => {
+      saveBtn?.click();
+    });
+
+    expect(handleSaved).toHaveBeenCalledWith(
+      expect.objectContaining({
+        folderId: 'f-ac116',
+        targetDate: '2026-12-15',
+      }),
+    );
+  });
 });

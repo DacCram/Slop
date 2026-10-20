@@ -3,7 +3,7 @@ import { Flame, TrendingUp, Activity, X, Zap } from 'lucide-react';
 import type { SRSCard, Rating } from '../types';
 import { getReviewsPerDay, getWeeklyRetentionSeries } from '../lib/features/history';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
-import { calculateStreak } from '../lib/stats';
+import { calculateStreak, distributePercentages100 } from '../lib/stats';
 import { srsToday, addDays } from '../lib/date';
 import { cx } from '../lib/util';
 
@@ -46,25 +46,27 @@ export function StudyHistorySection({
   const [hoveredBurnIdx, setHoveredBurnIdx] = useState<number | null>(null);
   const [selectedBurnIdx, setSelectedBurnIdx] = useState<number | null>(null);
 
+  // All review log entries from cards
+  const allReviewEntries = useMemo(() => {
+    return cards.flatMap((c) => c.history ?? []);
+  }, [cards]);
+
+  const hasReviewEntries = allReviewEntries.length > 0;
+
   // Compute 12-week daily reviews from pure core
   const dailyHistory = useMemo(() => {
     const raw = getReviewsPerDay(cards, 12, now);
-    // Merge with statsDays if card review logs are sparse
+    // Card review logs are authoritative when present
     return raw.map((d) => ({
       date: d.date,
-      count: Math.max(d.count, statsDays[d.date] || 0),
+      count: hasReviewEntries ? d.count : (statsDays[d.date] || 0),
     }));
-  }, [cards, statsDays, now]);
+  }, [cards, statsDays, now, hasReviewEntries]);
 
   // Compute 8-week retention trend series from pure core
   const retentionSeries = useMemo(() => {
     return getWeeklyRetentionSeries(cards, 8, now);
   }, [cards, now]);
-
-  // All review log entries from cards
-  const allReviewEntries = useMemo(() => {
-    return cards.flatMap((c) => c.history ?? []);
-  }, [cards]);
 
   // Rating counts breakdown (1 = Again, 2 = Hard, 3 = Good, 4 = Easy)
   const ratingBreakdown = useMemo(() => {
@@ -75,14 +77,15 @@ export function StudyHistorySection({
       }
     }
     const total = allReviewEntries.length;
+    const roundedPcts = distributePercentages100([counts[1], counts[2], counts[3], counts[4]]);
     return {
       total,
       counts,
       percentages: {
-        1: total > 0 ? Math.round((counts[1] / total) * 100) : 0,
-        2: total > 0 ? Math.round((counts[2] / total) * 100) : 0,
-        3: total > 0 ? Math.round((counts[3] / total) * 100) : 0,
-        4: total > 0 ? Math.round((counts[4] / total) * 100) : 0,
+        1: roundedPcts[0],
+        2: roundedPcts[1],
+        3: roundedPcts[2],
+        4: roundedPcts[3],
       },
     };
   }, [allReviewEntries]);
@@ -224,7 +227,7 @@ export function StudyHistorySection({
     const parts = dateStr.split('-');
     if (parts.length !== 3) return dateStr;
     const [y, m, d] = parts.map(Number);
-    const dt = new Date(Date.UTC(y, m - 1, d));
+    const dt = new Date(y, (m || 1) - 1, d || 1);
     return dt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   };
 
@@ -232,7 +235,7 @@ export function StudyHistorySection({
     const parts = dateStr.split('-');
     if (parts.length !== 3) return dateStr;
     const [y, m, d] = parts.map(Number);
-    const dt = new Date(Date.UTC(y, m - 1, d));
+    const dt = new Date(y, (m || 1) - 1, d || 1);
     return dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   };
 
@@ -296,6 +299,7 @@ export function StudyHistorySection({
   const baseBurnPace = Math.max(10, intervalsAndPace.studyPace || 15);
   const effectiveBurnPace = baseBurnPace + paceBoost;
   const sprintCount = paceBoost > 0 ? paceBoost : 10;
+  const paceLabel = paceBoost > 0 ? `+${paceBoost}/day (~${effectiveBurnPace}/day)` : `~${effectiveBurnPace}/day`;
 
   const burnDownData = useMemo(() => {
     // Build 9 key nodes across -14d to +7d so every historical & projected point is easy to click/hover
@@ -310,23 +314,40 @@ export function StudyHistorySection({
       isProjected: boolean;
     }[] = [];
 
-    // Estimate historical backlog and covered counts from dailyHistory
+    // Reconstruct historical backlog and covered counts from real activity data and card creation dates
     dayOffsets.forEach((offset, idx) => {
       const dStr = addDays(todayKey, offset);
       const shortDate = formatShortDate(dStr);
       if (offset <= 0) {
         const coveredOnDay = dailyHistory.find((h) => h.date === dStr)?.count || (statsDays[dStr] ?? 0);
-        // Reconstruct historical backlog relative to currentDueCount
-        const historicalBacklog = Math.max(
-          0,
-          currentDueCount + Math.abs(offset) * Math.max(2, Math.round(baseBurnPace * 0.35)),
-        );
+        const cardsExistedOnDate = cards.filter(
+          (c) => !c.createdAt || srsToday(c.createdAt) <= dStr,
+        ).length;
+
+        let historicalBacklog = 0;
+        if (offset === 0) {
+          historicalBacklog = currentDueCount;
+        } else if (cardsExistedOnDate > 0) {
+          const reviewsBetween = dailyHistory
+            .filter((h) => h.date > dStr && h.date <= todayKey)
+            .reduce((sum, h) => sum + h.count, 0);
+          const cardsDueOnDate = cards.filter(
+            (c) => (!c.createdAt || srsToday(c.createdAt) <= dStr) && (!c.dueDate || c.dueDate <= dStr),
+          ).length;
+          historicalBacklog = Math.min(
+            cardsExistedOnDate,
+            reviewsBetween > 0
+              ? Math.max(cardsDueOnDate, currentDueCount + reviewsBetween)
+              : Math.min(currentDueCount, cardsDueOnDate > 0 ? cardsDueOnDate : currentDueCount),
+          );
+        }
+
         points.push({
           idx,
           dayOffset: offset,
           dateStr: dStr,
           shortDate,
-          backlog: offset === 0 ? currentDueCount : historicalBacklog,
+          backlog: historicalBacklog,
           covered: coveredOnDay,
           isProjected: false,
         });
@@ -401,8 +422,6 @@ export function StudyHistorySection({
 
   const activeCellDisplay = hoveredCell || selectedCell;
   const activeDayRatings = selectedCell ? (dailyRatingMap[selectedCell.date] || { 1: 0, 2: 0, 3: 0, 4: 0 }) : null;
-
-  const paceLabel = paceBoost === 0 ? `${effectiveBurnPace}/day` : `+${paceBoost}/day (${effectiveBurnPace}/day)`;
 
   return (
     <section className={cx('space-y-2.5 sm:space-y-3', className)}>
@@ -1355,9 +1374,9 @@ export function StudyHistorySection({
                   </h3>
                   <p className="text-[10px] text-[var(--text-secondary)] font-mono truncate">
                     {currentDueCount > 0
-                      ? `${currentDueCount} cards due · Pace projection ~${effectiveBurnPace} cards/day`
+                      ? `${currentDueCount} ${currentDueCount === 1 ? 'card' : 'cards'} due · Pace projection ~${effectiveBurnPace} ${effectiveBurnPace === 1 ? 'card' : 'cards'}/day`
                       : paceBoost > 0
-                        ? `Simulating +${paceBoost}/day (~${effectiveBurnPace} cards/day)`
+                        ? `Simulating +${paceBoost}/day (~${effectiveBurnPace} ${effectiveBurnPace === 1 ? 'card' : 'cards'}/day)`
                         : 'All caught up · Zero backlog'}
                   </p>
                 </div>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isLeech, rankHardestCards, getHardestCards } from './weak';
+import { isLeech, rankHardestCards, getHardestCards, isWeakSpotCard, getWeakSpotCards } from './weak';
 import type { SRSCard } from '../../types';
 
 function createCard(partial: Partial<SRSCard>): SRSCard {
@@ -178,6 +178,66 @@ describe('Weak Spots & Leech Analysis (weak.ts)', () => {
 
     it('handles empty cards array without error', () => {
       expect(rankHardestCards([])).toEqual([]);
+    });
+
+    it('ranks cards by multi-signal failures: testMisses, gameMisses, and review lapses', () => {
+      const cardTestFails = createCard({ id: 'test-fails', lapses: 0, testMisses: 4 });
+      const cardGameFails = createCard({ id: 'game-fails', lapses: 0, gameMisses: 2 });
+      const cardReviewLapses = createCard({ id: 'review-lapses', lapses: 3 });
+      const cardFresh = createCard({ id: 'fresh', lapses: 0 });
+
+      const ranked = rankHardestCards([cardFresh, cardGameFails, cardTestFails, cardReviewLapses]);
+      expect(ranked.map((c) => c.id)).toEqual(['test-fails', 'review-lapses', 'game-fails', 'fresh']);
+    });
+  });
+
+  describe('isLeech with multi-signal failure integration', () => {
+    it('flags cards with high test misses as leeches even if card.lapses is 0', () => {
+      const card = createCard({ lapses: 0, testMisses: 4 });
+      expect(isLeech(card)).toBe(true);
+    });
+
+    it('flags cards with aggregated review failures in history as leeches', () => {
+      const card = createCard({
+        lapses: 0,
+        history: [
+          { t: 100, r: 1, ivl: 0, ef: 2.5, s: 'learning' },
+          { t: 200, r: 1, ivl: 0, ef: 2.5, s: 'learning' },
+          { t: 300, r: 1, ivl: 0, ef: 2.5, s: 'learning' },
+          { t: 400, r: 1, ivl: 0, ef: 2.5, s: 'learning' },
+        ],
+      });
+      expect(isLeech(card)).toBe(true);
+    });
+  });
+
+  describe('isWeakSpotCard and getWeakSpotCards', () => {
+    it('returns false for fresh cards with 0 lapses and default 2.5 ease', () => {
+      const card = createCard({ lapses: 0, easeFactor: 2.5 });
+      expect(isWeakSpotCard(card)).toBe(false);
+    });
+
+    it('returns true for cards with test misses or game misses or low ease', () => {
+      expect(isWeakSpotCard(createCard({ testMisses: 1 }))).toBe(true);
+      expect(isWeakSpotCard(createCard({ gameMisses: 1 }))).toBe(true);
+      expect(isWeakSpotCard(createCard({ easeFactor: 2.1 }))).toBe(true);
+    });
+
+    it('getWeakSpotCards returns only genuine weak spots and excludes pristine cards', () => {
+      const fresh1 = createCard({ id: 'fresh1', lapses: 0, easeFactor: 2.5 });
+      const fresh2 = createCard({ id: 'fresh2', lapses: 0, easeFactor: 2.5 });
+      const weak1 = createCard({ id: 'weak1', lapses: 2, easeFactor: 2.5 });
+      const weak2 = createCard({ id: 'weak2', testMisses: 3, easeFactor: 2.5 });
+
+      const result = getWeakSpotCards([fresh1, weak1, fresh2, weak2]);
+      expect(result.map((c) => c.id)).toEqual(['weak2', 'weak1']);
+    });
+
+    it('getWeakSpotCards returns empty array when all cards are pristine', () => {
+      const fresh1 = createCard({ id: 'fresh1', lapses: 0, easeFactor: 2.5 });
+      const fresh2 = createCard({ id: 'fresh2', lapses: 0, easeFactor: 2.5 });
+
+      expect(getWeakSpotCards([fresh1, fresh2])).toEqual([]);
     });
   });
 });

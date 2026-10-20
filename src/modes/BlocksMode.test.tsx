@@ -164,4 +164,17 @@ describe('BlocksMode', () => {
     // Clicking at (0, 0) snaps to adjacent free row (1, 0)
     expect(resolvePlacementAnchor(board, dominoH, 0, 0)).toEqual([1, 0]);
   });
+
+  it('renders visible level badge and scales piece complexity', () => {
+    const deck = makeDeck();
+    act(() => {
+      root.render(
+        createElement(BlocksMode, { deck }),
+      );
+    });
+
+    const levelBadge = container.querySelector('[data-testid="blocks-level-badge"]');
+    expect(levelBadge).not.toBeNull();
+    expect(levelBadge?.textContent).toContain('LVL 1');
+  });
 });

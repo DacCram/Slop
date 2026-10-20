@@ -1,12 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Crown, LayoutGrid, Play, RotateCcw, Shuffle, Timer, Trophy, X } from 'lucide-react';
-import type { Deck } from '../types';
+import { ArrowLeft, Crown, LayoutGrid, Lock, Medal, Play, RotateCcw, Shuffle, Sparkles, Timer, Trophy, X } from 'lucide-react';
+import type { Deck, MatchScore } from '../types';
 import { useStore } from '../store/StoreContext';
 import { Confetti } from '../components/Confetti';
 import { formatClock } from '../lib/date';
 import { cx, shuffle } from '../lib/util';
+import { readSetting } from '../lib/repo';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
+import {
+  MATCH_LEVELS,
+  type MatchLevelConfig,
+  type MedalTier,
+  calculateMatchMedal,
+  getUnlockedMatchLevel,
+  saveUnlockedMatchLevel,
+} from '../lib/games/difficultyProgression';
 
 type Phase = 'idle' | 'playing' | 'done';
 
@@ -37,6 +46,19 @@ function tileText(text: string): string {
   return 'text-sm font-semibold sm:text-base';
 }
 
+function getGridColsClass(cols: number): string {
+  if (cols >= 6) return 'grid-cols-4 sm:grid-cols-6';
+  if (cols === 5) return 'grid-cols-4 sm:grid-cols-5';
+  if (cols === 4) return 'grid-cols-4';
+  return 'grid-cols-3 sm:grid-cols-4';
+}
+
+function getTileHeightClass(pairs: number): string {
+  if (pairs >= 15) return 'min-h-[3.75rem] sm:min-h-[4.5rem] lg:min-h-[5.25rem] max-h-[96px]';
+  if (pairs >= 10) return 'min-h-[4.5rem] sm:min-h-[5.25rem] lg:min-h-[6.25rem] max-h-[115px]';
+  return 'min-h-[5.5rem] sm:min-h-[6.5rem] lg:min-h-[7.5rem] max-h-[140px]';
+}
+
 export function MatchMode({
   deck,
   onExit,
@@ -48,7 +70,32 @@ export function MatchMode({
 }) {
   const store = useStore();
   const [phase, setPhase] = useState<Phase>('idle');
-  const [pairCount, setPairCount] = useState<6 | 8>(6);
+
+  // Load unlocked level from repository settings
+  const [unlockedLevel, setUnlockedLevel] = useState<number>(() => getUnlockedMatchLevel(deck.id));
+  const [selectedLevel, setSelectedLevel] = useState<number>(1);
+
+  // Load scores merging deck.matchScores with repository settings
+  const loadInitialScores = useCallback((): MatchScore[] => {
+    try {
+      const raw = readSetting(`recall.match.scores.${deck.id}`);
+      const fromRepo: MatchScore[] = raw ? JSON.parse(raw) : [];
+      const map = new Map<string, MatchScore>();
+      for (const s of [...(deck.matchScores || []), ...fromRepo]) {
+        map.set(`${s.at}-${s.ms}-${s.pairs}`, s);
+      }
+      return Array.from(map.values()).sort((a, b) => a.ms - b.ms);
+    } catch {
+      return deck.matchScores || [];
+    }
+  }, [deck.id, deck.matchScores]);
+
+  const [scores, setScores] = useState<MatchScore[]>(loadInitialScores);
+
+  useEffect(() => {
+    setScores(loadInitialScores());
+  }, [loadInitialScores]);
+
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [matched, setMatched] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
@@ -57,7 +104,15 @@ export function MatchMode({
   const [elapsed, setElapsed] = useState(0);
   const [penalty, setPenalty] = useState(0);
   const [penaltyPops, setPenaltyPops] = useState<number[]>([]);
-  const [result, setResult] = useState<{ ms: number; newBest: boolean; rank: number; pairs: number } | null>(null);
+  const [result, setResult] = useState<{
+    ms: number;
+    newBest: boolean;
+    rank: number;
+    pairs: number;
+    medal: MedalTier;
+    unlockedNext: boolean;
+  } | null>(null);
+
   const flashSeq = useRef(0);
   const stopRef = useRef<number | null>(null);
   const matchedRef = useRef<Set<string>>(new Set());
@@ -88,10 +143,16 @@ export function MatchMode({
     });
   }, [deck.cards]);
 
-  const actualPairs = Math.min(pairCount, eligible.length);
+  const currentLevelConfig: MatchLevelConfig = useMemo(() => {
+    const found = MATCH_LEVELS.find((l) => l.level === selectedLevel);
+    return found || MATCH_LEVELS[0];
+  }, [selectedLevel]);
+
+  const actualPairs = Math.min(currentLevelConfig.pairs, eligible.length);
+
   const leaderboard = useMemo(
-    () => deck.matchScores.filter((s) => s.pairs === actualPairs).sort((a, b) => a.ms - b.ms).slice(0, 5),
-    [deck.matchScores, actualPairs],
+    () => scores.filter((s) => s.pairs === actualPairs).sort((a, b) => a.ms - b.ms).slice(0, 5),
+    [scores, actualPairs],
   );
 
   // Stopwatch
@@ -151,11 +212,36 @@ export function MatchMode({
   };
 
   const finish = (ms: number) => {
-    const prev = deck.matchScores.filter((s) => s.pairs === actualPairs).sort((a, b) => a.ms - b.ms);
+    const prev = scores.filter((s) => s.pairs === actualPairs).sort((a, b) => a.ms - b.ms);
     const rank = prev.filter((s) => s.ms < ms).length + 1;
     const newBest = prev.length === 0 || ms < prev[0].ms;
-    store.addMatchScore(deck.id, { ms, at: Date.now(), pairs: actualPairs });
-    setResult({ ms, newBest, rank, pairs: actualPairs });
+    const newScore: MatchScore = { ms, at: Date.now(), pairs: actualPairs };
+
+    // Calculate medal and level unlock progression
+    const medal = calculateMatchMedal(ms, currentLevelConfig);
+    let unlockedNext = false;
+    if (medal !== null) {
+      const nextLevel = currentLevelConfig.level + 1;
+      if (nextLevel > unlockedLevel && nextLevel <= MATCH_LEVELS.length) {
+        setUnlockedLevel(nextLevel);
+        saveUnlockedMatchLevel(deck.id, nextLevel);
+        unlockedNext = true;
+      }
+    }
+
+    // Immediately update local scores so leaderboard renders the new entry without delay
+    const nextScores = [...scores, newScore].sort((a, b) => a.ms - b.ms);
+    setScores(nextScores);
+    store.addMatchScore(deck.id, newScore);
+
+    setResult({
+      ms,
+      newBest,
+      rank,
+      pairs: actualPairs,
+      medal,
+      unlockedNext,
+    });
     setPhase('done');
   };
 
@@ -187,6 +273,7 @@ export function MatchMode({
         setFlash((f) => (f && f.token === token ? null : f));
       }, 260);
     } else {
+      store.recordCardMiss(a.cardId, 'game');
       setFlash({ ids: [a.id, tile.id], kind: 'bad', token });
       setPenalty((p) => p + PENALTY_MS);
       setPenaltyPops((p) => [...p, token]);
@@ -255,6 +342,15 @@ export function MatchMode({
         )}
 
         <div className="flex items-center gap-2 shrink-0">
+          {/* Target times chip in play mode */}
+          {phase === 'playing' && (
+            <div className="hidden md:inline-flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1 text-[11px] font-mono text-slate-300">
+              <span className="text-amber-400 font-semibold">🥇 &lt;{currentLevelConfig.goldMs / 1000}s</span>
+              <span className="text-slate-400 font-semibold">🥈 &lt;{currentLevelConfig.silverMs / 1000}s</span>
+              <span className="text-amber-600 font-semibold">🥉 &lt;{currentLevelConfig.bronzeMs / 1000}s</span>
+            </div>
+          )}
+
           <div className="relative">
             <div
               className={cx(
@@ -281,6 +377,7 @@ export function MatchMode({
               ))}
             </AnimatePresence>
           </div>
+
           {phase === 'playing' && (
             <>
               <button
@@ -308,19 +405,19 @@ export function MatchMode({
         }}
       >
       {phase === 'playing' && (
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5 sm:grid-cols-4 max-w-4xl mx-auto w-full md:my-auto py-2">
+        <div className={cx('grid gap-2 sm:gap-3 max-w-5xl mx-auto w-full md:my-auto py-2', getGridColsClass(currentLevelConfig.gridCols))}>
           {tiles.map((tile) => {
             const isMatched = matched.has(tile.id);
             const isSelected = selected === tile.id;
             const f = flash?.ids.includes(tile.id) ? flash.kind : null;
             return (
-              <div key={tile.id} className="min-h-[5.5rem] sm:min-h-[6.5rem] lg:min-h-[7.5rem] max-h-[140px]">
+              <div key={tile.id} className={getTileHeightClass(actualPairs)}>
                 <AnimatePresence>
                   {!isMatched && (
                     <motion.div
                       className="h-full"
                       initial={{ opacity: 0, scale: 0.8, rotate: 0 }}
-                      animate={{ opacity: 1, scale: 1, rotate: tile.r, y: [0, -4, 0] }}
+                      animate={{ opacity: 1, scale: 1, rotate: tile.r, y: [0, -3, 0] }}
                       exit={{ opacity: 0, scale: 0.4, transition: { duration: 0.25 } }}
                       transition={{
                         opacity: { duration: 0.3 },
@@ -332,7 +429,7 @@ export function MatchMode({
                         onClick={() => onTile(tile)}
                         title={tile.text}
                         className={cx(
-                          'flex h-full min-h-[5.5rem] sm:min-h-[6.5rem] lg:min-h-[7.5rem] w-full items-center justify-center overflow-hidden rounded-2xl border-2 p-2.5 sm:p-3 text-center shadow-sm transition-colors duration-150',
+                          'flex h-full w-full items-center justify-center overflow-hidden rounded-2xl border-2 p-2 sm:p-2.5 text-center shadow-sm transition-colors duration-150 cursor-pointer',
                           f === 'good' && 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200',
                           f === 'bad' && 'animate-shake border-rose-400 bg-rose-50 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200',
                           !f &&
@@ -356,7 +453,7 @@ export function MatchMode({
 
       {phase !== 'playing' && (
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="grid gap-5 md:grid-cols-[1.3fr,1fr] max-w-4xl mx-auto w-full md:my-auto">
-          <div className="panel relative overflow-hidden px-6 py-10 text-center">
+          <div className="panel relative overflow-hidden px-6 py-8 sm:py-10 text-center">
             {phase === 'done' && result?.newBest && <Confetti />}
             {phase === 'done' && result ? (
               <>
@@ -365,6 +462,23 @@ export function MatchMode({
                 </div>
                 <h2 className="text-2xl font-extrabold tracking-tight">{result.newBest ? 'New personal best!' : 'Nice matching!'}</h2>
                 <p className="mt-2 font-mono text-5xl font-black tabular-nums text-[var(--accent-primary)]">{formatClock(result.ms)}</p>
+
+                {/* Medal Achievement Badge */}
+                {result.medal && (
+                  <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                    <Medal className="h-3.5 w-3.5" />
+                    <span>{result.medal} Medal Awarded!</span>
+                  </div>
+                )}
+
+                {/* Level Unlocked Banner */}
+                {result.unlockedNext && (
+                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider bg-teal-500/15 border border-teal-500/30 text-teal-300">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Next Grid Level Unlocked!</span>
+                  </div>
+                )}
+
                 <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
                   {penalty > 0 ? `Includes ${penalty / 1000}s penalty · ` : 'Flawless - no penalties · '}Rank #{result.rank}
                 </p>
@@ -376,27 +490,57 @@ export function MatchMode({
                 </div>
                 <h2 className="text-2xl font-extrabold tracking-tight">Ready to play Match?</h2>
                 <p className="mx-auto mt-2 max-w-sm text-slate-500 dark:text-slate-400">
-                  Click a term, then its matching definition. Make everything disappear as fast as you can - wrong picks add 1 second.
+                  Click a term, then its matching definition. Clear the board as fast as you can - wrong picks add 1 second.
                 </p>
               </>
             )}
-            <div className="mt-6 flex flex-col items-center gap-4">
-              <div className="flex rounded-xl bg-slate-100 p-1 text-sm font-semibold dark:bg-slate-800">
-                {([6, 8] as const).map((n) => (
-                  <button
-                    key={n}
-                    disabled={eligible.length < n && n === 8}
-                    onClick={() => setPairCount(n)}
-                    className={cx(
-                      'rounded-lg px-4 py-1.5 transition disabled:opacity-40',
-                      pairCount === n ? 'bg-white text-[#0a0c10] font-semibold shadow-sm' : 'text-slate-500 dark:text-slate-400',
-                    )}
-                  >
-                    {n === 6 ? '3 × 4 · 6 pairs' : '4 × 4 · 8 pairs'}
-                  </button>
-                ))}
+
+            {/* Level Selector & Target Times */}
+            <div className="mt-6 flex flex-col items-center gap-3">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                Select Grid Difficulty &amp; Level
+              </span>
+
+              <div className="flex flex-wrap justify-center gap-1.5 rounded-xl bg-slate-100 p-1 text-xs sm:text-sm font-semibold dark:bg-slate-800/80">
+                {MATCH_LEVELS.map((cfg) => {
+                  const hasCards = eligible.length >= cfg.pairs;
+                  const isLocked = cfg.level > unlockedLevel;
+                  const disabled = !hasCards || isLocked;
+                  const isSelected = selectedLevel === cfg.level;
+
+                  return (
+                    <button
+                      key={cfg.level}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => setSelectedLevel(cfg.level)}
+                      title={
+                        !hasCards
+                          ? `Needs at least ${cfg.pairs} unique cards (deck has ${eligible.length})`
+                          : isLocked
+                            ? `Unlock by clearing Level ${cfg.level - 1} in under ${MATCH_LEVELS[cfg.level - 2]?.bronzeMs / 1000}s`
+                            : cfg.label
+                      }
+                      className={cx(
+                        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+                        isSelected ? 'bg-white text-[#0a0c10] font-semibold shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-white',
+                      )}
+                    >
+                      {isLocked && <Lock className="h-3 w-3 text-slate-400 shrink-0" />}
+                      <span>{cfg.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <button className="btn-primary !px-8 !py-3 text-base text-[#0a0c10] font-semibold" onClick={start}>
+
+              {/* Target Times for Selected Level */}
+              <div className="flex items-center gap-3 text-xs font-mono text-slate-400">
+                <span className="text-amber-400 font-bold">🥇 Gold: &lt;{currentLevelConfig.goldMs / 1000}s</span>
+                <span className="text-slate-300 font-bold">🥈 Silver: &lt;{currentLevelConfig.silverMs / 1000}s</span>
+                <span className="text-amber-600 font-bold">🥉 Bronze: &lt;{currentLevelConfig.bronzeMs / 1000}s</span>
+              </div>
+
+              <button className="btn-primary !px-8 !py-3 text-base text-[#0a0c10] font-semibold mt-2" onClick={start}>
                 {phase === 'done' ? <RotateCcw className="h-5 w-5" /> : <Play className="h-5 w-5" />}
                 {phase === 'done' ? 'Play again' : 'Start game'}
               </button>

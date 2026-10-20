@@ -86,7 +86,7 @@ function ForecastBarChart({
             key={d.dateStr}
             tabIndex={0}
             role="button"
-            aria-label={`${d.label} (${d.dateStr}): ${d.count} cards due`}
+            aria-label={`${d.label} (${d.dateStr}): ${d.count} ${d.count === 1 ? 'card' : 'cards'} due`}
             onClick={() => onSelectDate?.(d.dateStr)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -98,11 +98,11 @@ function ForecastBarChart({
               'relative flex flex-col items-center justify-end h-full gap-1 group/col outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-lg py-1 px-1 transition-all cursor-pointer',
               isSelected && 'bg-white/[0.08] dark:bg-white/[0.05] ring-1 ring-[var(--accent)] shadow-xs',
             )}
-            title={`${d.label} (${d.dateStr}): ${d.count} cards due${isOverCap ? ` (capped scale: >${forecastCap})` : ''} - Click to highlight`}
+            title={`${d.label} (${d.dateStr}): ${d.count} ${d.count === 1 ? 'card' : 'cards'} due${isOverCap ? ` (capped scale: >${forecastCap})` : ''} - Click to highlight`}
           >
             {/* Floating Glass Tooltip Pill */}
             <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 opacity-0 group-hover/col:opacity-100 group-focus-within/col:opacity-100 transition-all duration-150 z-30 whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-mono font-medium shadow-elevated bg-[var(--surface-elevated)]/95 backdrop-blur-md border border-white/[0.08] text-[var(--text-primary)]">
-              {d.label} - {d.count} cards due
+              {`${d.label} · ${d.count} ${d.count === 1 ? 'card' : 'cards'} due`}
             </div>
 
             {/* Crisp Glass Track with Specular Highlight */}
@@ -142,6 +142,11 @@ function ForecastBarChart({
           </div>
         );
       })}
+      <div className="col-span-7 pt-1.5 text-center">
+        <p className="text-[10px] font-mono text-[var(--text-muted)]">
+          Capped scale: Bar heights are normalized to a maximum cap so peak days do not squash regular review days.
+        </p>
+      </div>
     </div>
   );
 }
@@ -321,6 +326,18 @@ export function DashboardHome({
     return items;
   }, [selectedForecastDate, selectedForecastDay, decks, folders, todayKey]);
 
+  const courseStatsDays = useMemo(() => {
+    if (!activeFolderId) return statsDays;
+    const days: Record<string, number> = {};
+    for (const card of allCards) {
+      for (const entry of card.history ?? []) {
+        const d = srsToday(entry.t);
+        days[d] = (days[d] || 0) + 1;
+      }
+    }
+    return days;
+  }, [activeFolderId, statsDays, allCards]);
+
   // Streak calculation
   const streakDays = useMemo(() => {
     return calculateStreak(statsDays, todayKey);
@@ -391,7 +408,7 @@ export function DashboardHome({
                     Filtered Course
                   </span>
                   <span className="text-xs text-[var(--text-secondary)] font-mono">
-                    · {displayedDecks.length} {displayedDecks.length === 1 ? 'deck' : 'decks'} · {allCards.length} cards
+                    · {displayedDecks.length} {displayedDecks.length === 1 ? 'deck' : 'decks'} · {allCards.length} {allCards.length === 1 ? 'card' : 'cards'}
                   </span>
                 </div>
                 <h2 className="font-sans text-lg sm:text-xl font-bold text-[var(--text-primary)] truncate">
@@ -622,33 +639,43 @@ export function DashboardHome({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-            {displayedDecks.map((deck) => {
-              const counts = getDeckCounts(deck, { folder: activeFolder, allDecksInFolder: decks, now });
-              const due = counts.totalDue;
-              const maturePct = counts.total > 0 ? Math.round((counts.mature / counts.total) * 100) : 0;
-              const learnedPct = counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0;
-              const hasProgress = counts.learned > 0 || counts.review > 0 || counts.learning > 0;
+          {displayedDecks.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-white/[0.1] bg-[rgba(10,12,16,0.3)] p-8 text-center space-y-2">
+              <p className="text-sm font-semibold text-[var(--text-primary)]">
+                No decks in this course yet
+              </p>
+              <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
+                Create a deck or import flashcards to start studying {activeFolder.name}.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
+              {displayedDecks.map((deck) => {
+                const counts = getDeckCounts(deck, { folder: activeFolder, allDecksInFolder: decks, now });
+                const due = counts.totalDue;
+                const maturePct = counts.total > 0 ? Math.round((counts.mature / counts.total) * 100) : 0;
+                const learnedPct = counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0;
+                const hasProgress = counts.learned > 0 || counts.review > 0 || counts.learning > 0;
 
-              return (
-                <div
-                  key={deck.id}
-                  onClick={() => (onOpenStudyOptions ? onOpenStudyOptions(deck) : onOpenDeck(deck.id, 'review'))}
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      if (onOpenStudyOptions) onOpenStudyOptions(deck);
-                      else onOpenDeck(deck.id, 'review');
-                    }
-                  }}
-                  className="panel group relative flex flex-col justify-between p-3.5 sm:p-4 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] outline-none min-h-[175px] sm:min-h-[185px]"
-                >
-                  <div>
-                    {/* Header row: Card count badge & Deck Settings */}
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="rounded-full bg-black/30 border border-white/[0.06] px-2 py-0.5 text-[11px] font-bold text-[var(--text-primary)] font-mono">
-                        {counts.total} cards
-                      </span>
+                return (
+                  <div
+                    key={deck.id}
+                    onClick={() => (onOpenStudyOptions ? onOpenStudyOptions(deck) : onOpenDeck(deck.id, 'review'))}
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        if (onOpenStudyOptions) onOpenStudyOptions(deck);
+                        else onOpenDeck(deck.id, 'review');
+                      }
+                    }}
+                    className="panel group relative flex flex-col justify-between p-3.5 sm:p-4 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated rounded-2xl border border-white/[0.08] bg-[rgba(10,12,16,0.55)] dark:bg-[rgba(10,12,16,0.55)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] outline-none min-h-[175px] sm:min-h-[185px]"
+                  >
+                    <div>
+                      {/* Header row: Card count badge & Deck Settings */}
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="rounded-full bg-black/30 border border-white/[0.06] px-2 py-0.5 text-[11px] font-bold text-[var(--text-primary)] font-mono">
+                          {counts.total} {counts.total === 1 ? 'card' : 'cards'}
+                        </span>
 
                       <button
                         onClick={(e) => {
@@ -802,6 +829,7 @@ export function DashboardHome({
               );
             })}
           </div>
+          )}
         </section>
 
         {/* ROW 3: Course Analytics (Below Decks) */}
@@ -826,13 +854,13 @@ export function DashboardHome({
                         className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-mono bg-[var(--accent-subtle)] text-[var(--accent)] border border-[var(--accent)]/30 hover:bg-[var(--accent)]/20 transition cursor-pointer"
                         title="Click to clear day filter"
                       >
-                        <span>{selectedForecastDay.label}: {selectedForecastDay.count} review cards due</span>
+                        <span>{selectedForecastDay.label}: {selectedForecastDay.count} review {selectedForecastDay.count === 1 ? 'card' : 'cards'} due</span>
                         <span className="opacity-60 text-[10px] font-sans">· Click to clear</span>
                         <X className="h-3 w-3 ml-0.5" />
                       </button>
                     ) : (
-                      <span className="text-xs font-mono text-[var(--text-secondary)]">
-                        Capped scale · {forecast.totalScheduled} scheduled
+                      <span className="text-xs font-mono text-[var(--text-secondary)]" title="Bar heights are normalized to a maximum cap to prevent outliers from compressing the chart">
+                        {`Capped scale · ${forecast.totalScheduled} scheduled`}
                       </span>
                     )}
                   </div>
@@ -851,7 +879,7 @@ export function DashboardHome({
               <div>
                 <StudyHistorySection
                   cards={allCards}
-                  statsDays={statsDays}
+                  statsDays={courseStatsDays}
                   onOpenWeakSpots={onOpenWeakSpots}
                   onStartSprint={onStartSprint}
                 />
@@ -866,8 +894,8 @@ export function DashboardHome({
                     {activeFolder.name} 7-Day Forecast
                   </h3>
                 </div>
-                <span className="text-xs font-mono text-[var(--text-secondary)]">
-                  Capped scale · {forecast.totalScheduled} scheduled
+                <span className="text-xs font-mono text-[var(--text-secondary)]" title="Bar heights are normalized to a maximum cap to prevent outliers from compressing the chart">
+                  {`Capped scale · ${forecast.totalScheduled} scheduled`}
                 </span>
               </div>
               <ForecastBarChart
@@ -1082,7 +1110,7 @@ export function DashboardHome({
                     {pacingMode === 'due' && (
                       <>
                         <span className="text-xs sm:text-sm font-bold font-mono text-[var(--text-primary)] tabular-nums">
-                          ~{dueOnlyTimeStr} · {reviewStats.toReviewCount} due cards
+                          ~{dueOnlyTimeStr} · {reviewStats.toReviewCount} {reviewStats.toReviewCount === 1 ? 'due card' : 'due cards'}
                         </span>
                         <button
                           type="button"
@@ -1242,18 +1270,28 @@ export function DashboardHome({
               <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-2.5 border-t border-[var(--border-subtle)]">
                 {/* 1. New Cards */}
                 <div
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`Study ${reviewStats.newCount} new cards`}
-                  onClick={() => onOpenGlobalSRS('new')}
+                  tabIndex={reviewStats.newCount === 0 ? -1 : 0}
+                  role={reviewStats.newCount === 0 ? undefined : 'button'}
+                  aria-label={
+                    reviewStats.newCount === 0
+                      ? 'No new cards'
+                      : `Study ${reviewStats.newCount} new cards`
+                  }
+                  onClick={reviewStats.newCount === 0 ? undefined : () => onOpenGlobalSRS('new')}
                   onKeyDown={(e) => {
+                    if (reviewStats.newCount === 0) return;
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       onOpenGlobalSRS('new');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2.5 sm:px-3.5 lg:py-3 lg:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-new)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-new)] outline-none"
-                  title="Click to study new cards only"
+                  className={cx(
+                    'relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2.5 sm:px-3.5 lg:py-3 lg:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 transition group outline-none',
+                    reviewStats.newCount === 0
+                      ? 'opacity-60 cursor-default'
+                      : 'cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-new)]/40 focus-visible:ring-1 focus-visible:ring-[var(--state-new)]',
+                  )}
+                  title={reviewStats.newCount === 0 ? 'No new cards' : 'Click to study new cards only'}
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-new)]/10 blur-xl group-hover:bg-[var(--state-new)]/20 transition" />
                   <div className="relative z-10 min-w-0">
@@ -1283,18 +1321,28 @@ export function DashboardHome({
 
                 {/* 2. Learning */}
                 <div
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`Study ${reviewStats.learningCount} learning cards`}
-                  onClick={() => onOpenGlobalSRS('learned')}
+                  tabIndex={reviewStats.learningCount === 0 ? -1 : 0}
+                  role={reviewStats.learningCount === 0 ? undefined : 'button'}
+                  aria-label={
+                    reviewStats.learningCount === 0
+                      ? 'No learning cards'
+                      : `Study ${reviewStats.learningCount} learning cards`
+                  }
+                  onClick={reviewStats.learningCount === 0 ? undefined : () => onOpenGlobalSRS('learned')}
                   onKeyDown={(e) => {
+                    if (reviewStats.learningCount === 0) return;
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       onOpenGlobalSRS('learned');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2.5 sm:px-3.5 lg:py-3 lg:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-learning)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-learning)] outline-none"
-                  title="Click to study learning cards"
+                  className={cx(
+                    'relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2.5 sm:px-3.5 lg:py-3 lg:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 transition group outline-none',
+                    reviewStats.learningCount === 0
+                      ? 'opacity-60 cursor-default'
+                      : 'cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-learning)]/40 focus-visible:ring-1 focus-visible:ring-[var(--state-learning)]',
+                  )}
+                  title={reviewStats.learningCount === 0 ? 'No learning cards' : 'Click to study learning cards'}
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-learning)]/10 blur-xl group-hover:bg-[var(--state-learning)]/20 transition" />
                   <div className="relative z-10 min-w-0">
@@ -1324,18 +1372,28 @@ export function DashboardHome({
 
                 {/* 3. Due Review */}
                 <div
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`Study ${reviewStats.reviewCount} due review cards`}
-                  onClick={() => onOpenGlobalSRS('learned')}
+                  tabIndex={reviewStats.reviewCount === 0 ? -1 : 0}
+                  role={reviewStats.reviewCount === 0 ? undefined : 'button'}
+                  aria-label={
+                    reviewStats.reviewCount === 0
+                      ? 'No due review cards'
+                      : `Study ${reviewStats.reviewCount} due review cards`
+                  }
+                  onClick={reviewStats.reviewCount === 0 ? undefined : () => onOpenGlobalSRS('learned')}
                   onKeyDown={(e) => {
+                    if (reviewStats.reviewCount === 0) return;
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       onOpenGlobalSRS('learned');
                     }
                   }}
-                  className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2.5 sm:px-3.5 lg:py-3 lg:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-review)]/40 transition group focus-visible:ring-1 focus-visible:ring-[var(--state-review)] outline-none"
-                  title="Click to study due review cards"
+                  className={cx(
+                    'relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 sm:py-2.5 sm:px-3.5 lg:py-3 lg:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 transition group outline-none',
+                    reviewStats.reviewCount === 0
+                      ? 'opacity-60 cursor-default'
+                      : 'cursor-pointer hover:bg-[var(--surface-elevated)] hover:border-[var(--state-review)]/40 focus-visible:ring-1 focus-visible:ring-[var(--state-review)]',
+                  )}
+                  title={reviewStats.reviewCount === 0 ? 'No due review cards' : 'Click to study due review cards'}
                 >
                   <div className="pointer-events-none absolute -top-8 -right-8 w-20 h-20 rounded-full bg-[var(--state-review)]/10 blur-xl group-hover:bg-[var(--state-review)]/20 transition" />
                   <div className="relative z-10 min-w-0">
@@ -1429,8 +1487,8 @@ export function DashboardHome({
                       </button>
                     </div>
                   ) : (
-                    <span className="text-xs font-mono text-[var(--text-secondary)]">
-                      Capped scale · {forecast.totalScheduled} scheduled
+                    <span className="text-xs font-mono text-[var(--text-secondary)]" title="Bar heights are normalized to a maximum cap to prevent outliers from compressing the chart">
+                      {`Capped scale · ${forecast.totalScheduled} scheduled`}
                     </span>
                   )}
                 </div>
@@ -1448,25 +1506,25 @@ export function DashboardHome({
             </section>
 
             {/* Right (lg:col-span-5): Exam Countdown & Priority Target Card */}
-            <section
-              data-testid="exam-countdown-widget"
-              className="lg:col-span-5 relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5 sm:p-4 lg:p-5 shadow-card flex flex-col justify-between space-y-2.5"
-            >
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[var(--border-subtle)] to-transparent" />
+            {upcomingExams.length > 0 ? (
+              <section
+                data-testid="exam-countdown-widget"
+                className="lg:col-span-5 relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5 sm:p-4 lg:p-5 shadow-card flex flex-col justify-between space-y-2.5"
+              >
+                <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[var(--border-subtle)] to-transparent" />
 
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <GraduationCap className="h-4 w-4 text-amber-400 shrink-0" />
-                  <h3 className="font-sans text-xs sm:text-sm lg:text-base font-bold text-[var(--text-primary)] font-mono">
-                    Exam Countdown &amp; Priority Target
-                  </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <GraduationCap className="h-4 w-4 text-amber-400 shrink-0" />
+                    <h3 className="font-sans text-xs sm:text-sm lg:text-base font-bold text-[var(--text-primary)] font-mono">
+                      Exam Countdown &amp; Priority Target
+                    </h3>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                    {`${upcomingExams.length} active`}
+                  </span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                  {upcomingExams.length > 0 ? `${upcomingExams.length} active` : 'Course Target'}
-                </span>
-              </div>
 
-              {upcomingExams.length > 0 ? (
                 <div className="space-y-2">
                   {upcomingExams.slice(0, 2).map(({ folder, metrics }) => (
                     <div
@@ -1510,72 +1568,59 @@ export function DashboardHome({
                     </div>
                   ))}
                 </div>
-              ) : (
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2.5 space-y-2">
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
-                    Lock in a course exam date to calculate daily mastery pace and prioritize high-yield cards:
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(() => {
-                      const presetNames = ['AC116', 'AC113', 'Law and Business'];
-                      const courseTargets: Folder[] = presetNames.map((name) => {
-                        const existing = folders.find(
-                          (f) => f.name.toLowerCase() === name.toLowerCase() || f.name.toLowerCase().includes(name.toLowerCase()),
-                        );
-                        return (
-                          existing || {
-                            id: name.toLowerCase().replace(/\s+/g, '-'),
-                            name,
-                            deckIds: [],
-                            createdAt: todayKey,
-                          }
-                        );
-                      });
-                      for (const f of folders) {
-                        if (!courseTargets.some((ct) => ct.id === f.id)) {
-                          courseTargets.push(f);
-                        }
+
+                <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] font-mono text-[var(--text-secondary)]">
+                  <span>Priority scheduler · {reviewStats.totalDue} due now</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (upcomingExams[0]) {
+                        setExamModalFolder(upcomingExams[0].folder);
                       }
-                      return courseTargets.slice(0, 4).map((courseFolder) => (
-                        <button
-                          key={courseFolder.id}
-                          type="button"
-                          onClick={() => setExamModalFolder(courseFolder)}
-                          className="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] hover:border-amber-400/50 bg-[var(--surface-card)] hover:bg-amber-500/10 text-[11px] font-mono font-bold text-[var(--text-primary)] hover:text-amber-300 transition flex items-center gap-1.5 cursor-pointer"
-                          title={`Set exam countdown date for ${courseFolder.name}`}
-                        >
-                          <Calendar className="h-3 w-3 text-amber-400 shrink-0" />
-                          <span>{courseFolder.name}</span>
-                        </button>
-                      ));
-                    })()}
+                    }}
+                    className="font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    Configure Exams -&gt;
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <section
+                data-testid="exam-countdown-widget"
+                className="lg:col-span-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 sm:p-3.5 shadow-card flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 shrink-0">
+                    <GraduationCap className="h-4.5 w-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)] font-mono truncate">
+                      Exam Countdown &amp; Priority Target
+                    </h3>
+                    <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                      No exam date set. Lock in a date to calculate daily pace.
+                    </p>
                   </div>
                 </div>
-              )}
-
-              <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] font-mono text-[var(--text-secondary)]">
-                <span>Priority scheduler · {reviewStats.totalDue} due now</span>
                 <button
                   type="button"
+                  data-testid="exam-countdown-set-date"
                   onClick={() => {
-                    if (upcomingExams[0]) {
-                      setExamModalFolder(upcomingExams[0].folder);
-                    } else {
-                      const firstFolder: Folder = folders[0] || {
-                        id: 'ac116',
-                        name: 'AC116',
-                        deckIds: [],
-                        createdAt: todayKey,
-                      };
-                      setExamModalFolder(firstFolder);
-                    }
+                    const firstFolder: Folder = folders[0] || {
+                      id: 'ac116',
+                      name: 'AC116',
+                      deckIds: [],
+                      createdAt: todayKey,
+                    };
+                    setExamModalFolder(firstFolder);
                   }}
-                  className="font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                  className="btn-primary shrink-0 px-3 py-1.5 text-xs font-mono font-bold rounded-xl flex items-center gap-1.5 cursor-pointer text-[#0a0c10]"
                 >
-                  {upcomingExams.length > 0 ? 'Configure Exams ->' : 'Set Exam Date ->'}
+                  <Calendar className="h-3.5 w-3.5" />
+                  <span>Set Date</span>
                 </button>
-              </div>
-            </section>
+              </section>
+            )}
           </div>
 
           {/* ROW 3: 3-Column Analytics Bento Row (12-Week Activity + Accuracy, Weekly Retention, 14-Day Backlog Burn-Down) */}
@@ -1607,13 +1652,13 @@ export function DashboardHome({
                     className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-mono bg-[var(--accent-subtle)] text-[var(--accent)] border border-[var(--accent)]/30 hover:bg-[var(--accent)]/20 transition cursor-pointer"
                     title="Click to clear day filter"
                   >
-                    <span>{selectedForecastDay.label}: {selectedForecastDay.count} review cards due</span>
+                    <span>{selectedForecastDay.label}: {selectedForecastDay.count} review {selectedForecastDay.count === 1 ? 'card' : 'cards'} due</span>
                     <span className="opacity-60 text-[10px] font-sans">· Click to clear</span>
                     <X className="h-3 w-3 ml-0.5" />
                   </button>
                 ) : (
-                  <span className="text-xs font-mono text-[var(--text-secondary)]">
-                    Capped scale · {forecast.totalScheduled} scheduled
+                  <span className="text-xs font-mono text-[var(--text-secondary)]" title="Bar heights are normalized to a maximum cap to prevent outliers from compressing the chart">
+                    {`Capped scale · ${forecast.totalScheduled} scheduled`}
                   </span>
                 )}
               </div>

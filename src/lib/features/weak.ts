@@ -12,19 +12,10 @@
 import type { SRSCard } from '../../types';
 
 /**
- * Determines whether a card is a "leech" (a card with persistent memory lapses).
- * Default threshold is 4 lapses, as standard in Anki/SM-2 ecosystems.
- */
-export function isLeech(card: Pick<SRSCard, 'lapses'>, threshold: number = 4): boolean {
-  const lapses = card.lapses ?? 0;
-  return lapses >= threshold;
-}
-
-/**
  * Extracts the timestamp of the most recent failure (rating 1, "Again") from card review history.
  * Returns 0 if the card has never failed or history is empty.
  */
-function getMostRecentFailureTime(card: SRSCard): number {
+export function getMostRecentFailureTime(card: SRSCard): number {
   if (!card.history || card.history.length === 0) return 0;
   let maxTime = 0;
   for (const entry of card.history) {
@@ -36,10 +27,58 @@ function getMostRecentFailureTime(card: SRSCard): number {
 }
 
 /**
+ * Computes total failure count combining:
+ * 1. SM-2 review lapses (card.lapses)
+ * 2. Practice Test misses (card.testMisses)
+ * 3. Games / Learn mode misses (card.gameMisses)
+ * 4. Ratings with r === 1 in card review history
+ */
+export function getCardTotalFailures(
+  card: Pick<SRSCard, 'lapses' | 'history' | 'testMisses' | 'gameMisses'>,
+): number {
+  const lapses = card.lapses ?? 0;
+  const testMisses = card.testMisses ?? 0;
+  const gameMisses = card.gameMisses ?? 0;
+  let historyAgains = 0;
+  if (card.history && card.history.length > 0) {
+    for (const entry of card.history) {
+      if (entry.r === 1) historyAgains++;
+    }
+  }
+  return Math.max(lapses, historyAgains) + testMisses + gameMisses;
+}
+
+/**
+ * Determines whether a card is a "leech" (a card with persistent memory lapses or failures).
+ * Default threshold is 4 total failures, with support for custom thresholds.
+ */
+export function isLeech(
+  card: Pick<SRSCard, 'lapses' | 'history' | 'testMisses' | 'gameMisses'>,
+  threshold: number = 4,
+): boolean {
+  const lapses = card.lapses ?? 0;
+  if (lapses >= threshold) return true;
+  const total = getCardTotalFailures(card);
+  return total >= threshold;
+}
+
+/**
+ * Determines whether a card qualifies as a genuine "Weak Spot".
+ * A card is considered a weak spot if it has at least 1 recorded failure (lapses, test misses,
+ * game misses, or review Agains), or an easeFactor depressed below 2.30, or is actively in learning step > 0.
+ */
+export function isWeakSpotCard(card: SRSCard): boolean {
+  if (getCardTotalFailures(card) > 0) return true;
+  if ((card.easeFactor ?? 2.5) < 2.3) return true;
+  if (card.state === 'learning' && (card.step ?? 0) > 0) return true;
+  return false;
+}
+
+/**
  * Ranks flashcards in order of difficulty:
- *   1. Lapses (descending: more lapses = harder)
- *   2. Ease factor (ascending: lower ease = harder)
- *   3. Most recent failure timestamp (descending: recent failure = fresher difficulty)
+ *   1. Total failures descending (lapses + testMisses + gameMisses + review failures)
+ *   2. Lowest ease factor ascending (lower ease = harder)
+ *   3. Most recent failure timestamp descending (recent failure = fresher difficulty)
  *   4. Stable ordering for ties (preserves original input position)
  *
  * @param cards Array of SRSCard items to rank (never mutated)
@@ -55,15 +94,15 @@ export function rankHardestCards(cards: SRSCard[], limit?: number): SRSCard[] {
   const indexed = cards.map((card, index) => ({
     card,
     index,
-    lapses: card.lapses ?? 0,
+    failures: getCardTotalFailures(card),
     ease: card.easeFactor ?? 2.5,
     recentFailure: getMostRecentFailureTime(card),
   }));
 
   indexed.sort((a, b) => {
-    // 1. Lapses descending (more lapses first)
-    if (b.lapses !== a.lapses) {
-      return b.lapses - a.lapses;
+    // 1. Failures descending (more failures first)
+    if (b.failures !== a.failures) {
+      return b.failures - a.failures;
     }
 
     // 2. Lowest ease factor ascending (lower ease first)
@@ -87,6 +126,15 @@ export function rankHardestCards(cards: SRSCard[], limit?: number): SRSCard[] {
   }
 
   return sortedCards;
+}
+
+/**
+ * Retrieves only genuinely struggling cards (isWeakSpotCard === true), ranked by difficulty.
+ * Guaranteed to return an empty array if all cards are fresh/mastered with 0 failures and default ease.
+ */
+export function getWeakSpotCards(cards: SRSCard[], limit?: number): SRSCard[] {
+  const weak = cards.filter(isWeakSpotCard);
+  return rankHardestCards(weak, limit);
 }
 
 /** Alias for rankHardestCards */

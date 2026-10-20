@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Zap } from 'lucide-react';
 import type { Deck } from '../types';
-import { CrossyRoadMode } from '../modes/CrossyRoadMode';
+import { CrossyRoadMode, setRoadsterIncentiveEnabled } from '../modes/CrossyRoadMode';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 export interface CrossyRoadBreakModalProps {
@@ -61,27 +61,41 @@ export function CrossyRoadBreakModal({
               </span>
               <div className="min-w-0">
                 <div className="text-xs sm:text-sm font-serif font-bold text-[var(--text-primary)] truncate flex items-center gap-1.5">
-                  <span>{cardsCoveredCount} Cards Covered!</span>
+                  <span>{cardsCoveredCount} {cardsCoveredCount === 1 ? 'Card' : 'Cards'} Covered!</span>
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded glass-inset text-[var(--text-secondary)] font-semibold uppercase tracking-wider">
                     1-Run Reward Break
                   </span>
                 </div>
                 <div className="text-[10px] font-mono text-[var(--text-tertiary)] truncate">
-                  1 crash = break over · tap or swipe to cross the Starbase corridor
+                  1 crash = break over · tap or swipe to cross the Starbase corridor (toggleable in Settings)
                 </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              data-testid="skip-roadster-break"
-              onClick={onClose}
-              className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs shrink-0 ml-2 cursor-pointer"
-              title="Skip break and return to study (Esc)"
-            >
-              <span>Skip Break -&gt;</span>
-              <X className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0 ml-2">
+              <button
+                type="button"
+                data-testid="dont-show-again-roadster-break"
+                onClick={() => {
+                  setRoadsterIncentiveEnabled(false);
+                  onClose();
+                }}
+                className="btn-ghost !text-[var(--text-muted)] hover:!text-[var(--text-primary)] text-xs px-2 py-1.5 cursor-pointer"
+                title="Disable study break popups in settings"
+              >
+                Don't show again
+              </button>
+              <button
+                type="button"
+                data-testid="skip-roadster-break"
+                onClick={onClose}
+                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs shrink-0 cursor-pointer"
+                title="Skip break and return to study (Esc)"
+              >
+                <span>Skip Break -&gt;</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           {/* Embedded Standalone Roadster Mode in 1-Run Break Configuration */}

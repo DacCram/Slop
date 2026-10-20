@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
@@ -28,6 +28,7 @@ import {
 } from '../lib/studyQuestions';
 import { speak, ttsSupported } from '../lib/tts';
 import { cx, shuffle } from '../lib/util';
+import { readSetting, writeSetting } from '../lib/repo';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
 import { useOptionalStore } from '../store/StoreContext';
@@ -45,6 +46,22 @@ interface LearnOptions {
   shuffleCards: boolean;
   syncSrs: boolean;
   roundSize: number;
+  cardLimit: number; // 0 = all cards, or 5, 10, 20, 50
+  masteryGoal: number; // 80, 90, 100%
+}
+
+interface LearnCheckpoint {
+  deckId: string;
+  roundNumber: number;
+  mastery: Record<string, MasteryStage>;
+  roundQueue: QueueItem[];
+  roundIndex: number;
+  roundHistory: Array<{ cardId: string; fromStage: MasteryStage; toStage: MasteryStage }>;
+  totalAnswered: number;
+  totalCorrect: number;
+  cardStreaks: Record<string, number>;
+  cardMisses: Record<string, number>;
+  timestamp: number;
 }
 
 interface QueueItem {
@@ -87,6 +104,8 @@ const DEFAULT_OPTIONS: LearnOptions = {
   shuffleCards: false,
   syncSrs: true,
   roundSize: 7,
+  cardLimit: 0,
+  masteryGoal: 100,
 };
 
 export function LearnMode({
@@ -102,6 +121,36 @@ export function LearnMode({
   const optionalStore = useOptionalStore();
   const [options, setOptions] = useState<LearnOptions>(DEFAULT_OPTIONS);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsPanelRef = useRef<HTMLDivElement>(null);
+  const gearButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Dismiss options panel on Escape or outside click/touch
+  useEffect(() => {
+    if (!optionsOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOptionsOpen(false);
+      }
+    };
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (
+        optionsPanelRef.current &&
+        !optionsPanelRef.current.contains(e.target as Node) &&
+        !gearButtonRef.current?.contains(e.target as Node)
+      ) {
+        setOptionsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+    };
+  }, [optionsOpen]);
 
   const activePool = useMemo(() => {
     let list = deck.cards.filter((c) => !c.hidden);
@@ -114,33 +163,105 @@ export function LearnMode({
       const starred = list.filter((c) => c.starred);
       if (starred.length > 0) list = starred;
     }
+    if (options.cardLimit > 0) {
+      list = list.slice(0, options.cardLimit);
+    }
     return list;
-  }, [deck.cards, initialCardIds, options.starredOnly]);
+  }, [deck.cards, initialCardIds, options.starredOnly, options.cardLimit]);
+
+  const checkpointKey = `recall.learn.session.${deck.id}`;
+
+  const loadCheckpoint = useCallback((): LearnCheckpoint | null => {
+    try {
+      const raw = readSetting(checkpointKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as LearnCheckpoint;
+      if (parsed && parsed.deckId === deck.id && parsed.roundQueue && parsed.roundQueue.length > 0) {
+        return parsed;
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }, [checkpointKey, deck.id]);
+
+  const initialCheckpoint = useMemo(() => loadCheckpoint(), [loadCheckpoint]);
 
   const [mastery, setMastery] = useState<Record<string, MasteryStage>>(() => {
+    if (initialCheckpoint?.mastery) {
+      return initialCheckpoint.mastery;
+    }
     const init: Record<string, MasteryStage> = {};
     for (const c of activePool) init[c.id] = 0;
     return init;
   });
 
-  const [roundNumber, setRoundNumber] = useState(1);
-  const [roundQueue, setRoundQueue] = useState<QueueItem[]>([]);
-  const [roundIndex, setRoundIndex] = useState(0);
+  const [roundNumber, setRoundNumber] = useState<number>(() => initialCheckpoint?.roundNumber ?? 1);
+  const [roundQueue, setRoundQueue] = useState<QueueItem[]>(() => initialCheckpoint?.roundQueue ?? []);
+  const [roundIndex, setRoundIndex] = useState<number>(() => initialCheckpoint?.roundIndex ?? 0);
   const [roundHistory, setRoundHistory] = useState<
     Array<{ cardId: string; fromStage: MasteryStage; toStage: MasteryStage }>
-  >([]);
+  >(() => initialCheckpoint?.roundHistory ?? []);
   const [showRoundCheckpoint, setShowRoundCheckpoint] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
   const [writtenInput, setWrittenInput] = useState('');
   const [retypeInput, setRetypeInput] = useState('');
-  const [totalAnswered, setTotalAnswered] = useState(0);
-  const [totalCorrect, setTotalCorrect] = useState(0);
+  const [totalAnswered, setTotalAnswered] = useState<number>(() => initialCheckpoint?.totalAnswered ?? 0);
+  const [totalCorrect, setTotalCorrect] = useState<number>(() => initialCheckpoint?.totalCorrect ?? 0);
+  const [cardStreaks, setCardStreaks] = useState<Record<string, number>>(() => initialCheckpoint?.cardStreaks ?? {});
+  const [cardMisses, setCardMisses] = useState<Record<string, number>>(() => initialCheckpoint?.cardMisses ?? {});
+  const [resumedCheckpoint, setResumedCheckpoint] = useState<boolean>(() => Boolean(initialCheckpoint));
+
+  // Auto-close config panel when round or question advances
+  useEffect(() => {
+    setOptionsOpen(false);
+  }, [roundIndex, roundNumber]);
 
   const writtenInputRef = useRef<HTMLInputElement | null>(null);
   const attemptCounterRef = useRef(1);
+  const isFirstMountRef = useRef(true);
+
+  const saveCheckpoint = useCallback(
+    (
+      newRoundNumber: number,
+      newMastery: Record<string, MasteryStage>,
+      newQueue: QueueItem[],
+      newIndex: number,
+      newHistory: Array<{ cardId: string; fromStage: MasteryStage; toStage: MasteryStage }>,
+      newAnswered: number,
+      newCorrect: number,
+      newStreaks: Record<string, number>,
+      newMisses: Record<string, number>,
+    ) => {
+      const data: LearnCheckpoint = {
+        deckId: deck.id,
+        roundNumber: newRoundNumber,
+        mastery: newMastery,
+        roundQueue: newQueue,
+        roundIndex: newIndex,
+        roundHistory: newHistory,
+        totalAnswered: newAnswered,
+        totalCorrect: newCorrect,
+        cardStreaks: newStreaks,
+        cardMisses: newMisses,
+        timestamp: Date.now(),
+      };
+      writeSetting(checkpointKey, JSON.stringify(data));
+    },
+    [checkpointKey, deck.id],
+  );
+
+  const clearCheckpoint = useCallback(() => {
+    writeSetting(checkpointKey, null);
+    setResumedCheckpoint(false);
+  }, [checkpointKey]);
 
   const determineQuestionKind = useCallback(
-    (card: SRSCard, stage: MasteryStage, opts: LearnOptions): QuestionKind => {
+    (card: SRSCard, stage: MasteryStage, opts: LearnOptions, misses = 0): QuestionKind => {
+      // Difficulty adaptivity: cards missed repeatedly get forced written type-in
+      if (misses >= 2 && opts.enableWritten) {
+        return 'written';
+      }
       if (stage === 0) {
         if (opts.enableMc) return 'mc';
         if (opts.enableTf) return 'tf';
@@ -164,6 +285,7 @@ export function LearnMode({
       pool: SRSCard[],
       currentMastery: Record<string, MasteryStage>,
       opts: LearnOptions,
+      missesMap: Record<string, number> = {},
     ): QueueItem[] => {
       const unmastered = pool.filter((c) => (currentMastery[c.id] ?? 0) < 2);
       if (unmastered.length === 0) return [];
@@ -180,7 +302,7 @@ export function LearnMode({
           queueId: `${card.id}-${seed}`,
           cardId: card.id,
           stageAtAttempt: stage,
-          kind: determineQuestionKind(card, stage, opts),
+          kind: determineQuestionKind(card, stage, opts, missesMap[card.id] ?? 0),
           seed,
         };
       });
@@ -190,12 +312,18 @@ export function LearnMode({
 
   // Initialize or rebuild when activePool changes
   useEffect(() => {
+    if (isFirstMountRef.current) {
+      isFirstMountRef.current = false;
+      if (initialCheckpoint && initialCheckpoint.roundQueue && initialCheckpoint.roundQueue.length > 0) {
+        return; // Retain loaded checkpoint
+      }
+    }
     const nextMastery: Record<string, MasteryStage> = {};
     for (const c of activePool) {
       nextMastery[c.id] = mastery[c.id] ?? 0;
     }
     setMastery(nextMastery);
-    const initialQ = buildRoundQueue(activePool, nextMastery, options);
+    const initialQ = buildRoundQueue(activePool, nextMastery, options, cardMisses);
     setRoundQueue(initialQ);
     setRoundIndex(0);
     setRoundHistory([]);
@@ -203,7 +331,7 @@ export function LearnMode({
     setFeedback(null);
     setWrittenInput('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePool, options.starredOnly, options.shuffleCards]);
+  }, [activePool, options.starredOnly, options.shuffleCards, options.cardLimit]);
 
   const counts = useMemo(() => {
     let stillLearning = 0;
@@ -218,6 +346,9 @@ export function LearnMode({
     return { stillLearning, familiar, mastered, total: activePool.length };
   }, [activePool, mastery]);
 
+  const masteryPct = counts.total > 0 ? Math.round((counts.mastered / counts.total) * 100) : 0;
+  const goalThreshold = options.masteryGoal ?? 100;
+  const goalReached = counts.total > 0 && masteryPct >= goalThreshold;
   const allMastered = counts.total > 0 && counts.mastered === counts.total;
   const currentItem = roundQueue[roundIndex] ?? null;
   const currentCard = useMemo(
@@ -269,6 +400,7 @@ export function LearnMode({
 
       if (!remainingUnmastered) {
         // Session complete!
+        clearCheckpoint();
         setShowRoundCheckpoint(false);
         return;
       }
@@ -277,46 +409,121 @@ export function LearnMode({
         setShowRoundCheckpoint(true);
       } else {
         setRoundIndex(nextIdx);
+        saveCheckpoint(
+          roundNumber,
+          updatedMastery,
+          roundQueue,
+          nextIdx,
+          roundHistory,
+          totalAnswered,
+          totalCorrect,
+          cardStreaks,
+          cardMisses,
+        );
       }
     },
-    [roundIndex, activePool],
+    [
+      roundIndex,
+      activePool,
+      clearCheckpoint,
+      saveCheckpoint,
+      roundNumber,
+      roundQueue,
+      roundHistory,
+      totalAnswered,
+      totalCorrect,
+      cardStreaks,
+      cardMisses,
+    ],
   );
 
   const handleStartNextRound = useCallback(() => {
-    const nextQ = buildRoundQueue(activePool, mastery, options);
-    setRoundNumber((r) => r + 1);
+    const nextQ = buildRoundQueue(activePool, mastery, options, cardMisses);
+    const nextRound = roundNumber + 1;
+    setRoundNumber(nextRound);
     setRoundQueue(nextQ);
     setRoundIndex(0);
     setRoundHistory([]);
     setShowRoundCheckpoint(false);
     setFeedback(null);
     setWrittenInput('');
-  }, [activePool, buildRoundQueue, mastery, options]);
+    saveCheckpoint(
+      nextRound,
+      mastery,
+      nextQ,
+      0,
+      [],
+      totalAnswered,
+      totalCorrect,
+      cardStreaks,
+      cardMisses,
+    );
+  }, [
+    activePool,
+    buildRoundQueue,
+    mastery,
+    options,
+    cardMisses,
+    roundNumber,
+    saveCheckpoint,
+    totalAnswered,
+    totalCorrect,
+    cardStreaks,
+  ]);
 
   const submitAnswer = useCallback(
     (isCorrect: boolean, userAnswer: string, skipped = false) => {
       if (!currentItem || !currentCard || !resolvedPrompt || feedback) return;
 
+      // Auto-close config panel once user starts answering
+      setOptionsOpen(false);
+
       const prevStage = mastery[currentCard.id] ?? 0;
-      const nextStage: MasteryStage = isCorrect
-        ? ((Math.min(2, prevStage + 1) as MasteryStage))
-        : prevStage;
+      const nextStreaks = { ...cardStreaks };
+      const nextMisses = { ...cardMisses };
+      let nextStage: MasteryStage = prevStage;
+
+      if (isCorrect) {
+        const curStreak = (cardStreaks[currentCard.id] || 0) + 1;
+        nextStreaks[currentCard.id] = curStreak;
+        // Difficulty adaptivity: confident answers graduate faster from Stage 0 directly to Mastered (2)
+        if (prevStage === 0 && (curStreak >= 2 || currentItem.kind === 'written')) {
+          nextStage = 2;
+        } else {
+          nextStage = Math.min(2, prevStage + 1) as MasteryStage;
+        }
+      } else {
+        nextStreaks[currentCard.id] = 0;
+        const curMiss = (cardMisses[currentCard.id] || 0) + 1;
+        nextMisses[currentCard.id] = curMiss;
+        // Feed miss into Weak Spots backend
+        optionalStore?.recordCardMiss(currentCard.id, 'game');
+      }
+
+      setCardStreaks(nextStreaks);
+      setCardMisses(nextMisses);
 
       const updatedMastery = {
         ...mastery,
         [currentCard.id]: nextStage,
       };
       setMastery(updatedMastery);
-      setTotalAnswered((n) => n + 1);
+      const nextAnswered = totalAnswered + 1;
+      const nextCorrect = isCorrect ? totalCorrect + 1 : totalCorrect;
+      setTotalAnswered(nextAnswered);
       if (isCorrect) {
-        setTotalCorrect((n) => n + 1);
+        setTotalCorrect(nextCorrect);
       }
 
+      let updatedHistory = roundHistory;
+      const nextRoundQueue = [...roundQueue];
+
       if (isCorrect) {
-        setRoundHistory((prev) => [
-          ...prev.filter((h) => h.cardId !== currentCard.id),
+        updatedHistory = [
+          ...roundHistory.filter((h) => h.cardId !== currentCard.id),
           { cardId: currentCard.id, fromStage: prevStage, toStage: nextStage },
-        ]);
+        ];
+        setRoundHistory(updatedHistory);
         if (options.syncSrs && onSyncSrs) {
           onSyncSrs(currentCard.id, nextStage === 2 ? 4 : 3);
         } else {
@@ -324,17 +531,51 @@ export function LearnMode({
         }
       } else {
         optionalStore?.recordCardsCovered(1);
-        // Re-queue the missed card at the end of the current round until answered right
+        // Difficulty adaptivity: cards missed repeatedly get shorter requeue intervals and forced written
         const seed = attemptCounterRef.current++;
+        const cardMissCount = nextMisses[currentCard.id] ?? 1;
+        const requeuedKind: QuestionKind =
+          cardMissCount >= 2 && options.enableWritten
+            ? 'written'
+            : determineQuestionKind(currentCard, nextStage, options, cardMissCount);
         const requeuedItem: QueueItem = {
           queueId: `${currentCard.id}-requeue-${seed}`,
           cardId: currentCard.id,
           stageAtAttempt: nextStage,
-          kind: determineQuestionKind(currentCard, nextStage, options),
+          kind: requeuedKind,
           requeued: true,
           seed,
         };
-        setRoundQueue((prev) => [...prev, requeuedItem]);
+
+        if (cardMissCount >= 2 && nextRoundQueue.length > roundIndex + 2) {
+          // Shorter requeue interval: 2 cards ahead so student reviews while fresh
+          nextRoundQueue.splice(roundIndex + 2, 0, requeuedItem);
+        } else {
+          nextRoundQueue.push(requeuedItem);
+        }
+        setRoundQueue(nextRoundQueue);
+      }
+
+      // Check if configured mastery goal is reached
+      let masteredCount = 0;
+      for (const c of activePool) {
+        if ((updatedMastery[c.id] ?? 0) === 2) masteredCount++;
+      }
+      const pct = activePool.length > 0 ? (masteredCount / activePool.length) * 100 : 0;
+      if (pct >= (options.masteryGoal ?? 100)) {
+        clearCheckpoint();
+      } else {
+        saveCheckpoint(
+          roundNumber,
+          updatedMastery,
+          nextRoundQueue,
+          roundIndex,
+          updatedHistory,
+          nextAnswered,
+          nextCorrect,
+          nextStreaks,
+          nextMisses,
+        );
       }
 
       setFeedback({
@@ -354,10 +595,21 @@ export function LearnMode({
       resolvedPrompt,
       feedback,
       mastery,
+      cardStreaks,
+      cardMisses,
+      totalAnswered,
+      totalCorrect,
+      roundHistory,
+      roundQueue,
       options,
       onSyncSrs,
       optionalStore,
       determineQuestionKind,
+      roundIndex,
+      activePool,
+      clearCheckpoint,
+      saveCheckpoint,
+      roundNumber,
     ],
   );
 
@@ -397,11 +649,14 @@ export function LearnMode({
   }, [feedback, mastery, options.syncSrs, onSyncSrs, roundQueue, roundIndex, advanceToNextInRound]);
 
   const handleResetSession = useCallback(() => {
+    clearCheckpoint();
     const fresh: Record<string, MasteryStage> = {};
     for (const c of activePool) fresh[c.id] = 0;
     setMastery(fresh);
     setRoundNumber(1);
-    const initialQ = buildRoundQueue(activePool, fresh, options);
+    setCardStreaks({});
+    setCardMisses({});
+    const initialQ = buildRoundQueue(activePool, fresh, options, {});
     setRoundQueue(initialQ);
     setRoundIndex(0);
     setRoundHistory([]);
@@ -410,7 +665,7 @@ export function LearnMode({
     setWrittenInput('');
     setTotalAnswered(0);
     setTotalCorrect(0);
-  }, [activePool, buildRoundQueue, options]);
+  }, [activePool, buildRoundQueue, clearCheckpoint, options]);
 
   // Keyboard shortcuts for MC (1-4), TF (1/2 or T/F), and advancing feedback / round checkpoint
   useEffect(() => {
@@ -499,7 +754,7 @@ export function LearnMode({
     );
   }
 
-  const masteryPct =
+  const progressPct =
     counts.total > 0
       ? Math.round(((counts.familiar * 0.5 + counts.mastered) / counts.total) * 100)
       : 0;
@@ -566,7 +821,7 @@ export function LearnMode({
                   Learn · Round {roundNumber}
                 </span>
                 <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums">
-                  {masteryPct}% Mastery
+                  {progressPct}% Mastery
                 </span>
                 {onSelectSource && (
                   <StudySourceSelector
@@ -623,6 +878,7 @@ export function LearnMode({
             </button>
 
             <button
+              ref={gearButtonRef}
               type="button"
               onClick={() => setOptionsOpen((v) => !v)}
               data-testid="learn-options-button"
@@ -648,14 +904,8 @@ export function LearnMode({
         </div>
 
         {/* Options Popover */}
-        <AnimatePresence>
-          {optionsOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              className="glass-modal mt-3 rounded-2xl p-4"
-            >
+        {optionsOpen && (
+          <div ref={optionsPanelRef} className="glass-modal mt-3 rounded-2xl p-4">
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
                   Learn Mode Configuration
@@ -773,13 +1023,118 @@ export function LearnMode({
                   </button>
                 </div>
               </div>
-            </motion.div>
+
+              {/* Session Length & Mastery Goal Controls */}
+              <div className="mt-4 grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                      Session Length (Cards)
+                    </span>
+                    <span className="text-xs font-mono text-indigo-300">
+                      {options.cardLimit > 0 ? `${options.cardLimit} cards` : `All (${deck.cards.length})`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { val: 5, label: '5' },
+                      { val: 10, label: '10' },
+                      { val: 20, label: '20' },
+                      { val: 50, label: '50' },
+                      { val: 0, label: 'All' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        data-testid={`learn-length-${preset.val}`}
+                        onClick={() => {
+                          setOptions((o) => ({ ...o, cardLimit: preset.val }));
+                        }}
+                        className={cx(
+                          'rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums transition-all cursor-pointer',
+                          options.cardLimit === preset.val
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--text-primary)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                      Mastery Goal
+                    </span>
+                    <span className="text-xs font-mono text-emerald-400">
+                      {options.masteryGoal}% to complete
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[80, 90, 100].map((goal) => (
+                      <button
+                        key={goal}
+                        type="button"
+                        data-testid={`learn-goal-${goal}`}
+                        onClick={() => {
+                          setOptions((o) => ({ ...o, masteryGoal: goal }));
+                        }}
+                        className={cx(
+                          'rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums transition-all cursor-pointer',
+                          options.masteryGoal === goal
+                            ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                        )}
+                      >
+                        {goal}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Apply & Close Action */}
+              <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-end">
+                <button
+                  type="button"
+                  data-testid="learn-options-close"
+                  onClick={() => setOptionsOpen(false)}
+                  className="btn-primary px-4 py-1.5 text-xs font-semibold rounded-xl cursor-pointer"
+                >
+                  Apply &amp; Close
+                </button>
+              </div>
+            </div>
           )}
-        </AnimatePresence>
+
+        {/* Resumed Checkpoint Banner */}
+        {resumedCheckpoint && (
+          <div
+            data-testid="learn-resumed-banner"
+            className="mt-3 flex items-center justify-between rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 text-xs text-indigo-200"
+          >
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-indigo-400 shrink-0" />
+              <span>
+                Resumed previous session: Round {roundNumber} · {counts.mastered} of {counts.total} mastered ({masteryPct}%)
+              </span>
+            </div>
+            <button
+              type="button"
+              data-testid="learn-start-fresh-button"
+              onClick={handleResetSession}
+              className="rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500/30 cursor-pointer"
+            >
+              Start Fresh
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Session Complete Celebration */}
-      {allMastered && !feedback ? (
+      {(allMastered || goalReached) && !feedback ? (
         <motion.div
           initial={{ opacity: 0, scale: 0.98 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -791,10 +1146,14 @@ export function LearnMode({
             <Trophy className="h-8 w-8" />
           </div>
           <h2 className="text-2xl font-bold text-[var(--text-primary)]">
-            Set Mastered in Learn Mode!
+            {counts.mastered === counts.total
+              ? 'Set Mastered in Learn Mode!'
+              : `Mastery Goal Reached (${masteryPct}%)`}
           </h2>
           <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-            Every card in this scope progressed from Still Learning to Familiar to Mastered.
+            {counts.mastered === counts.total
+              ? 'Every card in this scope progressed from Still Learning to Familiar to Mastered.'
+              : `You achieved your configured goal of ${options.masteryGoal}% mastery. Keep pushing to 100% or test yourself!`}
           </p>
 
           <div className="mx-auto mt-6 grid max-w-md grid-cols-3 gap-3">
@@ -825,6 +1184,17 @@ export function LearnMode({
           </div>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            {counts.mastered < counts.total && (
+              <button
+                type="button"
+                data-testid="learn-continue-to-100"
+                onClick={() => setOptions((o) => ({ ...o, masteryGoal: 100 }))}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-500"
+              >
+                <Sparkles className="h-4 w-4" />
+                Continue to 100% Mastery
+              </button>
+            )}
             <button
               type="button"
               onClick={handleResetSession}

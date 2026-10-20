@@ -26,6 +26,7 @@ import { readSetting, writeSetting } from '../lib/repo';
 import { cx, shuffle } from '../lib/util';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
+import { getBlocksLevel, pickShapeForLevel } from '../lib/games/difficultyProgression';
 
 export const BOARD_SIZE = 8;
 
@@ -345,13 +346,25 @@ export function BlocksMode({
   onSyncSrs,
   initialShapes,
 }: BlocksModeProps) {
+  const optionalStore = useOptionalStore();
   const activeCards = useMemo(
     () => deck.cards.filter((c) => !c.hidden),
     [deck.cards],
   );
 
+  const [score, setScore] = useState(0);
+  const [highScore, setHighScore] = useState(() => loadHighScore(deck.id));
+  const [newRecord, setNewRecord] = useState(false);
+  const [totalLinesCleared, setTotalLinesCleared] = useState(0);
+  const [comboToast, setComboToast] = useState<string | null>(null);
+
+  const levelInfo = useMemo(
+    () => getBlocksLevel(score, totalLinesCleared),
+    [score, totalLinesCleared],
+  );
+
   const dealThreePieces = useCallback(
-    (seedOffset = 0, overrideShapes?: PolyominoShape[]): TrayPiece[] => {
+    (seedOffset = 0, overrideShapes?: PolyominoShape[], forLevel?: number): TrayPiece[] => {
       if (overrideShapes && overrideShapes.length > 0) {
         return overrideShapes.slice(0, 3).map((shape, i) => ({
           instanceId: `piece-${seedOffset}-${i}`,
@@ -359,11 +372,12 @@ export function BlocksMode({
           placed: false,
         }));
       }
+      const lvl = forLevel ?? 1;
       return [0, 1, 2].map((i) => {
-        const randIdx = Math.floor(Math.random() * POLYOMINO_SHAPES.length);
+        const shape = pickShapeForLevel(POLYOMINO_SHAPES, lvl);
         return {
           instanceId: `piece-${Date.now()}-${seedOffset}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-          shape: POLYOMINO_SHAPES[randIdx],
+          shape,
           placed: false,
         };
       });
@@ -371,7 +385,6 @@ export function BlocksMode({
     [],
   );
 
-  const optionalStore = useOptionalStore();
   const boardGridRef = useRef<HTMLDivElement | null>(null);
   const [dragPreview, setDragPreview] = useState<{
     piece: TrayPiece;
@@ -381,19 +394,13 @@ export function BlocksMode({
 
   const [board, setBoard] = useState<BoardGrid>(() => createEmptyBoard());
   const [tray, setTray] = useState<TrayPiece[]>(() =>
-    dealThreePieces(1, initialShapes),
+    dealThreePieces(1, initialShapes, 1),
   );
   const [selectedPieceId, setSelectedPieceId] = useState<string | null>(
     () => tray[0]?.instanceId ?? null,
   );
   const [hoverCell, setHoverCell] = useState<[number, number] | null>(null);
   const [phase, setPhase] = useState<'placing' | 'question' | 'gameover'>('placing');
-
-  const [score, setScore] = useState(0);
-  const [highScore, setHighScore] = useState(() => loadHighScore(deck.id));
-  const [newRecord, setNewRecord] = useState(false);
-  const [totalLinesCleared, setTotalLinesCleared] = useState(0);
-  const [comboToast, setComboToast] = useState<string | null>(null);
 
   // Question Phase state
   const [cardIndex, setCardIndex] = useState(0);
@@ -605,18 +612,14 @@ export function BlocksMode({
       if (isCorrect) {
         setQuestionsCorrect((n) => n + 1);
         updateScore(25);
-        if (onSyncSrs) {
-          onSyncSrs(currentQuestionCard.id, 3);
-        } else {
-          optionalStore?.recordCardsCovered(1);
-        }
+        optionalStore?.recordCardsCovered(1);
         setQuestionFeedback({
           correct: true,
           expectedAnswer: resolvedQuestion.answerText,
         });
 
         // Deal 3 new pieces and return to placement phase
-        const nextTray = dealThreePieces(questionSeed + 1);
+        const nextTray = dealThreePieces(questionSeed + 1, undefined, levelInfo.level);
         setTray(nextTray);
         setSelectedPieceId(nextTray[0]?.instanceId ?? null);
         setCardIndex((i) => i + 1);
@@ -630,11 +633,8 @@ export function BlocksMode({
           setPhase('placing');
         }
       } else {
-        if (onSyncSrs) {
-          onSyncSrs(currentQuestionCard.id, 1);
-        } else {
-          optionalStore?.recordCardsCovered(1);
-        }
+        optionalStore?.recordCardMiss(currentQuestionCard.id, 'game');
+        optionalStore?.recordCardsCovered(1);
         setQuestionFeedback({
           correct: false,
           expectedAnswer: resolvedQuestion.answerText,
@@ -645,6 +645,7 @@ export function BlocksMode({
       board,
       currentQuestionCard,
       dealThreePieces,
+      levelInfo.level,
       onSyncSrs,
       optionalStore,
       questionFeedback,
@@ -663,7 +664,7 @@ export function BlocksMode({
 
   const handlePlayAgain = useCallback(() => {
     const empty = createEmptyBoard();
-    const freshTray = dealThreePieces(Date.now(), initialShapes);
+    const freshTray = dealThreePieces(Date.now(), initialShapes, 1);
     setBoard(empty);
     setTray(freshTray);
     setSelectedPieceId(freshTray[0]?.instanceId ?? null);
@@ -787,6 +788,14 @@ export function BlocksMode({
                   {highScore}
                 </span>
               </div>
+              <span
+                data-testid="blocks-level-badge"
+                className="inline-flex items-center gap-1 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/15 px-2.5 py-1 text-xs font-bold text-fuchsia-300"
+                title={`${levelInfo.label}: ${levelInfo.title} (${levelInfo.progressPct}% to next)`}
+              >
+                <Sparkles className="h-3 w-3" />
+                <span>{levelInfo.label}</span>
+              </span>
               <span className="hidden md:inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-1 font-medium text-[var(--text-secondary)]">
                 Lines: <strong className="text-[var(--text-primary)] ml-1">{totalLinesCleared}</strong>
               </span>
@@ -1060,6 +1069,22 @@ export function BlocksMode({
                   >
                     {score}
                   </div>
+                </div>
+
+                <div className="flex flex-col items-center min-w-0 px-2">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-fuchsia-400">
+                    <Sparkles className="h-3 w-3" />
+                    <span>{levelInfo.label} · {levelInfo.title}</span>
+                  </div>
+                  <div className="w-32 h-1.5 bg-white/10 rounded-full mt-1.5 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-fuchsia-500 to-indigo-500 rounded-full transition-all duration-300"
+                      style={{ width: `${levelInfo.progressPct}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] text-slate-400 font-mono mt-0.5">
+                    {levelInfo.progressPct}% to LVL {levelInfo.level + 1}
+                  </span>
                 </div>
 
                 <AnimatePresence>

@@ -138,15 +138,18 @@ export function StudyOptionsModal({
       if (revDue > 0) {
         const reviewPart = Math.min(effectiveLimit, revDue);
         const newPart = Math.max(0, effectiveLimit - reviewPart);
-        return `Studying ${effectiveLimit} cards: prioritizes ${reviewPart} cards due for review first, then introduces ${newPart} new cards.`;
+        const effText = `${effectiveLimit} ${effectiveLimit === 1 ? 'card' : 'cards'}`;
+        const revText = `${reviewPart} ${reviewPart === 1 ? 'card' : 'cards'}`;
+        const newText = `${newPart} ${newPart === 1 ? 'new card' : 'new cards'}`;
+        return `Studying ${effText}: prioritizes ${revText} due for review first, then introduces ${newText}.`;
       }
-      return `Studying ${effectiveLimit} cards: prioritizes new and due cards using SM-2 interval spaced repetition.`;
+      return `Studying ${effectiveLimit} ${effectiveLimit === 1 ? 'card' : 'cards'}: prioritizes new and due cards using SM-2 interval spaced repetition.`;
     }
     if (selectedMode === 'learn') {
       return `Adaptive Learn Mode: progresses cards from Still Learning to Familiar to Mastered in rounds of 7.`;
     }
     if (selectedMode === 'flashcards') {
-      return `Studying ${effectiveLimit} cards: free study with instant 3D flips, shuffle, audio pronunciation, and no rating pressure.`;
+      return `Studying ${effectiveLimit} ${effectiveLimit === 1 ? 'card' : 'cards'}: free study with instant 3D flips, shuffle, audio pronunciation, and no rating pressure.`;
     }
     if (selectedMode === 'test') {
       return `Practice Exam: configurable Multiple Choice, True/False, Matching, and Written questions with diagnostic report.`;
@@ -203,7 +206,7 @@ export function StudyOptionsModal({
                   </span>
                 )}
                 <span className="rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] font-mono text-[var(--text-secondary)]">
-                  {totalCards} cards total
+                  {totalCards} {totalCards === 1 ? 'card' : 'cards'} total
                 </span>
               </div>
 
@@ -528,7 +531,7 @@ export function StudyOptionsModal({
                 Cards to study
               </label>
               <span className="text-xs font-mono font-semibold text-[var(--accent)]">
-                {effectiveLimit} Cards
+                {effectiveLimit} {effectiveLimit === 1 ? 'Card' : 'Cards'}
               </span>
             </div>
 
@@ -743,7 +746,7 @@ export function StudyOptionsModal({
             }
             className="btn-primary !px-5 !py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
-            <span>Start Session ({effectiveLimit} Cards)</span>
+            <span>Start Session ({effectiveLimit} {effectiveLimit === 1 ? 'Card' : 'Cards'})</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>

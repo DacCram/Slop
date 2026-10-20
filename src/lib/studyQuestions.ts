@@ -189,11 +189,16 @@ export function buildMultipleChoiceOptions(
   // Deterministically or pseudo-randomly pick up to 3 distractors
   const distractors: string[] = [];
   const poolCopy = [...candidates];
-  let hash = Math.abs(seed + targetCard.id.split('').reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 7));
+  let rawHash = 7;
+  const hashSource = targetCard.id || targetCard.front || correctText;
+  for (let i = 0; i < hashSource.length; i++) {
+    rawHash = (Math.imul(rawHash, 31) + hashSource.charCodeAt(i)) | 0;
+  }
+  let hash = (Math.imul(rawHash ^ (Math.imul(seed, 2654435761) | 0), 1664525) + 1013904223) >>> 0;
   while (distractors.length < 3 && poolCopy.length > 0) {
     const idx = hash % poolCopy.length;
     distractors.push(poolCopy.splice(idx, 1)[0]);
-    hash = (hash * 1664525 + 1013904223) >>> 0;
+    hash = (Math.imul(hash, 1664525) + 1013904223) >>> 0;
   }
 
   for (const fallback of FALLBACK_ACCOUNTING_DISTRACTORS) {
@@ -209,7 +214,7 @@ export function buildMultipleChoiceOptions(
   // Deterministic shuffle based on card ID + seed
   const shuffled = [...allOptions];
   for (let i = shuffled.length - 1; i > 0; i--) {
-    hash = (hash * 1664525 + 1013904223) >>> 0;
+    hash = (Math.imul(hash, 1664525) + 1013904223) >>> 0;
     const j = hash % (i + 1);
     const tmp = shuffled[i];
     shuffled[i] = shuffled[j];
@@ -239,7 +244,12 @@ export function buildTrueFalseQuestion(
 } {
   const mc = buildMultipleChoiceOptions(targetCard, pool, answerSide, seed);
   const distractors = mc.options.filter((_, idx) => idx !== mc.correctIndex);
-  const hash = Math.abs(seed + targetCard.id.split('').reduce((acc, ch) => acc * 17 + ch.charCodeAt(0), 11));
+  let rawHash = 11;
+  const hashSource = targetCard.id || targetCard.front || targetCard.back;
+  for (let i = 0; i < hashSource.length; i++) {
+    rawHash = (Math.imul(rawHash, 17) + hashSource.charCodeAt(i)) | 0;
+  }
+  const hash = Math.abs((rawHash ^ (Math.imul(seed, 2654435761) | 0)) | 0);
   const shouldBeTrue = distractors.length === 0 || hash % 2 === 0;
 
   if (shouldBeTrue) {
@@ -257,4 +267,5 @@ export function buildTrueFalseQuestion(
     correctText: mc.correctText,
   };
 }
+
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
-import type { Deck, Folder, SRSCard, StudyMode } from './types';
+import type { Deck, Folder, MatchScore, SRSCard, StudyMode } from './types';
 import { useStore } from './store/StoreContext';
 import { useToast } from './store/ToastContext';
 import { useTheme } from './hooks/useTheme';
@@ -362,8 +362,8 @@ export default function App() {
       const count = detail?.count ?? 1;
 
       setSessionCardsCovered((prev) => {
-        const next = prev + count;
-        if ((prev > 0 && Math.floor(next / 15) > Math.floor(prev / 15)) || (prev === 0 && next >= 15)) {
+        const next = Math.max(0, prev + count);
+        if (count > 0 && ((prev > 0 && Math.floor(next / 15) > Math.floor(prev / 15)) || (prev === 0 && next >= 15))) {
           setRoadsterBreakOpen(true);
         }
         return next;
@@ -391,6 +391,22 @@ export default function App() {
 
   const activeDeck = useMemo(() => {
     if (!activeDeckId) return undefined;
+    const loadDeckMatchScores = (id: string, base: MatchScore[] = []): MatchScore[] => {
+      try {
+        const raw = readSetting(`recall.match.scores.${id}`);
+        if (!raw) return base;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return base;
+        const map = new Map<string, MatchScore>();
+        for (const s of [...base, ...parsed]) {
+          map.set(`${s.at}-${s.ms}-${s.pairs}`, s);
+        }
+        return Array.from(map.values()).sort((a, b) => a.ms - b.ms).slice(0, 30);
+      } catch {
+        return base;
+      }
+    };
+
     if (activeDeckId === 'all') {
       const cards = store.decks.flatMap((d) => d.cards);
       return {
@@ -401,7 +417,7 @@ export default function App() {
         updatedAt: Date.now(),
         settings: { newPerDay: 20, reviewsPerDay: 50 },
         daily: { date: srsToday(), newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
-        matchScores: [],
+        matchScores: loadDeckMatchScores('all'),
         cards,
       };
     }
@@ -421,11 +437,16 @@ export default function App() {
         updatedAt: Date.now(),
         settings: { newPerDay: 20, reviewsPerDay: 50 },
         daily: { date: srsToday(), newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
-        matchScores: [],
+        matchScores: loadDeckMatchScores(activeDeckId),
         cards,
       };
     }
-    return store.getDeck(activeDeckId) ?? (mode !== 'browse' ? store.decks[0] : undefined);
+    const realDeck = store.getDeck(activeDeckId) ?? (mode !== 'browse' ? store.decks[0] : undefined);
+    if (!realDeck) return undefined;
+    return {
+      ...realDeck,
+      matchScores: loadDeckMatchScores(realDeck.id, realDeck.matchScores || []),
+    };
   }, [activeDeckId, store, mode]);
 
   const totalDue = useMemo(() => {
@@ -514,6 +535,8 @@ export default function App() {
     if (cardId !== undefined) {
       setFocusNonce((n) => n + 1);
     }
+    setRoadsterBreakOpen(false);
+    setSessionCardsCovered(0);
   }, []);
 
   const handleLaunchGame = useCallback(
@@ -574,6 +597,8 @@ export default function App() {
         goHome();
         return;
       }
+      setRoadsterBreakOpen(false);
+      setSessionCardsCovered(0);
       setMode(normalizeStudyMode(m));
     },
     [goHome],
@@ -688,8 +713,8 @@ export default function App() {
         }}
         onCombineSets={() => setCombineDecksOpen(true)}
         onOpenGames={() => {
-          setGamesHubFolderId(activeFolderId);
-          setGamesHubDeckId(activeDeck?.id || null);
+          setGamesHubFolderId(null);
+          setGamesHubDeckId(null);
           setGamesHubOpen(true);
         }}
         onOpenMode={(m) => {
@@ -805,7 +830,7 @@ export default function App() {
                         setLearnSubsetCardIds(undefined);
                         setMode('test');
                       }}
-                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                      onSyncSrs={undefined}
                       onToggleStar={(cardId, starred) =>
                         store.updateCard(activeDeck.id, cardId, { starred })
                       }
@@ -828,7 +853,7 @@ export default function App() {
                       onExit={goHome}
                       onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onSelectSource={(sourceId) => openDeck(sourceId, 'blocks')}
-                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                      onSyncSrs={undefined}
                     />
                   ) : mode === 'roadster' ? (
                     <CrossyRoadMode
@@ -836,7 +861,7 @@ export default function App() {
                       onExit={goHome}
                       onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onSelectSource={(sourceId) => openDeck(sourceId, 'roadster')}
-                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                      onSyncSrs={undefined}
                     />
                   ) : mode === 'falling' ? (
                     <FallingMode
@@ -844,7 +869,7 @@ export default function App() {
                       onExit={goHome}
                       onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onSelectSource={(sourceId) => openDeck(sourceId, 'falling')}
-                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                      onSyncSrs={undefined}
                     />
                   ) : (
                     <FlashcardMode
@@ -965,7 +990,7 @@ export default function App() {
                     onOpenWeakSpots={() => setWeakSpotsModalOpen(true)}
                     onCombineSets={() => handleOpenCombine(activeFolderId)}
                     onOpenGames={(folderId) => {
-                      setGamesHubFolderId(folderId ?? activeFolderId ?? null);
+                      setGamesHubFolderId(folderId ?? null);
                       setGamesHubDeckId(null);
                       setGamesHubOpen(true);
                     }}
@@ -997,8 +1022,8 @@ export default function App() {
               }
             }}
             onOpenGames={() => {
-              setGamesHubFolderId(activeFolderId ?? null);
-              setGamesHubDeckId(activeDeck ? activeDeck.id : null);
+              setGamesHubFolderId(null);
+              setGamesHubDeckId(null);
               setGamesHubOpen(true);
             }}
             onOpenMatch={() => {
@@ -1078,8 +1103,15 @@ export default function App() {
           }
         }}
         onDelete={(id) => {
-          store.deleteFolder(id);
+          store.deleteFolder(id, true);
           if (activeFolderId === id) setActiveFolderId(null);
+          if (activeDeckId) {
+            const currentDeck = store.getDeck(activeDeckId);
+            if (!currentDeck || currentDeck.folderId === id) {
+              setActiveDeckId(null);
+              setCurrentNavView('home');
+            }
+          }
           toast.push('Course deleted');
         }}
       />
@@ -1196,10 +1228,10 @@ export default function App() {
         />
       )}
 
-      {roadsterBreakOpen && activeDeck && (
+      {roadsterBreakOpen && (activeDeck || store.decks.find((d) => d.cards.length > 0) || store.decks[0]) && (
         <CrossyRoadBreakModal
           open={roadsterBreakOpen}
-          deck={activeDeck}
+          deck={activeDeck || store.decks.find((d) => d.cards.length > 0) || store.decks[0]!}
           cardsCoveredCount={sessionCardsCovered}
           onClose={() => setRoadsterBreakOpen(false)}
           onFinishBreak={() => setRoadsterBreakOpen(false)}

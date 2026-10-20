@@ -3,11 +3,27 @@ process.env.TZ = 'Europe/London';
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { setDayStartHour, srsToday } from './date';
-import { calculateStreak } from './stats';
+import { calculateStreak, distributePercentages100 } from './stats';
 
 const local = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 
-afterEach(() => setDayStartHour(4));
+afterEach(() => setDayStartHour(0));
+
+describe('distributePercentages100', () => {
+  it('distributes percentages using Largest Remainder Method so sum is strictly 100%', () => {
+    // BUG 9 repro: [1, 1, 20, 2] -> 24 total.
+    // Naive round: 4%, 4%, 83%, 8% = 99%.
+    const result = distributePercentages100([1, 1, 20, 2]);
+    const sum = result.reduce((a, b) => a + b, 0);
+    expect(sum).toBe(100);
+    expect(result).toEqual([4, 4, 84, 8]);
+  });
+
+  it('handles empty and 0 counts gracefully', () => {
+    expect(distributePercentages100([0, 0, 0, 0])).toEqual([0, 0, 0, 0]);
+    expect(distributePercentages100([])).toEqual([]);
+  });
+});
 
 describe('calculateStreak', () => {
   it('is 0 with no history', () => {
@@ -45,6 +61,7 @@ describe('calculateStreak', () => {
 
   it('a late-night session before the cutoff counts towards the previous day', () => {
     // Review at 01:30 on the 11th with a 04:00 cutoff is logged against the 10th.
+    setDayStartHour(4);
     const key = srsToday(local(2026, 10, 11, 1, 30));
     expect(key).toBe('2026-10-10');
     const days = { '2026-10-09': 1, [key]: 1 };

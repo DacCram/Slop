@@ -33,8 +33,10 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
   const [description, setDescription] = useState('');
   const [newPerDay, setNewPerDay] = useState(20);
   const [examDate, setExamDate] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
+    setConfirmDelete(false);
     if (folder) {
       setName(folder.name);
       setColor(folder.color || 'indigo');
@@ -110,10 +112,11 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
 
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-            Target Exam Date (Optional)
+            Target Exam Date (Optional) <span className="normal-case text-[var(--text-muted)] font-normal">(YYYY-MM-DD)</span>
           </label>
           <input
             type="date"
+            placeholder="YYYY-MM-DD"
             className="input"
             value={examDate}
             onChange={(e) => setExamDate(e.target.value)}
@@ -144,16 +147,38 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
           </div>
         </div>
 
-        <div className="flex items-center justify-between pt-4 border-t border-slate-200/60 dark:border-white/10">
-          {folder && onDelete ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm(`Delete course "${folder.name}"? Decks will remain in your library.`)) {
+        {confirmDelete && folder && onDelete ? (
+          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 space-y-2">
+            <p className="text-xs text-rose-300 font-medium">
+              Delete course &ldquo;{folder.name}&rdquo;? This will permanently delete this course and all associated decks and cards.
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
                   onDelete(folder.id);
                   onClose();
-                }
-              }}
+                }}
+                className="btn-danger !py-1.5 !px-3 text-xs"
+              >
+                Confirm Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="btn-secondary !py-1.5 !px-3 text-xs"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="flex items-center justify-between pt-4 border-t border-slate-200/60 dark:border-white/10">
+          {folder && onDelete && !confirmDelete ? (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
               className="btn-ghost !text-rose-400 hover:!bg-rose-500/10 text-xs flex items-center gap-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />

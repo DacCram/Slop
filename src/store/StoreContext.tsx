@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AppData, DailyCounters, Deck, DeckSettings, Folder, FolderSettings, MatchScore, ParsedCard, Rating, SRSCard } from '../types';
 import { cardsFromParsed, createCard, createDeck, createFolder } from '../lib/storage';
-import { getRepository, type RepoStatus, type Repository } from '../lib/repo';
+import { getRepository, readSetting, writeSetting, type RepoStatus, type Repository } from '../lib/repo';
 import { bumpDaily, dailyFor, resetCard, schedule } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import { uid } from '../lib/util';
@@ -35,7 +35,7 @@ interface StoreApi {
   deleteDeck: (deckId: string) => void;
   addFolder: (name: string, color?: string, description?: string, settings?: FolderSettings) => Folder;
   updateFolder: (id: string, patch: Partial<Omit<Folder, 'id'>>) => void;
-  deleteFolder: (id: string) => void;
+  deleteFolder: (id: string, deleteDecks?: boolean) => void;
   assignDeckToFolder: (deckId: string, folderId?: string) => void;
   addCard: (deckId: string, front: string, back: string, tags?: string[]) => SRSCard;
   updateCard: (deckId: string, cardId: string, patch: Partial<Pick<SRSCard, 'front' | 'back' | 'tags' | 'starred' | 'hidden' | 'imageUrl' | 'answerImageUrl' | 'questionImageUrl'>>) => void;
@@ -45,6 +45,8 @@ interface StoreApi {
   restoreCards: (deckId: string, cards: SRSCard[]) => void;
   resetCards: (deckId: string, ids: string[] | 'all') => void;
   answerCard: (deckId: string, cardId: string, rating: Rating, now?: number) => AnswerResult | null;
+  recordCardMiss: (cardId: string, source?: 'test' | 'game' | 'review') => void;
+  recordCardMisses: (cardIds: string[], source?: 'test' | 'game' | 'review') => void;
   recordCardsCovered: (count?: number, now?: number) => void;
   undoAnswer: (token: UndoToken) => void;
   extendLimits: (deckId: string, kind: 'new' | 'review', amount: number) => void;
@@ -223,13 +225,19 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
           folders: (d.folders ?? []).map((f) => (f.id === id ? { ...f, ...patch } : f)),
         })),
 
-      deleteFolder: (id) => {
+      deleteFolder: (id, deleteDecks = false) => {
         getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
-        commit((d) => ({
-          ...d,
-          folders: (d.folders ?? []).filter((f) => f.id !== id),
-          decks: d.decks.map((deck) => (deck.folderId === id ? { ...deck, folderId: undefined } : deck)),
-        }));
+        commit((d) => {
+          const folderToDelete = (d.folders ?? []).find((f) => f.id === id);
+          const deckIdsInFolder = new Set(folderToDelete?.deckIds ?? []);
+          return {
+            ...d,
+            folders: (d.folders ?? []).filter((f) => f.id !== id),
+            decks: deleteDecks
+              ? d.decks.filter((deck) => deck.folderId !== id && !deckIdsInFolder.has(deck.id))
+              : d.decks.map((deck) => (deck.folderId === id ? { ...deck, folderId: undefined } : deck)),
+          };
+        });
       },
 
       assignDeckToFolder: (deckId, folderId) =>
@@ -292,14 +300,21 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
 
       answerCard: (deckId, cardId, rating, now = Date.now()) => {
         const cur = repo.getData();
-        const deck = cur.decks.find((d) => d.id === deckId);
+        const isVirtual = deckId === 'all' || deckId.startsWith('folder:') || deckId.startsWith('virtual:') || deckId.startsWith('combined:');
+        const deck = isVirtual
+          ? cur.decks.find((d) => d.cards.some((c) => c.id === cardId))
+          : cur.decks.find((d) => d.id === deckId);
         const card = deck?.cards.find((c) => c.id === cardId);
         if (!deck || !card) return null;
+        const targetDeckId = deck.id;
         const today = srsToday(now);
         const updated = schedule(card, rating, now);
+        if (rating === 1 && (card.state === 'new' || card.state === 'learning')) {
+          updated.lapses = (card.lapses ?? 0) + 1;
+        }
         const daily = bumpDaily(deck, card.state, now);
         const token: UndoToken = {
-          deckId,
+          deckId: targetDeckId,
           card,
           daily: dailyFor(deck, today),
           statsDay: today,
@@ -313,13 +328,56 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
         };
         commit((d) => ({
           ...d,
-          decks: d.decks.map((x) => (x.id === deckId ? nextDeck : x)),
+          decks: d.decks.map((x) => (x.id === targetDeckId ? nextDeck : x)),
           stats: { days: { ...d.stats.days, [today]: (d.stats.days[today] ?? 0) + 1 } },
         }));
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('slopcards:cards-covered', { detail: { count: 1 } }));
         }
         return { token, updated, deck: nextDeck };
+      },
+
+      recordCardMiss: (cardId, source = 'test') => {
+        const cur = repo.getData();
+        const deck = cur.decks.find((d) => d.cards.some((c) => c.id === cardId));
+        if (!deck) return;
+        mapDeck(deck.id, (dk) => ({
+          ...dk,
+          cards: dk.cards.map((c) => {
+            if (c.id !== cardId) return c;
+            return {
+              ...c,
+              testMisses: source === 'test' ? (c.testMisses ?? 0) + 1 : c.testMisses,
+              gameMisses: source === 'game' ? (c.gameMisses ?? 0) + 1 : c.gameMisses,
+              lapses: source === 'review' ? (c.lapses ?? 0) + 1 : c.lapses,
+            };
+          }),
+        }));
+      },
+
+      recordCardMisses: (cardIds, source = 'test') => {
+        if (!cardIds || cardIds.length === 0) return;
+        const set = new Set(cardIds);
+        const now = Date.now();
+        commit((d) => ({
+          ...d,
+          decks: d.decks.map((deck) => {
+            if (!deck.cards.some((c) => set.has(c.id))) return deck;
+            return {
+              ...deck,
+              updatedAt: now,
+              cards: deck.cards.map((c) => {
+                if (!set.has(c.id)) return c;
+                return {
+                  ...c,
+                  testMisses: source === 'test' ? (c.testMisses ?? 0) + 1 : c.testMisses,
+                  gameMisses: source === 'game' ? (c.gameMisses ?? 0) + 1 : c.gameMisses,
+                  lapses: source === 'review' ? (c.lapses ?? 0) + 1 : c.lapses,
+                };
+              }),
+            };
+          }),
+        }));
       },
 
       recordCardsCovered: (count = 1, now = Date.now()) => {
@@ -366,6 +424,17 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
       addMatchScore: (deckId, score) => {
         const today = srsToday(score.at || Date.now());
         const covered = Math.max(1, score.pairs || 6);
+
+        // Persist score in repo settings so virtual decks ('all', 'folder:...') survive reload
+        const settingKey = `recall.match.scores.${deckId}`;
+        let existing: MatchScore[] = [];
+        try {
+          const raw = readSetting(settingKey);
+          if (raw) existing = JSON.parse(raw);
+        } catch {}
+        const merged = [...existing, score].sort((a, b) => a.ms - b.ms).slice(0, 30);
+        writeSetting(settingKey, JSON.stringify(merged));
+
         commit((d) => ({
           ...d,
           stats: {
@@ -379,7 +448,7 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
               ? {
                   ...deck,
                   updatedAt: Date.now(),
-                  matchScores: [...deck.matchScores, score].sort((a, b) => a.ms - b.ms).slice(0, 30),
+                  matchScores: [...(deck.matchScores || []), score].sort((a, b) => a.ms - b.ms).slice(0, 30),
                 }
               : deck,
           ),

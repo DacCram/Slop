@@ -298,7 +298,7 @@ export function LibraryView({
               <span className="tabular-nums font-semibold text-[var(--text-primary)]">
                 {displayedCardsCount}
               </span>{' '}
-              cards ·{' '}
+              {displayedCardsCount === 1 ? 'card' : 'cards'} ·{' '}
               <span className="tabular-nums font-semibold text-[var(--state-review)]">
                 {displayedDueCount}
               </span>{' '}
@@ -437,7 +437,10 @@ export function LibraryView({
               {/* Bottom row: X decks · Y cards and due pill */}
               <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-white/[0.06] whitespace-nowrap w-full">
                 <span className="text-[11px] font-mono text-[var(--text-secondary)] whitespace-nowrap tabular-nums">
-                  {allDecks.length} {allDecks.length === 1 ? 'deck' : 'decks'} · {allDecks.reduce((s, d) => s + d.cards.length, 0)} cards
+                  {(() => {
+                    const totalAllCards = allDecks.reduce((s, d) => s + d.cards.length, 0);
+                    return `${allDecks.length} ${allDecks.length === 1 ? 'deck' : 'decks'} · ${totalAllCards} ${totalAllCards === 1 ? 'card' : 'cards'}`;
+                  })()}
                 </span>
                 {displayedDueCount > 0 ? (
                   <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30 shrink-0 whitespace-nowrap">
@@ -547,7 +550,7 @@ export function LibraryView({
                   {/* Bottom row: X decks · Y cards and due pill */}
                   <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-white/[0.06] whitespace-nowrap w-full">
                     <span className="text-[11px] font-mono text-[var(--text-secondary)] whitespace-nowrap tabular-nums">
-                      {decksCount} {decksCount === 1 ? 'deck' : 'decks'} · {totalCards} cards
+                      {decksCount} {decksCount === 1 ? 'deck' : 'decks'} · {totalCards} {totalCards === 1 ? 'card' : 'cards'}
                     </span>
                     {totalDue > 0 ? (
                       <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30 shrink-0 whitespace-nowrap">
@@ -946,7 +949,7 @@ export function LibraryView({
 
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
-                          {counts.total} cards · {hasProgress ? (maturePct > 0 ? maturePct : learnedPct) : 0}%
+                          {counts.total} {counts.total === 1 ? 'card' : 'cards'} · {hasProgress ? (maturePct > 0 ? maturePct : learnedPct) : 0}%
                         </span>
                         <button
                           type="button"
@@ -971,7 +974,7 @@ export function LibraryView({
                       <p className="mt-0.5 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[20px] hidden sm:block">
                         {deck.description?.trim()
                           ? deck.description
-                          : `${parentFolder ? `${parentFolder.name} · ` : ''}${counts.total} Spaced Repetition Cards`}
+                          : `${parentFolder ? `${parentFolder.name} · ` : ''}${counts.total} ${counts.total === 1 ? 'Spaced Repetition Card' : 'Spaced Repetition Cards'}`}
                       </p>
                     </div>
 
@@ -1460,7 +1463,7 @@ export function LibraryView({
                     </div>
 
                     <div className="text-[10px] font-mono text-[var(--text-tertiary)] tabular-nums shrink-0">
-                      Reps: {card.reps} · {card.interval}d
+                      {`Reps: ${card.reps} · Interval: ${card.interval}d`}
                     </div>
                   </div>
 

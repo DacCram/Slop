@@ -637,7 +637,7 @@ export function DeckEditorView({
         {/* Card Stats Summary Pill */}
         <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-white/[0.06] text-xs font-mono text-slate-500 dark:text-zinc-400">
           <div className="flex items-center gap-3">
-            <span>Total: <strong className="text-slate-800 dark:text-zinc-200">{counts.total} cards</strong></span>
+            <span>Total:{' '}<strong className="text-slate-800 dark:text-zinc-200">{counts.total} {counts.total === 1 ? 'card' : 'cards'}</strong></span>
             <span>·</span>
             <span>Mature: <strong className="text-emerald-600 dark:text-emerald-400">{maturePct}%</strong></span>
             <span>·</span>
@@ -1116,7 +1116,13 @@ function CardEditorRow({
               </label>
               <div className="flex items-center gap-1.5 shrink-0 flex-wrap sm:flex-nowrap justify-end">
                 <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
-                  Ease: {Math.round(card.easeFactor * 100)}%
+                  {`Ease: ${Math.round(card.easeFactor * 100)}%`}
+                </span>
+                <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+                  {`Interval: ${card.interval}d`}
+                </span>
+                <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+                  {`Reps: ${card.reps}`}
                 </span>
                 {srsBadge}
                 {/* Compact Horizontal Action Group */}

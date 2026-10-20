@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { AlertTriangle, Flame, Brain, BookOpen, ExternalLink, Sparkles } from 'lucide-react';
 import { Modal } from './Modal';
 import type { Deck, SRSCard } from '../types';
-import { isLeech, rankHardestCards } from '../lib/features/weak';
+import { isLeech, getWeakSpotCards, getCardTotalFailures } from '../lib/features/weak';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { cx } from '../lib/util';
 
@@ -39,11 +39,11 @@ export function WeakSpotsModal({
   const rawCards = useMemo(() => allCards.map((item) => item.card), [allCards]);
 
   const hardestCards = useMemo(() => {
-    return rankHardestCards(rawCards, 25);
+    return getWeakSpotCards(rawCards, 25);
   }, [rawCards]);
 
   const leeches = useMemo(() => {
-    return rawCards.filter((c) => isLeech(c, 4));
+    return rawCards.filter((c) => isLeech(c, 3));
   }, [rawCards]);
 
   const displayedCards = tab === 'leeches' ? leeches : hardestCards;
@@ -147,12 +147,19 @@ export function WeakSpotsModal({
               <option value="all">All Decks ({decks.length})</option>
               {decks.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name} ({d.cards.length} cards)
+                  {d.name} ({d.cards.length} {d.cards.length === 1 ? 'card' : 'cards'})
                 </option>
               ))}
             </select>
           )}
         </div>
+
+        {/* Tab explanation note */}
+        <p className="text-[11px] text-[var(--text-secondary)] font-mono">
+          {tab === 'hardest'
+            ? 'Ranked by failure rate, lapse frequency, and lowest ease factors (SM-2 difficulty).'
+            : 'Leeches are cards with 4 or more lapses that repeatedly reset to 1-day intervals.'}
+        </p>
 
         {/* Cards Leaderboard */}
         {displayedCards.length === 0 ? (
@@ -198,11 +205,25 @@ export function WeakSpotsModal({
                     <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                       {isLeechCard ? (
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-bold font-mono bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300">
-                          {lapseCount} lapses
+                          {lapseCount > 0
+                            ? `${lapseCount} ${lapseCount === 1 ? 'lapse' : 'lapses'}`
+                            : `${getCardTotalFailures(card)} ${getCardTotalFailures(card) === 1 ? 'fail' : 'fails'}`} (Leech)
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
-                          {lapseCount} lapses
+                          {lapseCount} {lapseCount === 1 ? 'lapse' : 'lapses'}
+                        </span>
+                      )}
+
+                      {(card.testMisses ?? 0) > 0 && (
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                          {card.testMisses} test {card.testMisses === 1 ? 'miss' : 'misses'}
+                        </span>
+                      )}
+
+                      {(card.gameMisses ?? 0) > 0 && (
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono bg-sky-500/15 border border-sky-500/30 text-sky-300">
+                          {card.gameMisses} game {card.gameMisses === 1 ? 'miss' : 'misses'}
                         </span>
                       )}
 

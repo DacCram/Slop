@@ -331,7 +331,7 @@ export function Sidebar({
               onSelectFolder(null);
               onNavigate('library');
             }}
-            title={`Library (${decks.length} sets)`}
+            title={`Library (${decks.length} ${decks.length === 1 ? 'set' : 'sets'})`}
             aria-label="Library"
             className={cx(
               'h-10 w-10 flex items-center justify-center rounded-xl transition-all',
@@ -434,7 +434,7 @@ export function Sidebar({
           <Library className={cx('h-4 w-4 shrink-0', currentView === 'library' && !activeFolderId ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]')} />
           <span className="flex-1 text-left whitespace-nowrap">Library</span>
           <span className="text-xs text-[var(--text-muted)] font-mono font-medium shrink-0">
-            {decks.length} sets
+            {decks.length} {decks.length === 1 ? 'set' : 'sets'}
           </span>
         </button>
 
@@ -549,6 +549,7 @@ export function Sidebar({
             const color = getFolderColor(folder.color);
             const isSelected = activeFolderId === folder.id;
             const folderDeckCount = decks.filter((d) => d.folderId === folder.id).length;
+            const isEmpty = folderDeckCount === 0;
             const initials = folder.name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'FD';
 
             return (
@@ -558,12 +559,14 @@ export function Sidebar({
                   onSelectFolder(folder.id);
                   onNavigate('home');
                 }}
-                title={`${folder.name} (${folderDeckCount} sets)`}
+                title={`${folder.name} (${folderDeckCount} ${folderDeckCount === 1 ? 'set' : 'sets'}${isEmpty ? ' · Empty' : ''})`}
                 aria-label={folder.name}
                 className={cx(
                   'h-9 w-9 flex items-center justify-center rounded-xl transition',
                   isSelected
                     ? 'ring-2 ring-[var(--accent-primary)] bg-[var(--accent-subtle)]'
+                    : isEmpty
+                    ? 'opacity-50 hover:opacity-100 hover:bg-[var(--bg-surface-hover)]'
                     : 'hover:bg-[var(--bg-surface-hover)]'
                 )}
               >
@@ -645,6 +648,7 @@ export function Sidebar({
                   const color = getFolderColor(folder.color);
                   const folderDeckCount = decks.filter((d) => d.folderId === folder.id).length;
                   const isSelected = activeFolderId === folder.id;
+                  const isEmpty = folderDeckCount === 0;
 
               return (
                 <div
@@ -653,6 +657,8 @@ export function Sidebar({
                     'group/folder relative flex items-center justify-between rounded-xl px-2.5 py-2 text-xs font-semibold transition-all duration-150',
                     isSelected
                       ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
+                      : isEmpty
+                      ? 'opacity-60 hover:opacity-100 text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]',
                   )}
                 >
@@ -706,7 +712,7 @@ export function Sidebar({
         <div className="hidden md:flex p-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex-col items-center gap-2.5">
           <button
             onClick={() => onNavigate('global-srs')}
-            title={`${streak} day streak · Covered today: ${todayReviewed} cards · Click to review`}
+            title={`${streak} day streak · Covered today: ${todayReviewed} ${todayReviewed === 1 ? 'card' : 'cards'} · Click to review`}
             aria-label="Daily Streak - Click to review"
             className="relative h-9 w-9 flex items-center justify-center rounded-xl bg-orange-500/10 text-orange-500 border border-orange-500/20 hover:scale-105 transition"
           >
@@ -791,7 +797,7 @@ export function Sidebar({
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)] font-mono">
-                    {todayReviewed > 0 ? `Covered today: ${todayReviewed} cards` : 'No cards covered yet today'}
+                    {todayReviewed > 0 ? `Covered today: ${todayReviewed} ${todayReviewed === 1 ? 'card' : 'cards'}` : 'No cards covered yet today'}
                   </p>
                 </div>
               </div>
@@ -824,8 +830,8 @@ export function Sidebar({
                     'flex flex-col items-center gap-1 flex-1 py-1 rounded-md transition max-md:py-0.5',
                     isSelected ? 'bg-[var(--bg-surface-hover)]' : 'hover:bg-[var(--bg-surface-hover)]'
                   )}
-                  title={`${day.formattedDate}: ${day.count} cards covered`}
-                  aria-label={`${day.formattedDate}: ${day.count} cards covered (${day.count} cards reviewed)`}
+                  title={`${day.formattedDate}: ${day.count} ${day.count === 1 ? 'card' : 'cards'} covered`}
+                  aria-label={`${day.formattedDate}: ${day.count} ${day.count === 1 ? 'card' : 'cards'} covered (${day.count} ${day.count === 1 ? 'card' : 'cards'} reviewed)`}
                 >
                   <span className={cx('text-[9px] font-mono font-medium', isSelected ? 'text-[var(--text-primary)] font-bold' : 'text-[var(--text-muted)]')}>
                     {day.dayLabel}
@@ -849,8 +855,8 @@ export function Sidebar({
             <div className="pt-1.5 border-t border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-secondary)] flex items-center justify-between">
               <span>{selectedDay.formattedDate}</span>
               <span className={selectedDay.count > 0 ? 'font-bold text-amber-500' : 'text-[var(--text-muted)]'}>
-                {selectedDay.count > 0 ? `${selectedDay.count} cards covered` : '0 cards covered'}
-                <span className="sr-only"> ({selectedDay.count} cards reviewed)</span>
+                {selectedDay.count > 0 ? `${selectedDay.count} ${selectedDay.count === 1 ? 'card' : 'cards'} covered` : '0 cards covered'}
+                <span className="sr-only"> ({selectedDay.count} ${selectedDay.count === 1 ? 'card' : 'cards'} reviewed)</span>
               </span>
             </div>
           )}
@@ -948,11 +954,17 @@ export function Sidebar({
               ) : (
                 <button
                   type="button"
-                  onClick={() => syncAdapter.syncNow()}
+                  onClick={() => {
+                    if (!syncAdapter.getAuthToken()) {
+                      setAccountModalOpen(true);
+                    } else {
+                      syncAdapter.syncNow();
+                    }
+                  }}
                   disabled={syncStatus.state === 'syncing'}
                   className="h-6 w-6 flex items-center justify-center rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition disabled:opacity-40 cursor-pointer"
-                  title="Sync now"
-                  aria-label="Sync now"
+                  title={syncAdapter.getAuthToken() ? "Sync now" : "Connect cloud account"}
+                  aria-label={syncAdapter.getAuthToken() ? "Sync now" : "Connect cloud account"}
                 >
                   <RefreshCw className={cx('h-3 w-3', syncStatus.state === 'syncing' && 'animate-spin')} />
                 </button>
@@ -1019,18 +1031,24 @@ export function Sidebar({
                 <button
                   type="button"
                   onClick={() => setAccountModalOpen(true)}
-                  className="px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 rounded-md transition shrink-0"
+                  className="px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 rounded-md transition shrink-0 cursor-pointer"
                 >
                   Reconnect
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={() => syncAdapter.syncNow()}
+                  onClick={() => {
+                    if (!syncAdapter.getAuthToken()) {
+                      setAccountModalOpen(true);
+                    } else {
+                      syncAdapter.syncNow();
+                    }
+                  }}
                   disabled={syncStatus.state === 'syncing'}
-                  className="h-7 w-7 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition disabled:opacity-40 shrink-0"
-                  title="Sync now"
-                  aria-label="Sync now"
+                  className="h-7 w-7 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition disabled:opacity-40 shrink-0 cursor-pointer"
+                  title={syncAdapter.getAuthToken() ? "Sync now" : "Connect cloud account"}
+                  aria-label={syncAdapter.getAuthToken() ? "Sync now" : "Connect cloud account"}
                 >
                   <RefreshCw className={cx('h-3.5 w-3.5', syncStatus.state === 'syncing' && 'animate-spin')} />
                 </button>

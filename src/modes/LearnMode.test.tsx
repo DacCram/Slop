@@ -4,6 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LearnMode } from './LearnMode';
 import type { Deck, SRSCard } from '../types';
+import { setRepository } from '../lib/repo';
+import { createMemoryRepository } from '../lib/repo/memoryRepository';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,6 +46,7 @@ describe('LearnMode', () => {
   let root: Root;
 
   beforeEach(() => {
+    setRepository(createMemoryRepository());
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -187,4 +190,137 @@ describe('LearnMode', () => {
     expect(getByTestId('learn-count-familiar')?.textContent).toContain('Familiar: 1');
     expect(getByTestId('learn-round-checkpoint')).not.toBeNull();
   });
+
+  it('supports session length, mastery goal threshold, and session checkpointing across remounts', () => {
+    const cards = [
+      makeCard('c1', 'Term 1', 'Answer 1'),
+      makeCard('c2', 'Term 2', 'Answer 2'),
+      makeCard('c3', 'Term 3', 'Answer 3'),
+      makeCard('c4', 'Term 4', 'Answer 4'),
+      makeCard('c5', 'Term 5', 'Answer 5'),
+      makeCard('c6', 'Term 6', 'Answer 6'),
+      makeCard('c7', 'Term 7', 'Answer 7'),
+    ];
+    const deck = makeDeck(cards);
+
+    // Initial mount
+    act(() => {
+      root.render(createElement(LearnMode, { deck }));
+    });
+
+    const getByTestId = (id: string) =>
+      container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+
+    // Open options
+    act(() => {
+      getByTestId('learn-options-button')!.click();
+    });
+
+    // Session length preset: select 5 cards limit
+    expect(getByTestId('learn-length-5')).not.toBeNull();
+    act(() => {
+      getByTestId('learn-length-5')!.click();
+    });
+
+    // Check count of cards in session: total should be 5
+    expect(getByTestId('learn-count-still-learning')?.textContent).toContain('Still Learning: 5');
+
+    // Mastery goal preset: select 80%
+    expect(getByTestId('learn-goal-80')).not.toBeNull();
+    act(() => {
+      getByTestId('learn-goal-80')!.click();
+    });
+
+    // Answer first question correctly
+    const correctOpt = [0, 1, 2, 3]
+      .map((i) => getByTestId(`learn-mc-option-${i}`))
+      .find((btn) => btn?.textContent?.includes('Answer 1'));
+    expect(correctOpt).toBeTruthy();
+
+    act(() => {
+      correctOpt!.click();
+    });
+
+    // Options popover should be auto-closed after answering
+    expect(container.querySelector('[data-testid="learn-length-5"]')).toBeNull();
+
+    act(() => {
+      getByTestId('learn-continue-button')!.click();
+    });
+
+    // Unmount LearnMode to simulate navigating away
+    act(() => {
+      root.unmount();
+    });
+
+    // Remount LearnMode for the same deck
+    root = createRoot(container);
+    act(() => {
+      root.render(createElement(LearnMode, { deck }));
+    });
+
+    // Checkpoint should be restored!
+    expect(getByTestId('learn-resumed-banner')).not.toBeNull();
+    expect(getByTestId('learn-count-familiar')?.textContent).toContain('Familiar: 1');
+
+    // Clicking "Start Fresh" resets the progress and clears checkpoint
+    act(() => {
+      getByTestId('learn-start-fresh-button')!.click();
+    });
+    expect(getByTestId('learn-resumed-banner')).toBeNull();
+    expect(getByTestId('learn-count-familiar')?.textContent).toContain('Familiar: 0');
+  });
+
+  it('adapts difficulty: confident streak graduates directly to Mastered, repeated misses get forced written', () => {
+    const deck = makeDeck([
+      makeCard('c1', 'Confident Term', 'Confident Answer'),
+      makeCard('c2', 'Hard Term', 'Hard Answer'),
+    ]);
+
+    act(() => {
+      root.render(createElement(LearnMode, { deck }));
+    });
+
+    const getByTestId = (id: string) =>
+      container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+
+    // Simulate miss 1 on Hard Term
+    // Advance to Hard Term or answer Confident Term first
+    const prompt1 = getByTestId('learn-prompt-text')?.textContent ?? '';
+    const isConfidentFirst = prompt1.includes('Confident');
+
+    if (isConfidentFirst) {
+      // Confident term answered right
+      const opt = [0, 1, 2, 3]
+        .map((i) => getByTestId(`learn-mc-option-${i}`))
+        .find((btn) => btn?.textContent?.includes('Confident Answer'));
+      act(() => {
+        opt!.click();
+      });
+      act(() => {
+        getByTestId('learn-continue-button')!.click();
+      });
+    }
+
+    // Now on Hard Term: click Don't Know (miss 1)
+    act(() => {
+      getByTestId('learn-dont-know')!.click();
+    });
+    act(() => {
+      getByTestId('learn-continue-button')!.click();
+    });
+
+    // Hard term is requeued. Click Don't Know again (miss 2)
+    act(() => {
+      getByTestId('learn-dont-know')!.click();
+    });
+    act(() => {
+      getByTestId('learn-continue-button')!.click();
+    });
+
+    // With 2 misses, the adaptivity engine forces Written (type-in) mode!
+    expect(getByTestId('learn-written-input')).not.toBeNull();
+  });
 });
+
+

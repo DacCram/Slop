@@ -839,11 +839,11 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
             </h2>
             <p className="mt-2 text-sm text-[var(--text-secondary)] max-w-md">
               {cardFilter === 'learned' && aggregateCounts.new > 0
-                ? `You recapped all ${sessionReviewed} learned cards. You have ${aggregateCounts.new} new cards ready to study.`
+                ? `You recapped all ${sessionReviewed} ${sessionReviewed === 1 ? 'learned card' : 'learned cards'}. You have ${aggregateCounts.new} ${aggregateCounts.new === 1 ? 'new card' : 'new cards'} ready to study.`
                 : cardFilter === 'new' && aggregateCounts.learned > 0
-                ? `You studied ${sessionReviewed} new cards. You have ${aggregateCounts.learned} learned cards due for review.`
+                ? `You studied ${sessionReviewed} ${sessionReviewed === 1 ? 'new card' : 'new cards'}. You have ${aggregateCounts.learned} ${aggregateCounts.learned === 1 ? 'learned card' : 'learned cards'} due for review.`
                 : sessionReviewed > 0
-                ? `You reviewed ${sessionReviewed} cards in ${elapsedMinutes} min.`
+                ? `You reviewed ${sessionReviewed} ${sessionReviewed === 1 ? 'card' : 'cards'} in ${elapsedMinutes} min.`
                 : !isAllSelected
                 ? 'There are no cards due for review in the selected folder(s).'
                 : 'There are no cards due for review across your study sets at this time.'}
@@ -909,7 +909,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
 
   const remaining = aggregateCounts.total;
   const totalCards = sessionReviewed + remaining;
-  const currentCardNum = Math.min(sessionReviewed + 1, Math.max(1, totalCards));
+  const currentCardNum = totalCards === 0 ? 0 : Math.min(sessionReviewed + 1, totalCards);
   const progress = totalCards > 0 ? sessionReviewed / totalCards : 1;
 
   const kbdHintClass = cx(
@@ -1284,9 +1284,9 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
                             </div>
                           )}
                           <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
-                            <span>Ease {Math.round(currentItem.card.easeFactor * 100)}%</span>
-                            <span>Interval: {currentItem.card.interval}d</span>
-                            <span>Reps: {currentItem.card.reps}</span>
+                            <span>{`Ease: ${Math.round(currentItem.card.easeFactor * 100)}%`}</span>
+                            <span>{`Interval: ${currentItem.card.interval}d`}</span>
+                            <span>{`Reps: ${currentItem.card.reps}`}</span>
                           </div>
                         </div>
                       }

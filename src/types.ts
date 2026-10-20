@@ -43,6 +43,10 @@ export interface SRSCard {
   relearning?: boolean;
   /** Number of times the card was forgotten after graduating */
   lapses?: number;
+  /** Number of times the card was missed during Practice Tests */
+  testMisses?: number;
+  /** Number of times the card was missed during games or Learn mode */
+  gameMisses?: number;
   tags?: string[];
   /** Optional media / image URL or data URL (Definition / Answer side) */
   imageUrl?: string;

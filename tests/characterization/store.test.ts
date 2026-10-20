@@ -80,6 +80,13 @@ describe('folders', () => {
     expect(h.store.getDeck('d1')!.folderId).toBeUndefined();
     expect(h.store.decks).toHaveLength(1);
   });
+
+  it('deleteFolder with deleteDecks=true deletes the folder and its associated decks and cards', () => {
+    h.run((s) => s.deleteFolder('f1', true));
+    expect(h.store.folders).toEqual([]);
+    expect(h.store.decks).toHaveLength(0);
+    expect(h.store.getDeck('d1')).toBeUndefined();
+  });
 });
 
 describe('decks', () => {

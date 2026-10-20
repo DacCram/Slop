@@ -535,7 +535,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 Restore & Integrity Testing
               </h3>
             </div>
-            <p className="text-xs text-[var(--text-secondary)]">
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed whitespace-normal break-words">
               Inspect snapshot diffs, run dry-run sandbox test restores, and restore full collections or individual decks.
             </p>
 
@@ -567,7 +567,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 Deck Deduplication &amp; Cleanup
               </h3>
             </div>
-            <p className="text-xs text-[var(--text-secondary)]">
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed whitespace-normal break-words">
               Merge duplicate study sets from repeated CSV imports. All unique cards, answer variants, and study intervals are preserved with an automatic pre-backup.
             </p>
 

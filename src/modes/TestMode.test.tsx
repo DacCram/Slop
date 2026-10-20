@@ -116,4 +116,142 @@ describe('TestMode', () => {
 
     expect(getByTestId('test-score-percentage')?.textContent).toBe('100%');
   });
+
+  it('configures time limit, pass threshold, awards partial credit on matching matrix, and displays pass/fail status', () => {
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(createElement(TestMode, { deck }));
+    });
+
+    const getByTestId = (id: string) =>
+      container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+
+    // Verify time limit buttons and pass threshold buttons exist in config
+    expect(getByTestId('test-timelimit-15')).not.toBeNull();
+    expect(getByTestId('test-pass-threshold-80')).not.toBeNull();
+
+    act(() => {
+      getByTestId('test-timelimit-15')!.click();
+      getByTestId('test-pass-threshold-80')!.click();
+      // Keep only matching enabled
+      getByTestId('test-toggle-mc')!.click();
+      getByTestId('test-toggle-tf')!.click();
+      getByTestId('test-toggle-written')!.click();
+    });
+
+    act(() => {
+      getByTestId('test-start-button')!.click();
+    });
+
+    // In taking screen: timer should show remaining countdown time (e.g. "15:00 left")
+    const timerEl = getByTestId('test-timer');
+    expect(timerEl?.textContent).toContain('left');
+
+    // 4 cards were merged into 1 matching question: check cards covered note
+    const coversNote = getByTestId('test-cards-covered-note');
+    expect(coversNote?.textContent).toContain('covers 4 cards');
+
+    // Submit test without matching any pairs -> 0 marks out of 4 (0%) -> Failed
+    act(() => {
+      getByTestId('test-submit-button')!.click();
+    });
+
+    expect(getByTestId('test-diagnostic-report')).not.toBeNull();
+    const passStatus = getByTestId('test-pass-status');
+    expect(passStatus?.textContent).toContain('Failed');
+    expect(passStatus?.textContent).toContain('80% req');
+  });
+
+  it('syncs outcome-based ratings (Good 3 for correct, Again 1 for missed) and upgrades on override', () => {
+    const deck = makeDeck();
+    const syncCalls: Array<{ cardId: string; rating: number }> = [];
+    const onSyncSrs = vi.fn((cardId: string, rating: number) => {
+      syncCalls.push({ cardId, rating });
+    });
+
+    act(() => {
+      root.render(createElement(TestMode, { deck, onSyncSrs }));
+    });
+
+    const getByTestId = (id: string) =>
+      container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+
+    // Use Starred cards only (c1, c2) with only MC questions
+    act(() => {
+      getByTestId('test-toggle-tf')!.click();
+      getByTestId('test-toggle-matching')!.click();
+      getByTestId('test-toggle-written')!.click();
+      getByTestId('test-scope-starred')!.click();
+    });
+
+    act(() => {
+      getByTestId('test-start-button')!.click();
+    });
+
+    // Answer Q1 correctly
+    const prompt1 = getByTestId('test-question-prompt')?.textContent ?? '';
+    const isC1 = prompt1.includes('Accounting Equation');
+    const expectedSubstr = isC1
+      ? 'Assets = Liabilities + Equity'
+      : 'Do not overstate assets';
+
+    const correctOpt = [0, 1, 2, 3]
+      .map((i) => getByTestId(`test-mc-option-${i}`))
+      .find((btn) => btn?.textContent?.includes(expectedSubstr));
+    expect(correctOpt).toBeTruthy();
+
+    act(() => {
+      correctOpt!.click();
+    });
+
+    // Next question: Q2
+    act(() => {
+      getByTestId('test-next-question')!.click();
+    });
+
+    // Answer Q2 incorrectly by picking an option that is not correct
+    const prompt2 = getByTestId('test-question-prompt')?.textContent ?? '';
+    const expectedSubstr2 = prompt2.includes('Accounting Equation')
+      ? 'Assets = Liabilities + Equity'
+      : 'Do not overstate assets';
+
+    const incorrectOpt = [0, 1, 2, 3]
+      .map((i) => getByTestId(`test-mc-option-${i}`))
+      .find((btn) => !btn?.textContent?.includes(expectedSubstr2));
+    expect(incorrectOpt).toBeTruthy();
+
+    act(() => {
+      incorrectOpt!.click();
+    });
+
+    // Submit test
+    act(() => {
+      getByTestId('test-submit-button')!.click();
+    });
+
+    // onSyncSrs should have been called twice: 1 Good (3) and 1 Again (1)
+    expect(onSyncSrs).toHaveBeenCalledTimes(2);
+    const goodSync = syncCalls.find((c) => c.rating === 3);
+    const againSync = syncCalls.find((c) => c.rating === 1);
+    expect(goodSync).toBeTruthy();
+    expect(againSync).toBeTruthy();
+    expect(goodSync!.cardId).not.toBe(againSync!.cardId);
+
+    // Now click override on the missed question -> should upgrade to Good (3)
+    const overrideBtn = container.querySelector(
+      '[data-testid^="test-override-"]',
+    ) as HTMLElement | null;
+    expect(overrideBtn).not.toBeNull();
+
+    act(() => {
+      overrideBtn!.click();
+    });
+
+    expect(onSyncSrs).toHaveBeenCalledTimes(3);
+    expect(syncCalls[2]).toEqual({
+      cardId: againSync!.cardId,
+      rating: 3,
+    });
+  });
 });

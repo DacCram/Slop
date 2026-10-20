@@ -90,6 +90,7 @@ export function AppHeader({
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
+  const createMenuRef = useRef<HTMLDivElement>(null);
 
   // Close search dropdown when clicking outside
   useEffect(() => {
@@ -101,6 +102,39 @@ export function AppHeader({
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Dismiss create menu on Escape, outside click/touch, and route changes
+  useEffect(() => {
+    if (!createMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setCreateMenuOpen(false);
+      }
+    };
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (createMenuRef.current && !createMenuRef.current.contains(e.target as Node)) {
+        setCreateMenuOpen(false);
+      }
+    };
+    const handleHashChange = () => setCreateMenuOpen(false);
+
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    window.addEventListener('hashchange', handleHashChange);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      window.removeEventListener('hashchange', handleHashChange);
+    };
+  }, [createMenuOpen]);
+
+  // Dismiss create menu whenever active navigation/route props change
+  useEffect(() => {
+    setCreateMenuOpen(false);
+  }, [activeDeck?.id, activeFolderId, mode]);
 
   // Global Ctrl+K / Cmd+K shortcut listener to focus search or trigger command palette
   useEffect(() => {
@@ -564,7 +598,7 @@ export function AppHeader({
         )}
 
         {/* Dropdown Quick Create Button */}
-        <div className="relative shrink-0">
+        <div ref={createMenuRef} className="relative shrink-0">
           <button
             onClick={() => setCreateMenuOpen((o) => !o)}
             className="flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition active:scale-95 shadow-md focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] cursor-pointer"

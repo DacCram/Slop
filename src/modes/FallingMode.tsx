@@ -129,7 +129,7 @@ function createCapsuleForWave(
   const randomCard = pool[Math.floor(Math.random() * pool.length)];
   const resolved = resolveFallingCapsuleSides(randomCard);
 
-  const isGold = Math.random() < 0.18;
+  const isGold = Math.random() < 0.28;
   const powerUps: PowerUpType[] = ['freeze', 'zap', 'shield'];
   const powerUp = isGold
     ? powerUps[Math.floor(Math.random() * powerUps.length)]
@@ -187,6 +187,9 @@ export function FallingMode({
   const [capsulesCleared, setCapsulesCleared] = useState(0);
   const [shields, setShields] = useState(3);
   const [freezeTimer, setFreezeTimer] = useState(0);
+  const [heldFreeze, setHeldFreeze] = useState(1);
+  const [heldZap, setHeldZap] = useState(1);
+  const [waveBanner, setWaveBanner] = useState<string | null>(null);
   const [comboMultiplier, setComboMultiplier] = useState(1);
   const [comboToast, setComboToast] = useState<string | null>(null);
   const [selectedCapsuleId, setSelectedCapsuleId] = useState<string | null>(null);
@@ -240,7 +243,7 @@ export function FallingMode({
     };
   }, []);
 
-  // Re-seed initial capsule if deck changes
+  // Re-seed initial capsule ONLY when deck ID changes (never on card answer sync)
   useEffect(() => {
     const initial = createCapsuleForWave(activeCards, 1, [], 8);
     const nextList = initial ? [initial] : [];
@@ -248,7 +251,7 @@ export function FallingMode({
     setCapsules(nextList);
     setSelectedCapsuleId(initial?.id ?? null);
     nextSpawnTimeRef.current = 2.4;
-  }, [activeCards]);
+  }, [deck.id]);
 
   const updateScore = useCallback(
     (pts: number) => {
@@ -319,28 +322,19 @@ export function FallingMode({
       let remainingCaps = capsulesRef.current.filter((c) => c.id !== cap.id);
 
       if (wasCorrect) {
-        if (onSyncSrs) {
-          onSyncSrs(cap.card.id, 3);
-        } else {
-          optionalStore?.recordCardsCovered(1);
-        }
+        optionalStore?.recordCardsCovered(1);
 
         const pts = (10 + waveRef.current * 2) * comboMultiplier;
         updateScore(pts);
         setComboMultiplier((m) => Math.min(5, m + 1));
 
-        // Apply Gold Power-Up if present
+        // Collect or activate power-ups
         if (cap.powerUp === 'freeze') {
-          freezeTimerRef.current = 4.0;
-          setFreezeTimer(4.0);
-          showToast('Freeze Activated! (4.0s)');
+          setHeldFreeze((h) => Math.min(3, h + 1));
+          showToast('❄️ Freeze Acquired! Press [F] or Tap to Freeze');
         } else if (cap.powerUp === 'zap') {
-          showToast('Zap! Bonus Capsule Cleared');
-          if (remainingCaps.length > 0) {
-            const lowest = [...remainingCaps].sort((a, b) => b.y - a.y)[0];
-            spawnExplosion(lowest.x, lowest.y, '#e11d48');
-            remainingCaps = remainingCaps.filter((c) => c.id !== lowest.id);
-          }
+          setHeldZap((h) => Math.min(3, h + 1));
+          showToast('⚡ Zap Acquired! Press [Z] or Tap to Zap');
         } else if (cap.powerUp === 'shield') {
           const nextShields = Math.min(3, shieldsRef.current + 1);
           shieldsRef.current = nextShields;
@@ -364,11 +358,20 @@ export function FallingMode({
 
         setCapsulesCleared((n) => {
           const next = n + 1;
-          if (next % 8 === 0) {
-            const nextWave = Math.floor(next / 8) + 1;
-            waveRef.current = nextWave;
-            setWave(nextWave);
-            showToast(`Wave ${nextWave}! Speed Up`);
+          const targetWave = Math.floor(next / 6) + 1;
+          if (targetWave > waveRef.current) {
+            waveRef.current = targetWave;
+            setWave(targetWave);
+            setWaveBanner(`WAVE ${targetWave}`);
+            showToast(`Wave ${targetWave}! Speed Ramp + Power-Up Online`);
+            if (targetWave % 2 === 0) {
+              setHeldFreeze((h) => Math.min(3, h + 1));
+            } else {
+              setHeldZap((h) => Math.min(3, h + 1));
+            }
+            if (typeof window !== 'undefined') {
+              window.setTimeout(() => setWaveBanner(null), 2400);
+            }
           }
           return next;
         });
@@ -390,6 +393,26 @@ export function FallingMode({
     ],
   );
 
+  const triggerFreeze = useCallback(() => {
+    if (heldFreeze <= 0 || status !== 'playing') return;
+    setHeldFreeze((h) => Math.max(0, h - 1));
+    freezeTimerRef.current = 5.0;
+    setFreezeTimer(5.0);
+    showToast('❄️ FREEZE ENGAGED! All terms halted (5.0s)');
+  }, [heldFreeze, showToast, status]);
+
+  const triggerZap = useCallback(() => {
+    if (heldZap <= 0 || status !== 'playing' || capsulesRef.current.length === 0) return;
+    setHeldZap((h) => Math.max(0, h - 1));
+    const currentList = capsulesRef.current;
+    const lowest = [...currentList].sort((a, b) => b.y - a.y)[0];
+    if (lowest) {
+      spawnExplosion(lowest.x, lowest.y, '#e11d48');
+      showToast('⚡ ZAP BLAST! Lowest capsule destroyed');
+      destroyCapsule(lowest, true);
+    }
+  }, [destroyCapsule, heldZap, showToast, spawnExplosion, status]);
+
   // Answering via 4-Choice Strike Button
   const handleStrikeOption = useCallback(
     (selectedIndex: number) => {
@@ -405,9 +428,9 @@ export function FallingMode({
     [destroyCapsule, mcOptions, showToast, status, targetCapsule],
   );
 
-  // Keyboard shortcuts 1-4 for 4-Choice Strike mode
+  // Keyboard shortcuts: 1-4 for Strike options, F for Freeze, Z for Zap
   useEffect(() => {
-    if (status !== 'playing' || controlMode !== 'strike') return;
+    if (status !== 'playing') return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -416,15 +439,27 @@ export function FallingMode({
       ) {
         return;
       }
-      const idx = parseInt(e.key, 10) - 1;
-      if (idx >= 0 && idx < 4) {
-        e.preventDefault();
-        handleStrikeOption(idx);
+      if (e.key === 'f' || e.key === 'F') {
+        if (heldFreeze > 0) {
+          e.preventDefault();
+          triggerFreeze();
+        }
+      } else if (e.key === 'z' || e.key === 'Z') {
+        if (heldZap > 0) {
+          e.preventDefault();
+          triggerZap();
+        }
+      } else if (controlMode === 'strike') {
+        const idx = parseInt(e.key, 10) - 1;
+        if (idx >= 0 && idx < 4) {
+          e.preventDefault();
+          handleStrikeOption(idx);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [controlMode, handleStrikeOption, status]);
+  }, [controlMode, handleStrikeOption, heldFreeze, heldZap, status, triggerFreeze, triggerZap]);
 
   // Answering via Type Command Bar
   const handleTypeSubmit = (e: React.FormEvent) => {
@@ -561,9 +596,7 @@ export function FallingMode({
         shieldsRef.current = nextShields;
         setShields(nextShields);
 
-        if (onSyncSrs) {
-          onSyncSrs(breachedCapsule.card.id, 1);
-        }
+        optionalStore?.recordCardMiss(breachedCapsule.card.id, 'game');
 
         if (nextShields <= 0) {
           setStatus('gameover');
@@ -753,10 +786,51 @@ export function FallingMode({
       <div className="relative flex-1 min-h-0 w-full max-w-4xl mx-auto my-2 flex flex-col justify-between">
         <div className="relative w-full flex-1 min-h-0 rounded-3xl border border-white/15 bg-gradient-to-b from-[#07090e] via-[#0f1422] to-[#0a0d17] overflow-hidden shadow-2xl flex flex-col">
           {/* Top Status HUD: Wave & Combo Multiplier */}
-          <div className="absolute top-3 inset-x-4 flex items-center justify-between z-10 pointer-events-none text-xs">
+          <div className="absolute top-3 inset-x-4 flex items-center justify-between z-10 pointer-events-none text-xs gap-2">
             <span className="rounded-full bg-indigo-500/20 border border-indigo-400/30 px-3 py-0.5 font-bold text-indigo-200">
               Wave {wave} · {capsulesCleared} cleared
             </span>
+
+            {/* Power-up Inventory & Activation Buttons */}
+            <div className="flex items-center gap-1.5 pointer-events-auto">
+              <button
+                type="button"
+                data-testid="falling-powerup-freeze"
+                onClick={triggerFreeze}
+                disabled={heldFreeze <= 0}
+                title="Freeze falling terms for 5 seconds (Hotkey: F)"
+                className={cx(
+                  'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-mono font-bold transition-all cursor-pointer',
+                  heldFreeze > 0
+                    ? 'border-cyan-400/60 bg-cyan-500/25 text-cyan-200 hover:bg-cyan-500/40 hover:scale-105 shadow-md shadow-cyan-500/20'
+                    : 'border-white/10 bg-white/5 text-slate-500 opacity-40 cursor-not-allowed',
+                )}
+              >
+                <span>❄️ [F] Freeze</span>
+                <span className="rounded-full bg-cyan-400/30 px-1.5 py-0.2 text-[10px] text-white">
+                  {heldFreeze}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="falling-powerup-zap"
+                onClick={triggerZap}
+                disabled={heldZap <= 0}
+                title="Destroy lowest falling capsule instantly with lightning blast (Hotkey: Z)"
+                className={cx(
+                  'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-mono font-bold transition-all cursor-pointer',
+                  heldZap > 0
+                    ? 'border-amber-400/60 bg-amber-500/25 text-amber-200 hover:bg-amber-500/40 hover:scale-105 shadow-md shadow-amber-500/20'
+                    : 'border-white/10 bg-white/5 text-slate-500 opacity-40 cursor-not-allowed',
+                )}
+              >
+                <span>⚡ [Z] Zap</span>
+                <span className="rounded-full bg-amber-400/30 px-1.5 py-0.2 text-[10px] text-white">
+                  {heldZap}
+                </span>
+              </button>
+            </div>
 
             {comboToast && (
               <span className="rounded-full bg-emerald-500/25 border border-emerald-400/40 px-3 py-0.5 font-extrabold text-emerald-200 shadow-md">
@@ -779,6 +853,24 @@ export function FallingMode({
 
           {/* Falling Term Capsules */}
           <div className="relative flex-1 min-h-[180px] w-full overflow-hidden">
+            {/* Frozen Screen Overlay */}
+            {freezeTimer > 0 && (
+              <div className="pointer-events-none absolute inset-0 bg-cyan-950/20 backdrop-blur-[1px] border-2 border-cyan-400/40 z-20 flex items-center justify-center">
+                <span className="rounded-full bg-cyan-950/80 border border-cyan-400/60 px-4 py-1.5 text-sm font-mono font-bold text-cyan-200 shadow-xl animate-pulse">
+                  ❄️ FROZEN: {freezeTimer.toFixed(1)}s
+                </span>
+              </div>
+            )}
+
+            {/* Wave Announcement Banner */}
+            {waveBanner && (
+              <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/40 backdrop-blur-xs">
+                <div className="rounded-3xl border-2 border-cyan-400 bg-[#081226]/90 px-8 py-5 text-center shadow-2xl animate-bounce">
+                  <span className="text-3xl sm:text-4xl font-mono font-black text-white tracking-widest uppercase">{waveBanner}</span>
+                  <p className="mt-1 text-xs font-mono text-cyan-300">SPEED RAMP &amp; POWER-UPS ONLINE</p>
+                </div>
+              </div>
+            )}
             {capsules.map((cap) => {
               const isTarget = targetCapsule?.id === cap.id;
               return (

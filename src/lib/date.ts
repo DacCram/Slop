@@ -2,13 +2,13 @@
  * Date helpers. SRS "days" roll over at a configurable local wall-clock hour (default 04:00, like
  * Anki's 4am cutoff), so a late-night session still counts towards the same study day.
  */
-/** Default cutoff hour. The live value is set from AppData.settings via setDayStartHour(). */
-export const DAY_START_HOUR = 4;
+/** Default cutoff hour: local midnight (00:00) so day rollover matches the device's local calendar day. */
+export const DAY_START_HOUR = 0;
 const DAY_MS = 86_400_000;
 
 let dayStartHour = DAY_START_HOUR;
 
-/** Sets the app-wide day cutoff (whole hour 0-23, local time). Invalid input falls back to 4. */
+/** Sets the app-wide day cutoff (whole hour 0-23, local time). Invalid input falls back to 0. */
 export function setDayStartHour(hour: number): void {
   dayStartHour = Number.isFinite(hour) ? Math.min(23, Math.max(0, Math.round(hour))) : DAY_START_HOUR;
 }

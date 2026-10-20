@@ -186,13 +186,12 @@ describe('Critical Fix Session: Game Routing, Home Bento & Exam Countdown, and I
     expect(text).not.toContain('No cards covered yet today');
     expect(text).toContain('Covered today: 0 cards · Active streak: 0 days');
 
-    // Exam Countdown & Priority Target widget on main unfiltered Home
+    // Exam Countdown & Priority Target widget on main unfiltered Home (collapsed when no date set)
     const examWidget = container.querySelector('[data-testid="exam-countdown-widget"]');
     expect(examWidget).not.toBeNull();
     expect(examWidget?.textContent).toContain('Exam Countdown & Priority Target');
-    expect(examWidget?.textContent).toContain('AC116');
-    expect(examWidget?.textContent).toContain('AC113');
-    expect(examWidget?.textContent).toContain('Law and Business');
+    expect(examWidget?.textContent).toContain('No exam date set');
+    expect(examWidget?.textContent).toContain('Set Date');
 
     // Interactive Time to Clear ring widget cycles through Queue Pace -> Quick 5m Sprint -> Due Only Time
     const ringWidget = container.querySelector<HTMLElement>('[data-testid="time-to-clear-widget"]');

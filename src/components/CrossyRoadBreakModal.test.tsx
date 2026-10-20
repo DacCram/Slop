@@ -101,4 +101,31 @@ describe('CrossyRoadBreakModal (15-Card Study Incentive)', () => {
 
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
+
+  it('disables roadster incentive and closes modal when "Don\'t show again" is clicked', () => {
+    const handleClose = vi.fn();
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(
+        createElement(CrossyRoadBreakModal, {
+          open: true,
+          deck,
+          cardsCoveredCount: 15,
+          onClose: handleClose,
+        }),
+      );
+    });
+
+    const dontShowBtn = document.body.querySelector(
+      '[data-testid="dont-show-again-roadster-break"]',
+    ) as HTMLButtonElement;
+    expect(dontShowBtn).toBeTruthy();
+
+    act(() => {
+      dontShowBtn.click();
+    });
+
+    expect(handleClose).toHaveBeenCalledTimes(1);
+  });
 });

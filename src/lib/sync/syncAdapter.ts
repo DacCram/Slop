@@ -545,9 +545,10 @@ export class CloudSyncAdapter {
     this.debounceMs = opts.debounceMs ?? 2000;
 
     this.status = {
-      state: 'synced',
+      state: this.authToken ? 'synced' : 'offline',
       lastSyncedAt: null,
       pendingCount: 0,
+      reconnectReason: this.authToken ? undefined : 'Not signed in',
     };
 
     // Rehydrate persisted syncState and cursor across reloads/restarts
@@ -724,7 +725,7 @@ export class CloudSyncAdapter {
     if (!this.authToken) {
       this.status = {
         ...this.status,
-        state: 'reconnect-needed',
+        state: this.status.state === 'reconnect-needed' ? 'reconnect-needed' : 'offline',
         reconnectReason: 'Not signed in',
       };
       this.emitStatus();

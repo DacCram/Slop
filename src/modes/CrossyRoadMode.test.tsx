@@ -11,7 +11,14 @@ import {
   isRoadsterIncentiveEnabled,
   setRoadsterIncentiveEnabled,
 } from './CrossyRoadMode';
+import {
+  buildMultipleChoiceOptions,
+  resolvePromptAndAnswer,
+} from '../lib/studyQuestions';
+import { createDemoDeck } from '../lib/storage';
 import type { Deck, SRSCard } from '../types';
+
+
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -179,4 +186,28 @@ describe('CrossyRoadMode Engine & Components', () => {
     // Zero em dashes in any UI copy
     expect(container.textContent).not.toContain(String.fromCharCode(0x2014));
   });
+
+  it('randomizes the correct answer position across options rather than always returning the first option', () => {
+    const { deck } = createDemoDeck();
+    const correctIndices: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const card = deck.cards[i % deck.cards.length];
+      const resolved = resolvePromptAndAnswer(card, 'smart', true);
+      const mc = buildMultipleChoiceOptions(card, deck.cards, resolved.answerSide, i + 1);
+      correctIndices.push(mc.correctIndex);
+      // Ensure the correct answer is indeed located at correctIndex
+      expect(mc.options[mc.correctIndex]).toBe(mc.correctText);
+      expect(mc.options.length).toBe(4);
+    }
+
+    // Verify that the answer is not always the first option (index 0)
+    const uniquePositions = new Set(correctIndices);
+    expect(uniquePositions.size).toBeGreaterThanOrEqual(3);
+    const zeroCount = correctIndices.filter((idx) => idx === 0).length;
+    // Over 40 trials, index 0 should appear a reasonable fraction (not all 40)
+    expect(zeroCount).toBeLessThan(30);
+    expect(zeroCount).toBeGreaterThan(0);
+  });
 });
+
+

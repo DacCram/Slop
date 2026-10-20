@@ -144,12 +144,12 @@ describe('FallingMode (Falling Terms Arcade Game)', () => {
       correctBtn?.click();
     });
 
-    // Score increments, SRS syncs, and a new capsule is immediately available
+    // Score increments, game does NOT log SRS reviews (isolating retention stats), and a new capsule is immediately available
     const updatedScore = Number(
       container.querySelector('[data-testid="falling-score"]')?.textContent ?? '0',
     );
     expect(updatedScore).toBeGreaterThan(0);
-    expect(handleSyncSrs).toHaveBeenCalledWith(targetCard.id, 3);
+    expect(handleSyncSrs).not.toHaveBeenCalled();
     expect(container.querySelector('[data-testid="falling-capsule"]')).not.toBeNull();
   });
 
@@ -174,5 +174,75 @@ describe('FallingMode (Falling Terms Arcade Game)', () => {
     });
 
     expect(container.querySelector('[data-testid="falling-type-input"]')).not.toBeNull();
+  });
+
+  it('renders and activates Freeze and Zap power-ups from HUD and hotkeys', () => {
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(
+        createElement(FallingMode, {
+          deck,
+        }),
+      );
+    });
+
+    const freezeBtn = container.querySelector<HTMLButtonElement>('[data-testid="falling-powerup-freeze"]');
+    const zapBtn = container.querySelector<HTMLButtonElement>('[data-testid="falling-powerup-zap"]');
+
+    expect(freezeBtn).not.toBeNull();
+    expect(zapBtn).not.toBeNull();
+
+    // Trigger Freeze
+    act(() => {
+      freezeBtn?.click();
+    });
+
+    expect(container.textContent).toContain('FROZEN');
+
+    // Trigger Zap
+    act(() => {
+      zapBtn?.click();
+    });
+
+    expect(container.textContent).toContain('Zap');
+  });
+
+  it('advances wave count after 6 cleared terms and triggers wave announcement', () => {
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(
+        createElement(FallingMode, {
+          deck,
+        }),
+      );
+    });
+
+    expect(container.textContent).toContain('Wave 1');
+
+    // Simulate clearing 6 terms
+    for (let i = 0; i < 6; i++) {
+      const zapBtn = container.querySelector<HTMLButtonElement>('[data-testid="falling-powerup-zap"]');
+      if (zapBtn && !zapBtn.disabled) {
+        act(() => {
+          zapBtn.click();
+        });
+      } else {
+        // Find correct strike option
+        const targetPrompt = container.querySelector('[data-testid="falling-target-prompt"]')?.textContent?.trim() ?? '';
+        const targetCard = deck.cards.find((c) => c.front === targetPrompt || c.back === targetPrompt);
+        const options = [0, 1, 2, 3].map((idx) =>
+          container.querySelector<HTMLButtonElement>(`[data-testid="falling-strike-option-${idx}"]`),
+        );
+        const match = options.find((btn) => targetCard && (btn?.textContent?.includes(targetCard.front) || btn?.textContent?.includes(targetCard.back)));
+        act(() => {
+          (match || options[0])?.click();
+        });
+      }
+    }
+
+    // Wave 2 is reached and rendered in the HUD
+    expect(container.textContent).toContain('Wave 2');
   });
 });

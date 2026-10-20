@@ -485,7 +485,7 @@ export function ReviewMode({
 
   const remaining = cardFilter === 'new' ? counts.new : cardFilter === 'learned' ? learnedCount : allTotal;
   const totalCards = session.reviewed + remaining;
-  const currentCardNum = Math.min(session.reviewed + 1, Math.max(1, totalCards));
+  const currentCardNum = totalCards === 0 ? 0 : Math.min(session.reviewed + 1, totalCards);
   const progress = totalCards > 0 ? session.reviewed / totalCards : 1;
 
   const kbdHintClass = cx(
@@ -1095,9 +1095,9 @@ export function ReviewMode({
                               </div>
                             )}
                             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
-                              <span>Ease {Math.round(current.easeFactor * 100)}%</span>
-                              <span>Interval: {current.interval}d</span>
-                              <span>Reps: {current.reps}</span>
+                              <span>{`Ease: ${Math.round(current.easeFactor * 100)}%`}</span>
+                              <span>{`Interval: ${current.interval}d`}</span>
+                              <span>{`Reps: ${current.reps}`}</span>
                             </div>
                           </div>
                         }
@@ -1368,9 +1368,9 @@ function CompletionScreen({
       </h2>
       <p className="mt-2 text-sm text-[var(--text-secondary)]">
         {cardFilter === 'learned' && counts.new > 0 ? (
-          `You recapped all learned cards. You have ${counts.new} new cards ready to study.`
+          `You recapped all learned cards. You have ${counts.new} ${counts.new === 1 ? 'new card' : 'new cards'} ready to study.`
         ) : cardFilter === 'new' && learnedCount > 0 ? (
-          `You completed all new cards. You have ${learnedCount} learned cards due for review.`
+          `You completed all new cards. You have ${learnedCount} ${learnedCount === 1 ? 'learned card' : 'learned cards'} due for review.`
         ) : next ? (
           <>
             Next card due <span className="font-semibold font-mono text-[var(--text-primary)]">{formatUntil(next, now)}</span>

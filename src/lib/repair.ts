@@ -111,8 +111,10 @@ export function repairFoldersAndDemoDeck(data: AppData): RepairResult {
     };
   });
 
-  // Ensure canonical folders exist if folders list is empty
-  if (folders.length === 0) {
+  // Ensure canonical folders exist only on initial setup when both folders and decks are empty
+  // and setup has not yet run. This prevents resurrecting deleted courses on reload.
+  const initialSetupDone = readSetting('recall.initial_setup_done') === 'true';
+  if (folders.length === 0 && (!data.decks || data.decks.length === 0) && !initialSetupDone) {
     const canonicalDefaults = [
       { id: 'folder-fin-accounting', name: 'AC116', description: 'Accounting Principles', color: 'indigo' },
       { id: 'folder-macro-econ', name: 'AC113', description: 'Management Accounting', color: 'emerald' },
@@ -129,6 +131,9 @@ export function repairFoldersAndDemoDeck(data: AppData): RepairResult {
       });
       modified = true;
     }
+    writeSetting('recall.initial_setup_done', 'true');
+  } else if (!initialSetupDone && (folders.length > 0 || (data.decks && data.decks.length > 0))) {
+    writeSetting('recall.initial_setup_done', 'true');
   }
 
   const ac116Folder = folders.find((f) => f.name === 'AC116');

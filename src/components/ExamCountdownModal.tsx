@@ -197,9 +197,14 @@ export function ExamCountdownModal({
 
             {/* Target Date */}
             <div>
-              <label htmlFor="exam-date-input" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-1">
-                Target Exam Date
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="exam-date-input" className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                  Target Exam Date
+                </label>
+                <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                  YYYY-MM-DD
+                </span>
+              </div>
               <input
                 id="exam-date-input"
                 type="date"
@@ -208,6 +213,19 @@ export function ExamCountdownModal({
                 onChange={(e) => setTargetDate(e.target.value)}
                 className="w-full h-10 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-sm font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
               />
+              <div className="mt-1.5 flex items-center gap-2">
+                <input
+                  id="exam-date-text-fallback"
+                  data-testid="exam-date-text-fallback"
+                  type="text"
+                  placeholder="Or type date: YYYY-MM-DD"
+                  value={targetDate}
+                  onChange={(e) => setTargetDate(e.target.value.trim())}
+                  pattern="\d{4}-\d{2}-\d{2}"
+                  className="w-full h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+                  aria-label="Target exam date text entry fallback (YYYY-MM-DD)"
+                />
+              </div>
             </div>
 
             {/* Included Decks */}
