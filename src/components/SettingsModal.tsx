@@ -39,7 +39,12 @@ import {
 } from '../lib/fsSync';
 import { getSyncUserEmail } from '../lib/sync/index';
 import { safeDeduplicateDecks } from '../lib/deckDeduplication';
-import { isRoadsterIncentiveEnabled, setRoadsterIncentiveEnabled } from '../modes/CrossyRoadMode';
+import {
+  isRoadsterFlashcardsEnabled,
+  isRoadsterIncentiveEnabled,
+  setRoadsterFlashcardsEnabled,
+  setRoadsterIncentiveEnabled,
+} from '../modes/CrossyRoadMode';
 import { cx } from '../lib/util';
 
 interface SettingsModalProps {
@@ -77,11 +82,13 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [featureSettings, setLocalFeatureSettings] = useState<FeatureSettings>(() => getFeatureSettings());
   const [roadsterIncentive, setRoadsterIncentive] = useState(() => isRoadsterIncentiveEnabled());
+  const [roadsterFlashcards, setRoadsterFlashcards] = useState(() => isRoadsterFlashcardsEnabled());
 
   useEffect(() => {
     if (open) {
       setLocalFeatureSettings(getFeatureSettings());
       setRoadsterIncentive(isRoadsterIncentiveEnabled());
+      setRoadsterFlashcards(isRoadsterFlashcardsEnabled());
     }
   }, [open]);
 
@@ -391,7 +398,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     </span>
                   </div>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Writes to &quot;Flashcard Backups&quot; folder using least-privilege drive.file scope.
+                    Writes to &quot;Flashcard Backups&quot; folder with a 7-day rolling retention loop (keeps max 7 days, replacing Day 1&apos;s backup as new backups are made).
                     {activeEmail ? ` Connected as ${activeEmail}.` : ' Not connected.'}
                   </p>
                 </div>
@@ -675,6 +682,46 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     className={cx(
                       'pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-md transform ring-0 transition duration-200 ease-in-out',
                       roadsterIncentive ? 'translate-x-5' : 'translate-x-0'
+                    )}
+                  />
+                </button>
+              </div>
+
+              {/* Roadster Game Flashcards & Revives Toggle (Pure Arcade Option) */}
+              <div
+                className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)]"
+              >
+                <div className="space-y-0.5 min-w-0 pr-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-[var(--text-primary)]">
+                      Roadster Game Flashcards &amp; Revives
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    Present flashcards at Supercharger checkpoints and after crashes. Turn off for pure arcade mode with zero flashcards.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={roadsterFlashcards}
+                  aria-label="Toggle Roadster Game Flashcards"
+                  onClick={() => {
+                    const next = !roadsterFlashcards;
+                    setRoadsterFlashcards(next);
+                    setRoadsterFlashcardsEnabled(next);
+                    toast.push(`Roadster Flashcards: ${next ? 'Enabled' : 'Disabled (Pure Arcade)'}`);
+                  }}
+                  className={cx(
+                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
+                    roadsterFlashcards ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-zinc-700'
+                  )}
+                >
+                  <span
+                    className={cx(
+                      'pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-md transform ring-0 transition duration-200 ease-in-out',
+                      roadsterFlashcards ? 'translate-x-5' : 'translate-x-0'
                     )}
                   />
                 </button>

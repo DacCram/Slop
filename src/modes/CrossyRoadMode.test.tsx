@@ -10,6 +10,8 @@ import {
   saveRoadsterHighScore,
   isRoadsterIncentiveEnabled,
   setRoadsterIncentiveEnabled,
+  isRoadsterFlashcardsEnabled,
+  setRoadsterFlashcardsEnabled,
 } from './CrossyRoadMode';
 import {
   buildMultipleChoiceOptions,
@@ -127,6 +129,86 @@ describe('CrossyRoadMode Engine & Components', () => {
     expect(isRoadsterIncentiveEnabled()).toBe(true);
   });
 
+  it('toggles roadster flashcards / pure arcade setting safely', () => {
+    setRoadsterFlashcardsEnabled(false);
+    expect(isRoadsterFlashcardsEnabled()).toBe(false);
+    setRoadsterFlashcardsEnabled(true);
+    expect(isRoadsterFlashcardsEnabled()).toBe(true);
+  });
+
+  it('supports toggling pure arcade mode (no flashcards) via HUD button and prop', () => {
+    setRoadsterFlashcardsEnabled(true);
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(
+        createElement(CrossyRoadMode, {
+          deck,
+        }),
+      );
+    });
+
+    const toggleBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="roadster-flashcards-toggle"]',
+    );
+    expect(toggleBtn).not.toBeNull();
+    expect(toggleBtn?.textContent).toContain('Cards: On');
+
+    const checkpointPill = container.querySelector(
+      '[data-testid="roadster-next-checkpoint"]',
+    );
+    expect(checkpointPill?.textContent).toContain('Next Flashcard in 15 hops');
+
+    const shuffleBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="roadster-shuffle-toggle"]',
+    );
+    expect(shuffleBtn?.disabled).toBe(false);
+
+    // Toggle to Pure Arcade (Cards: Off)
+    act(() => {
+      toggleBtn?.click();
+    });
+
+    expect(toggleBtn?.textContent).toContain('Cards: Off');
+    expect(checkpointPill?.textContent).toContain('Next Supercharger in 15 hops');
+    expect(shuffleBtn?.disabled).toBe(true);
+    expect(isRoadsterFlashcardsEnabled()).toBe(false);
+
+    // Toggle back to Flashcards On
+    act(() => {
+      toggleBtn?.click();
+    });
+
+    expect(toggleBtn?.textContent).toContain('Cards: On');
+    expect(checkpointPill?.textContent).toContain('Next Flashcard in 15 hops');
+    expect(shuffleBtn?.disabled).toBe(false);
+    expect(isRoadsterFlashcardsEnabled()).toBe(true);
+  });
+
+  it('respects enableFlashcards=false prop to launch directly in Pure Arcade mode', () => {
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(
+        createElement(CrossyRoadMode, {
+          deck,
+          enableFlashcards: false,
+        }),
+      );
+    });
+
+    const toggleBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="roadster-flashcards-toggle"]',
+    );
+    expect(toggleBtn).not.toBeNull();
+    expect(toggleBtn?.textContent).toContain('Cards: Off');
+
+    const checkpointPill = container.querySelector(
+      '[data-testid="roadster-next-checkpoint"]',
+    );
+    expect(checkpointPill?.textContent).toContain('Next Supercharger in 15 hops');
+  });
+
   it('renders CrossyRoadMode with Liquid Glass HUD, Fleet Selector, canvas, and controls', () => {
     const deck = makeDeck();
     const handleExit = vi.fn();
@@ -207,6 +289,48 @@ describe('CrossyRoadMode Engine & Components', () => {
     // Over 40 trials, index 0 should appear a reasonable fraction (not all 40)
     expect(zeroCount).toBeLessThan(30);
     expect(zeroCount).toBeGreaterThan(0);
+  });
+
+  it('renders header with relative z-50 above stage relative z-10 and right-aligned StudySourceSelector', () => {
+    const deck = makeDeck();
+    const handleExit = vi.fn();
+    const handleSwitchMode = vi.fn();
+    const handleSelectSource = vi.fn();
+
+    act(() => {
+      root.render(
+        createElement(CrossyRoadMode, {
+          deck,
+          onExit: handleExit,
+          onSwitchMode: handleSwitchMode,
+          onSelectSource: handleSelectSource,
+        }),
+      );
+    });
+
+    const header = container.querySelector('header');
+    expect(header).not.toBeNull();
+    expect(header?.className).toContain('relative');
+    expect(header?.className).toContain('z-50');
+
+    const stageCanvas = container.querySelector('[data-testid="roadster-canvas"]');
+    expect(stageCanvas).not.toBeNull();
+    const stageWrapper = stageCanvas?.closest('.relative.z-10');
+    expect(stageWrapper).not.toBeNull();
+
+    // StudySourceSelector trigger is rendered in header
+    const sourceSelectorTrigger = container.querySelector('button[aria-label="Change study source set or folder"]') as HTMLButtonElement;
+    expect(sourceSelectorTrigger).not.toBeNull();
+
+    // Click to open dropdown
+    act(() => {
+      sourceSelectorTrigger.click();
+    });
+
+    const listbox = container.querySelector('[role="listbox"]') as HTMLElement;
+    expect(listbox).not.toBeNull();
+    expect(listbox.className).toContain('right-0');
+    expect(listbox.className).toContain('z-[100]');
   });
 });
 

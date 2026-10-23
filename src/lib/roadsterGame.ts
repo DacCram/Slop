@@ -2,6 +2,7 @@ import { readSetting, writeSetting } from './repo';
 
 export const ROADSTER_HIGH_SCORE_KEY = 'recall.crossy.highScore';
 export const ROADSTER_INCENTIVE_KEY = 'recall.settings.roadsterIncentive';
+export const ROADSTER_FLASHCARDS_KEY = 'recall.crossy.flashcards';
 export const ROADSTER_VEHICLE_KEY = 'recall.crossy.vehicle';
 export const ROADSTER_MUTED_KEY = 'recall.crossy.muted';
 
@@ -265,6 +266,16 @@ export function isRoadsterIncentiveEnabled(): boolean {
 
 export function setRoadsterIncentiveEnabled(enabled: boolean): void {
   writeRoadsterPref(ROADSTER_INCENTIVE_KEY, enabled ? 'true' : 'false');
+}
+
+export function isRoadsterFlashcardsEnabled(): boolean {
+  const raw = readRoadsterPref(ROADSTER_FLASHCARDS_KEY);
+  if (raw === null || raw === undefined) return true;
+  return raw !== 'false' && raw !== '0';
+}
+
+export function setRoadsterFlashcardsEnabled(enabled: boolean): void {
+  writeRoadsterPref(ROADSTER_FLASHCARDS_KEY, enabled ? 'true' : 'false');
 }
 
 export function loadRoadsterVehicle(): RoadsterVehicleId {

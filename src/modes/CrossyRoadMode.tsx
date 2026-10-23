@@ -38,6 +38,7 @@ import {
   DEFAULT_HOP_ELEVATION,
   GRID_COLS,
   ROADSTER_FLEET,
+  ROADSTER_FLASHCARDS_KEY,
   ROADSTER_HIGH_SCORE_KEY,
   ROADSTER_INCENTIVE_KEY,
   WORLD_WRAP_MAX,
@@ -55,6 +56,7 @@ import {
   getClearPositionsFromGrass,
   getHopsUntilCheckpoint,
   getStageInfo,
+  isRoadsterFlashcardsEnabled,
   isRoadsterIncentiveEnabled,
   isRoadsterMuted,
   lerpCameraOffset,
@@ -66,6 +68,7 @@ import {
   renderRoadsterScene,
   saveRoadsterHighScore,
   saveRoadsterVehicle,
+  setRoadsterFlashcardsEnabled,
   setRoadsterIncentiveEnabled,
   setRoadsterMuted,
   type LaneData,
@@ -80,6 +83,7 @@ export {
   CHECKPOINT_INTERVAL,
   GRID_COLS,
   ROADSTER_FLEET,
+  ROADSTER_FLASHCARDS_KEY,
   ROADSTER_HIGH_SCORE_KEY,
   ROADSTER_INCENTIVE_KEY,
   WORLD_WRAP_MAX,
@@ -94,6 +98,7 @@ export {
   getClearPositionsFromGrass,
   getHopsUntilCheckpoint,
   getStageInfo,
+  isRoadsterFlashcardsEnabled,
   isRoadsterIncentiveEnabled,
   loadRoadsterHighScore,
   loadRoadsterVehicle,
@@ -101,6 +106,7 @@ export {
   projectIso,
   saveRoadsterHighScore,
   saveRoadsterVehicle,
+  setRoadsterFlashcardsEnabled,
   setRoadsterIncentiveEnabled,
   type LaneData,
   type LaneObstacle,
@@ -118,6 +124,8 @@ export interface CrossyRoadModeProps {
   /** When true, runs in 1-crash Study Incentive Break mode (no revive prompt, instant Back to Studying CTA) */
   isBreakMode?: boolean;
   onFinishBreak?: (finalScore: number) => void;
+  /** When false, runs in Pure Arcade mode without flashcard checkpoints or crash revive quiz */
+  enableFlashcards?: boolean;
 }
 
 export function CrossyRoadMode({
@@ -128,6 +136,7 @@ export function CrossyRoadMode({
   onSelectSource,
   isBreakMode = false,
   onFinishBreak,
+  enableFlashcards: initialEnableFlashcards,
 }: CrossyRoadModeProps) {
   const optionalStore = useOptionalStore();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -142,6 +151,25 @@ export function CrossyRoadMode({
     loadRoadsterVehicle(),
   );
   const [muted, setMuted] = useState(() => isRoadsterMuted());
+  const [flashcardsEnabled, setFlashcardsEnabled] = useState(() =>
+    initialEnableFlashcards !== undefined
+      ? initialEnableFlashcards
+      : isRoadsterFlashcardsEnabled(),
+  );
+
+  useEffect(() => {
+    if (initialEnableFlashcards !== undefined) {
+      setFlashcardsEnabled(initialEnableFlashcards);
+    }
+  }, [initialEnableFlashcards]);
+
+  const handleToggleFlashcards = useCallback(() => {
+    setFlashcardsEnabled((prev) => {
+      const next = !prev;
+      setRoadsterFlashcardsEnabled(next);
+      return next;
+    });
+  }, []);
   const [status, setStatus] = useState<'playing' | 'revive-quiz' | 'gameover'>(
     'playing',
   );
@@ -606,23 +634,45 @@ export function CrossyRoadMode({
             }
           }
 
-          // Check 15-tile Supercharger Flashcard Checkpoint interval
+          // Check 15-tile Supercharger Checkpoint interval
           if (
-            !isBreakMode &&
-            activeCards.length > 0 &&
             eng.maxRowReached > 0 &&
             eng.maxRowReached % CHECKPOINT_INTERVAL === 0 &&
             eng.lastCheckpointRow !== eng.maxRowReached
           ) {
             eng.lastCheckpointRow = eng.maxRowReached;
-            playRoadsterSound('chip', muted);
-            setModalReason('checkpoint');
-            setCrashReason(
-              `Supercharger Checkpoint ${eng.maxRowReached} reached! Answer 1 card for +15 Score & Multiplier Boost.`,
-            );
-            setQuestionSeed((s) => s + Math.floor(Math.random() * 1000) + 1);
-            setStatus('revive-quiz');
-            return;
+            if (!isBreakMode && flashcardsEnabled && activeCards.length > 0) {
+              playRoadsterSound('chip', muted);
+              setModalReason('checkpoint');
+              setCrashReason(
+                `Supercharger Checkpoint ${eng.maxRowReached} reached! Answer 1 card for +15 Score & Multiplier Boost.`,
+              );
+              setQuestionSeed((s) => s + Math.floor(Math.random() * 1000) + 1);
+              setStatus('revive-quiz');
+              return;
+            } else if (!flashcardsEnabled) {
+              // Pure Arcade Checkpoint: Award on-the-fly boost without pausing
+              const nextMult = Number(
+                Math.min(5.0, eng.multiplier + 0.5).toFixed(1),
+              );
+              eng.multiplier = nextMult;
+              setMultiplier(nextMult);
+              eng.bonusScore += 15;
+              const nextScore = eng.score + 15;
+              eng.score = nextScore;
+              setScore(nextScore);
+              if (nextScore > highScore) {
+                setHighScore(saveRoadsterHighScore(nextScore));
+                setNewRecord(true);
+              }
+              playRoadsterSound('chip', muted);
+              addFloatingText(
+                eng.playerRow,
+                eng.playerCol,
+                'SUPERCHARGED +15',
+                '#2dd4bf',
+              );
+            }
           }
         }
       } else {
@@ -794,7 +844,7 @@ export function CrossyRoadMode({
           }
 
           eng.hp = 0;
-          if (!isBreakMode && !reviveUsed && activeCards.length > 0) {
+          if (!isBreakMode && flashcardsEnabled && !reviveUsed && activeCards.length > 0) {
             setModalReason('crash');
             setCrashReason(reason);
             setQuestionSeed((s) => s + Math.floor(Math.random() * 1000) + 1);
@@ -834,6 +884,7 @@ export function CrossyRoadMode({
     addFloatingText,
     canvasDims.height,
     canvasDims.width,
+    flashcardsEnabled,
     highScore,
     isBreakMode,
     muted,
@@ -1040,7 +1091,7 @@ export function CrossyRoadMode({
     >
       {/* Top Liquid Glass Mission Telemetry Header (Consolidated Non-Overlapping Rows) */}
       <header
-        className="shrink-0 w-full max-w-5xl mx-auto z-30"
+        className="relative shrink-0 w-full max-w-5xl mx-auto z-50"
         style={{
           paddingTop:
             'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.35rem)',
@@ -1061,6 +1112,7 @@ export function CrossyRoadMode({
                   currentDeckName={deck.name}
                   onSelectSource={onSelectSource}
                   compact
+                  align="right"
                 />
               )}
             </div>
@@ -1136,15 +1188,50 @@ export function CrossyRoadMode({
                 <>
                   <button
                     type="button"
+                    data-testid="roadster-flashcards-toggle"
+                    onClick={handleToggleFlashcards}
+                    className={`inline-flex h-8 px-2 sm:px-2.5 items-center gap-1.5 rounded-xl border text-xs font-semibold active:scale-95 transition-all cursor-pointer ${
+                      flashcardsEnabled
+                        ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300'
+                        : 'border-amber-400/50 bg-amber-500/20 text-amber-300'
+                    }`}
+                    aria-label={
+                      flashcardsEnabled
+                        ? 'Disable Flashcards (Pure Arcade Mode)'
+                        : 'Enable Flashcards'
+                    }
+                    title={
+                      flashcardsEnabled
+                        ? 'Flashcards active. Click for Pure Arcade (no flashcards)'
+                        : 'Pure Arcade active (no flashcards). Click to enable flashcards'
+                    }
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">
+                      {flashcardsEnabled ? 'Cards: On' : 'Cards: Off'}
+                    </span>
+                    <span className="sm:hidden">
+                      {flashcardsEnabled ? 'Cards' : 'Arcade'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     data-testid="roadster-shuffle-toggle"
                     onClick={() => setIsShuffled((v) => !v)}
+                    disabled={!flashcardsEnabled}
                     className={`inline-flex h-8 px-2 sm:px-2.5 items-center gap-1.5 rounded-xl border text-xs font-semibold active:scale-95 transition-all cursor-pointer ${
-                      isShuffled
-                        ? 'border-sky-400/50 bg-sky-500/20 text-sky-300'
-                        : 'border-white/15 bg-white/5 text-slate-300 hover:text-white hover:bg-white/10'
+                      !flashcardsEnabled
+                        ? 'opacity-40 border-white/10 bg-white/5 text-slate-500 cursor-not-allowed'
+                        : isShuffled
+                          ? 'border-sky-400/50 bg-sky-500/20 text-sky-300'
+                          : 'border-white/15 bg-white/5 text-slate-300 hover:text-white hover:bg-white/10'
                     }`}
                     aria-label="Toggle Shuffle Flashcards"
-                    title="Toggle Shuffle Flashcards"
+                    title={
+                      flashcardsEnabled
+                        ? 'Toggle Shuffle Flashcards'
+                        : 'Flashcards disabled (Pure Arcade Mode)'
+                    }
                   >
                     <Shuffle className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">Shuffle</span>
@@ -1199,7 +1286,9 @@ export function CrossyRoadMode({
               >
                 <span className="inline-flex items-center gap-1">
                   <Zap className="h-3 w-3 text-teal-400 shrink-0" />
-                  Next Flashcard in {hopsToCheckpoint} hops
+                  {flashcardsEnabled
+                    ? `Next Flashcard in ${hopsToCheckpoint} hops`
+                    : `Next Supercharger in ${hopsToCheckpoint} hops`}
                 </span>
                 <span className="text-teal-400 font-bold">
                   {checkpointProgressPct}%
@@ -1213,7 +1302,7 @@ export function CrossyRoadMode({
       {/* Main Bird's-Eye Orthographic Crossy-Road Viewport */}
       <div
         ref={stageWrapperRef}
-        className="relative flex-1 min-h-0 w-full max-w-5xl mx-auto my-1.5 sm:my-2 flex flex-col items-center justify-center"
+        className="relative z-10 flex-1 min-h-0 w-full max-w-5xl mx-auto my-1.5 sm:my-2 flex flex-col items-center justify-center"
       >
         <div className="relative w-full h-full rounded-3xl border border-[var(--border-subtle)] bg-[#050811] overflow-hidden shadow-[var(--shadow-elevated)] flex items-center justify-center">
           {/* Specular Top Edge Liquid Glass Highlight */}
@@ -1322,10 +1411,10 @@ export function CrossyRoadMode({
             mcOptions && (
               <div
                 data-testid="roadster-revive-modal"
-                className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+                className="absolute inset-0 z-30 flex items-center justify-center bg-black/80 p-2.5 sm:p-4 md:p-6 backdrop-blur-md overflow-y-auto"
               >
-                <div className="w-full max-w-md rounded-3xl p-5 sm:p-6 space-y-4 text-white bg-[#0c101d]/95 border border-white/15 backdrop-blur-2xl shadow-2xl">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="w-full max-w-lg md:max-w-2xl lg:max-w-3xl max-h-[92dvh] sm:max-h-[88vh] rounded-3xl p-4 sm:p-6 text-white bg-[#0c101d]/95 border border-white/15 backdrop-blur-2xl shadow-2xl flex flex-col my-auto">
+                  <div className="flex items-center justify-between gap-2 shrink-0 pb-1">
                     <span className="inline-flex items-center gap-1.5 rounded-full glass-inset px-3 py-1 text-xs font-mono font-bold text-[var(--text-primary)]">
                       <Sparkles className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
                       {modalReason === 'checkpoint'
@@ -1362,17 +1451,19 @@ export function CrossyRoadMode({
                     </div>
                   </div>
 
-                  <p className="text-xs font-mono text-[var(--text-secondary)]">
-                    {crashReason}
-                  </p>
+                  {crashReason && (
+                    <p className="text-xs font-mono text-[var(--text-secondary)] shrink-0 mb-2">
+                      {crashReason}
+                    </p>
+                  )}
 
-                  <div className="rounded-2xl glass-inset p-4 text-sm sm:text-base font-serif font-medium text-[var(--text-primary)] leading-relaxed">
+                  <div className="rounded-2xl glass-inset p-3.5 sm:p-4 text-xs sm:text-sm font-serif font-medium text-[var(--text-primary)] leading-relaxed max-h-36 sm:max-h-52 overflow-y-auto scrollbar-thin shrink-0 mb-3">
                     <FormattedCardText text={resolvedPrompt.promptText} />
                   </div>
 
-                  {quizInputMode === 'mcq' ? (
-                    <div className="space-y-2">
-                      {mcOptions.options.map((opt, idx) => (
+                  <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-2 sm:space-y-2.5 scrollbar-thin">
+                    {quizInputMode === 'mcq' ? (
+                      mcOptions.options.map((opt, idx) => (
                         <button
                           key={`revive-opt-${idx}`}
                           type="button"
@@ -1380,35 +1471,35 @@ export function CrossyRoadMode({
                           onClick={() =>
                             handleReviveAnswer(idx === mcOptions.correctIndex)
                           }
-                          className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2.5 text-left text-xs text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--surface-elevated)] transition-colors duration-150 cursor-pointer"
+                          className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2.5 sm:p-3 text-left text-xs sm:text-sm text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--surface-elevated)] transition-colors duration-150 cursor-pointer break-words whitespace-normal"
                         >
-                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md glass-inset font-mono text-[10px] font-bold tabular-nums text-[var(--text-secondary)]">
+                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md glass-inset font-mono text-[10px] font-bold tabular-nums text-[var(--text-secondary)] mt-0.5">
                             {idx + 1}
                           </span>
-                          <span className="leading-snug">{opt}</span>
+                          <span className="leading-snug break-words whitespace-normal">{opt}</span>
                         </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <form onSubmit={handleWrittenSubmit} className="space-y-2.5">
-                      <input
-                        type="text"
-                        value={writtenDraft}
-                        onChange={(e) => setWrittenDraft(e.target.value)}
-                        placeholder="Type answer to engage thrusters..."
-                        className="input"
-                        autoFocus
-                      />
-                      <button
-                        type="submit"
-                        className="w-full rounded-xl bg-white text-[#0a0c10] font-semibold py-2.5 text-xs cursor-pointer"
-                      >
-                        Submit &amp; Revive
-                      </button>
-                    </form>
-                  )}
+                      ))
+                    ) : (
+                      <form onSubmit={handleWrittenSubmit} className="space-y-2.5 pt-1">
+                        <input
+                          type="text"
+                          value={writtenDraft}
+                          onChange={(e) => setWrittenDraft(e.target.value)}
+                          placeholder="Type answer to engage thrusters..."
+                          className="input w-full"
+                          autoFocus
+                        />
+                        <button
+                          type="submit"
+                          className="w-full rounded-xl bg-white text-[#0a0c10] font-semibold py-2.5 text-xs cursor-pointer shadow-md"
+                        >
+                          Submit &amp; Revive
+                        </button>
+                      </form>
+                    )}
+                  </div>
 
-                  <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)]">
+                  <div className="flex items-center justify-between pt-2.5 border-t border-[var(--border-subtle)] shrink-0 mt-3">
                     <span className="text-[11px] font-mono text-[var(--text-tertiary)]">
                       Next Flashcard in {CHECKPOINT_INTERVAL} hops
                     </span>
@@ -1429,10 +1520,10 @@ export function CrossyRoadMode({
           {status === 'gameover' && (
             <div
               data-testid="roadster-gameover-modal"
-              className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+              className="absolute inset-0 z-30 flex items-center justify-center bg-black/80 p-3 sm:p-4 md:p-6 backdrop-blur-md overflow-y-auto"
             >
               {newRecord && <Confetti />}
-              <div className="w-full max-w-md rounded-3xl p-6 text-center space-y-4 text-white bg-[#0c101d]/95 border border-white/15 backdrop-blur-2xl shadow-2xl">
+              <div className="w-full max-w-md md:max-w-lg max-h-[92dvh] overflow-y-auto rounded-3xl p-5 sm:p-6 text-center space-y-3.5 text-white bg-[#0c101d]/95 border border-white/15 backdrop-blur-2xl shadow-2xl my-auto scrollbar-thin">
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl glass-inset text-rose-500 dark:text-rose-400">
                   <Trophy className="h-6 w-6" />
                 </div>
