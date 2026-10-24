@@ -50,6 +50,24 @@ describe('Casual Flashcard Mode: Navigation & Input Spec Regression', () => {
     expect(getNextCardIndex(0, -1, 0)).toBe(0);
   });
 
+  it('endless mode wraps wheel seamlessly without reaching completion boundary (Item 10)', () => {
+    const total = 5;
+
+    // Normal forward progression
+    expect(getNextCardIndex(0, 1, total, true)).toBe(1);
+    expect(getNextCardIndex(3, 1, total, true)).toBe(4);
+
+    // Forward wrap: moving past last card (4) loops back to 0
+    expect(getNextCardIndex(4, 1, total, true)).toBe(0);
+
+    // Backward wrap: moving backward from 0 loops to last card (4)
+    expect(getNextCardIndex(0, -1, total, true)).toBe(4);
+
+    // Standard non-endless behavior is preserved when false
+    expect(getNextCardIndex(4, 1, total, false)).toBe(5);
+    expect(getNextCardIndex(0, -1, total, false)).toBe(0);
+  });
+
   it('advancing by swipe: respects strict 90px threshold from casual-mode-spec', () => {
     expect(SWIPE_THRESHOLD_PX).toBe(90);
 

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion';
-import { ArrowLeft, ArrowLeftRight, ChevronLeft, ChevronRight, PartyPopper, Pencil, RotateCcw, Shuffle, Sparkles, Star, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, ChevronLeft, ChevronRight, PartyPopper, Pencil, Repeat, RotateCcw, Shuffle, Sparkles, Star, Volume2, VolumeX } from 'lucide-react';
 import type { Deck, StudyMode } from '../types';
+import { readSetting, writeSetting } from '../lib/repo';
 import { useStore } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
 import { useHotkeys } from '../hooks/useHotkeys';
@@ -38,8 +39,11 @@ export function getSwipeNavigation(offsetX: number, threshold = SWIPE_THRESHOLD_
   return 0;
 }
 
-export function getNextCardIndex(currentIndex: number, delta: number, total: number): number {
+export function getNextCardIndex(currentIndex: number, delta: number, total: number, endless = false): number {
   if (total === 0) return 0;
+  if (endless) {
+    return (currentIndex + delta + total) % total;
+  }
   return clamp(currentIndex + delta, 0, total);
 }
 
@@ -59,6 +63,7 @@ export function FlashcardMode({
   const [shuffleSeed, setShuffleSeed] = useState<number | null>(null);
   const [starredOnly, setStarredOnly] = useState(false);
   const [backFirst, setBackFirst] = useState(false);
+  const [endless, setEndless] = useState<boolean>(() => readSetting('recall.casual.endless') === 'true');
   const [speaking, setSpeaking] = useState(false);
   const [editing, setEditing] = useState(false);
   const [geminiModalOpen, setGeminiModalOpen] = useState(false);
@@ -140,11 +145,11 @@ export function FlashcardMode({
       if (total === 0) return;
       setDirection(delta);
       setFlipped(false);
-      setIndex((i) => getNextCardIndex(i, delta, total));
+      setIndex((i) => getNextCardIndex(i, delta, total, endless));
       stopSpeaking();
       setSpeaking(false);
     },
-    [total],
+    [total, endless],
   );
 
   const lastWheelTime = useRef(0);
@@ -417,6 +422,18 @@ export function FlashcardMode({
             }}
             icon={<ArrowLeftRight className="h-3.5 w-3.5" />}
             label={backFirst ? 'Answer first' : 'Question first'}
+          />
+          <ToggleChip
+            active={endless}
+            onClick={() => {
+              setEndless((e) => {
+                const next = !e;
+                writeSetting('recall.casual.endless', next ? 'true' : 'false');
+                return next;
+              });
+            }}
+            icon={<Repeat className="h-3.5 w-3.5" />}
+            label={endless ? 'Endless wheel' : 'Endless off'}
           />
         </div>
 
