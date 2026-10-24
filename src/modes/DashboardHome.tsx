@@ -32,6 +32,7 @@ import { addDays, srsToday } from '../lib/date';
 import { calculateQualifiedStreak } from '../lib/stats';
 import { claimWeeklyStreakFreeze, recordQueueClearedForDate } from '../lib/features/streakHygiene';
 import { StudyHistorySection } from '../components/StudyHistorySection';
+import { WeakSpotsNudgeWidget } from '../components/WeakSpotsNudgeWidget';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import {
   loadFolderExamConfig,
@@ -1567,6 +1568,19 @@ export function DashboardHome({
 
       {/* -------------------------------------------------------------------------------------- */}
       {/* 2. ROW 2 (FORECAST + EXAM COUNTDOWN) & ROW 3 (3-COLUMN ANALYTICS BENTO)                */}
+      <WeakSpotsNudgeWidget
+        cards={allCards}
+        onOpenWeakSpots={onOpenWeakSpots}
+        onStartWeakSpotsSession={(weakCards) => {
+          if (onOpenWeakSpots) {
+            onOpenWeakSpots();
+          } else if (onStartSprint) {
+            onStartSprint(weakCards.length);
+          } else {
+            onOpenGlobalSRS('learned');
+          }
+        }}
+      />
       {/* -------------------------------------------------------------------------------------- */}
       {isFeatureEnabled('studyHistory') ? (
         <div className="space-y-3 sm:space-y-4">

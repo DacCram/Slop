@@ -266,4 +266,42 @@ describe('DashboardHome - Surface Learn, Test, Blocks, Combine Sets', () => {
     expect(goalWidget?.textContent).toContain('30 / 30 cards');
     expect(goalWidget?.textContent).toContain('Caught up for today');
   });
+
+  it('mounts WeakSpotsNudgeWidget on DashboardHome and triggers onOpenWeakSpots on click', () => {
+    const onOpenWeakSpots = vi.fn();
+    const deckWithWeakSpots: Deck = {
+      ...mockDeck,
+      cards: [
+        { ...mockDeck.cards[0], id: 'w1', lapses: 4, easeFactor: 1.8, state: 'review' },
+        { ...mockDeck.cards[0], id: 'w2', lapses: 2, easeFactor: 2.1, state: 'review' },
+        { ...mockDeck.cards[0], id: 'w3', testMisses: 1, easeFactor: 2.4, state: 'review' },
+      ],
+    };
+
+    act(() => {
+      root.render(
+        createElement(DashboardHome, {
+          decks: [deckWithWeakSpots],
+          folders: [mockFolder],
+          activeFolderId: null,
+          onOpenDeck: () => {},
+          onOpenGlobalSRS: () => {},
+          onSelectFolder: () => {},
+          onNewFolder: () => {},
+          onImport: () => {},
+          onDeckSettings: () => {},
+          onAssignFolder: () => {},
+          onOpenWeakSpots,
+        }),
+      );
+    });
+
+    expect(container.textContent).toContain('3 cards need attention · 5 min fix');
+    const actionBtn = container.querySelector('[data-testid="weak-spots-nudge-action"]') as HTMLButtonElement | null;
+    expect(actionBtn).not.toBeNull();
+    act(() => {
+      actionBtn?.click();
+    });
+    expect(onOpenWeakSpots).toHaveBeenCalledTimes(1);
+  });
 });

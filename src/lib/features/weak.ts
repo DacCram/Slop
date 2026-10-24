@@ -139,3 +139,55 @@ export function getWeakSpotCards(cards: SRSCard[], limit?: number): SRSCard[] {
 
 /** Alias for rankHardestCards */
 export const getHardestCards = rankHardestCards;
+
+export interface WeakSpotsNudgeSummary {
+  count: number;
+  leechCount: number;
+  minutes: number;
+  cards: SRSCard[];
+  copy: string;
+}
+
+/**
+ * Estimates the study minutes needed to drill and fix N weak-spot cards (~90s per card, min 1 min when count > 0).
+ * For example, 3 cards -> Math.ceil(3 * 1.5) = 5 minutes ("3 cards need attention · 5 min fix").
+ */
+export function estimateWeakSpotFixMinutes(count: number): number {
+  const safeCount = Math.max(0, Math.round(count));
+  if (safeCount === 0) return 0;
+  return Math.max(1, Math.ceil(safeCount * 1.5));
+}
+
+/**
+ * Formats the Weak Spots Nudge copy using a middot and zero em dashes:
+ * "${count} ${count === 1 ? 'card needs' : 'cards need'} attention · ${minutes} min fix"
+ */
+export function formatWeakSpotsNudgeCopy(
+  count: number,
+  minutes: number = estimateWeakSpotFixMinutes(count),
+): string {
+  const safeCount = Math.max(0, Math.round(count));
+  const safeMinutes = Math.max(0, Math.round(minutes));
+  return `${safeCount} ${safeCount === 1 ? 'card needs' : 'cards need'} attention · ${safeMinutes} min fix`;
+}
+
+/**
+ * Computes the Weak Spots Nudge summary from a collection of cards.
+ */
+export function getWeakSpotsNudgeSummary(
+  cards: SRSCard[],
+  limit: number = 25,
+): WeakSpotsNudgeSummary {
+  const weakCards = getWeakSpotCards(cards, limit);
+  const count = weakCards.length;
+  const leechCount = weakCards.filter((c) => isLeech(c)).length;
+  const minutes = estimateWeakSpotFixMinutes(count);
+  const copy = formatWeakSpotsNudgeCopy(count, minutes);
+  return {
+    count,
+    leechCount,
+    minutes,
+    cards: weakCards,
+    copy,
+  };
+}

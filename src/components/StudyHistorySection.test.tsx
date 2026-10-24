@@ -238,4 +238,52 @@ describe('StudyHistorySection Component (Heatmap & Weekly Retention)', () => {
     });
     expect(onStartSprint).toHaveBeenCalledWith(10);
   });
+
+  it('supports collapsing 12-week activity grid until meaningful data exists and toggling expansion (Item 19)', () => {
+    act(() => {
+      root.render(createElement(StudyHistorySection, { cards: [] }));
+    });
+
+    const banner = container.querySelector('[data-testid="activity-grid-collapsed-banner"]');
+    expect(banner).not.toBeNull();
+    expect(banner?.textContent).toContain('12-Week Grid Collapsed');
+
+    const toggle = container.querySelector('[data-testid="activity-grid-collapse-toggle"]') as HTMLButtonElement;
+    expect(toggle).not.toBeNull();
+    act(() => {
+      toggle.click();
+    });
+
+    expect(container.querySelector('[data-testid="activity-grid-collapsed-banner"]')).toBeNull();
+  });
+
+  it('renders per-deck retention and forecast accuracy panels in Intervals/Pace view (Item 20)', () => {
+    const mockDeck = {
+      id: 'd1',
+      name: 'Financial Accounting',
+      cards: [],
+      settings: { newPerDay: 20, reviewsPerDay: 100 },
+      daily: { date: '2026-10-12', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+      matchScores: [],
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    act(() => {
+      root.render(createElement(StudyHistorySection, { cards: [], decks: [mockDeck] }));
+    });
+
+    const intervalsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Intervals / Pace'),
+    );
+    expect(intervalsBtn).toBeTruthy();
+    act(() => {
+      intervalsBtn!.click();
+    });
+
+    expect(container.querySelector('[data-testid="per-deck-retention-panel"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="forecast-accuracy-panel"]')).not.toBeNull();
+    expect(container.textContent).toContain('Per-Deck Retention (30D)');
+    expect(container.textContent).toContain('Forecast Accuracy');
+  });
+
 });

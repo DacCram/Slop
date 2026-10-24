@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { isLeech, rankHardestCards, getHardestCards, isWeakSpotCard, getWeakSpotCards } from './weak';
+import {
+  isLeech,
+  rankHardestCards,
+  getHardestCards,
+  isWeakSpotCard,
+  getWeakSpotCards,
+  estimateWeakSpotFixMinutes,
+  formatWeakSpotsNudgeCopy,
+  getWeakSpotsNudgeSummary,
+} from './weak';
 import type { SRSCard } from '../../types';
 
 function createCard(partial: Partial<SRSCard>): SRSCard {
@@ -238,6 +247,37 @@ describe('Weak Spots & Leech Analysis (weak.ts)', () => {
       const fresh2 = createCard({ id: 'fresh2', lapses: 0, easeFactor: 2.5 });
 
       expect(getWeakSpotCards([fresh1, fresh2])).toEqual([]);
+    });
+  });
+
+  describe('Weak Spots Nudge Summary & Copy (Item 18)', () => {
+    it('formats singular and plural nudge copy with a middot and zero em dashes', () => {
+      expect(formatWeakSpotsNudgeCopy(3, 5)).toBe('3 cards need attention · 5 min fix');
+      expect(formatWeakSpotsNudgeCopy(1, 2)).toBe('1 card needs attention · 2 min fix');
+      expect(formatWeakSpotsNudgeCopy(3)).toBe('3 cards need attention · 5 min fix');
+      expect(formatWeakSpotsNudgeCopy(3)).not.toContain('\u2014');
+    });
+
+    it('estimates fix duration in minutes from weak spot count', () => {
+      expect(estimateWeakSpotFixMinutes(0)).toBe(0);
+      expect(estimateWeakSpotFixMinutes(1)).toBe(2);
+      expect(estimateWeakSpotFixMinutes(3)).toBe(5);
+    });
+
+    it('computes getWeakSpotsNudgeSummary from cards using rankHardestCards and isLeech', () => {
+      const cards = [
+        createCard({ id: 'fresh', lapses: 0, easeFactor: 2.5 }),
+        createCard({ id: 'w1', lapses: 5, easeFactor: 1.8 }), // leech
+        createCard({ id: 'w2', testMisses: 2, easeFactor: 2.2 }),
+        createCard({ id: 'w3', gameMisses: 1, easeFactor: 2.4 }),
+      ];
+
+      const summary = getWeakSpotsNudgeSummary(cards);
+      expect(summary.count).toBe(3);
+      expect(summary.leechCount).toBe(1);
+      expect(summary.minutes).toBe(5);
+      expect(summary.copy).toBe('3 cards need attention · 5 min fix');
+      expect(summary.cards.map((c) => c.id)).toEqual(['w1', 'w2', 'w3']);
     });
   });
 });
