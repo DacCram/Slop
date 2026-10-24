@@ -306,7 +306,7 @@ describe('Anki .apkg Importer & Sanitizer (src/lib/import/apkg.ts)', () => {
 
         const insNote = db.prepare(`INSERT INTO notes VALUES (?, ?, 1, 1700000000, 0, 'isa', ?, '', 0, 0, '')`);
         const insCard = db.prepare(`INSERT INTO cards VALUES (?, ?, 1, 0, 1700000000, 0, 2, 2, 10, ?, 2500, 3, 0, 0, 0, 0, 0, '')`);
-        const longAnswerSuffix = ' — ' + 'Detailed audit evidence verification procedure under ISA 500. '.repeat(25);
+        const longAnswerSuffix = '  -  ' + 'Detailed audit evidence verification procedure under ISA 500. '.repeat(25);
 
         for (let i = 1; i <= 150; i++) {
           insNote.run(i, `g${i}`, `Question #${i}\x1fAnswer #${i}${longAnswerSuffix}`);
