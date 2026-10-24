@@ -214,7 +214,7 @@ export default function App() {
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
   const [restoreSnapshotText, setRestoreSnapshotText] = useState<string | undefined>(undefined);
-  const [globalReviewFilter, setGlobalReviewFilter] = useState<'all' | 'learned' | 'new'>('all');
+  const [globalReviewFilter, setGlobalReviewFilter] = useState<'all' | 'learned' | 'new' | 'mixed'>('all');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [weakSpotsModalOpen, setWeakSpotsModalOpen] = useState(false);
   const [combineDecksOpen, setCombineDecksOpen] = useState(false);

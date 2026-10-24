@@ -54,7 +54,7 @@ interface DashboardHomeProps {
   activeFolderId: string | null;
   statsDays?: Record<string, number>;
   onOpenDeck: (deckId: string, mode: StudyMode) => void;
-  onOpenGlobalSRS: (filter?: 'all' | 'learned' | 'new') => void;
+  onOpenGlobalSRS: (filter?: 'all' | 'learned' | 'new' | 'mixed') => void;
   onSelectFolder: (folderId: string | null) => void;
   onNewFolder: () => void;
   onImport: () => void;
@@ -1295,6 +1295,19 @@ export function DashboardHome({
                 >
                   <span>Reviews ({reviewStats.toReviewCount})</span>
                 </button>
+
+                {decks.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenGlobalSRS('mixed')}
+                    data-testid="home-mixed-review-btn"
+                    className="col-span-2 sm:col-span-1 h-9 px-3.5 rounded-full btn-secondary text-xs font-semibold text-purple-400 hover:text-purple-300 border-purple-500/35 bg-purple-500/10 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer"
+                    title="Cross-deck mixed review session interleaved across decks"
+                  >
+                    <Layers className="h-4 w-4 text-purple-400 shrink-0" />
+                    <span>Mixed Review</span>
+                  </button>
+                )}
 
                 {decks.length > 0 && (
                   <>

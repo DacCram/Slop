@@ -54,8 +54,9 @@ import {
 } from '../lib/features/srsOptions';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { isClozeText, extractClozeDeletions } from '../lib/cloze';
+import { buildCrossDeckMixedQueue } from '../lib/crossDeckReview';
 
-export type CardStateFilter = 'all' | 'learned' | 'new';
+export type CardStateFilter = 'all' | 'learned' | 'new' | 'mixed';
 
 // Helper to choose next card across decks following canonical SM-2 priority + card state filter + course caps
 function findNextGlobalItem(
@@ -65,7 +66,14 @@ function findNextGlobalItem(
   avoidCardId?: string,
   filter: CardStateFilter = 'all',
 ): { card: SRSCard; deck: Deck } | null {
-  return findNextQueueItem(decks, folders, now, avoidCardId, filter);
+  if (filter === 'mixed') {
+    const queue = buildCrossDeckMixedQueue(decks, now);
+    const candidate = queue.find((it) => it.card.id !== avoidCardId) ?? queue[0];
+    if (candidate) {
+      return { card: candidate.card, deck: candidate.deck };
+    }
+  }
+  return findNextQueueItem(decks, folders, now, avoidCardId, filter === 'mixed' ? 'all' : filter);
 }
 
 const RATING_STYLES: Record<Rating, { btn: string; badge: string; hoverRing: string; isPrimary?: boolean }> = {
@@ -1045,6 +1053,12 @@ export function GlobalReviewMode({
               </button>
 
               <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0" aria-hidden="true" />
+
+              {cardFilter === 'mixed' && (
+                <span className="text-[10px] uppercase font-bold font-mono text-purple-400 bg-purple-500/10 border border-purple-500/25 px-2 py-0.5 rounded-full shrink-0">
+                  Mixed Review
+                </span>
+              )}
 
               <span
                 className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate max-w-[150px] sm:max-w-xs md:max-w-md font-serif"
