@@ -45,6 +45,7 @@ import { DailyGoalWidget } from '../components/DailyGoalWidget';
 import { VacationBacklogModal } from '../components/VacationBacklogModal';
 import { getVacationStatus, resumeNewCards } from '../lib/features/vacationBacklog';
 import { getUnseenCards } from '../lib/quickLearn';
+import { DailyWarmUpModal } from '../components/DailyWarmUpModal';
 import { Modal } from '../components/Modal';
 
 interface DashboardHomeProps {
@@ -182,6 +183,7 @@ export function DashboardHome({
   const [selectedForecastDate, setSelectedForecastDate] = useState<string | null>(null);
   const [examModalFolder, setExamModalFolder] = useState<Folder | null>(null);
   const [srsExplainerOpen, setSrsExplainerOpen] = useState(false);
+  const [warmUpOpen, setWarmUpOpen] = useState(false);
   const [vacationModalOpen, setVacationModalOpen] = useState(false);
   const [examConfigNonce, setExamConfigNonce] = useState(0);
   const [pacingMode, setPacingMode] = useState<'queue' | 'sprint' | 'due'>('queue');
@@ -1029,6 +1031,17 @@ export function DashboardHome({
                       ? `New paused (${vacationStatus.daysRemaining}d)`
                       : 'Vacation & Catch-Up'}
                   </span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="daily-warmup-btn"
+                  onClick={() => setWarmUpOpen(true)}
+                  className="flex items-center gap-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 px-2 py-0.5 text-xs font-semibold text-amber-400 border border-amber-500/35 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500"
+                  aria-label="Launch 2-minute daily warm-up"
+                  title="2-minute mixed retrieval starter (8 cards) · counts toward daily goal"
+                >
+                  <Flame className="h-3 w-3 shrink-0" />
+                  <span>Warm-Up · 2m</span>
                 </button>
                 <div className="relative inline-flex items-center">
                   <button
@@ -1983,6 +1996,13 @@ export function DashboardHome({
           </div>
         </div>
       </Modal>
+      <DailyWarmUpModal
+        decks={decks}
+        isOpen={warmUpOpen}
+        onClose={() => setWarmUpOpen(false)}
+        onStartReview={() => onOpenGlobalSRS('all')}
+        onSuccess={() => setTodayReviewed((r) => r + 8)}
+      />
     </div>
   );
 }
