@@ -28,6 +28,11 @@ import {
 } from '../lib/features/srsOptions';
 import { extractAllTags, filterCardsByTags } from '../lib/features/tags';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import {
+  resolvePresetCardLimit,
+  setEndlessReviewEnabled,
+  type ReviewSessionPreset,
+} from '../lib/studySessions';
 
 interface StudyOptionsModalProps {
   open: boolean;
@@ -75,8 +80,8 @@ export function StudyOptionsModal({
   // Mode Selection: 'review' (SRS), 'flashcards', or 'match'
   const [selectedMode, setSelectedMode] = useState<StudyMode>('review');
 
-  // Limit Selection: '10' | '20' | 'all' | 'custom'
-  const [preset, setPreset] = useState<'10' | '20' | 'all' | 'custom'>(() => {
+  // Limit Selection: '10' | '20' | 'all' | '5m' | '15m' | 'endless' | 'custom'
+  const [preset, setPreset] = useState<ReviewSessionPreset>(() => {
     if (totalCards <= 10) return 'all';
     return '20';
   });
@@ -100,11 +105,19 @@ export function StudyOptionsModal({
 
   // Derived effective card count based on targetCardsCount
   const effectiveLimit = useMemo(() => {
-    if (preset === '10') return Math.min(10, targetCardsCount);
-    if (preset === '20') return Math.min(20, targetCardsCount);
-    if (preset === 'all') return targetCardsCount;
-    return Math.max(1, Math.min(customCount, targetCardsCount));
+    return resolvePresetCardLimit(preset, targetCardsCount, customCount);
   }, [preset, customCount, targetCardsCount]);
+
+  const handleLaunchSession = () => {
+    if (!deck) return;
+    setEndlessReviewEnabled(preset === 'endless');
+    onStartSession(
+      deck.id,
+      selectedMode,
+      effectiveLimit,
+      selectedTags.length > 0 ? selectedTags : undefined,
+    );
+  };
 
   // Handle hotkeys (Enter to start, Esc to close)
   useEffect(() => {
@@ -116,6 +129,7 @@ export function StudyOptionsModal({
       } else if (e.key === 'Enter' && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
         if (deck) {
+          setEndlessReviewEnabled(preset === 'endless');
           onStartSession(
             deck.id,
             selectedMode,
@@ -127,29 +141,34 @@ export function StudyOptionsModal({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, deck, selectedMode, effectiveLimit, selectedTags, onClose, onStartSession]);
+  }, [open, deck, selectedMode, effectiveLimit, preset, selectedTags, onClose, onStartSession]);
 
   if (!open || !deck) return null;
 
   // Dynamic explanation subtext
   const getSubtext = () => {
     if (selectedMode === 'review') {
+      if (preset === 'endless') {
+        return 'Endless · Keep going until I stop. Cycles due, new, and practice-ahead cards seamlessly with non-blocking checkpoints every 20 cards.';
+      }
+      const limitNum = effectiveLimit ?? targetCardsCount;
       const revDue = counts.learning + counts.review;
       if (revDue > 0) {
-        const reviewPart = Math.min(effectiveLimit, revDue);
-        const newPart = Math.max(0, effectiveLimit - reviewPart);
-        const effText = `${effectiveLimit} ${effectiveLimit === 1 ? 'card' : 'cards'}`;
+        const reviewPart = Math.min(limitNum, revDue);
+        const newPart = Math.max(0, limitNum - reviewPart);
+        const effText = `${limitNum} ${limitNum === 1 ? 'card' : 'cards'}`;
         const revText = `${reviewPart} ${reviewPart === 1 ? 'card' : 'cards'}`;
         const newText = `${newPart} ${newPart === 1 ? 'new card' : 'new cards'}`;
         return `Studying ${effText}: prioritizes ${revText} due for review first, then introduces ${newText}.`;
       }
-      return `Studying ${effectiveLimit} ${effectiveLimit === 1 ? 'card' : 'cards'}: prioritizes new and due cards using SM-2 interval spaced repetition.`;
+      return `Studying ${limitNum} ${limitNum === 1 ? 'card' : 'cards'}: prioritizes new and due cards using SM-2 interval spaced repetition.`;
     }
     if (selectedMode === 'learn') {
       return `Adaptive Learn Mode: progresses cards from Still Learning to Familiar to Mastered in rounds of 7.`;
     }
     if (selectedMode === 'flashcards') {
-      return `Studying ${effectiveLimit} ${effectiveLimit === 1 ? 'card' : 'cards'}: free study with instant 3D flips, shuffle, audio pronunciation, and no rating pressure.`;
+      const limitNum = effectiveLimit ?? targetCardsCount;
+      return `Studying ${limitNum} ${limitNum === 1 ? 'card' : 'cards'}: free study with instant 3D flips, shuffle, audio pronunciation, and no rating pressure.`;
     }
     if (selectedMode === 'test') {
       return `Practice Exam: configurable Multiple Choice, True/False, Matching, and Written questions with diagnostic report.`;
@@ -530,8 +549,10 @@ export function StudyOptionsModal({
               <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
                 Cards to study
               </label>
-              <span className="text-xs font-mono font-semibold text-[var(--accent)]">
-                {effectiveLimit} {effectiveLimit === 1 ? 'Card' : 'Cards'}
+              <span className="text-xs font-mono font-semibold text-[var(--accent)] tabular-nums">
+                {preset === 'endless'
+                  ? 'Endless · Keep going until I stop'
+                  : `${effectiveLimit ?? targetCardsCount} ${(effectiveLimit ?? targetCardsCount) === 1 ? 'Card' : 'Cards'}`}
               </span>
             </div>
 
@@ -543,6 +564,7 @@ export function StudyOptionsModal({
                   <button
                     key={opt}
                     type="button"
+                    data-testid={`study-preset-${opt}`}
                     onClick={() => setPreset(opt)}
                     className={cx(
                       'rounded-xl border py-1.5 sm:py-2 text-xs font-bold transition cursor-pointer',
@@ -552,6 +574,35 @@ export function StudyOptionsModal({
                     )}
                   >
                     {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:gap-2">
+              {(
+                [
+                  { id: '5m', label: '5m Sprint' },
+                  { id: '15m', label: '15m Sprint' },
+                  { id: 'endless', label: 'Endless · Keep going until I stop' },
+                ] as const
+              ).map((opt) => {
+                const isSelected = preset === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`study-preset-${opt.id}`}
+                    onClick={() => setPreset(opt.id)}
+                    className={cx(
+                      'rounded-xl border px-2 py-1.5 sm:py-2 text-xs font-bold transition cursor-pointer truncate',
+                      isSelected
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
+                    )}
+                    title={opt.label}
+                  >
+                    {opt.label}
                   </button>
                 );
               })}
@@ -736,17 +787,14 @@ export function StudyOptionsModal({
 
           <button
             type="button"
-            onClick={() =>
-              onStartSession(
-                deck.id,
-                selectedMode,
-                effectiveLimit,
-                selectedTags.length > 0 ? selectedTags : undefined,
-              )
-            }
+            onClick={handleLaunchSession}
             className="btn-primary !px-5 !py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
-            <span>Start Session ({effectiveLimit} {effectiveLimit === 1 ? 'Card' : 'Cards'})</span>
+            <span>
+              {preset === 'endless'
+                ? 'Start Session (Endless)'
+                : `Start Session (${effectiveLimit ?? targetCardsCount} ${(effectiveLimit ?? targetCardsCount) === 1 ? 'Card' : 'Cards'})`}
+            </span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>

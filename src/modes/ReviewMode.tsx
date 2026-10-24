@@ -41,7 +41,17 @@ import { speak, ttsSupported } from '../lib/tts';
 import { cx, shuffle } from '../lib/util';
 import { StudyModeSwitcher } from '../components/StudyModeSwitcher';
 import { resolveSwipeRating } from '../lib/srsSwipe';
-import { getCompletedStudySessions, recordCompletedStudySession, shouldFadeKeyboardHints } from '../lib/studySessions';
+import {
+  formatReviewCheckpointBanner,
+  getCompletedStudySessions,
+  isEndlessReviewEnabled,
+  pickEndlessPracticeCard,
+  recordCompletedStudySession,
+  REVIEW_CHECKPOINT_INTERVAL,
+  setEndlessReviewEnabled,
+  shouldFadeKeyboardHints,
+  shouldShowReviewCheckpoint,
+} from '../lib/studySessions';
 import {
   getCardFaceContent,
   compareAnswer,
@@ -99,6 +109,8 @@ interface ReviewModeProps {
   deck: Deck;
   sessionLimit?: number;
   tagFilter?: string[];
+  endlessMode?: boolean;
+  checkpointInterval?: number;
   onSwitchMode: (m: StudyMode | 'library') => void;
   onOpenCardInEditor?: (cardId: string) => void;
 }
@@ -107,6 +119,8 @@ export function ReviewMode({
   deck,
   sessionLimit,
   tagFilter,
+  endlessMode,
+  checkpointInterval = REVIEW_CHECKPOINT_INTERVAL,
   onSwitchMode,
   onOpenCardInEditor,
 }: ReviewModeProps) {
@@ -114,10 +128,23 @@ export function ReviewMode({
   const toast = useToast();
   const [now, setNow] = useState(() => Date.now());
   const [activeTagFilter, setActiveTagFilter] = useState<string[] | undefined>(tagFilter);
+  const [isEndless, setIsEndless] = useState<boolean>(() =>
+    endlessMode !== undefined ? endlessMode : isEndlessReviewEnabled(),
+  );
+  const [checkpointDismissedAt, setCheckpointDismissedAt] = useState<number>(0);
+  const [forceFinished, setForceFinished] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (endlessMode !== undefined) {
+      setIsEndless(endlessMode);
+    }
+  }, [endlessMode]);
 
   useEffect(() => {
     setActiveTagFilter(tagFilter);
   }, [tagFilter]);
+
+  const effectiveSessionLimit = isEndless ? undefined : sessionLimit;
 
   const parentFolder = deck.folderId ? store.folders.find((f) => f.id === deck.folderId) : undefined;
   const allDecksInFolder = parentFolder ? store.decks.filter((d) => d.folderId === parentFolder.id) : undefined;
@@ -131,7 +158,7 @@ export function ReviewMode({
 
   // Construct allowed session cards slice if limit is specified
   const sessionCardIds = useMemo(() => {
-    if (!sessionLimit) return null;
+    if (!effectiveSessionLimit) return null;
     const today = srsToday(now);
     const dueReviews = tagFilteredCards.filter((c) => isReviewDue(c, today) || c.state === 'learning');
     const newCards = tagFilteredCards.filter((c) => c.state === 'new');
@@ -139,20 +166,20 @@ export function ReviewMode({
 
     // 1. All cards where dueDate <= today (or learning)
     for (const c of dueReviews) {
-      if (queue.length < sessionLimit) queue.push(c.id);
+      if (queue.length < effectiveSessionLimit) queue.push(c.id);
     }
     // 2. Then new cards up to selected limit
     for (const c of newCards) {
-      if (queue.length < sessionLimit) queue.push(c.id);
+      if (queue.length < effectiveSessionLimit) queue.push(c.id);
     }
     // If still room, fill with other cards
-    if (queue.length < sessionLimit) {
+    if (queue.length < effectiveSessionLimit) {
       for (const c of tagFilteredCards) {
-        if (queue.length < sessionLimit && !queue.includes(c.id)) queue.push(c.id);
+        if (queue.length < effectiveSessionLimit && !queue.includes(c.id)) queue.push(c.id);
       }
     }
     return new Set(queue);
-  }, [tagFilteredCards, sessionLimit, now]);
+  }, [tagFilteredCards, effectiveSessionLimit, now]);
 
   const [isShuffled, setIsShuffled] = useState(false);
   const [shuffleNonce, setShuffleNonce] = useState(0);
@@ -176,9 +203,19 @@ export function ReviewMode({
   const [sessionsCount, setSessionsCount] = useState(() => getCompletedStudySessions());
   const fadeHints = shouldFadeKeyboardHints(sessionsCount);
   const recordedSessionRef = useRef(false);
-  const [currentId, setCurrentId] = useState<string | null>(() =>
-    pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now: Date.now(), filter: 'all' })?.id ?? null,
-  );
+  const [currentId, setCurrentId] = useState<string | null>(() => {
+    const dueCard = pickNextDeckCard(activeDeckSlice, {
+      folder: parentFolder,
+      allDecksInFolder,
+      now: Date.now(),
+      filter: 'all',
+    });
+    if (dueCard) return dueCard.id;
+    if (isEndless) {
+      return pickEndlessPracticeCard(activeDeckSlice.cards, undefined, 'all')?.id ?? null;
+    }
+    return null;
+  });
   const [revealed, setRevealed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [geminiModalOpen, setGeminiModalOpen] = useState(false);
@@ -284,12 +321,18 @@ export function ReviewMode({
 
   // Pick a card if current vanished or something became due, respecting session limit and card filter
   useEffect(() => {
-    if (sessionLimit && session.reviewed >= sessionLimit) {
+    if (forceFinished) {
+      if (currentId) setCurrentId(null);
+      return;
+    }
+    if (effectiveSessionLimit && session.reviewed >= effectiveSessionLimit) {
       if (currentId) setCurrentId(null);
       return;
     }
     if (current || editing) return;
-    const next = pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now, filter: cardFilter });
+    const next =
+      pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now, filter: cardFilter }) ??
+      (isEndless ? pickEndlessPracticeCard(activeDeckSlice.cards, undefined, cardFilter) : null);
     if (next) {
       setCurrentId(next.id);
       setRevealed(false);
@@ -297,7 +340,7 @@ export function ReviewMode({
     } else if (currentId) {
       setCurrentId(null);
     }
-  }, [current, currentId, activeDeckSlice, parentFolder, allDecksInFolder, now, editing, sessionLimit, session.reviewed, cardFilter]);
+  }, [current, currentId, activeDeckSlice, parentFolder, allDecksInFolder, now, editing, effectiveSessionLimit, session.reviewed, cardFilter, isEndless, forceFinished]);
 
   // When shuffle is explicitly toggled, pick a fresh card from the newly shuffled slice if card is not yet revealed
   useEffect(() => {
@@ -337,7 +380,7 @@ export function ReviewMode({
       const nextReviewed = session.reviewed + 1;
       setSession((s) => ({ ...s, reviewed: nextReviewed, counts: { ...s.counts, [r]: s.counts[r] + 1 } }));
 
-      if (sessionLimit && nextReviewed >= sessionLimit) {
+      if (effectiveSessionLimit && nextReviewed >= effectiveSessionLimit) {
         setCurrentId(null);
         setRevealed(false);
         setNow(t);
@@ -348,20 +391,21 @@ export function ReviewMode({
         ? { ...res.deck, cards: res.deck.cards.filter((c) => sessionCardIds.has(c.id)) }
         : res.deck;
 
-      const next = pickNextDeckCard(nextDeckSlice, {
-        folder: parentFolder,
-        allDecksInFolder,
-        now: t,
-        avoidCardId: current.id,
-        filter: cardFilter,
-      });
+      const next =
+        pickNextDeckCard(nextDeckSlice, {
+          folder: parentFolder,
+          allDecksInFolder,
+          now: t,
+          avoidCardId: current.id,
+          filter: cardFilter,
+        }) ?? (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, current.id, cardFilter) : null);
       setCurrentId(next?.id ?? null);
       setRevealed(false);
       setTypedAnswer('');
       setShownAt((n) => n + 1);
       setNow(t);
     },
-    [current, revealed, store, deck.id, parentFolder, allDecksInFolder, sessionLimit, session.reviewed, sessionCardIds, cardFilter],
+    [current, revealed, store, deck.id, parentFolder, allDecksInFolder, effectiveSessionLimit, session.reviewed, sessionCardIds, cardFilter, isEndless],
   );
 
   const undo = useCallback(() => {
@@ -775,6 +819,32 @@ export function ReviewMode({
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                 <button
                   type="button"
+                  onClick={() => {
+                    setIsEndless((prev) => {
+                      const next = !prev;
+                      setEndlessReviewEnabled(next);
+                      if (next) setForceFinished(false);
+                      toast.push(
+                        next ? 'Endless review on · Keep going until you stop' : 'Endless review off',
+                        { kind: 'info', duration: 1500 },
+                      );
+                      return next;
+                    });
+                  }}
+                  data-testid="review-endless-toggle"
+                  className={cx(
+                    'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+                    isEndless
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                      : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+                  )}
+                  title="Endless · Keep going until I stop"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>Endless</span>
+                </button>
+                <button
+                  type="button"
                   onClick={toggleShuffle}
                   data-testid="review-shuffle-button"
                   className={cx(
@@ -839,7 +909,41 @@ export function ReviewMode({
       )}
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="study-stage-aurora flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-4 flex flex-col justify-between md:justify-center items-center md:gap-6 overflow-hidden box-border">
+      <div className="study-stage-aurora flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-4 flex flex-col justify-between md:justify-center items-center md:gap-4 overflow-hidden box-border">
+        {current &&
+          shouldShowReviewCheckpoint(session.reviewed, checkpointDismissedAt, checkpointInterval) && (
+            <div
+              data-testid="review-checkpoint-banner"
+              className="w-full max-w-[780px] shrink-0 rounded-2xl border border-[var(--accent)]/35 bg-[var(--surface-card)]/95 px-3.5 py-2.5 shadow-sm backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5 z-20"
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] tabular-nums">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                <span>{formatReviewCheckpointBanner(session.reviewed, session.counts)}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="review-checkpoint-keep-going"
+                  onClick={() => setCheckpointDismissedAt(session.reviewed)}
+                  className="inline-flex h-8 items-center rounded-xl bg-[var(--accent)] px-3 text-xs font-bold text-[var(--accent-foreground)] transition hover:opacity-95 cursor-pointer"
+                >
+                  Keep Going
+                </button>
+                <button
+                  type="button"
+                  data-testid="review-checkpoint-finish"
+                  onClick={() => {
+                    setForceFinished(true);
+                    setCurrentId(null);
+                    setRevealed(false);
+                  }}
+                  className="inline-flex h-8 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                >
+                  Finish Session
+                </button>
+              </div>
+            </div>
+          )}
         {current ? (
           <>
             <div className="w-full max-w-[780px] sm:min-h-[420px] sm:h-[min(470px,56vh)] max-sm:w-full max-sm:flex-1 max-sm:h-full max-sm:min-h-0 max-sm:max-h-full max-sm:my-0.5 mx-auto flex flex-col items-center justify-center overflow-hidden box-border">

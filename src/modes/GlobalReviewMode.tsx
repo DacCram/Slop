@@ -33,7 +33,17 @@ import { getFolderCounts, getQueueCounts, findNextQueueItem } from '../lib/count
 import { speak, ttsSupported } from '../lib/tts';
 import { cx, shuffle } from '../lib/util';
 import { resolveSwipeRating } from '../lib/srsSwipe';
-import { getCompletedStudySessions, recordCompletedStudySession, shouldFadeKeyboardHints } from '../lib/studySessions';
+import {
+  formatReviewCheckpointBanner,
+  getCompletedStudySessions,
+  isEndlessReviewEnabled,
+  pickEndlessGlobalPracticeItem,
+  recordCompletedStudySession,
+  REVIEW_CHECKPOINT_INTERVAL,
+  setEndlessReviewEnabled,
+  shouldFadeKeyboardHints,
+  shouldShowReviewCheckpoint,
+} from '../lib/studySessions';
 import {
   getCardFaceContent,
   compareAnswer,
@@ -96,23 +106,45 @@ interface GlobalReviewModeProps {
   activeFolderId: string | null;
   onExit: () => void;
   initialCardFilter?: CardStateFilter;
+  endlessMode?: boolean;
+  checkpointInterval?: number;
 }
 
-export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initialCardFilter }: GlobalReviewModeProps) {
+export function GlobalReviewMode({
+  decks,
+  folders,
+  activeFolderId,
+  onExit,
+  initialCardFilter,
+  endlessMode,
+  checkpointInterval = REVIEW_CHECKPOINT_INTERVAL,
+}: GlobalReviewModeProps) {
   const store = useStore();
   const toast = useToast();
   const [flipped, setFlipped] = useState(false);
   const [sessionReviewed, setSessionReviewed] = useState(0);
+  const [sessionCounts, setSessionCounts] = useState<Record<Rating, number>>({ 1: 0, 2: 0, 3: 0, 4: 0 });
   const [sessionStart] = useState(() => Date.now());
   const [focusMode, setFocusMode] = useState(false);
   const [sessionsCount, setSessionsCount] = useState(() => getCompletedStudySessions());
   const fadeHints = shouldFadeKeyboardHints(sessionsCount);
   const recordedSessionRef = useRef(false);
-  const [historyTokens, setHistoryTokens] = useState<UndoToken[]>([]);
+  const [historyTokens, setHistoryTokens] = useState<{ token: UndoToken; rating: Rating }[]>([]);
   const [editing, setEditing] = useState(false);
   const [geminiModalOpen, setGeminiModalOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [shownAt, setShownAt] = useState(0);
+  const [isEndless, setIsEndless] = useState<boolean>(() =>
+    endlessMode !== undefined ? endlessMode : isEndlessReviewEnabled(),
+  );
+  const [checkpointDismissedAt, setCheckpointDismissedAt] = useState<number>(0);
+  const [forceFinished, setForceFinished] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (endlessMode !== undefined) {
+      setIsEndless(endlessMode);
+    }
+  }, [endlessMode]);
 
   // Selected folders for review: ['all'] or array of folder IDs (and optionally '__unassigned__')
   const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>(() => {
@@ -212,7 +244,9 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
   const [activeItemRef, setActiveItemRef] = useState<{ cardId: string; deckId: string } | null>(() => {
     const list = decks && decks.length ? decks : store.decks;
     const filtered = activeFolderId ? list.filter((d) => d.folderId === activeFolderId) : list;
-    const initial = findNextGlobalItem(filtered, folders, Date.now(), undefined, initialCardFilter || 'all');
+    const initial =
+      findNextGlobalItem(filtered, folders, Date.now(), undefined, initialCardFilter || 'all') ??
+      (isEndless ? pickEndlessGlobalPracticeItem(filtered, undefined, initialCardFilter || 'all') : null);
     return initial ? { cardId: initial.card.id, deckId: initial.deck.id } : null;
   });
 
@@ -255,8 +289,14 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
 
   // Pick a card ONLY if nothing is currently active (e.g. idle or current card was removed / filtered out)
   useEffect(() => {
+    if (forceFinished) {
+      if (activeItemRef) setActiveItemRef(null);
+      return;
+    }
     if (currentItem || editing) return;
-    const next = findNextGlobalItem(effectiveDecks, folders, now, undefined, cardFilter);
+    const next =
+      findNextGlobalItem(effectiveDecks, folders, now, undefined, cardFilter) ??
+      (isEndless ? pickEndlessGlobalPracticeItem(effectiveDecks, undefined, cardFilter) : null);
     if (next) {
       setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
       setFlipped(false);
@@ -264,7 +304,7 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
     } else if (activeItemRef) {
       setActiveItemRef(null);
     }
-  }, [currentItem, activeItemRef, effectiveDecks, folders, now, editing, cardFilter]);
+  }, [currentItem, activeItemRef, effectiveDecks, folders, now, editing, cardFilter, isEndless, forceFinished]);
 
   // When shuffle is explicitly toggled, pick a fresh card from the newly shuffled slice if unrevealed
   useEffect(() => {
@@ -364,8 +404,9 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
       const t = Date.now();
       const res = store.answerCard(currentItem.deck.id, currentItem.card.id, rating, t);
       if (res) {
-        setHistoryTokens((prev) => [res.token, ...prev]);
+        setHistoryTokens((prev) => [{ token: res.token, rating }, ...prev]);
         setSessionReviewed((c) => c + 1);
+        setSessionCounts((prev) => ({ ...prev, [rating]: (prev[rating] ?? 0) + 1 }));
         setFlipped(false);
         setTypedAnswer('');
         setNow(t);
@@ -375,7 +416,9 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
         const decksToQuery = isShuffled
           ? updatedDecks.map((d) => ({ ...d, cards: shuffle(d.cards) }))
           : updatedDecks;
-        const next = findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter);
+        const next =
+          findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter) ??
+          (isEndless ? pickEndlessGlobalPracticeItem(decksToQuery, currentItem.card.id, cardFilter) : null);
         if (next) {
           setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
           setShownAt((n) => n + 1);
@@ -384,16 +427,17 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
         }
       }
     },
-    [currentItem, flipped, store, activeDecks, folders, cardFilter, isShuffled],
+    [currentItem, flipped, store, activeDecks, folders, cardFilter, isShuffled, isEndless],
   );
 
   const handleUndo = useCallback(() => {
-    const [token, ...rest] = historyTokens;
-    if (!token) return;
-    store.undoAnswer(token);
+    const [last, ...rest] = historyTokens;
+    if (!last) return;
+    store.undoAnswer(last.token);
     setHistoryTokens(rest);
     setSessionReviewed((c) => Math.max(0, c - 1));
-    setActiveItemRef({ cardId: token.card.id, deckId: token.deckId });
+    setSessionCounts((prev) => ({ ...prev, [last.rating]: Math.max(0, (prev[last.rating] ?? 0) - 1) }));
+    setActiveItemRef({ cardId: last.token.card.id, deckId: last.token.deckId });
     setFlipped(false);
     setTypedAnswer('');
     setShownAt((n) => n + 1);
@@ -729,6 +773,32 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
         <div className="flex items-center gap-1.5 shrink-0 ml-auto">
           <button
             type="button"
+            onClick={() => {
+              setIsEndless((prev) => {
+                const next = !prev;
+                setEndlessReviewEnabled(next);
+                if (next) setForceFinished(false);
+                toast.push(
+                  next ? 'Endless review on · Keep going until you stop' : 'Endless review off',
+                  { kind: 'info', duration: 1500 },
+                );
+                return next;
+              });
+            }}
+            data-testid="global-review-endless-toggle"
+            className={cx(
+              'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+              isEndless
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+            )}
+            title="Endless · Keep going until I stop"
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>Endless</span>
+          </button>
+          <button
+            type="button"
             onClick={toggleShuffle}
             data-testid="global-review-shuffle-button"
             className={cx(
@@ -1027,7 +1097,41 @@ export function GlobalReviewMode({ decks, folders, activeFolderId, onExit, initi
       )}
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="study-stage-aurora flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-4 flex flex-col justify-between md:justify-center items-center md:gap-6 overflow-hidden box-border">
+      <div className="study-stage-aurora flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-4 flex flex-col justify-between md:justify-center items-center md:gap-4 overflow-hidden box-border">
+        {currentItem &&
+          shouldShowReviewCheckpoint(sessionReviewed, checkpointDismissedAt, checkpointInterval) && (
+            <div
+              data-testid="review-checkpoint-banner"
+              className="w-full max-w-[780px] shrink-0 rounded-2xl border border-[var(--accent)]/35 bg-[var(--surface-card)]/95 px-3.5 py-2.5 shadow-sm backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5 z-20"
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] tabular-nums">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                <span>{formatReviewCheckpointBanner(sessionReviewed, sessionCounts)}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="review-checkpoint-keep-going"
+                  onClick={() => setCheckpointDismissedAt(sessionReviewed)}
+                  className="inline-flex h-8 items-center rounded-xl bg-[var(--accent)] px-3 text-xs font-bold text-[var(--accent-foreground)] transition hover:opacity-95 cursor-pointer"
+                >
+                  Keep Going
+                </button>
+                <button
+                  type="button"
+                  data-testid="review-checkpoint-finish"
+                  onClick={() => {
+                    setForceFinished(true);
+                    setActiveItemRef(null);
+                    setFlipped(false);
+                  }}
+                  className="inline-flex h-8 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                >
+                  Finish Session
+                </button>
+              </div>
+            </div>
+          )}
         <div className="w-full max-w-[780px] sm:min-h-[420px] sm:h-[min(470px,56vh)] max-sm:w-full max-sm:flex-1 max-sm:h-full max-sm:min-h-0 max-sm:max-h-full max-sm:my-0.5 mx-auto flex flex-col items-center justify-center overflow-hidden box-border">
           {/* Stage layout invariant: md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */}
           {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
