@@ -733,7 +733,7 @@ export function BlocksMode({
     >
       {/* Safe-Area Top Header */}
       <header
-        className="shrink-0 w-full max-w-5xl mx-auto z-40"
+        className="relative shrink-0 w-full max-w-5xl mx-auto z-50"
         style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)' }}
       >
         <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-2xl px-3 py-2 sm:px-5 sm:py-3">
@@ -830,7 +830,7 @@ export function BlocksMode({
       </header>
 
       {/* Main Split Stage: Mobile locked-viewport (8x8 Board on top + compact 3-piece dock below); Desktop 12-col split */}
-      <div className="study-stage-aurora mx-auto md:my-auto flex-1 min-h-0 flex w-full max-w-5xl flex-col justify-between md:justify-start gap-2 sm:gap-4 pt-1.5 sm:pt-3 md:pb-8">
+      <div className="relative z-10 study-stage-aurora mx-auto md:my-auto flex-1 min-h-0 flex w-full max-w-5xl flex-col justify-between md:justify-start gap-2 sm:gap-4 pt-1.5 sm:pt-3 md:pb-8">
         <div className="flex flex-1 min-h-0 flex-col-reverse justify-between md:grid md:grid-cols-12 md:items-start gap-2 sm:gap-5">
           {/* Left Column (Desktop) / Bottom Thumb Zone (Mobile): Piece Tray OR Question Prompt */}
           <div className="md:col-span-5 shrink-0">
@@ -956,7 +956,7 @@ export function BlocksMode({
                   </div>
                   <div
                     data-testid="blocks-question-prompt"
-                    className="text-xs sm:text-sm leading-relaxed font-semibold text-[var(--text-primary)]"
+                    className="text-xs sm:text-sm leading-relaxed font-semibold text-[var(--text-primary)] max-h-36 sm:max-h-48 overflow-y-auto scrollbar-thin break-words whitespace-normal"
                   >
                     <FormattedCardText text={resolvedQuestion.promptText} />
                   </div>
@@ -965,20 +965,20 @@ export function BlocksMode({
                 {questionFeedback ? (
                   <div
                     data-testid="blocks-question-feedback"
-                    className="mt-3 sm:mt-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 sm:p-4"
+                    className="mt-3 sm:mt-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 sm:p-4 max-h-48 overflow-y-auto scrollbar-thin"
                   >
                     <div className="flex items-center gap-2 text-xs font-bold text-rose-300">
-                      <XCircle className="h-4 w-4" />
+                      <XCircle className="h-4 w-4 shrink-0" />
                       Study the correct answer, then try the next question:
                     </div>
-                    <div className="mt-2 rounded-xl bg-black/25 p-2.5 sm:p-3 text-xs text-[var(--text-primary)]">
+                    <div className="mt-2 rounded-xl bg-black/25 p-2.5 sm:p-3 text-xs text-[var(--text-primary)] break-words whitespace-normal">
                       <FormattedCardText text={questionFeedback.expectedAnswer} />
                     </div>
                     <button
                       type="button"
                       data-testid="blocks-next-question-button"
                       onClick={handleTryNextQuestionAfterMiss}
-                      className="mt-3 w-full rounded-xl bg-[var(--accent)] py-2 text-xs font-semibold text-[#0a0c10]"
+                      className="mt-3 w-full rounded-xl bg-[var(--accent)] py-2 text-xs font-semibold text-[#0a0c10] cursor-pointer"
                     >
                       Try Next Question
                     </button>
@@ -1006,21 +1006,21 @@ export function BlocksMode({
                       <button
                         type="button"
                         onClick={() => handleQuestionAnswer(false)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-muted)]"
+                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-muted)] cursor-pointer"
                       >
                         <HelpCircle className="h-3.5 w-3.5" />
                         Don&apos;t know
                       </button>
                       <button
                         type="submit"
-                        className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#0a0c10]"
+                        className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#0a0c10] cursor-pointer"
                       >
                         Submit Answer
                       </button>
                     </div>
                   </form>
                 ) : (
-                  <div className="mt-3 sm:mt-4 space-y-1.5 sm:space-y-2">
+                  <div className="mt-3 sm:mt-4 space-y-1.5 sm:space-y-2 max-h-56 sm:max-h-72 overflow-y-auto pr-0.5 scrollbar-thin">
                     {mcQuestion.options.map((opt, idx) => (
                       <button
                         key={`blocks-opt-${idx}`}
@@ -1029,12 +1029,12 @@ export function BlocksMode({
                         onClick={() =>
                           handleQuestionAnswer(idx === mcQuestion.correctIndex)
                         }
-                        className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 sm:p-3 text-left text-xs text-[var(--text-primary)] transition-all hover:border-[var(--accent)]"
+                        className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 sm:p-3 text-left text-xs text-[var(--text-primary)] transition-all hover:border-[var(--accent)] break-words whitespace-normal cursor-pointer"
                       >
-                        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--bg-inset)] text-[10px] font-bold tabular-nums">
+                        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--bg-inset)] text-[10px] font-bold tabular-nums mt-0.5">
                           {idx + 1}
                         </span>
-                        <span className="leading-snug">{opt}</span>
+                        <span className="leading-snug break-words whitespace-normal">{opt}</span>
                       </button>
                     ))}
                     <div className="pt-1 text-right">

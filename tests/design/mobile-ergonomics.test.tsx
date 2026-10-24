@@ -320,4 +320,41 @@ describe('Mobile Ergonomics & Viewport Native Overhaul', () => {
     expect(footer).toBeTruthy();
     expect(footer.style.paddingBottom).toContain('safe-area-inset-bottom');
   });
+
+  it('does not count casual flashcard use as part of cards covered', () => {
+    const cardsCoveredListener = vi.fn();
+    window.addEventListener('slopcards:cards-covered', cardsCoveredListener);
+
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(FlashcardMode, {
+              deck: sampleDeck,
+              onExit: vi.fn(),
+            }),
+          ),
+        ),
+      );
+    });
+
+    // Spacebar to flip
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    });
+
+    // ArrowRight to go to next card
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    });
+
+    // Verify no cards-covered event was dispatched
+    expect(cardsCoveredListener).not.toHaveBeenCalled();
+
+    window.removeEventListener('slopcards:cards-covered', cardsCoveredListener);
+  });
 });

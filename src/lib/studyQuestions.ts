@@ -14,11 +14,20 @@ const FALLBACK_ACCOUNTING_DISTRACTORS = [
  * markdown bolding, articles, and punctuation.
  */
 export function normalizeAnswerForGrading(raw: string): string {
-  return (raw ?? '')
+  let text = (raw ?? '')
     .toLowerCase()
     .replace(/\*\*/g, '')
     .replace(/(\d),(\d{3})\b/g, '$1$2')
     .replace(/[£$€]/g, '')
+    .trim();
+
+  // Strip trailing question marks and punctuation
+  text = text.replace(/[?!.]+\s*$/, '').trim();
+
+  // Strip leading question wrappers: "What is/are", "What does", "What do", etc.
+  text = text.replace(/^(?:what|which|who|where|when|why|how)\s+(?:is|are|was|were|do|does|did|can|could|should|would|will)\s+/i, '');
+
+  return text
     .replace(/[^\w\s.|+-]/g, ' ')
     .replace(/\b(the|a|an)\b/g, ' ')
     .replace(/\s+/g, ' ')
@@ -88,12 +97,22 @@ export function checkWrittenAnswer(
 
   // Token overlap check for multi-word answers
   const expectedTokens = normExpected.split(' ').filter((w) => w.length > 2);
-  const userTokens = new Set(normUser.split(' ').filter((w) => w.length > 2));
+  const userTokenList = normUser.split(' ').filter((w) => w.length > 2);
+  const userTokens = new Set(userTokenList);
   if (expectedTokens.length >= 2) {
     const matched = expectedTokens.filter((t) => userTokens.has(t)).length;
     const tokenRatio = matched / expectedTokens.length;
     if (tokenRatio >= 0.85) {
       return { correct: true, similarity: tokenRatio };
+    }
+
+    // Check if user's response accurately matches the core concept or phrase
+    if (userTokenList.length >= 2) {
+      const userMatched = userTokenList.filter((t) => expectedTokens.includes(t)).length;
+      const userCoverage = userMatched / userTokenList.length;
+      if (userCoverage === 1 && (normExpected.startsWith(normUser) || normExpected.includes(normUser) || tokenRatio >= 0.6)) {
+        return { correct: true, similarity: Math.max(0.85, tokenRatio) };
+      }
     }
   }
 

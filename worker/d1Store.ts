@@ -201,6 +201,7 @@ export async function syncUserWithD1(
         title: string | null;
         description: string | null;
         settings_json: string;
+        match_scores_json: string | null;
         created_at: number;
         updated_at: string;
         deleted: number;
@@ -218,6 +219,7 @@ export async function syncUserWithD1(
         folderId: existing.folder_id ?? undefined,
         folderIdUpdatedAt: existing.folder_id_updated_at ?? existing.updated_at,
         settings: JSON.parse(existing.settings_json),
+        matchScores: existing.match_scores_json ? JSON.parse(existing.match_scores_json) : undefined,
         updatedAt: existing.updated_at,
         deleted: existing.deleted === 1,
         deletedAt: existing.deleted_at ?? undefined,
@@ -228,7 +230,7 @@ export async function syncUserWithD1(
     statements.push(
       db
         .prepare(
-          'INSERT OR REPLACE INTO decks (id, user_id, folder_id, folder_id_updated_at, name, name_updated_at, title, description, settings_json, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT OR REPLACE INTO decks (id, user_id, folder_id, folder_id_updated_at, name, name_updated_at, title, description, settings_json, match_scores_json, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .bind(
           merged.id,
@@ -240,6 +242,7 @@ export async function syncUserWithD1(
           merged.title ?? null,
           merged.description ?? null,
           JSON.stringify(merged.settings),
+          merged.matchScores ? JSON.stringify(merged.matchScores) : null,
           wallTime,
           merged.updatedAt,
           merged.deleted ? 1 : 0,
@@ -260,10 +263,15 @@ export async function syncUserWithD1(
         front: string;
         back: string;
         tags_json: string | null;
+        image_url: string | null;
+        answer_image_url: string | null;
+        question_image_url: string | null;
         content_updated_at: string;
         starred: number;
         hidden: number;
         flags_updated_at: string;
+        test_misses: number | null;
+        game_misses: number | null;
         reps: number;
         interval: number;
         ease_factor: number;
@@ -289,10 +297,15 @@ export async function syncUserWithD1(
         front: existing.front,
         back: existing.back,
         tags: existing.tags_json ? JSON.parse(existing.tags_json) : [],
+        imageUrl: existing.image_url ?? undefined,
+        answerImageUrl: existing.answer_image_url ?? undefined,
+        questionImageUrl: existing.question_image_url ?? undefined,
         contentUpdatedAt: existing.content_updated_at,
         starred: existing.starred === 1,
         hidden: existing.hidden === 1,
         flagsUpdatedAt: existing.flags_updated_at,
+        testMisses: existing.test_misses ?? 0,
+        gameMisses: existing.game_misses ?? 0,
         reps: existing.reps,
         interval: existing.interval,
         easeFactor: existing.ease_factor,
@@ -314,7 +327,7 @@ export async function syncUserWithD1(
     statements.push(
       db
         .prepare(
-          'INSERT OR REPLACE INTO cards (id, user_id, deck_id, front, back, tags_json, content_updated_at, starred, hidden, flags_updated_at, reps, interval, ease_factor, due_date, state, step, due_at, relearning, lapses, last_reviewed, last_replayed_review_id, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT OR REPLACE INTO cards (id, user_id, deck_id, front, back, tags_json, image_url, answer_image_url, question_image_url, content_updated_at, starred, hidden, flags_updated_at, test_misses, game_misses, reps, interval, ease_factor, due_date, state, step, due_at, relearning, lapses, last_reviewed, last_replayed_review_id, created_at, updated_at, deleted, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .bind(
           merged.id,
@@ -323,10 +336,15 @@ export async function syncUserWithD1(
           merged.front,
           merged.back,
           JSON.stringify(merged.tags),
+          merged.imageUrl ?? null,
+          merged.answerImageUrl ?? null,
+          merged.questionImageUrl ?? null,
           merged.contentUpdatedAt,
           merged.starred ? 1 : 0,
           merged.hidden ? 1 : 0,
           merged.flagsUpdatedAt,
+          merged.testMisses ?? 0,
+          merged.gameMisses ?? 0,
           merged.reps,
           merged.interval,
           merged.easeFactor,
@@ -410,6 +428,7 @@ export async function syncUserWithD1(
     folderId: r.folder_id ?? undefined,
     folderIdUpdatedAt: r.folder_id_updated_at ?? r.updated_at,
     settings: JSON.parse(r.settings_json),
+    matchScores: (r as any).match_scores_json ? JSON.parse((r as any).match_scores_json) : undefined,
     updatedAt: r.updated_at,
     deleted: r.deleted === 1,
     deletedAt: r.deleted_at ?? undefined,
@@ -424,10 +443,15 @@ export async function syncUserWithD1(
       front: string;
       back: string;
       tags_json: string | null;
+      image_url?: string | null;
+      answer_image_url?: string | null;
+      question_image_url?: string | null;
       content_updated_at: string;
       starred: number;
       hidden: number;
       flags_updated_at: string;
+      test_misses?: number | null;
+      game_misses?: number | null;
       reps: number;
       interval: number;
       ease_factor: number;
@@ -450,10 +474,15 @@ export async function syncUserWithD1(
     front: r.front,
     back: r.back,
     tags: r.tags_json ? JSON.parse(r.tags_json) : [],
+    imageUrl: r.image_url ?? undefined,
+    answerImageUrl: r.answer_image_url ?? undefined,
+    questionImageUrl: r.question_image_url ?? undefined,
     contentUpdatedAt: r.content_updated_at,
     starred: r.starred === 1,
     hidden: r.hidden === 1,
     flagsUpdatedAt: r.flags_updated_at,
+    testMisses: r.test_misses ?? 0,
+    gameMisses: r.game_misses ?? 0,
     reps: r.reps,
     interval: r.interval,
     easeFactor: r.ease_factor,

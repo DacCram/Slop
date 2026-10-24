@@ -68,7 +68,6 @@ export function FlashcardMode({
   const dragged = useRef(false);
   const dragRafRef = useRef<number | null>(null);
   const cardArcRef = useRef<HTMLDivElement | null>(null);
-  const coveredIdsRef = useRef<Set<string>>(new Set());
   const dragX = useMotionValue(0);
   const dragY = useTransform(dragX, (x) => Math.abs(x) * 0.12);
   const dragRotate = useTransform(dragX, (x) => x * 0.035);
@@ -98,14 +97,6 @@ export function FlashcardMode({
   const total = order.length;
   const finished = total > 0 && index >= total;
   const card = !finished ? order[clamp(index, 0, Math.max(0, total - 1))] : undefined;
-
-  const markCurrentCardCovered = useCallback(() => {
-    if (!card) return;
-    if (!coveredIdsRef.current.has(card.id)) {
-      coveredIdsRef.current.add(card.id);
-      store.recordCardsCovered(1);
-    }
-  }, [card, store]);
 
   // Keep index valid when the list shrinks (e.g. unstarring in starred-only view).
   useEffect(() => {
@@ -147,16 +138,13 @@ export function FlashcardMode({
   const go = useCallback(
     (delta: number) => {
       if (total === 0) return;
-      if (delta > 0) {
-        markCurrentCardCovered();
-      }
       setDirection(delta);
       setFlipped(false);
       setIndex((i) => getNextCardIndex(i, delta, total));
       stopSpeaking();
       setSpeaking(false);
     },
-    [total, markCurrentCardCovered],
+    [total],
   );
 
   const lastWheelTime = useRef(0);
@@ -191,7 +179,6 @@ export function FlashcardMode({
   );
 
   const restart = (reshuffle = false) => {
-    coveredIdsRef.current.clear();
     if (reshuffle) setShuffleSeed(Date.now() >>> 0);
     setDirection(1);
     setIndex(0);
@@ -259,7 +246,6 @@ export function FlashcardMode({
     if (e.key === ' ' || e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
       if (card) {
-        markCurrentCardCovered();
         setFlipped((f) => !f);
       }
       return;
@@ -697,7 +683,6 @@ export function FlashcardMode({
                         flipped={flipped}
                         onFlip={() => {
                           if (!dragged.current) {
-                            markCurrentCardCovered();
                             setFlipped((f) => !f);
                           }
                         }}

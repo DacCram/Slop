@@ -14,6 +14,7 @@ export class FakeD1Database implements D1Database {
     this.tables.set('decks', new Map());
     this.tables.set('cards', new Map());
     this.tables.set('review_logs', new Map());
+    this.tables.set('stats', new Map());
   }
 
   prepare(query: string): D1PreparedStatement {
@@ -162,6 +163,8 @@ class FakePreparedStatement implements D1PreparedStatement {
       pk = row.token as string;
     } else if (tableName === 'user_meta') {
       pk = `${row.user_id}:${row.key}`;
+    } else if (tableName === 'stats') {
+      pk = `${row.user_id}:${row.day}`;
     } else {
       // folders, decks, cards, review_logs keyed by user_id:id
       pk = `${row.user_id}:${row.id}`;

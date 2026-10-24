@@ -42,7 +42,7 @@ export interface RepoStatus {
   orphanCards?: number;
 }
 
-export type RepoEvent = { type: 'status' } | { type: 'external-data' };
+export type RepoEvent = { type: 'status' } | { type: 'external-data' } | { type: 'change' };
 
 export interface Repository {
   getStatus(): RepoStatus;

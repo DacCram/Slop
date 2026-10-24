@@ -353,7 +353,6 @@ export default function App() {
         (activeDeckId !== null &&
           (mode === 'review' ||
             mode === 'learn' ||
-            mode === 'flashcards' ||
             mode === 'test'));
 
       if (!isStudying) return;
@@ -594,7 +593,9 @@ export default function App() {
   const handleSwitchStudyMode = useCallback(
     (m: string) => {
       if (m === 'library') {
-        goHome();
+        window.location.hash = '#/library';
+        setActiveDeckId(null);
+        setCurrentNavView('library');
         return;
       }
       setRoadsterBreakOpen(false);
@@ -845,7 +846,7 @@ export default function App() {
                         setLearnSubsetCardIds(missedIds);
                         setMode('learn');
                       }}
-                      onSyncSrs={(cardId, rating) => store.answerCard(activeDeck.id, cardId, rating)}
+                      onSyncSrs={undefined}
                     />
                   ) : mode === 'blocks' ? (
                     <BlocksMode
@@ -905,7 +906,7 @@ export default function App() {
             <AnimatePresence mode="wait">
               <motion.div
                 key={viewKey}
-                initial={{ opacity: 0, y: 8 }}
+                initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.15 }}

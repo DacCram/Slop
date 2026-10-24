@@ -30,6 +30,36 @@ const DEFAULT_KEEP_DAYS_D = 14;
 const DEFAULT_KEEP_WEEKS_W = 8;
 const DEFAULT_CUTOFF_HOUR = 4;
 
+export const GOOGLE_DRIVE_RETENTION_DAYS = 7;
+
+export const GOOGLE_DRIVE_RETENTION_POLICY: RetentionPolicy = {
+  keepLastN: 1,
+  keepDaysD: GOOGLE_DRIVE_RETENTION_DAYS,
+  keepWeeksW: 0,
+  cutoffHour: DEFAULT_CUTOFF_HOUR,
+};
+
+/**
+ * Evaluates 7-day rolling retention for Google Drive backups:
+ * - Keeps at most one daily snapshot per day for the last 7 days.
+ * - Once a new backup is completed, backups older than 7 days (or day 1's backup when day 8 is added)
+ *   are replaced/deleted in a continuous rolling loop.
+ */
+export function evaluateDriveRetention(
+  snapshots: SnapshotMeta[],
+  options?: { now?: number; cutoffHour?: number; maxDays?: number }
+): RetentionPlan {
+  const maxDays = options?.maxDays ?? GOOGLE_DRIVE_RETENTION_DAYS;
+  const cutoffHour = options?.cutoffHour ?? DEFAULT_CUTOFF_HOUR;
+  return evaluateRetention(snapshots, {
+    keepLastN: 1,
+    keepDaysD: maxDays,
+    keepWeeksW: 0,
+    cutoffHour,
+    now: options?.now,
+  });
+}
+
 export function evaluateRetention(
   snapshots: SnapshotMeta[],
   policy?: RetentionPolicy

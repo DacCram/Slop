@@ -1,4 +1,4 @@
-import type { CardState, Rating } from '../../types';
+import type { CardState, MatchScore, Rating } from '../../types';
 
 /**
  * Hybrid Logical Clock representation.
@@ -44,12 +44,19 @@ export interface SyncCardRecord extends SyncRecordMeta {
   front: string;
   back: string;
   tags: string[];
+  imageUrl?: string;
+  answerImageUrl?: string;
+  questionImageUrl?: string;
   contentUpdatedAt: HLCString;
 
   // Flags (independent LWW)
   starred: boolean;
   hidden: boolean;
   flagsUpdatedAt: HLCString;
+
+  // Weak spots tracking
+  testMisses?: number;
+  gameMisses?: number;
 
   // Scheduling state (projected from review log)
   reps: number;
@@ -82,11 +89,14 @@ export interface SyncDeckRecord extends SyncRecordMeta {
   folderId?: string;
   folderIdUpdatedAt: HLCString;
   settings: SyncDeckSettingsRecord;
+  matchScores?: MatchScore[];
 }
 
 export interface SyncFolderSettingsRecord {
   newPerDay?: number;
   newPerDayUpdatedAt?: HLCString;
+  examDate?: string;
+  examDateUpdatedAt?: HLCString;
 }
 
 export interface SyncFolderRecord extends SyncRecordMeta {

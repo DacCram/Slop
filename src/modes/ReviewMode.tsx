@@ -484,9 +484,14 @@ export function ReviewMode({
   });
 
   const remaining = cardFilter === 'new' ? counts.new : cardFilter === 'learned' ? learnedCount : allTotal;
-  const totalCards = session.reviewed + remaining;
+  const initialQueueTotalRef = useRef<number | null>(null);
+  if (initialQueueTotalRef.current === null && remaining > 0) {
+    initialQueueTotalRef.current = sessionLimit ? Math.min(sessionLimit, remaining) : remaining;
+  }
+  const initialQueueTotal = initialQueueTotalRef.current ?? (sessionLimit || remaining || 1);
+  const totalCards = initialQueueTotal;
   const currentCardNum = totalCards === 0 ? 0 : Math.min(session.reviewed + 1, totalCards);
-  const progress = totalCards > 0 ? session.reviewed / totalCards : 1;
+  const progress = totalCards > 0 ? Math.min(1, session.reviewed / totalCards) : 1;
 
   const kbdHintClass = cx(
     'kbd hidden sm:inline-flex transition-opacity duration-200',
@@ -1329,7 +1334,7 @@ function CompletionScreen({
   const { reviewLeft } = limitsLeft(deck, srsToday(now));
   const next = nextDueAt(deck, now);
   const total = session.reviewed;
-  const correct = total - session.counts[1];
+  const correct = (session.counts[3] ?? 0) + (session.counts[4] ?? 0);
   const accuracy = total ? Math.round((correct / total) * 100) : 0;
   const elapsed = now - session.start;
   const newWaiting = counts.new === 0 && counts.newTotal > 0 ? counts.newTotal : 0;
@@ -1362,6 +1367,8 @@ function CompletionScreen({
           ? 'All learned cards recapped'
           : cardFilter === 'new' && learnedCount > 0
           ? 'All new cards studied'
+          : counts.learning > 0
+          ? `Session paused - ${counts.learning} ${counts.learning === 1 ? 'card' : 'cards'} still learning`
           : total > 0
           ? 'Session complete'
           : 'All caught up'}

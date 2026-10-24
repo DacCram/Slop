@@ -152,7 +152,18 @@ export function LearnMode({
     };
   }, [optionsOpen]);
 
+  const prevPoolRef = useRef<SRSCard[]>([]);
+  const prevPoolKeyRef = useRef<string>('');
+
+  const poolKey = useMemo(() => {
+    const list = deck.cards.filter((c) => !c.hidden);
+    return `${deck.id}:${list.map((c) => `${c.id}_${c.starred ? 1 : 0}`).join(',')}:${initialCardIds?.join(',') || ''}:${options.starredOnly}:${options.cardLimit}`;
+  }, [deck.id, deck.cards, initialCardIds, options.starredOnly, options.cardLimit]);
+
   const activePool = useMemo(() => {
+    if (prevPoolKeyRef.current === poolKey && prevPoolRef.current.length > 0) {
+      return prevPoolRef.current;
+    }
     let list = deck.cards.filter((c) => !c.hidden);
     if (initialCardIds && initialCardIds.length > 0) {
       const idSet = new Set(initialCardIds);
@@ -166,8 +177,10 @@ export function LearnMode({
     if (options.cardLimit > 0) {
       list = list.slice(0, options.cardLimit);
     }
+    prevPoolKeyRef.current = poolKey;
+    prevPoolRef.current = list;
     return list;
-  }, [deck.cards, initialCardIds, options.starredOnly, options.cardLimit]);
+  }, [deck.cards, initialCardIds, options.starredOnly, options.cardLimit, poolKey]);
 
   const checkpointKey = `recall.learn.session.${deck.id}`;
 
@@ -762,7 +775,7 @@ export function LearnMode({
   return (
     <div className="relative w-full h-full max-h-dvh overflow-x-hidden overflow-y-hidden flex flex-col bg-[var(--bg-base)] box-border">
       <header
-        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-30 box-border min-h-[44px] sm:min-h-[52px]"
+        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-50 box-border min-h-[44px] sm:min-h-[52px]"
         style={{
           paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
           paddingBottom: '0.5rem',
@@ -1400,7 +1413,7 @@ export function LearnMode({
                           : 'Correct! Advanced to Familiar'
                         : feedback.skipped
                           ? 'Study this answer - we will ask again this round'
-                          : 'Not quite - we will re-queue this card in this round'}
+                          : 'Incorrect! We will re-queue this card in this round'}
                     </span>
                   </div>
 

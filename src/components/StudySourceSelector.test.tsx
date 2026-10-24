@@ -141,4 +141,41 @@ describe('StudySourceSelector Component', () => {
 
     expect(onSelectSource).toHaveBeenCalledWith('all');
   });
+
+  it('supports align="right" and dismisses when clicking or tapping outside', () => {
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(StudySourceSelector, {
+              currentDeckId: 'd-1',
+              currentDeckName: 'Variance Analysis',
+              onSelectSource: vi.fn(),
+              align: 'right',
+            }),
+          ),
+        ),
+      );
+    });
+
+    const trigger = container.querySelector('button[aria-label="Change study source set or folder"]') as HTMLButtonElement;
+    act(() => {
+      trigger.click();
+    });
+
+    const listbox = container.querySelector('[role="listbox"]') as HTMLElement;
+    expect(listbox).not.toBeNull();
+    expect(listbox.className).toContain('right-0');
+
+    // Simulate pointerdown outside
+    act(() => {
+      document.dispatchEvent(new Event('pointerdown'));
+    });
+
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+  });
 });

@@ -554,6 +554,7 @@ export async function openIdbRepository(opts: OpenIdbRepositoryOptions): Promise
 
     if (ops.length > 0) {
       queue.enqueue(ops);
+      emit({ type: 'change' });
     }
     data = next;
     return true;

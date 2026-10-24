@@ -38,6 +38,7 @@ import {
   type FolderExamConfig,
 } from '../lib/examCountdown';
 import { ExamCountdownModal } from '../components/ExamCountdownModal';
+import { Modal } from '../components/Modal';
 
 interface DashboardHomeProps {
   decks: Deck[];
@@ -171,10 +172,9 @@ export function DashboardHome({
 }: DashboardHomeProps) {
   const now = Date.now();
   const todayKey = srsToday(now);
-  const todayReviewed = statsDays[todayKey] || 0;
-  const [tooltipOpen, setTooltipOpen] = useState(false);
   const [selectedForecastDate, setSelectedForecastDate] = useState<string | null>(null);
   const [examModalFolder, setExamModalFolder] = useState<Folder | null>(null);
+  const [srsExplainerOpen, setSrsExplainerOpen] = useState(false);
   const [examConfigNonce, setExamConfigNonce] = useState(0);
   const [pacingMode, setPacingMode] = useState<'queue' | 'sprint' | 'due'>('queue');
 
@@ -215,6 +215,27 @@ export function DashboardHome({
   const allCards = useMemo(() => {
     return displayedDecks.flatMap((d) => d.cards);
   }, [displayedDecks]);
+
+  const reviewStatsDays = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const card of allCards) {
+      for (const entry of card.history ?? []) {
+        const d = srsToday(entry.t);
+        map[d] = (map[d] || 0) + 1;
+      }
+    }
+    return map;
+  }, [allCards]);
+
+  const effectiveStatsDays = useMemo(() => {
+    const map = { ...statsDays };
+    for (const [d, count] of Object.entries(reviewStatsDays)) {
+      map[d] = Math.max(map[d] || 0, count);
+    }
+    return map;
+  }, [statsDays, reviewStatsDays]);
+
+  const todayReviewed = reviewStatsDays[todayKey] || 0;
 
   // Aggregate review counts across displayed decks using unified counts engine
   const queueCounts = useMemo(() => {
@@ -327,7 +348,7 @@ export function DashboardHome({
   }, [selectedForecastDate, selectedForecastDay, decks, folders, todayKey]);
 
   const courseStatsDays = useMemo(() => {
-    if (!activeFolderId) return statsDays;
+    if (!activeFolderId) return effectiveStatsDays;
     const days: Record<string, number> = {};
     for (const card of allCards) {
       for (const entry of card.history ?? []) {
@@ -336,12 +357,12 @@ export function DashboardHome({
       }
     }
     return days;
-  }, [activeFolderId, statsDays, allCards]);
+  }, [activeFolderId, effectiveStatsDays, allCards]);
 
-  // Streak calculation
+  // Streak calculation strictly driven by true SRS reviews
   const streakDays = useMemo(() => {
-    return calculateStreak(statsDays, todayKey);
-  }, [statsDays, todayKey]);
+    return calculateStreak(reviewStatsDays, todayKey);
+  }, [reviewStatsDays, todayKey]);
 
   // 12-Week Activity Heatmap Data (12 weeks = 84 days leading up to today)
   const heatmapData = useMemo(() => {
@@ -351,7 +372,7 @@ export function DashboardHome({
       for (let d = 0; d < 7; d++) {
         const dayOffset = (11 - w) * 7 + (6 - d);
         const dateStr = addDays(todayKey, -dayOffset);
-        const count = statsDays[dateStr] || 0;
+        const count = effectiveStatsDays[dateStr] || 0;
         days.push({
           dateStr,
           dayIndex: d,
@@ -362,7 +383,7 @@ export function DashboardHome({
       weeks.push({ weekIndex: w, days });
     }
     return weeks;
-  }, [todayKey, statsDays]);
+  }, [todayKey, effectiveStatsDays]);
 
   const totalReviews12w = useMemo(() => {
     let sum = 0;
@@ -949,27 +970,17 @@ export function DashboardHome({
                   Today
                 </h2>
 
-                {/* Plain-Language Tooltip replacing SM-2 jargon */}
+                {/* Spaced schedule explainer trigger */}
                 <div className="relative inline-flex items-center">
                   <button
                     type="button"
-                    onClick={() => setTooltipOpen(!tooltipOpen)}
-                    onMouseEnter={() => setTooltipOpen(true)}
-                    onMouseLeave={() => setTooltipOpen(false)}
-                    className="flex items-center gap-1 rounded-md bg-[var(--accent-subtle)] px-2 py-0.5 text-xs font-semibold text-[var(--accent)] border border-[var(--accent)]/20 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-help"
+                    onClick={() => setSrsExplainerOpen(true)}
+                    className="flex items-center gap-1 rounded-md bg-[var(--accent-subtle)] px-2 py-0.5 text-xs font-semibold text-[var(--accent)] border border-[var(--accent)]/20 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
                     aria-label="How spaced repetition scheduling works"
                   >
                     <span>Spaced schedule</span>
                     <HelpCircle className="h-3 w-3" />
                   </button>
-                  {tooltipOpen && (
-                    <div className="absolute left-0 top-full mt-2 w-72 sm:w-80 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3.5 text-xs text-[var(--text-secondary)] shadow-elevated z-30 leading-relaxed select-none">
-                      <strong className="text-[var(--text-primary)] block mb-1">
-                        How Spaced Study Works
-                      </strong>
-                      Cards you recall easily return after expanding days and weeks. Cards you find challenging return sooner to lock them in memory before exams.
-                    </div>
-                  )}
                 </div>
               </div>
 
@@ -1203,7 +1214,7 @@ export function DashboardHome({
                       type="button"
                       onClick={() => onOpenGames ? onOpenGames() : (onOpenStudyOptions ? onOpenStudyOptions(decks[0]) : onOpenDeck(decks[0].id, 'blocks'))}
                       className="h-9 px-3 rounded-full btn-secondary text-xs font-medium text-fuchsia-400 hover:text-fuchsia-300 border-fuchsia-500/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-fuchsia-500 cursor-pointer"
-                      title="Games Hub (Blocks & Match)"
+                      title="Games Hub (Roadster, Blocks, Match, Falling Terms)"
                     >
                       <Gamepad2 className="h-4 w-4 text-fuchsia-400 shrink-0" />
                       <span>Games</span>
@@ -1746,6 +1757,62 @@ export function DashboardHome({
           }}
         />
       )}
+
+      {/* Spaced Repetition Explainer Modal */}
+      <Modal
+        open={srsExplainerOpen}
+        onClose={() => setSrsExplainerOpen(false)}
+        title="How Spaced Repetition Works"
+        subtitle="SuperMemo-2 (SM-2) scheduling engine"
+        icon={<Sparkles className="h-5 w-5 text-[var(--accent)]" />}
+        footer={
+          <div className="flex justify-end w-full">
+            <button
+              type="button"
+              onClick={() => setSrsExplainerOpen(false)}
+              className="btn-primary text-xs px-4 py-2 cursor-pointer"
+            >
+              Got it
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+          <p>
+            Slopcards schedules your study reviews using the SuperMemo-2 (SM-2) algorithm to optimize retention while minimizing review time.
+          </p>
+          <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3.5">
+            <div className="flex items-start gap-2.5">
+              <span className="font-mono font-bold text-[var(--state-new)] text-xs mt-0.5">•</span>
+              <div>
+                <strong className="text-[var(--text-primary)] font-semibold">New Cards:</strong>
+                {' '}Introduced in minute-level steps (1m, 5m) so unfamiliar terms stick immediately.
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <span className="font-mono font-bold text-[var(--state-review)] text-xs mt-0.5">•</span>
+              <div>
+                <strong className="text-[var(--text-primary)] font-semibold">Good & Easy Recall:</strong>
+                {' '}Graduates cards to 1 day, then 6 days, then exponentially expanding intervals based on the card ease factor.
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <span className="font-mono font-bold text-[var(--state-learning)] text-xs mt-0.5">•</span>
+              <div>
+                <strong className="text-[var(--text-primary)] font-semibold">Again & Hard Ratings:</strong>
+                {' '}Reduces the ease factor and schedules cards sooner so challenging concepts get extra practice.
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <span className="font-mono font-bold text-emerald-400 text-xs mt-0.5">•</span>
+              <div>
+                <strong className="text-[var(--text-primary)] font-semibold">Practice Tests & Games:</strong>
+                {' '}Provide zero-risk exposure to reinforce recall without rescheduling your spaced repetition queue.
+              </div>
+            </div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -90,6 +90,18 @@ export function GamesHubModal({
     return decks.reduce((sum, deck) => sum + deck.cards.length, 0);
   }, [parsedSource, decks]);
 
+  const selectedSourceName = useMemo(() => {
+    if (parsedSource.type === 'deck') {
+      const d = decks.find((deck) => deck.id === parsedSource.deckId);
+      return d?.name ?? 'deck';
+    }
+    if (parsedSource.type === 'folder') {
+      const f = folders.find((folder) => folder.id === parsedSource.folderId);
+      return f?.name ?? 'course';
+    }
+    return 'library';
+  }, [parsedSource, decks, folders]);
+
   if (!open) return null;
 
   return (
@@ -387,7 +399,7 @@ export function GamesHubModal({
                       Match
                     </h3>
                     <p className="mt-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-                      High-speed scatter grid. Race the clock to pair accounting terms and definitions as fast as possible.
+                      High-speed scatter grid. Race the clock to pair ${selectedSourceName} terms and definitions as fast as possible.
                     </p>
                   </div>
 

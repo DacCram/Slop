@@ -8,7 +8,7 @@
 import type { AppData, Deck, Folder } from '../../types';
 import type { Repository } from '../repo/types';
 import { exportDeckToCsv, getDeckCsvFilename } from './export';
-import { isBackupStale, nextBackupDue } from './scheduler';
+import { isBackupStale } from './scheduler';
 import {
   buildSnapshot,
   parseSnapshot,
@@ -194,6 +194,9 @@ export class BackupManager {
   recordChange(): void {
     this.lastChangeAt = this.getNow();
     this.emitStatus();
+    if (!this.lastBackupAt) {
+      this.runBackup().catch(() => {});
+    }
   }
 
   getStatus(): BackupStatus {
@@ -510,14 +513,10 @@ export class BackupManager {
     const now = this.getNow();
     const intervalMs = INTERVAL_MS_MAP[this.intervalSetting];
 
-    const sched = nextBackupDue(
-      this.lastBackupAt,
-      this.lastChangeAt,
-      { mode: 'after-changes', debounceMs: 0, intervalMs },
-      now
-    );
+    const hasUnsavedChanges = Boolean(this.lastChangeAt && (!this.lastBackupAt || this.lastChangeAt > this.lastBackupAt));
+    if (!hasUnsavedChanges) return;
 
-    if (sched.isDue && this.lastChangeAt && (!this.lastBackupAt || this.lastChangeAt > this.lastBackupAt)) {
+    if (!this.lastBackupAt || (now - this.lastBackupAt >= intervalMs)) {
       this.runBackup().catch(() => {});
     }
   }

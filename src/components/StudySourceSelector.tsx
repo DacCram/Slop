@@ -10,6 +10,7 @@ export interface StudySourceSelectorProps {
   onSelectSource: (sourceId: string) => void;
   compact?: boolean;
   className?: string;
+  align?: 'left' | 'right';
 }
 
 export function StudySourceSelector({
@@ -18,6 +19,7 @@ export function StudySourceSelector({
   onSelectSource,
   compact = false,
   className,
+  align = 'left',
 }: StudySourceSelectorProps) {
   const store = useOptionalStore();
   const folders = store?.folders ?? [];
@@ -29,7 +31,7 @@ export function StudySourceSelector({
   // Close when clicking outside
   useEffect(() => {
     if (!isOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
       }
@@ -40,9 +42,11 @@ export function StudySourceSelector({
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('pointerdown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('pointerdown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen]);
@@ -127,7 +131,10 @@ export function StudySourceSelector({
         <div
           role="listbox"
           aria-label="Study sources"
-          className="absolute left-0 top-full mt-1.5 z-[100] w-72 sm:w-80 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] dark:bg-[#181d27] backdrop-blur-xl p-1.5 shadow-2xl space-y-1 text-xs divide-y divide-[var(--border-subtle)]/50"
+          className={cx(
+            'absolute top-full mt-1.5 z-[100] w-72 sm:w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] dark:bg-[#181d27] backdrop-blur-xl p-1.5 shadow-2xl space-y-1 text-xs divide-y divide-[var(--border-subtle)]/50 max-h-[min(70vh,30rem)] overflow-y-auto scrollbar-thin',
+            align === 'right' ? 'right-0' : 'left-0',
+          )}
           style={{
             backgroundColor: 'var(--surface-card)',
             boxShadow: 'var(--shadow-elevated)',

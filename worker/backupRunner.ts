@@ -5,10 +5,11 @@
  * 1. Exchanges stored refresh token in D1 for fresh ephemeral Google Drive access tokens.
  * 2. Assembles canonical JSON snapshot + per-deck Question,Answer CSV files.
  * 3. Dispatches multipart uploads directly to the user's "Flashcard Backups" folder.
- * 4. Prunes backups older than 30 days to maintain storage cleanliness.
+ * 4. Prunes backups beyond 7 days to maintain a rolling 7-day backup loop.
  */
 
 import { buildSnapshot, verifySnapshot } from '../src/lib/backup/snapshot';
+import { evaluateDriveRetention } from '../src/lib/backup/retention';
 import { exportToCsv } from '../src/lib/import';
 import type { D1Database, WorkerEnv } from './types';
 import { getUserMeta } from './d1Store';
@@ -113,11 +114,14 @@ async function uploadToDrive(
   mimeType: string,
   content: string,
   fetchFn: typeof fetch = fetch,
+  appProperties?: Record<string, string>,
 ): Promise<string> {
   const boundary = `-------RecallBoundary${Date.now()}`;
   const metadata = JSON.stringify({
     name: fileName,
+    mimeType,
     parents: [folderId],
+    appProperties: appProperties ?? {},
   });
 
   const body =
@@ -148,6 +152,90 @@ async function uploadToDrive(
 
   const json = (await res.json()) as { id: string };
   return json.id;
+}
+
+/**
+ * Deletes a file from Google Drive in the worker runtime.
+ */
+async function deleteDriveFile(
+  accessToken: string,
+  fileId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<boolean> {
+  const res = await fetchFn(`${DRIVE_API_ROOT}/drive/v3/files/${fileId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  return res.ok || res.status === 404;
+}
+
+/**
+ * Applies 7-day rolling retention pruning to Google Drive backups:
+ * Retains max 7 days of daily backups, replacing Day 1's backup in a loop.
+ */
+export async function pruneWorkerDriveRetention(
+  accessToken: string,
+  folderId: string,
+  now: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  try {
+    const query = encodeURIComponent(
+      `'${folderId}' in parents and trashed = false`,
+    );
+    const url = `${DRIVE_API_ROOT}/drive/v3/files?q=${query}&fields=files(id,name,mimeType,createdTime,appProperties)&orderBy=createdTime desc`;
+
+    const res = await fetchFn(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+
+    if (!res.ok) return;
+
+    const data = (await res.json()) as {
+      files?: Array<{
+        id: string;
+        name: string;
+        mimeType: string;
+        createdTime: string;
+        appProperties?: Record<string, string>;
+      }>;
+    };
+
+    const allFiles = data.files ?? [];
+    const jsonFiles = allFiles.filter(
+      (f) => f.mimeType === 'application/json' || f.name.endsWith('.json'),
+    );
+
+    if (jsonFiles.length === 0) return;
+
+    const snapshotMetas = jsonFiles.map((f) => {
+      const props = f.appProperties ?? {};
+      const createdAt = props.createdAt ? Number(props.createdAt) : new Date(f.createdTime).getTime();
+      return {
+        id: f.id,
+        fileId: f.id,
+        snapshotId: props.snapshotId,
+        createdAt,
+      };
+    });
+
+    const plan = evaluateDriveRetention(snapshotMetas, { now });
+
+    for (const snap of plan.delete as typeof snapshotMetas) {
+      await deleteDriveFile(accessToken, snap.fileId, fetchFn);
+
+      if (snap.snapshotId) {
+        const associatedCsvs = allFiles.filter(
+          (f) => f.id !== snap.fileId && f.appProperties?.snapshotId === snap.snapshotId,
+        );
+        for (const csv of associatedCsvs) {
+          await deleteDriveFile(accessToken, csv.id, fetchFn);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: pruning failure must never fail the completed backup write
+  }
 }
 
 /**
@@ -247,6 +335,10 @@ export async function runGoogleDriveBackupForUser(
       'application/json',
       JSON.stringify(snapshot, null, 2),
       fetchFn,
+      {
+        snapshotId: snapshot.id,
+        createdAt: String(snapshot.createdAt),
+      },
     );
 
     // Upload CSV for each deck
@@ -262,9 +354,22 @@ export async function runGoogleDriveBackupForUser(
           'text/csv',
           csvContent,
           fetchFn,
+          {
+            deckId: deck.id,
+            snapshotId: snapshot.id,
+          },
         ).catch(() => {});
       }
     }
+
+    // 7-day rolling retention pruning:
+    // Retains max 7 days of daily backups, replacing Day 1's backup in a loop.
+    await pruneWorkerDriveRetention(
+      tokenInfo.accessToken,
+      folderId,
+      snapshot.createdAt,
+      fetchFn,
+    );
 
     return { success: true, snapshotId: fileId };
   } catch (err: unknown) {

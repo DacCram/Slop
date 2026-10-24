@@ -237,7 +237,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
 
           <p className="text-xs text-[var(--text-muted)] leading-relaxed">
             Saves automatic timestamped JSON snapshots and per-deck CSV spreadsheets directly to your personal Google Drive in the{' '}
-            <strong className="text-[var(--text-primary)]">Flashcard Backups</strong> folder. You can open and restore them anytime if anything goes wrong.
+            <strong className="text-[var(--text-primary)]">Flashcard Backups</strong> folder with a 7-day rolling retention loop (keeps a max of 7 days, replacing Day 1&apos;s backup as new backups are made). You can open and restore them anytime if anything goes wrong.
           </p>
 
           {driveError && (

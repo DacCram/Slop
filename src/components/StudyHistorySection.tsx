@@ -133,7 +133,7 @@ export function StudyHistorySection({
   const streakDays = useMemo(() => {
     const mergedMap: Record<string, number> = { ...statsDays };
     for (const d of dailyHistory) {
-      if (d.count > 0) mergedMap[d.date] = d.count;
+      if (d.count > 0) mergedMap[d.date] = Math.max(mergedMap[d.date] || 0, d.count);
     }
     return calculateStreak(mergedMap, srsToday(now));
   }, [statsDays, dailyHistory, now]);

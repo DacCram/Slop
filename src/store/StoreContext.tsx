@@ -89,6 +89,7 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
       const next = updater(current);
       if (next === current) return;
       if (!repo.commit(next)) return; // read-only (e.g. second tab): refuse rather than diverge
+      getBackupManager().recordChange();
       setData(next);
     },
     [repo],

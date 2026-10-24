@@ -12,6 +12,7 @@
  */
 import { assertNoSecrets } from '../sandbox';
 import { parseSnapshot, serializeSnapshot, type Snapshot } from '../snapshot';
+import { evaluateDriveRetention } from '../retention';
 import type { BackupDestination, BackupMeta, BackupPayload, BackupWriteResult } from '../types';
 
 export const DRIVE_FOLDER_NAME = 'Flashcard Backups';
@@ -215,6 +216,10 @@ export class DriveBackupDestination implements BackupDestination {
         });
       }
 
+      // 4. Retention Pruning: 7-day rolling window
+      // After backup is complete, prune backups older than 7 days, replacing Day 1's backup in a loop.
+      await this.pruneRetention(token, folderId, snap.createdAt);
+
       return { success: true, id: snapId };
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -300,5 +305,158 @@ export class DriveBackupDestination implements BackupDestination {
 
     const text = await res.text();
     return parseSnapshot(text);
+  }
+
+  /**
+   * Deletes a single file from Google Drive.
+   */
+  private async deleteDriveFile(token: string, fileId: string): Promise<boolean> {
+    const url = `${this.endpointPrefix}/drive/v3/files/${fileId}`;
+    const res = await this.fetchFn(url, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (res.status === 401) {
+      this.onReconnectNeeded?.();
+      return false;
+    }
+
+    return res.ok || res.status === 404;
+  }
+
+  /**
+   * Deletes a backup by Google Drive fileId or canonical snapshotId,
+   * including any associated per-deck Question,Answer CSV files.
+   */
+  async deleteBackup(id: string): Promise<boolean> {
+    try {
+      const token = await this.getAccessToken();
+      if (!token) {
+        this.onReconnectNeeded?.();
+        return false;
+      }
+
+      const folderId = await this.getOrCreateFolder(token);
+      const query = encodeURIComponent(
+        `'${folderId}' in parents and trashed = false`
+      );
+      const url = `${this.endpointPrefix}/drive/v3/files?q=${query}&fields=files(id,name,mimeType,appProperties)`;
+      const res = await this.fetchFn(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (res.status === 401) {
+        this.onReconnectNeeded?.();
+        return false;
+      }
+
+      if (!res.ok) return false;
+
+      const data = (await res.json()) as {
+        files?: Array<{
+          id: string;
+          name: string;
+          mimeType: string;
+          appProperties?: Record<string, string>;
+        }>;
+      };
+
+      const files = data.files ?? [];
+      const targetFile = files.find((f) => f.id === id || f.appProperties?.snapshotId === id);
+      if (!targetFile) return false;
+
+      const targetSnapshotId = targetFile.appProperties?.snapshotId;
+
+      // 1. Delete target file
+      await this.deleteDriveFile(token, targetFile.id);
+
+      // 2. Delete accompanying CSVs with the same snapshotId
+      if (targetSnapshotId) {
+        const associated = files.filter(
+          (f) => f.id !== targetFile.id && f.appProperties?.snapshotId === targetSnapshotId
+        );
+        for (const assoc of associated) {
+          await this.deleteDriveFile(token, assoc.id);
+        }
+      }
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Applies the 7-day rolling retention policy to Google Drive backups:
+   * Keeps at most 7 days of daily backups. Once a new backup is made,
+   * it replaces Day 1's backup in a rolling loop, deleting both JSON snapshots
+   * and associated deck CSV files.
+   */
+  async pruneRetention(token: string, folderId: string, now?: number): Promise<void> {
+    try {
+      const query = encodeURIComponent(
+        `'${folderId}' in parents and trashed = false`
+      );
+      const url = `${this.endpointPrefix}/drive/v3/files?q=${query}&fields=files(id,name,mimeType,createdTime,appProperties)&orderBy=createdTime desc`;
+
+      const res = await this.fetchFn(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (res.status === 401) {
+        this.onReconnectNeeded?.();
+        return;
+      }
+
+      if (!res.ok) return;
+
+      const data = (await res.json()) as {
+        files?: Array<{
+          id: string;
+          name: string;
+          mimeType: string;
+          createdTime: string;
+          appProperties?: Record<string, string>;
+        }>;
+      };
+
+      const allFiles = data.files ?? [];
+
+      // Identify JSON snapshots
+      const jsonFiles = allFiles.filter(
+        (f) => f.mimeType === 'application/json' || f.name.endsWith('.json')
+      );
+
+      if (jsonFiles.length === 0) return;
+
+      const snapshotMetas = jsonFiles.map((f) => {
+        const props = f.appProperties ?? {};
+        const createdAt = props.createdAt ? Number(props.createdAt) : new Date(f.createdTime).getTime();
+        return {
+          id: f.id,
+          fileId: f.id,
+          snapshotId: props.snapshotId,
+          createdAt,
+        };
+      });
+
+      const plan = evaluateDriveRetention(snapshotMetas, { now });
+
+      for (const snap of plan.delete as typeof snapshotMetas) {
+        await this.deleteDriveFile(token, snap.fileId);
+
+        if (snap.snapshotId) {
+          const associatedCsvs = allFiles.filter(
+            (f) => f.id !== snap.fileId && f.appProperties?.snapshotId === snap.snapshotId
+          );
+          for (const csv of associatedCsvs) {
+            await this.deleteDriveFile(token, csv.id);
+          }
+        }
+      }
+    } catch {
+      // Non-fatal: backup write already succeeded
+    }
   }
 }

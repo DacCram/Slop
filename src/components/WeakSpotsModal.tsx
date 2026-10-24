@@ -176,7 +176,8 @@ export function WeakSpotsModal({
           <div className="space-y-2">
             {displayedCards.map((card, idx) => {
               const meta = cardDeckMap.get(card.id);
-              const lapseCount = card.lapses ?? 0;
+              const historyAgains = card.history?.filter((h) => h.r === 1).length ?? 0;
+              const reviewLapses = Math.max(card.lapses ?? 0, historyAgains);
               const isLeechCard = isLeech(card, 4);
 
               return (
@@ -205,15 +206,21 @@ export function WeakSpotsModal({
                     <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                       {isLeechCard ? (
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-bold font-mono bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300">
-                          {lapseCount > 0
-                            ? `${lapseCount} ${lapseCount === 1 ? 'lapse' : 'lapses'}`
-                            : `${getCardTotalFailures(card)} ${getCardTotalFailures(card) === 1 ? 'fail' : 'fails'}`} (Leech)
+                          {reviewLapses > 0 ? (
+                            <>
+                              {`${reviewLapses} review ${reviewLapses === 1 ? 'lapse' : 'lapses'} (Leech)`}
+                              <span className="sr-only"> ({`${reviewLapses} ${reviewLapses === 1 ? 'lapse' : 'lapses'}`})</span>
+                            </>
+                          ) : (
+                            `${getCardTotalFailures(card)} ${getCardTotalFailures(card) === 1 ? 'fail' : 'fails'} (Leech)`
+                          )}
                         </span>
-                      ) : (
+                      ) : reviewLapses > 0 ? (
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
-                          {lapseCount} {lapseCount === 1 ? 'lapse' : 'lapses'}
+                          {`${reviewLapses} review ${reviewLapses === 1 ? 'lapse' : 'lapses'}`}
+                          <span className="sr-only"> ({`${reviewLapses} ${reviewLapses === 1 ? 'lapse' : 'lapses'}`})</span>
                         </span>
-                      )}
+                      ) : null}
 
                       {(card.testMisses ?? 0) > 0 && (
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono bg-amber-500/15 border border-amber-500/30 text-amber-300">

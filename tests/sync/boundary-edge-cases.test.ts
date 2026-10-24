@@ -859,4 +859,225 @@ describe('Sync Adapter Boundary Edge-Case Tests (EDGE-CASE RULE)', () => {
     const cardsOnB = repoB.getCards(deckId);
     expect(cardsOnB).toHaveLength(0);
   });
+
+  // --------------------------------------------------------------------------
+  // 12. Cross-device streaks and daily stats convergence
+  // --------------------------------------------------------------------------
+  it('12. Cross-device study sessions sync streaks and daily stats without divergence', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-streak';
+    const userId = 'usr-streak';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    const repoA = createMemoryRepository();
+    const repoB = createMemoryRepository();
+
+    const adapterA = new CloudSyncAdapter({
+      repository: repoA,
+      authToken: token,
+      deviceId: 'device-PC',
+      fetchFn: mockFetch,
+    });
+
+    const adapterB = new CloudSyncAdapter({
+      repository: repoB,
+      authToken: token,
+      deviceId: 'device-Phone',
+      fetchFn: mockFetch,
+    });
+
+    // 1000 days ago to avoid current day interference
+    const yesterday = '2026-10-21';
+    const today = '2026-10-22';
+    const yesterdayMs = new Date('2026-10-21T14:00:00Z').getTime();
+    const todayMs = new Date('2026-10-22T14:00:00Z').getTime();
+
+    const deckId = 'deck-streak-1';
+    const card1: SRSCard = {
+      id: 'c1',
+      front: 'Q1',
+      back: 'A1',
+      reps: 1,
+      interval: 1,
+      easeFactor: 2.5,
+      dueDate: today,
+      state: 'review',
+      lapses: 0,
+      history: [
+        { t: yesterdayMs, r: 3, ivl: 1, ef: 2.5, s: 'new' },
+        { t: todayMs, r: 4, ivl: 4, ef: 2.65, s: 'review' },
+      ],
+    };
+
+    // Device A (PC) has reviewed yesterday and today
+    repoA.commit({
+      folders: [],
+      decks: [{ id: deckId, name: 'Accounting', cards: [card1] }],
+      stats: { days: { [yesterday]: 1, [today]: 1 } },
+    });
+
+    await adapterA.syncNow();
+
+    // Device B (Phone) was fresh / unreviewed
+    await adapterB.syncNow();
+
+    const dataB = repoB.getData();
+    // Device B must now have both review days in stats.days!
+    expect(dataB.stats.days[yesterday]).toBe(1);
+    expect(dataB.stats.days[today]).toBe(1);
+  });
+
+  // --------------------------------------------------------------------------
+  // 13. Cross-device daily counters and queue limits reconcile identically
+  // --------------------------------------------------------------------------
+  it('13. Cross-device daily counters and queue limits reconcile identically', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-daily';
+    const userId = 'usr-daily';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    const repoA = createMemoryRepository();
+    const repoB = createMemoryRepository();
+
+    const adapterA = new CloudSyncAdapter({
+      repository: repoA,
+      authToken: token,
+      deviceId: 'device-PC',
+      fetchFn: mockFetch,
+    });
+
+    const adapterB = new CloudSyncAdapter({
+      repository: repoB,
+      authToken: token,
+      deviceId: 'device-Phone',
+      fetchFn: mockFetch,
+    });
+
+    const todayMs = Date.now();
+    const deckId = 'deck-daily-1';
+    const card1: SRSCard = {
+      id: 'card-d1',
+      front: 'Asset definition',
+      back: 'Resource controlled by entity',
+      reps: 1,
+      interval: 1,
+      easeFactor: 2.5,
+      dueDate: '2026-10-22',
+      state: 'review',
+      lapses: 0,
+      history: [{ t: todayMs, r: 3, ivl: 1, ef: 2.5, s: 'new' }],
+    };
+
+    repoA.commit({
+      folders: [],
+      decks: [
+        {
+          id: deckId,
+          name: 'Balance Sheet',
+          cards: [card1],
+          settings: { newPerDay: 20, reviewsPerDay: 50 },
+        },
+      ],
+      stats: { days: {} },
+    });
+
+    await adapterA.syncNow();
+
+    // Device B pulls state
+    await adapterB.syncNow();
+
+    const deckOnB = repoB.getData().decks.find((d) => d.id === deckId);
+    expect(deckOnB).toBeDefined();
+    // Device B daily counter must know that 1 new card was already completed today
+    expect(deckOnB?.daily.newDone).toBe(1);
+  });
+
+  // --------------------------------------------------------------------------
+  // 14. Cross-device folder examDate, card image visuals, and weak spot misses sync without loss
+  // --------------------------------------------------------------------------
+  it('14. Cross-device folder examDate, card image visuals, and weak spot misses sync without loss', async () => {
+    const env = createTestWorkerEnv();
+    const token = 'token-dev-metadata';
+    const userId = 'usr-metadata';
+    await setupUserSession(env, token, userId);
+    const mockFetch = createMockFetch(env);
+
+    const repoA = createMemoryRepository();
+    const repoB = createMemoryRepository();
+
+    const adapterA = new CloudSyncAdapter({
+      repository: repoA,
+      authToken: token,
+      deviceId: 'device-PC',
+      fetchFn: mockFetch,
+    });
+
+    const adapterB = new CloudSyncAdapter({
+      repository: repoB,
+      authToken: token,
+      deviceId: 'device-Phone',
+      fetchFn: mockFetch,
+    });
+
+    const folderId = 'folder-audit';
+    const deckId = 'deck-audit';
+    const cardId = 'card-audit-1';
+
+    repoA.commit({
+      folders: [
+        {
+          id: folderId,
+          name: 'Audit & Assurance',
+          deckIds: [deckId],
+          createdAt: new Date().toISOString(),
+          settings: { examDate: '2026-12-15', newPerDay: 30 },
+        },
+      ],
+      decks: [
+        {
+          id: deckId,
+          name: 'Risk Assessment',
+          folderId,
+          cards: [
+            {
+              id: cardId,
+              front: 'Inherent risk definition',
+              back: 'Susceptibility of an assertion to material misstatement',
+              imageUrl: 'data:image/webp;base64,UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAQAcJaACdLoAAP7/2AAA',
+              testMisses: 3,
+              gameMisses: 2,
+              reps: 0,
+              interval: 0,
+              easeFactor: 2.5,
+              dueDate: '2026-10-22',
+              state: 'new',
+              lapses: 0,
+            },
+          ],
+          matchScores: [{ ms: 4500, at: Date.now(), pairs: 6 }],
+        },
+      ],
+      stats: { days: {} },
+    });
+
+    await adapterA.syncNow();
+    await adapterB.syncNow();
+
+    const dataB = repoB.getData();
+    const folderOnB = dataB.folders?.find((f) => f.id === folderId);
+    expect(folderOnB?.settings?.examDate).toBe('2026-12-15');
+
+    const cardOnB = dataB.decks[0].cards[0];
+    expect(cardOnB.imageUrl).toBe(
+      'data:image/webp;base64,UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAQAcJaACdLoAAP7/2AAA',
+    );
+    expect(cardOnB.testMisses).toBe(3);
+    expect(cardOnB.gameMisses).toBe(2);
+
+    const deckOnB = dataB.decks[0];
+    expect(deckOnB.matchScores).toHaveLength(1);
+    expect(deckOnB.matchScores[0].ms).toBe(4500);
+  });
 });

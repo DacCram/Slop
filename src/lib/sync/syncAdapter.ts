@@ -1,4 +1,4 @@
-import type { AppData, Deck, Folder, ReviewLogEntry, SRSCard } from '../../types';
+import type { AppData, DailyCounters, Deck, Folder, ReviewLogEntry, SRSCard } from '../../types';
 import { srsToday } from '../date';
 import type { Repository } from '../repo/types';
 import {
@@ -84,7 +84,12 @@ export function appDataToSyncState(
         description: f.description,
         color: f.color,
         settings: f.settings
-          ? { newPerDay: f.settings.newPerDay, newPerDayUpdatedAt: hlc }
+          ? {
+              newPerDay: f.settings.newPerDay,
+              newPerDayUpdatedAt: hlc,
+              examDate: f.settings.examDate,
+              examDateUpdatedAt: hlc,
+            }
           : undefined,
         updatedAt: hlc,
         deleted: false,
@@ -98,9 +103,15 @@ export function appDataToSyncState(
         changed = true;
       }
       let settingsHlc = existing.settings?.newPerDayUpdatedAt;
+      let examDateHlc = existing.settings?.examDateUpdatedAt;
       if (f.settings?.newPerDay !== existing.settings?.newPerDay) {
         clock = tickHLC(clock, wallTime);
         settingsHlc = formatHLC(clock);
+        changed = true;
+      }
+      if (f.settings?.examDate !== existing.settings?.examDate) {
+        clock = tickHLC(clock, wallTime);
+        examDateHlc = formatHLC(clock);
         changed = true;
       }
       if (existing.deleted) {
@@ -116,7 +127,12 @@ export function appDataToSyncState(
           description: f.description,
           color: f.color,
           settings: f.settings
-            ? { newPerDay: f.settings.newPerDay, newPerDayUpdatedAt: settingsHlc ?? updateHlc }
+            ? {
+                newPerDay: f.settings.newPerDay,
+                newPerDayUpdatedAt: settingsHlc ?? updateHlc,
+                examDate: f.settings.examDate,
+                examDateUpdatedAt: examDateHlc ?? updateHlc,
+              }
             : undefined,
           updatedAt: updateHlc,
           deleted: false,
@@ -165,6 +181,7 @@ export function appDataToSyncState(
           reviewsPerDay: d.settings?.reviewsPerDay ?? 50,
           reviewsPerDayUpdatedAt: hlc,
         },
+        matchScores: d.matchScores,
         updatedAt: hlc,
         deleted: false,
       });
@@ -197,6 +214,10 @@ export function appDataToSyncState(
         };
         changed = true;
       }
+      if (d.matchScores && JSON.stringify(d.matchScores) !== JSON.stringify(existing.matchScores)) {
+        clock = tickHLC(clock, wallTime);
+        changed = true;
+      }
       if (existing.deleted) {
         clock = tickHLC(clock, wallTime);
         changed = true;
@@ -211,6 +232,7 @@ export function appDataToSyncState(
           folderIdUpdatedAt: folderHlc,
           description: d.description,
           settings,
+          matchScores: d.matchScores ?? existing.matchScores,
           updatedAt: updateHlc,
           deleted: false,
           deletedAt: undefined,
@@ -259,10 +281,15 @@ export function appDataToSyncState(
           front: c.front,
           back: c.back,
           tags: c.tags ?? [],
+          imageUrl: c.imageUrl,
+          answerImageUrl: c.answerImageUrl,
+          questionImageUrl: c.questionImageUrl,
           contentUpdatedAt: hlc,
           starred: c.starred ?? false,
           hidden: c.hidden ?? false,
           flagsUpdatedAt: hlc,
+          testMisses: c.testMisses,
+          gameMisses: c.gameMisses,
           reps: c.reps,
           interval: c.interval,
           easeFactor: c.easeFactor,
@@ -285,6 +312,9 @@ export function appDataToSyncState(
           existing.front !== c.front ||
           existing.back !== c.back ||
           existing.deckId !== d.id ||
+          existing.imageUrl !== c.imageUrl ||
+          existing.answerImageUrl !== c.answerImageUrl ||
+          existing.questionImageUrl !== c.questionImageUrl ||
           JSON.stringify(existing.tags) !== JSON.stringify(c.tags ?? [])
         ) {
           contentChanged = true;
@@ -299,7 +329,9 @@ export function appDataToSyncState(
           existing.interval !== c.interval ||
           existing.easeFactor !== c.easeFactor ||
           existing.dueDate !== c.dueDate ||
-          existing.state !== c.state
+          existing.state !== c.state ||
+          (c.testMisses !== undefined && c.testMisses !== existing.testMisses) ||
+          (c.gameMisses !== undefined && c.gameMisses !== existing.gameMisses)
         ) {
           schedulingChanged = true;
         }
@@ -313,10 +345,15 @@ export function appDataToSyncState(
             front: c.front,
             back: c.back,
             tags: c.tags ?? [],
+            imageUrl: c.imageUrl,
+            answerImageUrl: c.answerImageUrl,
+            questionImageUrl: c.questionImageUrl,
             contentUpdatedAt: contentChanged ? updateHlc : existing.contentUpdatedAt,
             starred: c.starred ?? false,
             hidden: c.hidden ?? false,
             flagsUpdatedAt: flagsChanged ? updateHlc : existing.flagsUpdatedAt,
+            testMisses: c.testMisses ?? existing.testMisses,
+            gameMisses: c.gameMisses ?? existing.gameMisses,
             reps: c.reps,
             interval: c.interval,
             easeFactor: c.easeFactor,
@@ -424,6 +461,11 @@ export function syncStateToAppData(state: SyncState, prevData?: AppData): AppDat
         front: projected.front,
         back: projected.back,
         tags: projected.tags,
+        imageUrl: projected.imageUrl,
+        answerImageUrl: projected.answerImageUrl,
+        questionImageUrl: projected.questionImageUrl,
+        testMisses: projected.testMisses,
+        gameMisses: projected.gameMisses,
         starred: projected.starred,
         hidden: projected.hidden,
         reps: projected.reps,
@@ -445,11 +487,35 @@ export function syncStateToAppData(state: SyncState, prevData?: AppData): AppDat
     }
   }
 
+  const todayStr = srsToday(Date.now());
+
   // Collect active decks
   const decks: Deck[] = [];
   for (const d of state.decks.values()) {
     if (!d.deleted) {
       const prevDeck = prevData?.decks.find((x) => x.id === d.id);
+      const deckCards = cardsByDeck.get(d.id) ?? [];
+      const cardIdsInDeck = new Set(deckCards.map((c) => c.id));
+
+      // Reconcile today's daily counters using authoritative synced review logs
+      let todayNewDone = 0;
+      let todayReviewDone = 0;
+      for (const log of state.reviewLogs.values()) {
+        if (cardIdsInDeck.has(log.cardId) && srsToday(log.reviewedAt) === todayStr) {
+          if (log.stateBefore === 'new') todayNewDone++;
+          else if (log.stateBefore === 'review') todayReviewDone++;
+        }
+      }
+
+      const prevDaily = prevDeck?.daily?.date === todayStr ? prevDeck.daily : null;
+      const daily: DailyCounters = {
+        date: todayStr,
+        newDone: Math.max(prevDaily?.newDone ?? 0, todayNewDone),
+        reviewDone: Math.max(prevDaily?.reviewDone ?? 0, todayReviewDone),
+        newBonus: prevDaily?.newBonus ?? 0,
+        reviewBonus: prevDaily?.reviewBonus ?? 0,
+      };
+
       decks.push({
         id: d.id,
         folderId: d.folderId,
@@ -461,15 +527,9 @@ export function syncStateToAppData(state: SyncState, prevData?: AppData): AppDat
           newPerDay: d.settings.newPerDay,
           reviewsPerDay: d.settings.reviewsPerDay,
         },
-        daily: prevDeck?.daily ?? {
-          date: srsToday(),
-          newDone: 0,
-          reviewDone: 0,
-          newBonus: 0,
-          reviewBonus: 0,
-        },
-        matchScores: prevDeck?.matchScores ?? [],
-        cards: cardsByDeck.get(d.id) ?? [],
+        daily,
+        matchScores: d.matchScores ?? prevDeck?.matchScores ?? [],
+        cards: deckCards,
       });
     }
   }
@@ -486,17 +546,35 @@ export function syncStateToAppData(state: SyncState, prevData?: AppData): AppDat
         description: f.description,
         color: f.color,
         deckIds: folderDeckIds,
-        settings: f.settings?.newPerDay !== undefined ? { newPerDay: f.settings.newPerDay } : undefined,
+        settings:
+          f.settings?.newPerDay !== undefined || f.settings?.examDate !== undefined
+            ? {
+                newPerDay: f.settings?.newPerDay,
+                examDate: f.settings?.examDate,
+              }
+            : undefined,
         createdAt: prevFolder?.createdAt ?? new Date().toISOString(),
       });
     }
+  }
+
+  // Reconcile stats.days across all synced review logs and local study sessions
+  const reviewCountsByDay: Record<string, number> = {};
+  for (const log of state.reviewLogs.values()) {
+    const day = srsToday(log.reviewedAt);
+    reviewCountsByDay[day] = (reviewCountsByDay[day] || 0) + 1;
+  }
+
+  const mergedStatsDays: Record<string, number> = { ...(prevData?.stats?.days ?? {}) };
+  for (const [day, count] of Object.entries(reviewCountsByDay)) {
+    mergedStatsDays[day] = Math.max(mergedStatsDays[day] || 0, count);
   }
 
   const rawAppData: AppData = {
     version: 1,
     folders,
     decks,
-    stats: prevData?.stats ?? { days: {} },
+    stats: { days: mergedStatsDays },
   };
   return repairFoldersAndDemoDeck(rawAppData).data;
 }
@@ -542,7 +620,7 @@ export class CloudSyncAdapter {
     this.fetchFn = opts.fetchFn ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
     this.retryBaseMs = opts.retryBaseMs ?? 1000;
     this.retryMaxMs = opts.retryMaxMs ?? 30000;
-    this.debounceMs = opts.debounceMs ?? 2000;
+    this.debounceMs = opts.debounceMs ?? 800;
 
     this.status = {
       state: this.authToken ? 'synced' : 'offline',
@@ -583,10 +661,18 @@ export class CloudSyncAdapter {
     });
 
     // Reactive sync listeners for Quizlet-grade instantaneous cross-device freshness:
-    // Syncs when tab gains focus, phone unlocks, network reconnects, or before tab hides.
+    // Syncs when tab gains focus, phone unlocks, network reconnects, or before tab hides / screen turns off.
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-      const handleVisibilityOrFocus = () => {
+      const handleVisibilityChange = () => {
         if (document.visibilityState === 'visible' && this.authToken && !this.isSyncing) {
+          this.syncNow().catch(() => {});
+        } else if (document.visibilityState === 'hidden' && this.authToken && !this.isSyncing) {
+          // Screen turned off, user switched apps, or locked phone:
+          // Immediately flush queued changes so other devices see them instantly.
+          if (this.debounceTimer) {
+            clearTimeout(this.debounceTimer);
+            this.debounceTimer = null;
+          }
           this.syncNow().catch(() => {});
         }
       };
@@ -597,26 +683,28 @@ export class CloudSyncAdapter {
         }
       };
 
-      const handleBeforeUnload = () => {
-        if (this.debounceTimer && this.authToken && !this.isSyncing) {
-          clearTimeout(this.debounceTimer);
-          this.debounceTimer = null;
+      const handlePageHide = () => {
+        if (this.authToken && !this.isSyncing) {
+          if (this.debounceTimer) {
+            clearTimeout(this.debounceTimer);
+            this.debounceTimer = null;
+          }
           this.syncNow().catch(() => {});
         }
       };
 
-      document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.addEventListener('focus', handleVisibilityOrFocus);
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      window.addEventListener('focus', handleVisibilityChange);
       window.addEventListener('online', handleOnline);
-      window.addEventListener('pagehide', handleBeforeUnload);
-      window.addEventListener('beforeunload', handleBeforeUnload);
+      window.addEventListener('pagehide', handlePageHide);
+      window.addEventListener('beforeunload', handlePageHide);
 
       this.cleanupWindowListeners = () => {
-        document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-        window.removeEventListener('focus', handleVisibilityOrFocus);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        window.removeEventListener('focus', handleVisibilityChange);
         window.removeEventListener('online', handleOnline);
-        window.removeEventListener('pagehide', handleBeforeUnload);
-        window.removeEventListener('beforeunload', handleBeforeUnload);
+        window.removeEventListener('pagehide', handlePageHide);
+        window.removeEventListener('beforeunload', handlePageHide);
       };
 
       // Periodic background sync poll every 25s when user is active
@@ -759,19 +847,23 @@ export class CloudSyncAdapter {
       }
 
       // Send to /api/sync
+      const requestPayload = JSON.stringify({
+        clientCursor: cursor,
+        changeset: {
+          ...deltaChangeset,
+          clientCursor: cursor,
+        },
+      });
+      const isSmallPayload = requestPayload.length < 60_000;
+
       const response = await this.fetchFn(this.endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.authToken}`,
         },
-        body: JSON.stringify({
-          clientCursor: cursor,
-          changeset: {
-            ...deltaChangeset,
-            clientCursor: cursor,
-          },
-        }),
+        body: requestPayload,
+        ...(isSmallPayload ? { keepalive: true } : {}),
       });
 
       if (response.status === 401) {

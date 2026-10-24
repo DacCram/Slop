@@ -698,7 +698,7 @@ export function FallingMode({
     >
       {/* Safe-Area Top Header */}
       <header
-        className="shrink-0 w-full max-w-4xl mx-auto z-30"
+        className="relative shrink-0 w-full max-w-4xl mx-auto z-50"
         style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.4rem)' }}
       >
         <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-2xl px-3 py-2 sm:px-5 sm:py-2.5">
@@ -783,7 +783,7 @@ export function FallingMode({
       </header>
 
       {/* Main Falling Arcade Arena */}
-      <div className="relative flex-1 min-h-0 w-full max-w-4xl mx-auto my-2 flex flex-col justify-between">
+      <div className="relative z-10 flex-1 min-h-0 w-full max-w-4xl mx-auto my-2 flex flex-col justify-between">
         <div className="relative w-full flex-1 min-h-0 rounded-3xl border border-white/15 bg-gradient-to-b from-[#07090e] via-[#0f1422] to-[#0a0d17] overflow-hidden shadow-2xl flex flex-col">
           {/* Top Status HUD: Wave & Combo Multiplier */}
           <div className="absolute top-3 inset-x-4 flex items-center justify-between z-10 pointer-events-none text-xs gap-2">
@@ -989,7 +989,7 @@ export function FallingMode({
                       <span className="inline-flex h-5 w-5 shrink-0 mt-0.5 items-center justify-center rounded-md bg-black/40 border border-white/10 text-[10px] font-mono font-bold text-cyan-300 tabular-nums">
                         {idx + 1}
                       </span>
-                      <span className="leading-snug whitespace-normal break-words line-clamp-3">
+                      <span className="leading-snug whitespace-normal break-words max-h-24 sm:max-h-32 overflow-y-auto pr-0.5 scrollbar-thin">
                         {opt}
                       </span>
                     </button>
@@ -1003,7 +1003,7 @@ export function FallingMode({
             ) : (
               <div className="space-y-2">
                 {targetCapsule && (
-                  <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-slate-300 leading-relaxed">
+                  <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-slate-300 leading-relaxed max-h-24 overflow-y-auto scrollbar-thin">
                     <span className="font-mono text-[10px] uppercase tracking-wider text-cyan-400 mr-2">
                       Clue:
                     </span>
@@ -1035,12 +1035,12 @@ export function FallingMode({
           {status === 'intercept' && interceptCard && (
             <div
               data-testid="falling-intercept-modal"
-              className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+              className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-3 sm:p-4 md:p-6 backdrop-blur-md overflow-y-auto"
             >
-              <div className="glass-panel w-full max-w-md rounded-3xl p-6 space-y-4">
+              <div className="glass-panel w-full max-w-md md:max-w-lg max-h-[92dvh] overflow-y-auto rounded-3xl p-5 sm:p-6 space-y-4 my-auto scrollbar-thin">
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-500/30 px-3 py-0.5 text-xs font-bold text-rose-300">
-                    <XCircle className="h-4 w-4" />
+                    <XCircle className="h-4 w-4 shrink-0" />
                     Defense Breached (-1 Shield)
                   </span>
                   {ttsSupported() && (
@@ -1055,20 +1055,20 @@ export function FallingMode({
                   )}
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-1.5 max-h-36 overflow-y-auto scrollbar-thin">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
                     Missed Term
                   </div>
-                  <div className="text-sm font-bold text-[var(--text-primary)]">
+                  <div className="text-sm font-bold text-[var(--text-primary)] break-words whitespace-normal">
                     <FormattedCardText text={interceptCard.promptText} />
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3.5 space-y-1">
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3.5 space-y-1 max-h-48 overflow-y-auto scrollbar-thin">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-500 dark:text-cyan-400 font-mono">
                     Definition / Answer
                   </div>
-                  <div className="text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed font-medium">
+                  <div className="text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed font-medium break-words whitespace-normal">
                     <FormattedCardText text={interceptCard.answerText} />
                   </div>
                 </div>
@@ -1089,10 +1089,10 @@ export function FallingMode({
           {status === 'gameover' && (
             <div
               data-testid="falling-gameover-modal"
-              className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+              className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-3 sm:p-4 md:p-6 backdrop-blur-md overflow-y-auto"
             >
               {newRecord && <Confetti />}
-              <div className="glass-panel w-full max-w-md rounded-3xl p-6 text-center space-y-4">
+              <div className="glass-panel w-full max-w-md md:max-w-lg max-h-[92dvh] overflow-y-auto rounded-3xl p-5 sm:p-6 text-center space-y-4 my-auto scrollbar-thin">
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400">
                   <Trophy className="h-6 w-6" />
                 </div>

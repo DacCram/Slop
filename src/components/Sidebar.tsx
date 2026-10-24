@@ -174,16 +174,43 @@ export function Sidebar({
     return getQueueCounts(decks, folders, now).totalDue;
   }, [decks, folders, now]);
 
-  const streak = useMemo(() => calculateStreak(statsDays), [statsDays]);
-
   const todayStr = srsToday(now);
-  const todayReviewed = statsDays[todayStr] || 0;
+
+  // True SRS reviews (actual rating clicks from card.history)
+  const reviewStatsDays = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const deck of decks) {
+      for (const card of deck.cards) {
+        for (const h of card.history ?? []) {
+          const d = srsToday(h.t);
+          map[d] = (map[d] || 0) + 1;
+        }
+      }
+    }
+    return map;
+  }, [decks]);
+
+  // Total exposures across all activities (reviews, Learn, Match, Games)
+  const coveredStatsDays = useMemo(() => {
+    const map: Record<string, number> = { ...statsDays };
+    for (const [d, count] of Object.entries(reviewStatsDays)) {
+      map[d] = Math.max(map[d] || 0, count);
+    }
+    return map;
+  }, [statsDays, reviewStatsDays]);
+
+  // Streak is strictly driven by true SRS reviews (non-review activity does not satisfy streak)
+  const streak = useMemo(() => calculateStreak(reviewStatsDays, todayStr), [reviewStatsDays, todayStr]);
+
+  const todayCovered = coveredStatsDays[todayStr] || 0;
+  const todayReviewed = reviewStatsDays[todayStr] || 0;
 
   const habitDays = useMemo(() => {
     const list = [];
     for (let i = 6; i >= 0; i--) {
       const dStr = addDays(todayStr, -i);
-      const count = statsDays[dStr] || 0;
+      const covered = coveredStatsDays[dStr] || 0;
+      const reviewed = reviewStatsDays[dStr] || 0;
       const [y, m, d] = dStr.split('-').map(Number);
       const dateObj = new Date(y, (m || 1) - 1, d || 1);
       const dayLabel = dateObj.toLocaleDateString('en-US', { weekday: 'narrow' });
@@ -191,14 +218,16 @@ export function Sidebar({
       list.push({
         dateStr: dStr,
         formattedDate,
-        count,
+        count: covered,
+        covered,
+        reviewed,
         dayLabel,
         isToday: i === 0,
-        active: count > 0,
+        active: reviewed > 0,
       });
     }
     return list;
-  }, [statsDays, todayStr]);
+  }, [coveredStatsDays, reviewStatsDays, todayStr]);
 
   const selectedDay = useMemo(() => {
     if (!selectedDayDate) return null;
@@ -390,7 +419,7 @@ export function Sidebar({
               if (onOpenGames) onOpenGames();
               else onOpenMode?.('blocks');
             }}
-            title="Games Hub (Blocks & Match)"
+            title="Games Hub (Roadster, Blocks, Match, Falling Terms)"
             aria-label="Games"
             className="h-9 w-9 flex items-center justify-center rounded-xl text-fuchsia-400 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
           >
@@ -529,7 +558,7 @@ export function Sidebar({
                 onCloseMobile?.();
               }}
               className="flex w-full min-h-[40px] items-center gap-3 rounded-xl px-3 py-1.5 text-sm font-medium transition-all duration-150 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-fuchsia-400 group cursor-pointer"
-              title="Games Hub (Blocks & Match)"
+              title="Games Hub (Roadster, Blocks, Match, Falling Terms)"
               aria-label="Games"
             >
               <Gamepad2 className="h-4 w-4 text-fuchsia-400 shrink-0 group-hover:scale-110 transition-transform" />
@@ -781,9 +810,9 @@ export function Sidebar({
                 {/* Mobile single compact row */}
                 <div className="md:hidden flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)] truncate">
                   <span className="font-black font-mono tabular-nums">{streak}</span>
-                  <span>day streak ·</span>
+                  <span>{streak === 1 ? 'day streak ·' : 'days streak ·'}</span>
                   <span className="text-[var(--text-muted)] font-mono font-normal">
-                    {todayReviewed > 0 ? `${todayReviewed} today` : '0 today'}
+                    {todayCovered > 0 ? `${todayCovered} today` : '0 today'}
                   </span>
                 </div>
                 {/* Desktop two lines */}
@@ -793,11 +822,11 @@ export function Sidebar({
                       {streak}
                     </span>
                     <span className="text-xs font-semibold text-[var(--text-primary)]">
-                      day streak
+                      {streak === 1 ? 'day streak' : 'days streak'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)] font-mono">
-                    {todayReviewed > 0 ? `Covered today: ${todayReviewed} ${todayReviewed === 1 ? 'card' : 'cards'}` : 'No cards covered yet today'}
+                    {todayCovered > 0 ? `Covered today: ${todayCovered} ${todayCovered === 1 ? 'card' : 'cards'}` : 'No cards covered yet today'}
                   </p>
                 </div>
               </div>
@@ -830,8 +859,8 @@ export function Sidebar({
                     'flex flex-col items-center gap-1 flex-1 py-1 rounded-md transition max-md:py-0.5',
                     isSelected ? 'bg-[var(--bg-surface-hover)]' : 'hover:bg-[var(--bg-surface-hover)]'
                   )}
-                  title={`${day.formattedDate}: ${day.count} ${day.count === 1 ? 'card' : 'cards'} covered`}
-                  aria-label={`${day.formattedDate}: ${day.count} ${day.count === 1 ? 'card' : 'cards'} covered (${day.count} ${day.count === 1 ? 'card' : 'cards'} reviewed)`}
+                  title={`${day.formattedDate}: ${day.covered} ${day.covered === 1 ? 'card' : 'cards'} covered (${day.reviewed} ${day.reviewed === 1 ? 'card' : 'cards'} reviewed)`}
+                  aria-label={`${day.formattedDate}: ${day.covered} ${day.covered === 1 ? 'card' : 'cards'} covered (${day.reviewed} ${day.reviewed === 1 ? 'card' : 'cards'} reviewed)`}
                 >
                   <span className={cx('text-[9px] font-mono font-medium', isSelected ? 'text-[var(--text-primary)] font-bold' : 'text-[var(--text-muted)]')}>
                     {day.dayLabel}
@@ -854,9 +883,9 @@ export function Sidebar({
           {selectedDay && (
             <div className="pt-1.5 border-t border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-secondary)] flex items-center justify-between">
               <span>{selectedDay.formattedDate}</span>
-              <span className={selectedDay.count > 0 ? 'font-bold text-amber-500' : 'text-[var(--text-muted)]'}>
-                {selectedDay.count > 0 ? `${selectedDay.count} ${selectedDay.count === 1 ? 'card' : 'cards'} covered` : '0 cards covered'}
-                <span className="sr-only"> ({selectedDay.count} ${selectedDay.count === 1 ? 'card' : 'cards'} reviewed)</span>
+              <span className={selectedDay.covered > 0 ? 'font-bold text-amber-500' : 'text-[var(--text-muted)]'}>
+                {selectedDay.covered > 0 ? `${selectedDay.covered} ${selectedDay.covered === 1 ? 'card' : 'cards'} covered` : '0 cards covered'}
+                <span className="text-[var(--text-tertiary)] font-normal"> (${selectedDay.reviewed} ${selectedDay.reviewed === 1 ? 'card' : 'cards'} reviewed)</span>
               </span>
             </div>
           )}

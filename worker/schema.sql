@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS decks (
     title TEXT,
     description TEXT,
     settings_json TEXT NOT NULL,
+    match_scores_json TEXT,
     created_at INTEGER NOT NULL,
     updated_at TEXT NOT NULL,
     deleted INTEGER NOT NULL DEFAULT 0,
@@ -70,10 +71,15 @@ CREATE TABLE IF NOT EXISTS cards (
     front TEXT NOT NULL,
     back TEXT NOT NULL,
     tags_json TEXT,
+    image_url TEXT,
+    answer_image_url TEXT,
+    question_image_url TEXT,
     content_updated_at TEXT NOT NULL,
     starred INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
     flags_updated_at TEXT NOT NULL,
+    test_misses INTEGER NOT NULL DEFAULT 0,
+    game_misses INTEGER NOT NULL DEFAULT 0,
     reps INTEGER NOT NULL DEFAULT 0,
     interval INTEGER NOT NULL DEFAULT 0,
     ease_factor REAL NOT NULL DEFAULT 2.5,
@@ -112,3 +118,13 @@ CREATE TABLE IF NOT EXISTS review_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_review_logs_user_hlc ON review_logs(user_id, hlc);
 CREATE INDEX IF NOT EXISTS idx_review_logs_user_card ON review_logs(user_id, card_id);
+
+-- 7. Daily Activity & Streaks (keyed by user_id, day)
+CREATE TABLE IF NOT EXISTS stats (
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_stats_user_day ON stats(user_id, day);

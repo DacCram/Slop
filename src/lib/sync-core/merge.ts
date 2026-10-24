@@ -162,11 +162,17 @@ export function mergeCard(local: SyncCardRecord, remote: SyncCardRecord): SyncCa
     front: contentWinner.front,
     back: contentWinner.back,
     tags: contentWinner.tags,
+    imageUrl: contentWinner.imageUrl,
+    answerImageUrl: contentWinner.answerImageUrl,
+    questionImageUrl: contentWinner.questionImageUrl,
     contentUpdatedAt: contentWinner.contentUpdatedAt,
 
     starred: flagsWinner.starred,
     hidden: flagsWinner.hidden,
     flagsUpdatedAt: flagsWinner.flagsUpdatedAt,
+
+    testMisses: Math.max(local.testMisses ?? 0, remote.testMisses ?? 0),
+    gameMisses: Math.max(local.gameMisses ?? 0, remote.gameMisses ?? 0),
 
     reps: schedWinner.reps,
     interval: schedWinner.interval,
@@ -180,6 +186,25 @@ export function mergeCard(local: SyncCardRecord, remote: SyncCardRecord): SyncCa
     lastReviewed: schedWinner.lastReviewed,
     lastReplayedReviewId: schedWinner.lastReplayedReviewId,
   };
+}
+
+function mergeMatchScores(
+  local?: import('../../types').MatchScore[],
+  remote?: import('../../types').MatchScore[],
+): import('../../types').MatchScore[] | undefined {
+  if (!local && !remote) return undefined;
+  const combined = [...(local ?? []), ...(remote ?? [])];
+  const seen = new Set<string>();
+  const unique: import('../../types').MatchScore[] = [];
+  for (const s of combined) {
+    const k = `${s.ms}-${s.at}-${s.pairs}`;
+    if (!seen.has(k)) {
+      seen.add(k);
+      unique.push(s);
+    }
+  }
+  unique.sort((a, b) => a.ms - b.ms);
+  return unique.slice(0, 10);
 }
 
 /**
@@ -255,6 +280,7 @@ export function mergeDeck(local: SyncDeckRecord, remote: SyncDeckRecord): SyncDe
       reviewsPerDay: reviewsPerDayWinner.settings.reviewsPerDay,
       reviewsPerDayUpdatedAt: reviewsPerDayWinner.settings.reviewsPerDayUpdatedAt,
     },
+    matchScores: mergeMatchScores(local.matchScores, remote.matchScores),
   };
 }
 
@@ -269,7 +295,7 @@ export function mergeFolder(local: SyncFolderRecord, remote: SyncFolderRecord): 
   const nameWinner =
     compareHLCString(local.nameUpdatedAt, remote.nameUpdatedAt) >= 0 ? local : remote;
 
-  // Settings per-key LWW (optional newPerDay)
+  // Settings per-key LWW (newPerDay and examDate)
   let mergedSettings = local.settings;
   if (local.settings && remote.settings) {
     const sLocal = local.settings;
@@ -277,9 +303,16 @@ export function mergeFolder(local: SyncFolderRecord, remote: SyncFolderRecord): 
     const localNewTime = sLocal.newPerDayUpdatedAt ?? local.updatedAt;
     const remoteNewTime = sRemote.newPerDayUpdatedAt ?? remote.updatedAt;
     const sWinner = compareHLCString(localNewTime, remoteNewTime) >= 0 ? sLocal : sRemote;
+
+    const localExamTime = sLocal.examDateUpdatedAt ?? local.updatedAt;
+    const remoteExamTime = sRemote.examDateUpdatedAt ?? remote.updatedAt;
+    const examWinner = compareHLCString(localExamTime, remoteExamTime) >= 0 ? sLocal : sRemote;
+
     mergedSettings = {
       newPerDay: sWinner.newPerDay,
       newPerDayUpdatedAt: sWinner.newPerDayUpdatedAt,
+      examDate: examWinner.examDate,
+      examDateUpdatedAt: examWinner.examDateUpdatedAt,
     };
   } else if (remote.settings) {
     mergedSettings = remote.settings;
