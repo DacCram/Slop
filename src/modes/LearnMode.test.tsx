@@ -4,12 +4,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LearnMode } from './LearnMode';
 import type { Deck, SRSCard } from '../types';
-import { setRepository } from '../lib/repo';
+import { getRepository, setRepository } from '../lib/repo';
 import { createMemoryRepository } from '../lib/repo/memoryRepository';
+import { isFeatureEnabled, setFeatureEnabled } from '../lib/features/featureSettings';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function makeCard(id: string, front: string, back: string): SRSCard {
+function makeCard(id: string, front: string, back: string, overrides: Partial<SRSCard> = {}): SRSCard {
   return {
     id,
     front,
@@ -19,6 +20,7 @@ function makeCard(id: string, front: string, back: string): SRSCard {
     easeFactor: 2.5,
     dueDate: '2026-10-16',
     state: 'new',
+    ...overrides,
   };
 }
 
@@ -59,7 +61,7 @@ describe('LearnMode', () => {
     container.remove();
   });
 
-  it('progresses cards from Still Learning (0) -> Familiar (1) -> Mastered (2) and supports Smart Accounting Adaptation', () => {
+  it('progresses cards from Still Learning (0) -> Familiar (1) -> Mastered (2) with 2-strike mastery and supports Smart Accounting Adaptation', () => {
     const longAuditDefinition =
       'An independent examination of financial statements to express an opinion on whether they give a true and fair view in accordance with the applicable reporting framework.';
     const deck = makeDeck([
@@ -77,17 +79,38 @@ describe('LearnMode', () => {
     expect(getByTestId('learn-count-still-learning')?.textContent).toContain('Still Learning: 2');
     expect(getByTestId('learn-count-familiar')?.textContent).toContain('Familiar: 0');
     expect(getByTestId('learn-count-mastered')?.textContent).toContain('Mastered: 0');
+    expect(getByTestId('learn-stage-pips')).not.toBeNull();
 
-    // Question 1 in Round 1: c1 at Stage 0 (Multiple Choice)
-    const c1Option = [0, 1, 2, 3]
-      .map((i) => getByTestId(`learn-mc-option-${i}`))
-      .find((btn) => btn?.textContent?.includes('independent examination'));
-    expect(c1Option).toBeTruthy();
+    // Round 1, Strike 1 of 2 on c1 at Stage 0 (Multiple Choice)
+    const clickMcWithText = (substr: string) => {
+      const opt = [0, 1, 2, 3]
+        .map((i) => getByTestId(`learn-mc-option-${i}`))
+        .find((btn) => btn?.textContent?.includes(substr));
+      expect(opt).toBeTruthy();
+      act(() => {
+        opt!.click();
+      });
+    };
+
+    clickMcWithText('independent examination');
+    expect(getByTestId('learn-feedback-panel')?.textContent).toContain('Correct · 1 of 2 for Familiar');
+    expect(getByTestId('learn-count-familiar')?.textContent).toContain('Familiar: 0');
 
     act(() => {
-      c1Option!.click();
+      getByTestId('learn-continue-button')!.click();
     });
 
+    // Interleaved: next card is c2 (Strike 1 of 2 at Stage 0)
+    clickMcWithText('operational existence');
+    expect(getByTestId('learn-feedback-panel')?.textContent).toContain('Correct · 1 of 2 for Familiar');
+
+    act(() => {
+      getByTestId('learn-continue-button')!.click();
+    });
+
+    // Interleaved Strike 2 of 2 on c1 at Stage 0 -> advances to Familiar!
+    expect(getByTestId('learn-stage-pips')?.getAttribute('data-pips')).toBe('1');
+    clickMcWithText('independent examination');
     expect(getByTestId('learn-feedback-panel')?.textContent).toContain('Correct! Advanced to Familiar');
     expect(getByTestId('learn-count-familiar')?.textContent).toContain('Familiar: 1');
 
@@ -95,56 +118,63 @@ describe('LearnMode', () => {
       getByTestId('learn-continue-button')!.click();
     });
 
-    // Question 2 in Round 1: c2 at Stage 0 (Multiple Choice)
-    const c2Option = [0, 1, 2, 3]
-      .map((i) => getByTestId(`learn-mc-option-${i}`))
-      .find((btn) => btn?.textContent?.includes('operational existence'));
-    expect(c2Option).toBeTruthy();
-
-    act(() => {
-      c2Option!.click();
-    });
-
+    // Interleaved Strike 2 of 2 on c2 at Stage 0 -> advances to Familiar!
+    clickMcWithText('operational existence');
+    expect(getByTestId('learn-feedback-panel')?.textContent).toContain('Correct! Advanced to Familiar');
     expect(getByTestId('learn-count-familiar')?.textContent).toContain('Familiar: 2');
 
     act(() => {
       getByTestId('learn-continue-button')!.click();
     });
 
-    // End of Round 1 -> Round Checkpoint
+    // End of Round 1 -> Round Checkpoint with checkpoint banner (Item 5)
     expect(getByTestId('learn-round-checkpoint')).not.toBeNull();
+    expect(getByTestId('learn-checkpoint-banner')?.textContent).toBe(
+      '0/2 mastered · pause and resume anytime',
+    );
 
     act(() => {
       getByTestId('learn-continue-next-round')!.click();
     });
 
     // Round 2: c1 is at Stage 1 (Familiar -> Mastered).
-    // Because c1's back is > 60 chars and front ("External Audit") is <= 60 chars,
     // Smart Accounting Adaptation flips the prompt to show the long definition and ask for the concise term!
     expect(getByTestId('learn-prompt-text')?.textContent).toContain('independent examination');
-    const writtenInput = getByTestId('learn-written-input') as HTMLInputElement;
-    act(() => {
-      setNativeInputValue(writtenInput, 'External Audit');
-    });
-    act(() => {
-      getByTestId('learn-submit-written')!.click();
-    });
+    const answerWritten = (val: string) => {
+      const writtenInput = getByTestId('learn-written-input') as HTMLInputElement;
+      act(() => {
+        setNativeInputValue(writtenInput, val);
+      });
+      act(() => {
+        getByTestId('learn-submit-written')!.click();
+      });
+    };
 
-    expect(getByTestId('learn-feedback-panel')?.textContent).toContain('Correct! Card Mastered');
-    expect(getByTestId('learn-count-mastered')?.textContent).toContain('Mastered: 1');
-
+    // Strike 1 of 2 for Mastered on c1
+    answerWritten('External Audit');
+    expect(getByTestId('learn-feedback-panel')?.textContent).toContain('Correct · 1 of 2 for Mastered');
     act(() => {
       getByTestId('learn-continue-button')!.click();
     });
 
-    // Next card in Round 2: c2 -> also flips to ask for "Going Concern"
-    const writtenInput2 = getByTestId('learn-written-input') as HTMLInputElement;
+    // Interleaved Strike 1 of 2 for Mastered on c2
+    answerWritten('Going Concern');
+    expect(getByTestId('learn-feedback-panel')?.textContent).toContain('Correct · 1 of 2 for Mastered');
     act(() => {
-      setNativeInputValue(writtenInput2, 'Going Concern');
+      getByTestId('learn-continue-button')!.click();
     });
+
+    // Interleaved Strike 2 of 2 for Mastered on c1 -> Mastered!
+    answerWritten('External Audit');
+    expect(getByTestId('learn-feedback-panel')?.textContent).toContain('Correct! Card Mastered');
+    expect(getByTestId('learn-count-mastered')?.textContent).toContain('Mastered: 1');
     act(() => {
-      getByTestId('learn-submit-written')!.click();
+      getByTestId('learn-continue-button')!.click();
     });
+
+    // Interleaved Strike 2 of 2 for Mastered on c2 -> Mastered!
+    answerWritten('Going Concern');
+    expect(getByTestId('learn-feedback-panel')?.textContent).toContain('Correct! Card Mastered');
     act(() => {
       getByTestId('learn-continue-button')!.click();
     });
@@ -154,7 +184,7 @@ describe('LearnMode', () => {
     expect(onSyncSrs).toHaveBeenCalledTimes(4);
   });
 
-  it('re-queues missed cards in the current round and supports "Override: I was right"', () => {
+  it('re-queues missed cards in the current round and supports "Override: I was right" with full recourse', () => {
     const deck = makeDeck([
       makeCard('c1', 'Accruals Concept', 'Transactions are recognised when they occur, not when cash is received or paid.'),
     ]);
@@ -170,6 +200,7 @@ describe('LearnMode', () => {
       getByTestId('learn-dont-know')!.click();
     });
     expect(getByTestId('learn-feedback-panel')).not.toBeNull();
+    expect(getByTestId('learn-explain-gemini')).not.toBeNull();
     expect(getByTestId('learn-count-still-learning')?.textContent).toContain('Still Learning: 1');
 
     // Click Continue -> card was re-queued in the same round!
@@ -178,7 +209,15 @@ describe('LearnMode', () => {
     });
     expect(container.textContent).toContain('Retry in Round');
 
-    // Now click "Don't know" again, then use "Override: I was right"
+    // Now click "Don't know" again, then use "Override: I was right" (Strike 1 of 2)
+    act(() => {
+      getByTestId('learn-dont-know')!.click();
+    });
+    act(() => {
+      getByTestId('learn-override-correct')!.click();
+    });
+
+    // Strike 2 of 2 interleaved in the round -> click Don't know then Override: I was right to complete Stage 0 -> Familiar (1)
     act(() => {
       getByTestId('learn-dont-know')!.click();
     });
@@ -231,19 +270,43 @@ describe('LearnMode', () => {
       getByTestId('learn-goal-80')!.click();
     });
 
-    // Answer first question correctly
-    const correctOpt = [0, 1, 2, 3]
-      .map((i) => getByTestId(`learn-mc-option-${i}`))
-      .find((btn) => btn?.textContent?.includes('Answer 1'));
-    expect(correctOpt).toBeTruthy();
+    // Answer Term 1 strike 1, then advance through interleaved cards until Term 1 reaches Familiar (2/2)
+    const answerCurrentCorrectly = () => {
+      const promptText = getByTestId('learn-prompt-text')?.textContent ?? '';
+      const matchNum = promptText.match(/Term (\d+)/)?.[1] ?? '1';
+      const correctOpt = [0, 1, 2, 3]
+        .map((i) => getByTestId(`learn-mc-option-${i}`))
+        .find((btn) => btn?.textContent?.includes(`Answer ${matchNum}`));
+      expect(correctOpt).toBeTruthy();
+      act(() => {
+        correctOpt!.click();
+      });
+    };
 
-    act(() => {
-      correctOpt!.click();
-    });
+    // Answer first question (Term 1 strike 1/2)
+    answerCurrentCorrectly();
 
     // Options popover should be auto-closed after answering
     expect(container.querySelector('[data-testid="learn-length-5"]')).toBeNull();
 
+    act(() => {
+      getByTestId('learn-continue-button')!.click();
+    });
+
+    // Answer two interleaved cards (Term 2, Term 3) so Term 1 comes back for strike 2/2
+    answerCurrentCorrectly();
+    act(() => {
+      getByTestId('learn-continue-button')!.click();
+    });
+    answerCurrentCorrectly();
+    act(() => {
+      getByTestId('learn-continue-button')!.click();
+    });
+
+    // Now Term 1 is presented for strike 2/2 -> advances to Familiar: 1
+    expect(getByTestId('learn-prompt-text')?.textContent).toContain('Term 1');
+    answerCurrentCorrectly();
+    expect(getByTestId('learn-count-familiar')?.textContent).toContain('Familiar: 1');
     act(() => {
       getByTestId('learn-continue-button')!.click();
     });
@@ -271,7 +334,7 @@ describe('LearnMode', () => {
     expect(getByTestId('learn-count-familiar')?.textContent).toContain('Familiar: 0');
   });
 
-  it('adapts difficulty: confident streak graduates directly to Mastered, repeated misses get forced written', () => {
+  it('adapts difficulty: repeated misses get forced written when enableWritten is true, and respects enableWritten = false', () => {
     const deck = makeDeck([
       makeCard('c1', 'Confident Term', 'Confident Answer'),
       makeCard('c2', 'Hard Term', 'Hard Answer'),
@@ -284,43 +347,163 @@ describe('LearnMode', () => {
     const getByTestId = (id: string) =>
       container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
 
-    // Simulate miss 1 on Hard Term
-    // Advance to Hard Term or answer Confident Term first
-    const prompt1 = getByTestId('learn-prompt-text')?.textContent ?? '';
-    const isConfidentFirst = prompt1.includes('Confident');
-
-    if (isConfidentFirst) {
-      // Confident term answered right
-      const opt = [0, 1, 2, 3]
-        .map((i) => getByTestId(`learn-mc-option-${i}`))
-        .find((btn) => btn?.textContent?.includes('Confident Answer'));
-      act(() => {
-        opt!.click();
-      });
+    // Answer or miss until Hard Term has 2 misses
+    for (let step = 0; step < 6; step++) {
+      if (getByTestId('learn-written-input')) break;
+      const prompt = getByTestId('learn-prompt-text')?.textContent ?? '';
+      if (prompt.includes('Hard Term')) {
+        act(() => {
+          getByTestId('learn-dont-know')!.click();
+        });
+      } else {
+        const opt = [0, 1, 2, 3]
+          .map((i) => getByTestId(`learn-mc-option-${i}`))
+          .find((btn) => btn?.textContent?.includes('Confident Answer'));
+        act(() => {
+          opt!.click();
+        });
+      }
       act(() => {
         getByTestId('learn-continue-button')!.click();
       });
     }
 
-    // Now on Hard Term: click Don't Know (miss 1)
-    act(() => {
-      getByTestId('learn-dont-know')!.click();
-    });
-    act(() => {
-      getByTestId('learn-continue-button')!.click();
-    });
-
-    // Hard term is requeued. Click Don't Know again (miss 2)
-    act(() => {
-      getByTestId('learn-dont-know')!.click();
-    });
-    act(() => {
-      getByTestId('learn-continue-button')!.click();
-    });
-
-    // With 2 misses, the adaptivity engine forces Written (type-in) mode!
+    // With 2 misses on Hard Term, the adaptivity engine forces Written (type-in) mode!
     expect(getByTestId('learn-written-input')).not.toBeNull();
   });
+
+  it('Item 1 & 4: wrong written answer offers Explain with Gemini and Override: I was right reverses miss & credits strike', () => {
+    const deck = makeDeck([
+      makeCard('c1', 'Deferred Tax', 'Tax payable or recoverable in future periods in respect of temporary differences.'),
+    ]);
+    const onSyncSrs = vi.fn();
+
+    act(() => {
+      root.render(createElement(LearnMode, { deck, onSyncSrs }));
+    });
+
+    const getByTestId = (id: string) =>
+      container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+
+    // Enable only Written in options to test written wrong answer directly
+    act(() => {
+      getByTestId('learn-options-button')!.click();
+    });
+    const mcCheckbox = container.querySelector('[data-testid="learn-toggle-mc"]') as HTMLInputElement | null;
+    if (mcCheckbox) {
+      act(() => {
+        mcCheckbox.click();
+      });
+    }
+    act(() => {
+      getByTestId('learn-options-close')!.click();
+    });
+
+    // Submit a slightly mis-typed written answer that strict grader marks wrong
+    const input = getByTestId('learn-written-input') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    act(() => {
+      setNativeInputValue(input, 'Completely wrong answer');
+    });
+    act(() => {
+      getByTestId('learn-submit-written')!.click();
+    });
+
+    // Feedback shows wrong answer, Explain with Gemini button (Item 4), and Override button (Item 1)
+    expect(getByTestId('learn-feedback-panel')).not.toBeNull();
+    const geminiBtn = getByTestId('learn-explain-gemini');
+    expect(geminiBtn).not.toBeNull();
+    expect(geminiBtn?.textContent).toContain('Explain with Gemini');
+
+    // Click Override: I was right -> credits strike 1 of 2
+    act(() => {
+      getByTestId('learn-override-correct')!.click();
+    });
+    expect(getByTestId('learn-stage-pips')?.getAttribute('data-pips')).toBe('1');
+  });
+
+  it('Item 5 & 13: supports daily mastery goal ("Master X cards today") and Link Game Results toggle in Learn options', () => {
+    const deck = makeDeck([
+      makeCard('c1', 'Normal Card', 'Answer Normal', { easeFactor: 2.5, gameMisses: 0 }),
+      makeCard('c2', 'Game Missed Card', 'Answer Game Missed', { easeFactor: 2.5, gameMisses: 5 }),
+    ]);
+
+    act(() => {
+      root.render(createElement(LearnMode, { deck }));
+    });
+
+    const getByTestId = (id: string) =>
+      container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+
+    // Open options
+    act(() => {
+      getByTestId('learn-options-button')!.click();
+    });
+
+    // Set daily mastery goal to 10 cards today
+    const dailyGoal10 = getByTestId('learn-daily-goal-10');
+    expect(dailyGoal10).not.toBeNull();
+    act(() => {
+      dailyGoal10!.click();
+    });
+    expect(getRepository().getSetting('recall.learn.daily_goal')).toBe('10');
+    expect(getByTestId('learn-daily-goal-badge')?.textContent).toContain('0/10 today');
+
+    // Toggle Link Game Results in Learn options
+    const gamePriorityToggle = getByTestId('learn-toggle-game-priority');
+    expect(gamePriorityToggle).not.toBeNull();
+    expect(isFeatureEnabled('linkGameResults')).toBe(false);
+    act(() => {
+      gamePriorityToggle!.click();
+    });
+    expect(isFeatureEnabled('linkGameResults')).toBe(true);
+
+    // Clean up global feature toggle inside act
+    act(() => {
+      setFeatureEnabled('linkGameResults', false);
+    });
+  });
+
+  it('guarantees Written questions are completely disabled when enableWritten is false, even after repeated misses', () => {
+    const deck = makeDeck([
+      makeCard('c1', 'Short Term', 'Short Answer'),
+    ]);
+
+    act(() => {
+      root.render(createElement(LearnMode, { deck }));
+    });
+
+    const getByTestId = (id: string) =>
+      container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+
+    // Open options and disable Written / Type-In
+    act(() => {
+      getByTestId('learn-options-button')!.click();
+    });
+    const writtenCheckbox = getByTestId('learn-toggle-written') as HTMLInputElement;
+    expect(writtenCheckbox.checked).toBe(true);
+    act(() => {
+      writtenCheckbox.click();
+    });
+    act(() => {
+      getByTestId('learn-options-close')!.click();
+    });
+
+    // Miss the card twice -> must NOT force written input because enableWritten is false!
+    act(() => {
+      getByTestId('learn-dont-know')!.click();
+    });
+    act(() => {
+      getByTestId('learn-continue-button')!.click();
+    });
+    act(() => {
+      getByTestId('learn-dont-know')!.click();
+    });
+    act(() => {
+      getByTestId('learn-continue-button')!.click();
+    });
+
+    expect(getByTestId('learn-written-input')).toBeNull();
+    expect(getByTestId('learn-mc-option-0')).not.toBeNull();
+  });
 });
-
-
