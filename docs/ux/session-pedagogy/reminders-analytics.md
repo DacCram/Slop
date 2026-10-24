@@ -2,7 +2,7 @@
 
 ## Status
 - [x] Item 7: PWA Push / Notification & Optional Email/Webhook Reminders (`src/lib/pwa/reminders.ts` + `src/components/SettingsModal.tsx` + `src/hooks/usePwa.ts`)
-- [ ] Item 18: Weak Spots Nudge Widget (`src/lib/features/weak.ts` + `src/components/WeakSpotsNudgeWidget.tsx` + `src/modes/DashboardHome.tsx`)
+- [x] Item 18: Weak Spots Nudge Widget (`src/lib/features/weak.ts` + `src/components/WeakSpotsNudgeWidget.tsx` + `src/modes/DashboardHome.tsx`)
 - [ ] Item 19: Collapsible 12-Week Activity Grid (`hasMeaningfulActivityData` in `src/lib/features/history.ts` + `src/components/StudyHistorySection.tsx` + `src/modes/DashboardHome.tsx`)
 - [ ] Item 20: Per-Deck Retention & Forecast Accuracy (`calculatePerDeckRetention`, `calculateForecastAccuracy` in `src/lib/features/history.ts` + `src/components/StudyHistorySection.tsx`)
 
