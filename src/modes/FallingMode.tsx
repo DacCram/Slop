@@ -27,6 +27,11 @@ import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyMo
 import { StudySourceSelector } from '../components/StudySourceSelector';
 import { Confetti } from '../components/Confetti';
 import { cx } from '../lib/util';
+import {
+  getFallingWaveConfig,
+  shouldAdvanceWave,
+  TERMS_PER_WAVE,
+} from '../lib/games/difficultyProgression';
 
 export const FALLING_HIGH_SCORE_KEY = 'recall.falling.highScore';
 
@@ -129,7 +134,8 @@ function createCapsuleForWave(
   const randomCard = pool[Math.floor(Math.random() * pool.length)];
   const resolved = resolveFallingCapsuleSides(randomCard);
 
-  const isGold = Math.random() < 0.28;
+  const waveConfig = getFallingWaveConfig(wave);
+  const isGold = Math.random() < waveConfig.goldChance;
   const powerUps: PowerUpType[] = ['freeze', 'zap', 'shield'];
   const powerUp = isGold
     ? powerUps[Math.floor(Math.random() * powerUps.length)]
@@ -146,9 +152,8 @@ function createCapsuleForWave(
       : SPAWN_COLUMNS[Math.floor(Math.random() * SPAWN_COLUMNS.length)];
   const jitter = (Math.random() - 0.5) * 6;
 
-  // Gentle, readable fall speed: Wave 1 ~ 4.8%/s (~19s top-to-bottom), scaling with wave
-  const baseSpeed = 4.6 + Math.min(8.5, (wave - 1) * 0.95);
-  const speed = baseSpeed * (0.9 + Math.random() * 0.2);
+  // Escalating wave fall speed from difficultyProgression
+  const speed = waveConfig.fallSpeed * (0.9 + Math.random() * 0.2);
 
   return {
     id: `cap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -298,7 +303,9 @@ export function FallingMode({
     return [...capsules].sort((a, b) => b.y - a.y)[0];
   }, [capsules, selectedCapsuleId]);
 
-  // Multiple Choice Options for the target capsule - uses targetCapsule.answerSide so prompt & options NEVER collide!
+  const waveConfig = useMemo(() => getFallingWaveConfig(wave), [wave]);
+
+  // Multiple Choice Options for the target capsule - uses targetCapsule.answerSide so prompt & options NEVER collide, and escalates distractor density per wave!
   const mcOptions = useMemo(() => {
     if (!targetCapsule) return null;
     // Deterministic seed per capsule ID
@@ -311,8 +318,9 @@ export function FallingMode({
       activeCards,
       targetCapsule.answerSide,
       Math.abs(hash) + capsulesCleared * 7 + wave * 13,
+      waveConfig.distractorCount,
     );
-  }, [activeCards, capsulesCleared, targetCapsule, wave]);
+  }, [activeCards, capsulesCleared, targetCapsule, wave, waveConfig.distractorCount]);
 
   // Handle capsule destruction (from Strike tap or Type command)
   const destroyCapsule = useCallback(
@@ -344,6 +352,7 @@ export function FallingMode({
 
         // If the arena was cleared, immediately spawn a fresh capsule so gameplay never stalls
         if (remainingCaps.length === 0) {
+          const currentCfg = getFallingWaveConfig(waveRef.current);
           const replacement = createCapsuleForWave(
             activeCards,
             waveRef.current,
@@ -352,18 +361,21 @@ export function FallingMode({
           );
           if (replacement) {
             remainingCaps = [replacement];
-            nextSpawnTimeRef.current = Math.max(1.8, 3.4 - waveRef.current * 0.25);
+            nextSpawnTimeRef.current = currentCfg.spawnIntervalSec;
           }
         }
 
         setCapsulesCleared((n) => {
           const next = n + 1;
-          const targetWave = Math.floor(next / 6) + 1;
-          if (targetWave > waveRef.current) {
+          if (shouldAdvanceWave(waveRef.current, next)) {
+            const targetWave = Math.floor(next / TERMS_PER_WAVE) + 1;
+            const nextCfg = getFallingWaveConfig(targetWave);
             waveRef.current = targetWave;
             setWave(targetWave);
-            setWaveBanner(`WAVE ${targetWave}`);
-            showToast(`Wave ${targetWave}! Speed Ramp + Power-Up Online`);
+            setWaveBanner(nextCfg.label);
+            showToast(
+              `${nextCfg.label}! Speed ${nextCfg.fallSpeed}%/s · ${nextCfg.optionCount} Strike Choices`,
+            );
             if (targetWave % 2 === 0) {
               setHeldFreeze((h) => Math.min(3, h + 1));
             } else {
@@ -451,7 +463,8 @@ export function FallingMode({
         }
       } else if (controlMode === 'strike') {
         const idx = parseInt(e.key, 10) - 1;
-        if (idx >= 0 && idx < 4) {
+        const maxOptions = mcOptions?.options.length ?? 4;
+        if (idx >= 0 && idx < maxOptions) {
           e.preventDefault();
           handleStrikeOption(idx);
         }
@@ -459,7 +472,7 @@ export function FallingMode({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [controlMode, handleStrikeOption, heldFreeze, heldZap, status, triggerFreeze, triggerZap]);
+  }, [controlMode, handleStrikeOption, heldFreeze, heldZap, mcOptions, status, triggerFreeze, triggerZap]);
 
   // Answering via Type Command Bar
   const handleTypeSubmit = (e: React.FormEvent) => {
@@ -523,9 +536,10 @@ export function FallingMode({
         setFreezeTimer(nextFreeze);
       }
 
-      // 2. Spawn capsules on cadence
+      // 2. Spawn capsules on cadence from wave difficulty curve
       let workingCapsules = [...capsulesRef.current];
-      const maxConcurrent = Math.min(4, 2 + Math.floor(waveRef.current / 2));
+      const activeWaveCfg = getFallingWaveConfig(waveRef.current);
+      const maxConcurrent = activeWaveCfg.maxConcurrent;
 
       if (workingCapsules.length === 0) {
         const immediate = createCapsuleForWave(
@@ -536,7 +550,7 @@ export function FallingMode({
         );
         if (immediate) {
           workingCapsules.push(immediate);
-          nextSpawnTimeRef.current = Math.max(1.8, 3.4 - waveRef.current * 0.25);
+          nextSpawnTimeRef.current = activeWaveCfg.spawnIntervalSec;
         }
       } else {
         nextSpawnTimeRef.current -= dt;
@@ -553,7 +567,7 @@ export function FallingMode({
           if (spawned) {
             workingCapsules.push(spawned);
           }
-          nextSpawnTimeRef.current = Math.max(1.8, 3.4 - waveRef.current * 0.25);
+          nextSpawnTimeRef.current = activeWaveCfg.spawnIntervalSec;
         }
       }
 
@@ -740,6 +754,13 @@ export function FallingMode({
 
             <div className="flex items-center gap-2 sm:gap-2.5 text-xs tabular-nums shrink-0">
               <span
+                data-testid="falling-wave-badge"
+                className="inline-flex items-center gap-1 rounded-xl border border-indigo-500/35 bg-indigo-500/15 px-2.5 py-1 font-bold text-indigo-600 dark:text-indigo-200"
+                title={`${waveConfig.label} · Speed ${waveConfig.fallSpeed}%/s · ${waveConfig.optionCount} Strike Choices`}
+              >
+                <span>{waveConfig.label}</span>
+              </span>
+              <span
                 data-testid="falling-shields"
                 className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 font-bold text-cyan-600 dark:text-cyan-300"
                 title="Defense Shields Remaining"
@@ -787,8 +808,8 @@ export function FallingMode({
         <div className="relative w-full flex-1 min-h-0 rounded-3xl border border-white/15 bg-gradient-to-b from-[#07090e] via-[#0f1422] to-[#0a0d17] overflow-hidden shadow-2xl flex flex-col">
           {/* Top Status HUD: Wave & Combo Multiplier */}
           <div className="absolute top-3 inset-x-4 flex items-center justify-between z-10 pointer-events-none text-xs gap-2">
-            <span className="rounded-full bg-indigo-500/20 border border-indigo-400/30 px-3 py-0.5 font-bold text-indigo-200">
-              Wave {wave} · {capsulesCleared} cleared
+            <span className="rounded-full bg-indigo-500/20 border border-indigo-400/30 px-3 py-0.5 font-bold text-indigo-200 tabular-nums">
+              {waveConfig.label} · {capsulesCleared} cleared · {waveConfig.optionCount} choices
             </span>
 
             {/* Power-up Inventory & Activation Buttons */}
@@ -864,10 +885,17 @@ export function FallingMode({
 
             {/* Wave Announcement Banner */}
             {waveBanner && (
-              <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/40 backdrop-blur-xs">
+              <div
+                data-testid="falling-wave-banner"
+                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/40 backdrop-blur-xs"
+              >
                 <div className="rounded-3xl border-2 border-cyan-400 bg-[#081226]/90 px-8 py-5 text-center shadow-2xl animate-bounce">
-                  <span className="text-3xl sm:text-4xl font-mono font-black text-white tracking-widest uppercase">{waveBanner}</span>
-                  <p className="mt-1 text-xs font-mono text-cyan-300">SPEED RAMP &amp; POWER-UPS ONLINE</p>
+                  <span className="text-3xl sm:text-4xl font-mono font-black text-white tracking-widest uppercase">
+                    {waveBanner}
+                  </span>
+                  <p className="mt-1 text-xs font-mono text-cyan-300">
+                    SPEED {waveConfig.fallSpeed}%/S · {waveConfig.optionCount} STRIKE CHOICES · POWER-UP ONLINE
+                  </p>
                 </div>
               </div>
             )}
@@ -976,7 +1004,14 @@ export function FallingMode({
             </div>
 
             {controlMode === 'strike' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div
+                className={cx(
+                  'grid gap-1.5 sm:gap-2',
+                  (mcOptions?.options.length ?? 4) >= 5
+                    ? 'grid-cols-2 sm:grid-cols-3'
+                    : 'grid-cols-1 sm:grid-cols-2',
+                )}
+              >
                 {mcOptions ? (
                   mcOptions.options.map((opt, idx) => (
                     <button
@@ -984,7 +1019,7 @@ export function FallingMode({
                       type="button"
                       data-testid={`falling-strike-option-${idx}`}
                       onClick={() => handleStrikeOption(idx)}
-                      className="flex items-start gap-2.5 rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] hover:border-cyan-400 p-2.5 text-left text-xs text-slate-100 transition-all cursor-pointer"
+                      className="flex items-start gap-2 rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] hover:border-cyan-400 p-2 sm:p-2.5 text-left text-xs text-slate-100 transition-all cursor-pointer min-h-[44px]"
                     >
                       <span className="inline-flex h-5 w-5 shrink-0 mt-0.5 items-center justify-center rounded-md bg-black/40 border border-white/10 text-[10px] font-mono font-bold text-cyan-300 tabular-nums">
                         {idx + 1}

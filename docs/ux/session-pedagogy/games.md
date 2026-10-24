@@ -2,10 +2,10 @@
 
 ## Status
 - **Branch**: `subagent-Games-Experience-Engineer-self-ca1a8f2d`
-- **Item 12 (Default Tesla Roadster Study Breaks OFF)**: Completed & Verified
-- **Item 14 (Falling Terms Wave Difficulty Curve & HUD)**: In Progress
-- **Item 15 (Time-Boxed 3-Minute Game Break Timer)**: Pending
-- **Last Verified**: Item 12 unit & component tests green (`src/modes/CrossyRoadMode.test.tsx`, `src/components/CrossyRoadBreakModal.test.tsx`). Running full `tsc` + `vitest` before commit.
+- **Item 12 (Default Tesla Roadster Study Breaks OFF)**: Completed & Committed
+- **Item 14 (Falling Terms Wave Difficulty Curve & HUD)**: Completed & Verified
+- **Item 15 (Time-Boxed 3-Minute Game Break Timer)**: In Progress
+- **Last Verified**: Item 14 unit & component tests green (`src/lib/games/difficultyProgression.test.ts`, `src/modes/FallingMode.test.tsx`). Running full `tsc` + `vitest` before commit.
 
 ## Plan & Architecture
 

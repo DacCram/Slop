@@ -208,7 +208,7 @@ describe('FallingMode (Falling Terms Arcade Game)', () => {
     expect(container.textContent).toContain('Zap');
   });
 
-  it('advances wave count after 6 cleared terms and triggers wave announcement', () => {
+  it('advances wave count after 6 cleared terms, updates falling-wave-badge, triggers wave announcement, and escalates strike option density', () => {
     const deck = makeDeck();
 
     act(() => {
@@ -219,7 +219,13 @@ describe('FallingMode (Falling Terms Arcade Game)', () => {
       );
     });
 
-    expect(container.textContent).toContain('Wave 1');
+    const waveBadge = container.querySelector('[data-testid="falling-wave-badge"]');
+    expect(waveBadge).not.toBeNull();
+    expect(waveBadge?.textContent).toContain('Wave 1');
+
+    // Wave 1 renders 4 strike options (3 distractors + 1 correct)
+    const wave1Options = container.querySelectorAll('[data-testid^="falling-strike-option-"]');
+    expect(wave1Options.length).toBe(4);
 
     // Simulate clearing 6 terms
     for (let i = 0; i < 6; i++) {
@@ -232,8 +238,8 @@ describe('FallingMode (Falling Terms Arcade Game)', () => {
         // Find correct strike option
         const targetPrompt = container.querySelector('[data-testid="falling-target-prompt"]')?.textContent?.trim() ?? '';
         const targetCard = deck.cards.find((c) => c.front === targetPrompt || c.back === targetPrompt);
-        const options = [0, 1, 2, 3].map((idx) =>
-          container.querySelector<HTMLButtonElement>(`[data-testid="falling-strike-option-${idx}"]`),
+        const options = Array.from(
+          container.querySelectorAll<HTMLButtonElement>('[data-testid^="falling-strike-option-"]'),
         );
         const match = options.find((btn) => targetCard && (btn?.textContent?.includes(targetCard.front) || btn?.textContent?.includes(targetCard.back)));
         act(() => {
@@ -242,7 +248,10 @@ describe('FallingMode (Falling Terms Arcade Game)', () => {
       }
     }
 
-    // Wave 2 is reached and rendered in the HUD
-    expect(container.textContent).toContain('Wave 2');
+    // Wave 2 is reached and rendered in the HUD badge + wave-up banner, and strike options escalate to 5 choices (4 distractors)
+    expect(container.querySelector('[data-testid="falling-wave-badge"]')?.textContent).toContain('Wave 2');
+    expect(container.querySelector('[data-testid="falling-wave-banner"]')?.textContent).toContain('Wave 2');
+    const wave2Options = container.querySelectorAll('[data-testid^="falling-strike-option-"]');
+    expect(wave2Options.length).toBe(5);
   });
 });

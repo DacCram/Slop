@@ -88,16 +88,36 @@ describe('Blocks Mode Level Progression & Shape Pools', () => {
 });
 
 describe('Falling Terms Wave Progression', () => {
-  it('scales fall speed, spawn interval, and concurrent capsules across waves', () => {
+  it('scales fall speed, spawn interval, concurrent capsules, and distractor density across waves', () => {
     const w1 = getFallingWaveConfig(1);
     const w2 = getFallingWaveConfig(2);
+    const w3 = getFallingWaveConfig(3);
     const w4 = getFallingWaveConfig(4);
+    const w6 = getFallingWaveConfig(6);
+
+    expect(w1.label).toBe('Wave 1');
+    expect(w2.label).toBe('Wave 2');
+    expect(w4.label).toBe('Wave 4');
 
     expect(w1.fallSpeed).toBeLessThan(w2.fallSpeed);
     expect(w2.fallSpeed).toBeLessThan(w4.fallSpeed);
 
-    expect(w1.spawnIntervalSec).toBeGreaterThanOrEqual(w2.spawnIntervalSec);
+    expect(w1.spawnIntervalSec).toBeGreaterThan(w2.spawnIntervalSec);
+    expect(w2.spawnIntervalSec).toBeGreaterThan(w4.spawnIntervalSec);
+
     expect(w1.maxConcurrent).toBeLessThanOrEqual(w4.maxConcurrent);
+
+    // Distractor count & option density escalates from 3 distractors (4 options) up to 5 distractors (6 options), clamped for 390px ergonomics
+    expect(w1.distractorCount).toBe(3);
+    expect(w1.optionCount).toBe(4);
+    expect(w2.distractorCount).toBe(4);
+    expect(w2.optionCount).toBe(5);
+    expect(w3.distractorCount).toBe(4);
+    expect(w3.optionCount).toBe(5);
+    expect(w4.distractorCount).toBe(5);
+    expect(w4.optionCount).toBe(6);
+    expect(w6.distractorCount).toBe(5);
+    expect(w6.optionCount).toBe(6);
   });
 
   it('correctly detects wave advance every 6 cleared terms', () => {
