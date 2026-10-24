@@ -19,7 +19,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import { Zap } from 'lucide-react';
+import { Zap, Target } from 'lucide-react';
 import type { Deck, Folder, StudyMode } from '../types';
 import {
   getDeckCounts,
@@ -46,6 +46,7 @@ import { VacationBacklogModal } from '../components/VacationBacklogModal';
 import { getVacationStatus, resumeNewCards } from '../lib/features/vacationBacklog';
 import { getUnseenCards } from '../lib/quickLearn';
 import { DailyWarmUpModal } from '../components/DailyWarmUpModal';
+import { ExamCramModal } from '../components/ExamCramModal';
 import { Modal } from '../components/Modal';
 
 interface DashboardHomeProps {
@@ -184,6 +185,7 @@ export function DashboardHome({
   const [examModalFolder, setExamModalFolder] = useState<Folder | null>(null);
   const [srsExplainerOpen, setSrsExplainerOpen] = useState(false);
   const [warmUpOpen, setWarmUpOpen] = useState(false);
+  const [cramExamMetrics, setCramExamMetrics] = useState<FolderExamMetrics | null>(null);
   const [vacationModalOpen, setVacationModalOpen] = useState(false);
   const [examConfigNonce, setExamConfigNonce] = useState(0);
   const [pacingMode, setPacingMode] = useState<'queue' | 'sprint' | 'due'>('queue');
@@ -1755,6 +1757,16 @@ export function DashboardHome({
                         </button>
                         <button
                           type="button"
+                          data-testid="exam-cram-btn"
+                          onClick={() => setCramExamMetrics(metrics)}
+                          className="btn-secondary min-h-[28px] px-2.5 py-1 text-[10px] font-mono font-bold text-rose-400 bg-rose-500/10 border-rose-500/30 hover:bg-rose-500/20 rounded-lg flex items-center gap-1 cursor-pointer"
+                          title="High-intensity drill over weak spots and practice test misses"
+                        >
+                          <Target className="h-3 w-3 shrink-0" />
+                          <span>Cram Drill</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setExamModalFolder(folder)}
                           className="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--accent)]/40 bg-white/[0.03] text-[10px] font-mono font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                         >
@@ -2016,6 +2028,15 @@ export function DashboardHome({
         onStartReview={() => onOpenGlobalSRS('all')}
         onSuccess={() => setTodayReviewed((r) => r + 8)}
       />
+      {cramExamMetrics && (
+        <ExamCramModal
+          cards={cramExamMetrics.candidateCards}
+          daysRemaining={cramExamMetrics.daysRemaining}
+          examName={cramExamMetrics.config.examName}
+          isOpen={Boolean(cramExamMetrics)}
+          onClose={() => setCramExamMetrics(null)}
+        />
+      )}
     </div>
   );
 }
