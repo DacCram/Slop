@@ -25,6 +25,7 @@ import {
 import { speak, ttsSupported } from '../lib/tts';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
+import { GameBreakTimerBar } from '../components/GameBreakTimerBar';
 import { Confetti } from '../components/Confetti';
 import { cx } from '../lib/util';
 import {
@@ -753,6 +754,7 @@ export function FallingMode({
             </div>
 
             <div className="flex items-center gap-2 sm:gap-2.5 text-xs tabular-nums shrink-0">
+              <GameBreakTimerBar onBackToStudy={onExit} />
               <span
                 data-testid="falling-wave-badge"
                 className="inline-flex items-center gap-1 rounded-xl border border-indigo-500/35 bg-indigo-500/15 px-2.5 py-1 font-bold text-indigo-600 dark:text-indigo-200"

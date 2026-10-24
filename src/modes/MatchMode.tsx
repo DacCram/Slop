@@ -8,6 +8,7 @@ import { formatClock } from '../lib/date';
 import { cx, shuffle } from '../lib/util';
 import { readSetting } from '../lib/repo';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
+import { GameBreakTimerBar } from '../components/GameBreakTimerBar';
 import {
   MATCH_LEVELS,
   type MatchLevelConfig,
@@ -342,6 +343,8 @@ export function MatchMode({
         )}
 
         <div className="flex items-center gap-2 shrink-0">
+          <GameBreakTimerBar onBackToStudy={onExit} />
+
           {/* Target times chip in play mode */}
           {phase === 'playing' && (
             <div className="hidden md:inline-flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1 text-[11px] font-mono text-slate-300">

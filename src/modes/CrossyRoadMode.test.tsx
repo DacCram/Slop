@@ -133,6 +133,12 @@ describe('CrossyRoadMode Engine & Components', () => {
 
     setRoadsterIncentiveEnabled(false);
     expect(isRoadsterIncentiveEnabled()).toBe(false);
+
+    setRoadsterIncentiveEnabled(true);
+    expect(isRoadsterIncentiveEnabled()).toBe(true);
+
+    setRoadsterIncentiveEnabled(null);
+    expect(isRoadsterIncentiveEnabled()).toBe(false);
   });
 
   it('toggles roadster flashcards / pure arcade setting safely', () => {

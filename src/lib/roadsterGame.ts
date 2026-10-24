@@ -263,12 +263,16 @@ export function saveRoadsterHighScore(score: number): number {
 }
 
 export function isRoadsterIncentiveEnabled(): boolean {
-  const fromRepo = readSetting(ROADSTER_INCENTIVE_KEY);
-  if (fromRepo === null || fromRepo === undefined) return false;
-  return fromRepo === 'true' || fromRepo === '1';
+  const raw = readRoadsterPref(ROADSTER_INCENTIVE_KEY);
+  if (raw === null || raw === undefined) return false;
+  return raw === 'true' || raw === '1';
 }
 
-export function setRoadsterIncentiveEnabled(enabled: boolean): void {
+export function setRoadsterIncentiveEnabled(enabled: boolean | null): void {
+  if (enabled === null) {
+    writeRoadsterPref(ROADSTER_INCENTIVE_KEY, null);
+    return;
+  }
   writeRoadsterPref(ROADSTER_INCENTIVE_KEY, enabled ? 'true' : 'false');
 }
 

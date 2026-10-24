@@ -26,6 +26,7 @@ import { readSetting, writeSetting } from '../lib/repo';
 import { cx, shuffle } from '../lib/util';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
+import { GameBreakTimerBar } from '../components/GameBreakTimerBar';
 import { getBlocksLevel, pickShapeForLevel } from '../lib/games/difficultyProgression';
 
 export const BOARD_SIZE = 8;
@@ -779,6 +780,7 @@ export function BlocksMode({
 
             {/* Compact Score & High Score in Mobile Top Bar + Restart */}
             <div className="flex items-center gap-1.5 sm:gap-3 text-xs tabular-nums shrink-0">
+              <GameBreakTimerBar onBackToStudy={onExit} />
               <div className="flex md:hidden items-center gap-1.5">
                 <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 py-1 text-[11px] font-bold text-[var(--text-primary)]">
                   {score}
