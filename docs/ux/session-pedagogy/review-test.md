@@ -1,11 +1,11 @@
 # Work Package D: Endless Review + Practice Test (Items 10, 16, 17)
 
 ## Status
-- **Current Step**: Item 10 complete and tested. Moving to Item 16 (Answer explanations in Practice Test report).
+- **Current Step**: Items 10 and 16 complete and tested. Moving to Item 17 (Exam-realism pack: per-section timing, negative marking with Skip 0 pts button and Raw/Net Exam Score, persistent test-history archive).
 - **Completed Items**:
   - Item 10: Endless review option (`'endless'` preset alongside 10/20/All and 5m/15m sprints in `src/lib/studySessions.ts`, `src/components/StudyOptionsModal.tsx`, `src/modes/ReviewMode.tsx`, `src/modes/GlobalReviewMode.tsx`, with non-blocking checkpoint banner `data-testid="review-checkpoint-banner"`).
-- **Pending Items**:
   - Item 16: Answer explanations in `TestMode.tsx` report view and pure helper `src/lib/test/explanations.ts` (offline deterministic 1-line "Why:" summary + on-demand "Explain with Gemini" button on each question row).
+- **Pending Items**:
   - Item 17: Exam-realism pack in `src/lib/test/examRealism.ts` and `src/modes/TestMode.tsx` (per-section timing option, negative-marking option with "Skip (0 pts)" button and Raw/Net Exam Score, persistent test-history archive via `recall.test.history` and "Test History" drawer/view).
 
 ## Plan & Architecture Notes

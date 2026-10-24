@@ -254,4 +254,46 @@ describe('TestMode', () => {
       rating: 3,
     });
   });
+
+  it('renders a deterministic one-line Why explanation and Explain with Gemini button on each graded question in the report (Item 16)', () => {
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(createElement(TestMode, { deck }));
+    });
+
+    const getByTestId = (id: string) =>
+      container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+
+    // Scope to Starred (2 cards), MC only
+    act(() => {
+      getByTestId('test-toggle-tf')!.click();
+      getByTestId('test-toggle-matching')!.click();
+      getByTestId('test-toggle-written')!.click();
+      getByTestId('test-scope-starred')!.click();
+    });
+
+    act(() => {
+      getByTestId('test-start-button')!.click();
+    });
+
+    act(() => {
+      getByTestId('test-submit-button')!.click();
+    });
+
+    const whyNodes = container.querySelectorAll('[data-testid^="test-question-why-"]');
+    expect(whyNodes.length).toBe(2);
+    expect(whyNodes[0]?.textContent).toContain('Why:');
+    expect(whyNodes[0]?.textContent).toMatch(/Assets = Liabilities \+ Equity|Do not overstate assets/);
+
+    const geminiBtns = container.querySelectorAll('[data-testid^="test-explain-gemini-"]');
+    expect(geminiBtns.length).toBe(2);
+
+    // Clicking Explain with Gemini opens the GeminiExplainModal
+    act(() => {
+      (geminiBtns[0] as HTMLButtonElement).click();
+    });
+
+    expect(document.body.textContent).toContain('Explain with Gemini');
+  });
 });

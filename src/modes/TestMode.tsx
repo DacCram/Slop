@@ -18,12 +18,21 @@ import {
 import type { Deck, Rating, SRSCard } from '../types';
 import { Confetti } from '../components/Confetti';
 import { FormattedCardText } from '../components/FormattedCardText';
+import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { StudyModeSwitcher, type StudySwitcherMode } from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
 import { useOptionalStore } from '../store/StoreContext';
+import { ToastProvider } from '../store/ToastContext';
 import { isReviewDue } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import { getWeakSpotCards } from '../lib/features/weak';
+import { readSetting } from '../lib/repo';
+import { fetchGeminiExplanation, GEMINI_API_KEY_STORAGE } from '../lib/gemini';
+import {
+  buildDeterministicWhyExplanation,
+  buildOneLineGeminiWhyPrompt,
+  sanitizeExplanationText,
+} from '../lib/test/explanations';
 import {
   buildMultipleChoiceOptions,
   buildTrueFalseQuestion,
@@ -123,6 +132,8 @@ export function TestMode({
   const [startedAt, setStartedAt] = useState<number>(0);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [reviewFilter, setReviewFilter] = useState<'all' | 'incorrect' | 'flagged'>('all');
+  const [explainCard, setExplainCard] = useState<SRSCard | null>(null);
+  const [aiWhyByQuestionId, setAiWhyByQuestionId] = useState<Record<string, string>>({});
 
   const today = useMemo(() => srsToday(), []);
 
@@ -1643,6 +1654,38 @@ export function TestMode({
                           >
                             {r?.earnedMarks ?? (isCorrect ? (q.marks ?? 1) : 0)} / {q.marks ?? (q.matchingItems ? q.matchingItems.length : 1)} marks
                           </span>
+                          <button
+                            type="button"
+                            data-testid={`test-explain-gemini-${q.id}`}
+                            onClick={() => {
+                              setExplainCard(q.card);
+                              const apiKey = readSetting(GEMINI_API_KEY_STORAGE);
+                              if (apiKey && !aiWhyByQuestionId[q.id]) {
+                                const prompt = buildOneLineGeminiWhyPrompt(
+                                  q.card,
+                                  r?.userAnswer,
+                                  isCorrect,
+                                  deck.name,
+                                );
+                                fetchGeminiExplanation(prompt, apiKey)
+                                  .then((res) => {
+                                    const oneLine = sanitizeExplanationText(res.text);
+                                    if (oneLine) {
+                                      setAiWhyByQuestionId((prev) => ({
+                                        ...prev,
+                                        [q.id]: oneLine,
+                                      }));
+                                    }
+                                  })
+                                  .catch(() => {});
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-xl border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 cursor-pointer"
+                            title="Explain with Gemini"
+                          >
+                            <Sparkles className="h-3.5 w-3.5 text-sky-400" />
+                            <span>Explain with Gemini</span>
+                          </button>
                           {!isCorrect && (
                             <button
                               type="button"
@@ -1720,6 +1763,29 @@ export function TestMode({
                           </div>
                         </div>
                       )}
+
+                      <div
+                        data-testid={`test-question-why-${q.id}`}
+                        className="mt-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2 text-xs text-[var(--text-secondary)]"
+                      >
+                        <span className="font-semibold text-[var(--text-primary)]">Why: </span>
+                        <FormattedCardText
+                          text={
+                            aiWhyByQuestionId[q.id] ??
+                            buildDeterministicWhyExplanation({
+                              type: q.type,
+                              promptText: q.promptText,
+                              expectedAnswer: q.expectedAnswer,
+                              userAnswer: r?.userAnswer,
+                              isCorrect,
+                              tfDisplayedAnswer: q.tfDisplayedAnswer,
+                              tfIsTrue: q.tfIsTrue,
+                              matchingItems: q.matchingItems,
+                              matchingAnswers: r?.matchingAnswers,
+                            })
+                          }
+                        />
+                      </div>
                     </div>
                   );
                 })}
@@ -1729,6 +1795,17 @@ export function TestMode({
       )}
         </div>
       </div>
+
+      {explainCard && (
+        <ToastProvider>
+          <GeminiExplainModal
+            open={Boolean(explainCard)}
+            onClose={() => setExplainCard(null)}
+            card={explainCard}
+            deck={deck}
+          />
+        </ToastProvider>
+      )}
     </div>
   );
 }
