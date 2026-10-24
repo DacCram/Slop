@@ -8,8 +8,10 @@ import {
   ClipboardCheck,
   Clock,
   Filter,
+  History,
   RotateCcw,
   Shuffle,
+  SkipForward,
   Sparkles,
   Trophy,
   X,
@@ -33,6 +35,20 @@ import {
   buildOneLineGeminiWhyPrompt,
   sanitizeExplanationText,
 } from '../lib/test/explanations';
+import {
+  calculateExamScores,
+  getQuestionSections,
+  loadTestHistory,
+  NEGATIVE_MARKING_OPTIONS,
+  orderQuestionsBySection,
+  resolveActiveSectionState,
+  saveTestAttempt,
+  SECTION_TIMING_OPTIONS,
+  type ExamSectionType,
+  type NegativeMarkingPenalty,
+  type SavedTestAttempt,
+  type SectionTimingMinutes,
+} from '../lib/test/examRealism';
 import {
   buildMultipleChoiceOptions,
   buildTrueFalseQuestion,
@@ -74,6 +90,7 @@ export interface TestQuestion {
 
 export interface TestQuestionResponse {
   answered: boolean;
+  skipped?: boolean;
   userAnswer: string;
   /** For matching questions: cardId -> chosenAnswer */
   matchingAnswers?: Record<string, string>;
@@ -121,6 +138,8 @@ export function TestMode({
   const [testFormat, setTestFormat] = useState<TestFormat>('exam');
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [timeLimitMinutes, setTimeLimitMinutes] = useState<number>(0);
+  const [sectionTimeLimitMinutes, setSectionTimeLimitMinutes] = useState<SectionTimingMinutes>(0);
+  const [negativeMarkingPenalty, setNegativeMarkingPenalty] = useState<NegativeMarkingPenalty>(0);
   const [passThreshold, setPassThreshold] = useState<number>(70);
 
   // Active test state
@@ -131,9 +150,17 @@ export function TestMode({
   const [activeMatchingPromptId, setActiveMatchingPromptId] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<number>(0);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
+  const [sectionElapsedByType, setSectionElapsedByType] = useState<
+    Partial<Record<ExamSectionType, number>>
+  >({});
+  const [lockedSections, setLockedSections] = useState<Partial<Record<ExamSectionType, boolean>>>({});
   const [reviewFilter, setReviewFilter] = useState<'all' | 'incorrect' | 'flagged'>('all');
   const [explainCard, setExplainCard] = useState<SRSCard | null>(null);
   const [aiWhyByQuestionId, setAiWhyByQuestionId] = useState<Record<string, string>>({});
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyScope, setHistoryScope] = useState<'deck' | 'all'>('deck');
+  const [testHistory, setTestHistory] = useState<SavedTestAttempt[]>(() => loadTestHistory());
+  const [selectedHistoryAttemptId, setSelectedHistoryAttemptId] = useState<string | null>(null);
 
   const today = useMemo(() => srsToday(), []);
 
@@ -285,33 +312,57 @@ export function TestMode({
 
   const handleReshuffle = useCallback(() => {
     if (phase !== 'taking') return;
-    const fresh = buildTestQuestions(effectivePool, questionCount);
+    const rawFresh = buildTestQuestions(effectivePool, questionCount);
+    const fresh = sectionTimeLimitMinutes > 0 ? orderQuestionsBySection(rawFresh) : rawFresh;
     setQuestions(fresh);
     setCurrentIdx(0);
     setResponses({});
     setFlagged({});
+    setSectionElapsedByType({});
+    setLockedSections({});
     setActiveMatchingPromptId(fresh[0]?.matchingItems?.[0]?.cardId ?? null);
-  }, [buildTestQuestions, effectivePool, questionCount, phase]);
+  }, [buildTestQuestions, effectivePool, questionCount, phase, sectionTimeLimitMinutes]);
 
   const startTest = useCallback(
     (overrideCards?: SRSCard[]) => {
       const poolToUse = overrideCards ?? effectivePool;
       const count = overrideCards ? overrideCards.length : questionCount;
-      const built = buildTestQuestions(poolToUse, count);
+      const rawBuilt = buildTestQuestions(poolToUse, count);
+      const built = sectionTimeLimitMinutes > 0 ? orderQuestionsBySection(rawBuilt) : rawBuilt;
       setQuestions(built);
       setCurrentIdx(0);
       setResponses({});
       setFlagged({});
+      setSectionElapsedByType({});
+      setLockedSections({});
       setActiveMatchingPromptId(built[0]?.matchingItems?.[0]?.cardId ?? null);
       setStartedAt(Date.now());
       setElapsedSec(0);
       setReviewFilter('all');
       setPhase('taking');
     },
-    [buildTestQuestions, effectivePool, questionCount],
+    [buildTestQuestions, effectivePool, questionCount, sectionTimeLimitMinutes],
   );
 
   const currentQuestion = questions[currentIdx] ?? null;
+
+  const questionSections = useMemo(() => getQuestionSections(questions), [questions]);
+
+  const activeSectionElapsedSec = currentQuestion
+    ? (sectionElapsedByType[currentQuestion.type] ?? 0)
+    : 0;
+
+  const activeSectionState = useMemo(
+    () =>
+      resolveActiveSectionState(
+        questionSections,
+        currentIdx,
+        activeSectionElapsedSec,
+        sectionTimeLimitMinutes,
+        lockedSections,
+      ),
+    [questionSections, currentIdx, activeSectionElapsedSec, sectionTimeLimitMinutes, lockedSections],
+  );
 
   const totalCardsCovered = useMemo(() => {
     return questions.reduce((sum, q) => sum + (q.matchingItems ? q.matchingItems.length : 1), 0);
@@ -387,6 +438,25 @@ export function TestMode({
     [gradeQuestionResponse],
   );
 
+  const handleSkipQuestion = useCallback(
+    (q: TestQuestion) => {
+      setResponses((prev) => ({
+        ...prev,
+        [q.id]: {
+          answered: false,
+          skipped: true,
+          userAnswer: '',
+          isCorrect: false,
+          earnedMarks: 0,
+        },
+      }));
+      if (currentIdx < questions.length - 1) {
+        setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
+      }
+    },
+    [currentIdx, questions.length],
+  );
+
   const handleSubmitTest = useCallback(() => {
     // Finalize grading for all questions
     const finalized: Record<string, TestQuestionResponse> = {};
@@ -394,7 +464,15 @@ export function TestMode({
 
     for (const q of questions) {
       const existing = responses[q.id];
-      if (existing) {
+      if (existing?.skipped) {
+        finalized[q.id] = {
+          answered: false,
+          skipped: true,
+          userAnswer: '',
+          isCorrect: false,
+          earnedMarks: 0,
+        };
+      } else if (existing) {
         const graded = gradeQuestionResponse(q, existing);
         finalized[q.id] = {
           ...graded,
@@ -429,9 +507,75 @@ export function TestMode({
       }
     }
 
+    const finalElapsedSec = Math.max(elapsedSec, Math.floor((Date.now() - startedAt) / 1000));
     setResponses(finalized);
-    setElapsedSec((prev) => Math.max(prev, Math.floor((Date.now() - startedAt) / 1000)));
+    setElapsedSec(finalElapsedSec);
     setPhase('report');
+
+    // Persist attempt in recall.test.history (Item 17)
+    if (questions.length > 0) {
+      const scores = calculateExamScores(questions, finalized, negativeMarkingPenalty);
+      const correctCount = questions.filter((q) => Boolean(finalized[q.id]?.isCorrect)).length;
+      const passed = scores.rawPct >= passThreshold;
+      const gradeLabel =
+        scores.rawPct >= 85
+          ? 'Distinction'
+          : scores.rawPct >= 70
+            ? 'Merit'
+            : scores.rawPct >= 50
+              ? 'Pass'
+              : 'Needs Review';
+
+      const savedAttempt: SavedTestAttempt = {
+        id: `test-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        deckId: deck.id,
+        deckName: deck.name,
+        completedAt: Date.now(),
+        elapsedSec: finalElapsedSec,
+        questionCount: questions.length,
+        correctCount,
+        skippedCount: scores.skippedCount,
+        totalMarks: scores.totalMarks,
+        rawMarks: scores.rawMarks,
+        rawPct: scores.rawPct,
+        netMarks: scores.netMarks,
+        netPct: scores.netPct,
+        negativeMarkingPenalty,
+        sectionTimeLimitMinutes,
+        passed,
+        gradeLabel,
+        questions: questions.map((q) => {
+          const r = finalized[q.id];
+          const isCorrect = Boolean(r?.isCorrect);
+          const qMarks = q.marks ?? (q.matchingItems ? q.matchingItems.length : 1);
+          return {
+            id: q.id,
+            type: q.type,
+            promptText: q.promptText,
+            expectedAnswer: q.expectedAnswer,
+            userAnswer: r?.skipped ? '(Skipped - 0 pts)' : (r?.userAnswer || '(Unanswered)'),
+            skipped: Boolean(r?.skipped),
+            isCorrect,
+            earnedMarks: r?.earnedMarks ?? (isCorrect ? qMarks : 0),
+            totalMarks: qMarks,
+            whyExplanation: buildDeterministicWhyExplanation({
+              type: q.type,
+              promptText: q.promptText,
+              expectedAnswer: q.expectedAnswer,
+              userAnswer: r?.userAnswer,
+              isCorrect,
+              tfDisplayedAnswer: q.tfDisplayedAnswer,
+              tfIsTrue: q.tfIsTrue,
+              matchingItems: q.matchingItems,
+              matchingAnswers: r?.matchingAnswers,
+            }),
+          };
+        }),
+      };
+      const updatedHistory = saveTestAttempt(savedAttempt);
+      setTestHistory(updatedHistory);
+      setSelectedHistoryAttemptId(savedAttempt.id);
+    }
 
     // Feed genuinely missed cards into Weak Spots backend
     if (missedCardIds.length > 0) {
@@ -467,7 +611,20 @@ export function TestMode({
     } else if (questions.length > 0) {
       optionalStore?.recordCardsCovered(questions.length);
     }
-  }, [allVisibleCards, gradeQuestionResponse, onSyncSrs, optionalStore, questions, responses, startedAt]);
+  }, [
+    deck.id,
+    deck.name,
+    elapsedSec,
+    gradeQuestionResponse,
+    negativeMarkingPenalty,
+    onSyncSrs,
+    optionalStore,
+    passThreshold,
+    questions,
+    responses,
+    sectionTimeLimitMinutes,
+    startedAt,
+  ]);
 
   const handleOverrideQuestion = useCallback(
     (questionId: string) => {
@@ -504,7 +661,7 @@ export function TestMode({
     [onSyncSrs, questions],
   );
 
-  // Live timer while taking test with auto-submit when time limit expires
+  // Live timer while taking test with auto-submit when time limit expires and per-section auto-advance
   useEffect(() => {
     if (phase !== 'taking') return;
     const interval = setInterval(() => {
@@ -515,10 +672,45 @@ export function TestMode({
       if (timeLimitMinutes > 0 && elapsed >= timeLimitMinutes * 60) {
         clearInterval(interval);
         handleSubmitTest();
+        return;
+      }
+
+      if (sectionTimeLimitMinutes > 0 && currentQuestion) {
+        const activeType = currentQuestion.type;
+        setSectionElapsedByType((prev) => {
+          const nextSec = (prev[activeType] ?? 0) + 1;
+          const limitSec = sectionTimeLimitMinutes * 60;
+          if (nextSec >= limitSec) {
+            setLockedSections((lockedPrev) => ({ ...lockedPrev, [activeType]: true }));
+            const nextState = resolveActiveSectionState(
+              questionSections,
+              currentIdx,
+              nextSec,
+              sectionTimeLimitMinutes,
+              lockedSections,
+            );
+            if (nextState.nextSectionStartIndex !== null) {
+              setCurrentIdx(nextState.nextSectionStartIndex);
+            } else {
+              handleSubmitTest();
+            }
+          }
+          return { ...prev, [activeType]: nextSec };
+        });
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [phase, startedAt, timeLimitMinutes, handleSubmitTest]);
+  }, [
+    currentIdx,
+    currentQuestion,
+    handleSubmitTest,
+    lockedSections,
+    phase,
+    questionSections,
+    sectionTimeLimitMinutes,
+    startedAt,
+    timeLimitMinutes,
+  ]);
 
   // Keyboard shortcuts during test taking
   useEffect(() => {
@@ -563,6 +755,7 @@ export function TestMode({
 
   const reportStats = useMemo(() => {
     const total = questions.length;
+    const examScores = calculateExamScores(questions, responses, negativeMarkingPenalty);
     if (total === 0) {
       return {
         total: 0,
@@ -572,6 +765,7 @@ export function TestMode({
         pct: 0,
         passed: false,
         gradeLabel: 'N/A',
+        examScores,
         byType: {} as Record<
           TestQuestionType,
           { total: number; correct: number; totalMarks: number; earnedMarks: number }
@@ -649,10 +843,11 @@ export function TestMode({
       pct,
       passed,
       gradeLabel,
+      examScores,
       byType,
       missedCards: Array.from(missedMap.values()),
     };
-  }, [allVisibleCards, passThreshold, questions, responses]);
+  }, [allVisibleCards, negativeMarkingPenalty, passThreshold, questions, responses]);
 
   const formatMmSs = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -1053,10 +1248,84 @@ export function TestMode({
                   </span>
                 </button>
               </div>
+
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <label className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                    Per-Section Timing (Exam Realism)
+                  </label>
+                  <span className="text-xs font-mono text-[var(--text-muted)]">
+                    {sectionTimeLimitMinutes > 0
+                      ? `${sectionTimeLimitMinutes}m / section`
+                      : 'Off'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {SECTION_TIMING_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.minutes}
+                      type="button"
+                      onClick={() => setSectionTimeLimitMinutes(opt.minutes)}
+                      data-testid={`test-section-time-${opt.minutes}`}
+                      className={cx(
+                        'rounded-xl border px-3 py-1.5 text-xs font-semibold tabular-nums transition-all cursor-pointer',
+                        sectionTimeLimitMinutes === opt.minutes
+                          ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--text-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <label className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+                    Negative Marking (Wrong Penalty)
+                  </label>
+                  <span className="text-xs font-mono text-amber-300">
+                    {negativeMarkingPenalty > 0
+                      ? `-${negativeMarkingPenalty} marks · Skip = 0`
+                      : 'No penalty'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {NEGATIVE_MARKING_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.penalty}
+                      type="button"
+                      onClick={() => setNegativeMarkingPenalty(opt.penalty)}
+                      data-testid={`test-negmark-${opt.penalty}`}
+                      className={cx(
+                        'rounded-xl border px-3 py-1.5 text-xs font-semibold tabular-nums transition-all cursor-pointer',
+                        negativeMarkingPenalty === opt.penalty
+                          ? 'border-amber-500 bg-amber-500/20 text-amber-200'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="mt-8 flex items-center justify-end gap-3 border-t border-[var(--border-subtle)] pt-5">
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-5">
+            <button
+              type="button"
+              onClick={() => {
+                setTestHistory(loadTestHistory());
+                setHistoryOpen(true);
+              }}
+              data-testid="test-open-history"
+              className="inline-flex items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <History className="h-4 w-4 text-indigo-400" />
+              <span>Test History ({testHistory.length})</span>
+            </button>
             <button
               type="button"
               onClick={() => startTest()}
@@ -1075,7 +1344,7 @@ export function TestMode({
           {/* Exam Header & Question Navigator Bar */}
           <div className="glass-panel relative z-40 !overflow-visible rounded-2xl px-4 py-3 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setPhase('config')}
@@ -1118,6 +1387,22 @@ export function TestMode({
                     ? `${formatMmSs(Math.max(0, timeLimitMinutes * 60 - elapsedSec))} left`
                     : formatMmSs(elapsedSec)}
                 </span>
+                {sectionTimeLimitMinutes > 0 && activeSectionState.activeSection && (
+                  <span
+                    data-testid="test-section-timer"
+                    className={cx(
+                      'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums',
+                      activeSectionState.remainingSec <= 30
+                        ? 'border-rose-500/40 bg-rose-500/15 text-rose-300 animate-pulse'
+                        : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-300',
+                    )}
+                  >
+                    <span>
+                      Section: {activeSectionState.activeSection.label} ·{' '}
+                      {formatMmSs(activeSectionState.remainingSec)} left
+                    </span>
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -1171,11 +1456,15 @@ export function TestMode({
               {questions.map((q, i) => {
                 const resp = responses[q.id];
                 const isFlagged = flagged[q.id];
+                const isSectionLocked =
+                  sectionTimeLimitMinutes > 0 && Boolean(lockedSections[q.type]);
                 return (
                   <button
                     key={q.id}
                     type="button"
+                    disabled={isSectionLocked}
                     onClick={() => {
+                      if (isSectionLocked) return;
                       setCurrentIdx(i);
                       if (q.matchingItems?.[0]) {
                         setActiveMatchingPromptId(q.matchingItems[0].cardId);
@@ -1183,11 +1472,14 @@ export function TestMode({
                     }}
                     className={cx(
                       'relative inline-flex h-7 min-w-[28px] items-center justify-center rounded-lg border px-1.5 text-[11px] font-semibold tabular-nums transition-all',
+                      isSectionLocked && 'opacity-40 cursor-not-allowed',
                       i === currentIdx
                         ? 'border-[var(--accent)] bg-[var(--accent)] text-[#0a0c10] font-semibold'
-                        : resp?.answered
-                          ? 'border-indigo-500/35 bg-indigo-500/15 text-indigo-200'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-muted)]',
+                        : resp?.skipped
+                          ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                          : resp?.answered
+                            ? 'border-indigo-500/35 bg-indigo-500/15 text-indigo-200'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-muted)]',
                     )}
                   >
                     {i + 1}
@@ -1202,7 +1494,7 @@ export function TestMode({
 
           {/* Active Question Card */}
           <div className="glass-card study-card-surface rounded-3xl p-5 sm:p-7">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
               <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-indigo-300 uppercase">
                 {currentQuestion.type === 'mc'
                   ? 'Multiple Choice'
@@ -1212,6 +1504,11 @@ export function TestMode({
                       ? 'Matching Matrix'
                       : 'Written Response'}
               </span>
+              {negativeMarkingPenalty > 0 && (
+                <span className="text-[11px] font-mono text-amber-300">
+                  Wrong answer: -{negativeMarkingPenalty} marks · Skip: 0 marks
+                </span>
+              )}
             </div>
 
             {currentQuestion.type !== 'matching' && (
@@ -1413,11 +1710,15 @@ export function TestMode({
               </div>
             )}
 
-            {/* Previous / Next Question Footer */}
-            <div className="mt-6 flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
+            {/* Previous / Skip / Next Question Footer */}
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-4">
               <button
                 type="button"
-                disabled={currentIdx === 0}
+                disabled={
+                  currentIdx === 0 ||
+                  (sectionTimeLimitMinutes > 0 &&
+                    Boolean(questions[currentIdx - 1] && lockedSections[questions[currentIdx - 1].type]))
+                }
                 onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40"
               >
@@ -1425,26 +1726,40 @@ export function TestMode({
                 Previous
               </button>
 
-              {currentIdx < questions.length - 1 ? (
-                <button
-                  type="button"
-                  onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
-                  data-testid="test-next-question"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#0a0c10]"
-                >
-                  Next Question
-                  <ArrowRight className="h-3.5 w-3.5 text-[#0a0c10]" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleSubmitTest}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-semibold text-white"
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  Submit Test
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {negativeMarkingPenalty > 0 && (
+                  <button
+                    type="button"
+                    data-testid="test-skip-question"
+                    onClick={() => handleSkipQuestion(currentQuestion)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 cursor-pointer"
+                  >
+                    <SkipForward className="h-3.5 w-3.5" />
+                    Skip (0 pts)
+                  </button>
+                )}
+
+                {currentIdx < questions.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
+                    data-testid="test-next-question"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#0a0c10]"
+                  >
+                    Next Question
+                    <ArrowRight className="h-3.5 w-3.5 text-[#0a0c10]" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSubmitTest}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-semibold text-white"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    Submit Test
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </>
@@ -1497,14 +1812,55 @@ export function TestMode({
                   <h2 className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
                     Diagnostic Exam Report
                   </h2>
-                  <p className="mt-0.5 text-xs text-[var(--text-secondary)] tabular-nums">
-                    Score: <strong>{reportStats.earnedMarks} / {reportStats.totalMarks} marks</strong> ({reportStats.pct}%) · Completed in {formatMmSs(elapsedSec)} · {reportStats.missedCards.length} missed cards
-                  </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)] tabular-nums">
+                    <span
+                      data-testid="test-raw-score"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1"
+                    >
+                      <span>Raw Score:</span>
+                      <strong className="text-[var(--text-primary)]">
+                        {reportStats.examScores.rawMarks} / {reportStats.totalMarks} marks (
+                        {reportStats.examScores.rawPct}%)
+                      </strong>
+                    </span>
+                    <span
+                      data-testid="test-net-score"
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-indigo-200"
+                    >
+                      <span>Net Exam Score:</span>
+                      <strong>
+                        {reportStats.examScores.netMarks} / {reportStats.totalMarks} marks (
+                        {reportStats.examScores.netPct}%)
+                      </strong>
+                      {negativeMarkingPenalty > 0 && (
+                        <span className="text-[11px] text-amber-300">
+                          · -{reportStats.examScores.penaltyDeducted} penalty ·{' '}
+                          {reportStats.examScores.skippedCount} skipped
+                        </span>
+                      )}
+                    </span>
+                    <span>
+                      · Completed in {formatMmSs(elapsedSec)} · {reportStats.missedCards.length}{' '}
+                      missed cards
+                    </span>
+                  </div>
                 </div>
               </div>
 
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  data-testid="test-open-history"
+                  onClick={() => {
+                    setTestHistory(loadTestHistory());
+                    setHistoryOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <History className="h-3.5 w-3.5 text-indigo-400" />
+                  <span>Test History ({testHistory.length})</span>
+                </button>
                 {reportStats.missedCards.length > 0 && (
                   <>
                     <button
@@ -1750,7 +2106,9 @@ export function TestMode({
                               Your Response
                             </span>
                             <span className="text-[var(--text-secondary)]">
-                              {r?.userAnswer || '(Unanswered)'}
+                              {r?.skipped
+                                ? '(Skipped - 0 pts)'
+                                : r?.userAnswer || '(Unanswered)'}
                             </span>
                           </div>
                           <div className="rounded-xl bg-black/20 p-2.5">
@@ -1795,6 +2153,192 @@ export function TestMode({
       )}
         </div>
       </div>
+
+      {/* Persistent Test History Archive Drawer (Item 17) */}
+      {historyOpen && (
+        <div
+          data-testid="test-history-drawer"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-3 sm:p-6 backdrop-blur-sm"
+        >
+          <div className="glass-panel flex max-h-[88dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-6 shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+              <div className="flex items-center gap-2.5">
+                <History className="h-5 w-5 text-indigo-400" />
+                <div>
+                  <h3 className="text-base font-bold text-[var(--text-primary)]">
+                    Test History Archive
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Past practice exams saved locally (up to 50 attempts)
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHistoryScope('deck')}
+                  className={cx(
+                    'rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                    historyScope === 'deck'
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)]',
+                  )}
+                >
+                  This Deck
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryScope('all')}
+                  className={cx(
+                    'rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                    historyScope === 'all'
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)]',
+                  )}
+                >
+                  All Decks
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(false)}
+                  data-testid="test-close-history"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  aria-label="Close Test History"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const filteredAttempts =
+                historyScope === 'deck'
+                  ? testHistory.filter((a) => a.deckId === deck.id)
+                  : testHistory;
+              const selectedAttempt =
+                filteredAttempts.find((a) => a.id === selectedHistoryAttemptId) ??
+                filteredAttempts[0] ??
+                null;
+
+              if (filteredAttempts.length === 0) {
+                return (
+                  <div className="py-12 text-center text-sm text-[var(--text-secondary)]">
+                    No saved test attempts yet. Complete a practice test to archive its report here.
+                  </div>
+                );
+              }
+
+              return (
+                <div className="mt-4 grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden md:grid-cols-12">
+                  <div className="space-y-2 overflow-y-auto pr-1 md:col-span-5">
+                    {filteredAttempts.map((attempt) => {
+                      const isSelected = selectedAttempt?.id === attempt.id;
+                      const dateStr = new Date(attempt.completedAt).toLocaleString([], {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      });
+                      return (
+                        <button
+                          key={attempt.id}
+                          type="button"
+                          onClick={() => setSelectedHistoryAttemptId(attempt.id)}
+                          data-testid={`test-history-item-${attempt.id}`}
+                          className={cx(
+                            'w-full rounded-2xl border p-3.5 text-left transition-all cursor-pointer',
+                            isSelected
+                              ? 'border-[var(--accent)] bg-[var(--accent)]/15'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:border-[var(--accent)]/50',
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-bold text-[var(--text-primary)]">
+                              {attempt.deckName}
+                            </span>
+                            <span
+                              className={cx(
+                                'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
+                                attempt.passed
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-rose-500/15 text-rose-300',
+                              )}
+                            >
+                              {attempt.rawPct}% raw · {attempt.netPct}% net
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)] tabular-nums">
+                            <span>{dateStr}</span>
+                            <span>·</span>
+                            <span>
+                              Raw: {attempt.rawMarks}/{attempt.totalMarks}
+                            </span>
+                            <span>·</span>
+                            <span>
+                              Net: {attempt.netMarks}/{attempt.totalMarks}
+                            </span>
+                            <span>·</span>
+                            <span>{formatMmSs(attempt.elapsedSec)}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedAttempt && (
+                    <div className="space-y-3 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-4 md:col-span-7">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+                        <div>
+                          <div className="text-sm font-bold text-[var(--text-primary)]">
+                            {selectedAttempt.deckName} · {selectedAttempt.gradeLabel}
+                          </div>
+                          <div className="mt-0.5 text-xs text-[var(--text-secondary)] tabular-nums">
+                            Raw: {selectedAttempt.rawMarks}/{selectedAttempt.totalMarks} (
+                            {selectedAttempt.rawPct}%) · Net: {selectedAttempt.netMarks}/
+                            {selectedAttempt.totalMarks} ({selectedAttempt.netPct}%) ·{' '}
+                            {selectedAttempt.skippedCount} skipped
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {selectedAttempt.questions.map((hq, qIdx) => (
+                          <div
+                            key={`${selectedAttempt.id}-${hq.id}-${qIdx}`}
+                            className={cx(
+                              'rounded-xl border p-3 text-xs',
+                              hq.isCorrect
+                                ? 'border-emerald-500/25 bg-emerald-500/5'
+                                : 'border-rose-500/25 bg-rose-500/5',
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2 font-semibold text-[var(--text-primary)]">
+                              <span>
+                                Q{qIdx + 1} · {hq.promptText}
+                              </span>
+                              <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                                {hq.earnedMarks}/{hq.totalMarks} marks
+                              </span>
+                            </div>
+                            <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                              Your response: <strong>{hq.userAnswer}</strong> · Expected:{' '}
+                              <strong className="text-emerald-300">{hq.expectedAnswer}</strong>
+                            </div>
+                            <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+                              <strong className="text-[var(--text-secondary)]">Why: </strong>
+                              {hq.whyExplanation}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
 
       {explainCard && (
         <ToastProvider>
