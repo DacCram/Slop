@@ -8,7 +8,7 @@
  */
 
 import { addDays, srsToday, getDayStartHour } from '../date';
-import type { ReviewLogEntry, SRSCard } from '../../types';
+import type { ReviewLogEntry, SRSCard, Deck } from '../../types';
 
 export interface DailyReviewCount {
   date: string;
@@ -178,7 +178,7 @@ export const MIN_MEANINGFUL_TOTAL_REVIEWS = 25;
  */
 export function hasMeaningfulActivityData(
   days:
-    | ReadonlyArray<{ count: number } | number>
+    | ReadonlyArray<{ count: number; [key: string]: unknown } | number>
     | Record<string, number>
     | null
     | undefined,
@@ -337,3 +337,4 @@ export function calculateForecastAccuracy(
     buckets,
   };
 }
+
