@@ -136,4 +136,34 @@ describe('DeckSettingsModal Scheduler Selector & FSRS Bridge Status', () => {
     expect(getDeckDesiredRetention(sampleDeck.id)).toBeCloseTo(0.95, 2);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('pauses and resumes new cards for N days directly from deck settings', async () => {
+    await act(async () => {
+      root.render(
+        createElement(
+          StoreProvider,
+          null,
+          createElement(
+            ToastProvider,
+            null,
+            createElement(DeckSettingsModal, {
+              open: true,
+              deck: sampleDeck,
+              onClose: () => {},
+            }),
+          ),
+        ),
+      );
+    });
+
+    const pause7dBtn = document.querySelector('[data-testid="deck-pause-7d-btn"]') as HTMLButtonElement | null;
+    expect(pause7dBtn).not.toBeNull();
+
+    await act(async () => {
+      pause7dBtn?.click();
+    });
+
+    const resumeBtn = document.querySelector('[data-testid="deck-resume-new-btn"]') as HTMLButtonElement | null;
+    expect(resumeBtn).not.toBeNull();
+  });
 });

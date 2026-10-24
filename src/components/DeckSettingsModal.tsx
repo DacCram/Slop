@@ -17,6 +17,7 @@ import {
   type SchedulerType,
 } from '../lib/fsrs';
 import { cx } from '../lib/util';
+import { getVacationStatus, pauseNewCardsForDays, resumeNewCards } from '../lib/features/vacationBacklog';
 
 interface DeckSettingsModalProps {
   open: boolean;
@@ -41,6 +42,8 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
   const [scheduler, setScheduler] = useState<SchedulerType>('sm2');
   const [desiredRetention, setDesiredRetention] = useState<number>(DEFAULT_DESIRED_RETENTION);
   const [confirm, setConfirm] = useState<'reset' | 'delete' | null>(null);
+  const [vacationNonce, setVacationNonce] = useState(0);
+  const vacationStatus = useMemo(() => getVacationStatus(), [vacationNonce, open]);
 
   useEffect(() => {
     if (open && deck) {
@@ -254,6 +257,57 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
               </div>
             </div>
           )}
+        </div>
+
+        {/* Vacation / Pause New Cards */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset,var(--surface-subtle))] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              Vacation &amp; New Cards Pause
+            </span>
+            <span className="font-mono text-[11px] tabular-nums text-amber-400">
+              {vacationStatus.active
+                ? `Paused (${vacationStatus.daysRemaining}d left)`
+                : 'Active (0d paused)'}
+            </span>
+          </div>
+
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            Pause new cards across study sessions while away so due cards don&apos;t overwhelm you upon return.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {[3, 7, 14].map((days) => (
+              <button
+                key={days}
+                type="button"
+                data-testid={`deck-pause-${days}d-btn`}
+                onClick={() => {
+                  pauseNewCardsForDays(days);
+                  setVacationNonce((n) => n + 1);
+                  toast.push(`New cards paused for ${days} days`, { kind: 'success' });
+                }}
+                className="min-h-[36px] rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-amber-500/40 hover:bg-amber-500/10 transition cursor-pointer"
+              >
+                Pause {days} days
+              </button>
+            ))}
+
+            {vacationStatus.active && (
+              <button
+                type="button"
+                data-testid="deck-resume-new-btn"
+                onClick={() => {
+                  resumeNewCards();
+                  setVacationNonce((n) => n + 1);
+                  toast.push('New cards resumed', { kind: 'info' });
+                }}
+                className="min-h-[36px] rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/20 transition cursor-pointer"
+              >
+                Resume Now
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4 dark:border-rose-500/20 dark:bg-rose-500/5">
