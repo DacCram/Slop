@@ -36,6 +36,7 @@ import { BlocksMode } from './modes/BlocksMode';
 import { CrossyRoadMode, isRoadsterIncentiveEnabled } from './modes/CrossyRoadMode';
 import { FallingMode } from './modes/FallingMode';
 import { MatchMode } from './modes/MatchMode';
+import { QuickLearnMode } from './modes/QuickLearnMode';
 import { CrossyRoadBreakModal } from './components/CrossyRoadBreakModal';
 import { DeckEditorView } from './modes/DeckEditorView';
 import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile } from './lib/storage';
@@ -59,6 +60,7 @@ const isMode = (m: string | null): m is StudyMode =>
   m === 'roadster' ||
   m === 'falling' ||
   m === 'match' ||
+  m === 'quick-learn' ||
   m === 'browse';
 
 export function normalizeStudyMode(m: string | null | undefined): StudyMode {
@@ -67,6 +69,7 @@ export function normalizeStudyMode(m: string | null | undefined): StudyMode {
   if (m === 'blocks') return 'blocks';
   if (m === 'match') return 'match';
   if (m === 'learn') return 'learn';
+  if (m === 'quick-learn') return 'quick-learn';
   if (m === 'flashcards') return 'flashcards';
   if (m === 'test') return 'test';
   if (m === 'browse' || m === 'edit') return 'browse';
@@ -882,6 +885,12 @@ export default function App() {
                       onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onSelectSource={(sourceId) => openDeck(sourceId, 'falling')}
                       onSyncSrs={undefined}
+                    />
+                  ) : mode === 'quick-learn' ? (
+                    <QuickLearnMode
+                      deck={activeDeck}
+                      onExit={goHome}
+                      onStartDeepLearn={() => setMode('learn')}
                     />
                   ) : (
                     <FlashcardMode

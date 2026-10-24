@@ -19,6 +19,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
+import { Zap } from 'lucide-react';
 import type { Deck, Folder, StudyMode } from '../types';
 import {
   getDeckCounts,
@@ -43,6 +44,7 @@ import { ExamCountdownModal } from '../components/ExamCountdownModal';
 import { DailyGoalWidget } from '../components/DailyGoalWidget';
 import { VacationBacklogModal } from '../components/VacationBacklogModal';
 import { getVacationStatus, resumeNewCards } from '../lib/features/vacationBacklog';
+import { getUnseenCards } from '../lib/quickLearn';
 import { Modal } from '../components/Modal';
 
 interface DashboardHomeProps {
@@ -1283,6 +1285,21 @@ export function DashboardHome({
 
                 {decks.length > 0 && (
                   <>
+                    {reviewStats.newCount > 0 && (
+                      <button
+                        type="button"
+                        data-testid="home-quick-learn-btn"
+                        onClick={() => {
+                          const targetDeck = decks.find((d) => getUnseenCards(d.cards).length > 0) ?? decks[0];
+                          if (targetDeck) onOpenDeck(targetDeck.id, 'quick-learn');
+                        }}
+                        className="h-9 px-3 rounded-full btn-secondary text-xs font-semibold text-emerald-400 hover:text-emerald-300 border-emerald-500/35 bg-emerald-500/10 inline-flex items-center justify-center gap-1.5 whitespace-nowrap leading-none focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
+                        title="Rapid 30s survey over unseen cards"
+                      >
+                        <Zap className="h-4 w-4 text-emerald-400 shrink-0" />
+                        <span>Quick Pass ({reviewStats.newCount} new)</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onOpenStudyOptions ? onOpenStudyOptions(decks[0]) : onOpenDeck(decks[0].id, 'learn')}

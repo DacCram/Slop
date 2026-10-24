@@ -21,6 +21,7 @@ import {
   Trash2,
   Undo2,
   X,
+  Zap,
 } from 'lucide-react';
 import type { Deck, Folder, ParsedCard, SRSCard } from '../types';
 import { useStore } from '../store/StoreContext';
@@ -642,6 +643,21 @@ export function DeckEditorView({
             <span>Mature: <strong className="text-emerald-600 dark:text-emerald-400">{maturePct}%</strong></span>
             <span>·</span>
             <span>Due for Review: <strong className="text-sky-600 dark:text-sky-400">{dueTotal}</strong></span>
+            {counts.newTotal > 0 && onSwitchMode && (
+              <>
+                <span>·</span>
+                <button
+                  type="button"
+                  data-testid="deck-quick-learn-btn"
+                  onClick={() => onSwitchMode('quick-learn' as any)}
+                  className="inline-flex items-center gap-1 font-sans text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-lg hover:bg-emerald-500/20 transition cursor-pointer"
+                  title="Rapid 30s survey over unseen cards"
+                >
+                  <Zap className="h-3 w-3 text-emerald-400" />
+                  <span>Quick-Learn ({counts.newTotal} new)</span>
+                </button>
+              </>
+            )}
           </div>
 
           <button
