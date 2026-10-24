@@ -11,7 +11,8 @@ export type FeatureKey =
   | 'weakSpots'
   | 'studyHistory'
   | 'srsOptions'
-  | 'tags';
+  | 'tags'
+  | 'linkGameResults';
 
 export interface FeatureSettings {
   journalRenderer: boolean;
@@ -20,6 +21,7 @@ export interface FeatureSettings {
   studyHistory: boolean;
   srsOptions: boolean;
   tags: boolean;
+  linkGameResults: boolean;
 }
 
 export const FEATURE_STORAGE_KEYS: Record<FeatureKey, string> = {
@@ -29,6 +31,7 @@ export const FEATURE_STORAGE_KEYS: Record<FeatureKey, string> = {
   studyHistory: 'recall.feature.history',
   srsOptions: 'recall.feature.srs_options',
   tags: 'recall.feature.tags',
+  linkGameResults: 'recall.feature.game_priority',
 };
 
 export const FEATURE_METADATA: Record<
@@ -65,6 +68,11 @@ export const FEATURE_METADATA: Record<
     description: 'Card categorization tags and tag-filtered revision sessions.',
     defaultVal: true,
   },
+  linkGameResults: {
+    label: 'Link Game Results to Scheduling',
+    description: 'Prioritize cards missed in games across Learn rounds and due review queues.',
+    defaultVal: false,
+  },
 };
 
 function parseBooleanSetting(raw: string | null, defaultVal: boolean): boolean {
@@ -96,5 +104,6 @@ export function getFeatureSettings(): FeatureSettings {
     studyHistory: isFeatureEnabled('studyHistory'),
     srsOptions: isFeatureEnabled('srsOptions'),
     tags: isFeatureEnabled('tags'),
+    linkGameResults: isFeatureEnabled('linkGameResults'),
   };
 }

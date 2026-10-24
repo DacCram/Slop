@@ -1,5 +1,6 @@
 import type { Deck, Folder, SRSCard } from '../types';
 import { addDays, srsToday } from './date';
+import { isFeatureEnabled } from './features/featureSettings';
 import { isReviewDue, limitsLeft, LEARN_AHEAD_MS, MATURE_INTERVAL } from './sm2';
 
 export const DEFAULT_COURSE_NEW_PER_DAY = 20;
@@ -290,7 +291,21 @@ export function findNextQueueItem(
   allDecksInFolder?: Deck[],
 ): { card: SRSCard; deck: Deck } | null {
   const today = srsToday(now);
-  const byDueAt = (a: SRSCard, b: SRSCard) => (a.dueAt ?? 0) - (b.dueAt ?? 0);
+  const gamePriority = isFeatureEnabled('linkGameResults');
+  const byDueAt = (a: SRSCard, b: SRSCard) => {
+    if (gamePriority) {
+      const gmDiff = (b.gameMisses ?? 0) - (a.gameMisses ?? 0);
+      if (gmDiff !== 0) return gmDiff;
+    }
+    return (a.dueAt ?? 0) - (b.dueAt ?? 0);
+  };
+  const byReviewDue = (a: SRSCard, b: SRSCard) => {
+    if (gamePriority) {
+      const gmDiff = (b.gameMisses ?? 0) - (a.gameMisses ?? 0);
+      if (gmDiff !== 0) return gmDiff;
+    }
+    return a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0;
+  };
   const folderMap = new Map<string, Folder>();
   for (const f of folders) folderMap.set(f.id, f);
 
@@ -298,8 +313,8 @@ export function findNextQueueItem(
   if (filter !== 'new') {
     for (const d of decks) {
       const eligible = d.cards.filter((c) => !c.hidden && c.state === 'learning');
-      eligible.sort(byDueAt);
       const ready = eligible.filter((c) => (c.dueAt ?? 0) <= now);
+      ready.sort(byDueAt);
       if (ready.length) {
         const match = ready.find((c) => c.id !== avoidCardId) ?? ready[0];
         return { card: match, deck: d };
@@ -312,7 +327,7 @@ export function findNextQueueItem(
       if (reviewLeft > 0) {
         const eligible = d.cards
           .filter((c) => !c.hidden && isReviewDue(c, today))
-          .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0));
+          .sort(byReviewDue);
         if (eligible.length) {
           const match = eligible.find((c) => c.id !== avoidCardId) ?? eligible[0];
           return { card: match, deck: d };
