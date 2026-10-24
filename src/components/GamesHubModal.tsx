@@ -10,9 +10,15 @@ import {
   Sparkles,
   Rocket,
   Flame,
+  Clock,
 } from 'lucide-react';
 import type { Deck, Folder } from '../types';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import {
+  isGameBreakTimerEnabled,
+  setGameBreakTimerEnabled,
+} from '../lib/games/gameBreakTimer';
+import { cx } from '../lib/util';
 
 export type GameSource =
   | { type: 'all' }
@@ -42,9 +48,13 @@ export function GamesHubModal({
 
   // Source selection key: 'all' | 'folder:<id>' | 'deck:<id>'
   const [sourceKey, setSourceKey] = useState<string>('all');
+  const [breakTimerEnabled, setBreakTimerEnabledState] = useState<boolean>(() =>
+    isGameBreakTimerEnabled(),
+  );
 
   useEffect(() => {
     if (!open) return;
+    setBreakTimerEnabledState(isGameBreakTimerEnabled());
     if (initialDeckId) {
       setSourceKey(`deck:${initialDeckId}`);
     } else if (initialFolderId) {
@@ -222,6 +232,47 @@ export function GamesHubModal({
                     })}
                   </optgroup>
                 </select>
+              </div>
+
+              {/* Optional 3-Minute Game Break Timer Toggle */}
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.1] bg-black/30 px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-teal-500/30 bg-teal-500/15 text-teal-300">
+                    <Clock className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[var(--text-primary)]">
+                      3-Minute Game Break Timer
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                      Time-box arcade sessions so games stay a focused study break
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  data-testid="games-hub-break-timer-toggle"
+                  aria-checked={breakTimerEnabled}
+                  aria-label="Toggle 3-Minute Game Break Timer"
+                  onClick={() => {
+                    const next = !breakTimerEnabled;
+                    setBreakTimerEnabledState(next);
+                    setGameBreakTimerEnabled(next);
+                  }}
+                  className={cx(
+                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
+                    breakTimerEnabled ? 'bg-teal-500' : 'bg-slate-600/70',
+                  )}
+                >
+                  <span
+                    className={cx(
+                      'pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-md transform ring-0 transition duration-200 ease-in-out',
+                      breakTimerEnabled ? 'translate-x-5' : 'translate-x-0',
+                    )}
+                  />
+                </button>
               </div>
             </div>
 

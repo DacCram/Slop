@@ -4,6 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GamesHubModal } from './GamesHubModal';
 import { BottomNav } from './BottomNav';
+import {
+  GAME_BREAK_TIMER_KEY,
+  isGameBreakTimerEnabled,
+} from '../lib/games/gameBreakTimer';
+import { writeSetting } from '../lib/repo';
 import type { Deck, Folder } from '../types';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -165,5 +170,41 @@ describe('GamesHubModal & BottomNav Games Tab', () => {
     const badge = container.querySelector('.h-3\\.5');
     expect(badge).toBeTruthy();
     expect(badge?.textContent).toBe('99+');
+  });
+
+  it('renders optional "3-Minute Game Break Timer" toggle in GamesHubModal (default off) and persists via recall.games.breakTimer', () => {
+    writeSetting(GAME_BREAK_TIMER_KEY, null);
+    expect(isGameBreakTimerEnabled()).toBe(false);
+
+    act(() => {
+      root.render(
+        createElement(GamesHubModal, {
+          open: true,
+          onClose: vi.fn(),
+          folders: [mockFolder],
+          decks: [mockDeck],
+          onLaunchGame: vi.fn(),
+        }),
+      );
+    });
+
+    expect(document.body.textContent).toContain('3-Minute Game Break Timer');
+    const toggle = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="games-hub-break-timer-toggle"]',
+    );
+    expect(toggle).not.toBeNull();
+    expect(toggle?.getAttribute('aria-checked')).toBe('false');
+
+    act(() => {
+      toggle?.click();
+    });
+    expect(toggle?.getAttribute('aria-checked')).toBe('true');
+    expect(isGameBreakTimerEnabled()).toBe(true);
+
+    act(() => {
+      toggle?.click();
+    });
+    expect(toggle?.getAttribute('aria-checked')).toBe('false');
+    expect(isGameBreakTimerEnabled()).toBe(false);
   });
 });

@@ -12,7 +12,9 @@ import {
   setRoadsterIncentiveEnabled,
   isRoadsterFlashcardsEnabled,
   setRoadsterFlashcardsEnabled,
+  ROADSTER_INCENTIVE_KEY,
 } from './CrossyRoadMode';
+import { writeSetting } from '../lib/repo';
 import {
   buildMultipleChoiceOptions,
   resolvePromptAndAnswer,
@@ -122,11 +124,21 @@ describe('CrossyRoadMode Engine & Components', () => {
     expect(loadRoadsterHighScore()).toBe(saved);
   });
 
-  it('toggles roadster study incentive setting safely', () => {
-    setRoadsterIncentiveEnabled(false);
+  it('defaults roadster study incentive setting to OFF (false) for new users when unset and toggles ON/OFF safely', () => {
+    writeSetting(ROADSTER_INCENTIVE_KEY, null);
     expect(isRoadsterIncentiveEnabled()).toBe(false);
+
     setRoadsterIncentiveEnabled(true);
     expect(isRoadsterIncentiveEnabled()).toBe(true);
+
+    setRoadsterIncentiveEnabled(false);
+    expect(isRoadsterIncentiveEnabled()).toBe(false);
+
+    setRoadsterIncentiveEnabled(true);
+    expect(isRoadsterIncentiveEnabled()).toBe(true);
+
+    setRoadsterIncentiveEnabled(null);
+    expect(isRoadsterIncentiveEnabled()).toBe(false);
   });
 
   it('toggles roadster flashcards / pure arcade setting safely', () => {

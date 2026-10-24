@@ -7,6 +7,8 @@ const FALLBACK_ACCOUNTING_DISTRACTORS = [
   'Measured at amortised cost using the effective interest method',
   'Dr Retained Earnings | Cr Provision for Liabilities',
   'Disclosed as a contingent liability in the notes to the financial statements',
+  'Capitalised as an intangible asset under IAS 38 when development criteria are met',
+  'Recognised over time based on performance obligation satisfaction under IFRS 15',
 ];
 
 /**
@@ -178,7 +180,9 @@ export function buildMultipleChoiceOptions(
   pool: SRSCard[],
   answerSide: 'front' | 'back',
   seed = 0,
+  distractorCount = 3,
 ): { options: string[]; correctIndex: number; correctText: string } {
+  const clampedDistractors = Math.max(1, Math.min(5, Math.floor(distractorCount)));
   const correctText = (answerSide === 'back' ? targetCard.back : targetCard.front).trim();
   const normCorrect = normalizeAnswerForGrading(correctText);
 
@@ -202,10 +206,10 @@ export function buildMultipleChoiceOptions(
     if (!candidateText || seen.has(norm)) continue;
     seen.add(norm);
     candidates.push(candidateText);
-    if (candidates.length >= 6) break;
+    if (candidates.length >= Math.max(6, clampedDistractors + 3)) break;
   }
 
-  // Deterministically or pseudo-randomly pick up to 3 distractors
+  // Deterministically or pseudo-randomly pick up to clampedDistractors distractors
   const distractors: string[] = [];
   const poolCopy = [...candidates];
   let rawHash = 7;
@@ -214,14 +218,14 @@ export function buildMultipleChoiceOptions(
     rawHash = (Math.imul(rawHash, 31) + hashSource.charCodeAt(i)) | 0;
   }
   let hash = (Math.imul(rawHash ^ (Math.imul(seed, 2654435761) | 0), 1664525) + 1013904223) >>> 0;
-  while (distractors.length < 3 && poolCopy.length > 0) {
+  while (distractors.length < clampedDistractors && poolCopy.length > 0) {
     const idx = hash % poolCopy.length;
     distractors.push(poolCopy.splice(idx, 1)[0]);
     hash = (Math.imul(hash, 1664525) + 1013904223) >>> 0;
   }
 
   for (const fallback of FALLBACK_ACCOUNTING_DISTRACTORS) {
-    if (distractors.length >= 3) break;
+    if (distractors.length >= clampedDistractors) break;
     const norm = normalizeAnswerForGrading(fallback);
     if (!seen.has(norm)) {
       seen.add(norm);
@@ -229,7 +233,7 @@ export function buildMultipleChoiceOptions(
     }
   }
 
-  const allOptions = [correctText, ...distractors.slice(0, 3)];
+  const allOptions = [correctText, ...distractors.slice(0, clampedDistractors)];
   // Deterministic shuffle based on card ID + seed
   const shuffled = [...allOptions];
   for (let i = shuffled.length - 1; i > 0; i--) {

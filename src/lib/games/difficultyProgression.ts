@@ -290,25 +290,32 @@ export interface FallingWaveConfig {
   fallSpeed: number; // Y% per second
   spawnIntervalSec: number;
   maxConcurrent: number;
+  distractorCount: number;
+  optionCount: number;
   goldChance: number;
 }
 
 export const TERMS_PER_WAVE = 6;
 
 export function getFallingWaveConfig(wave: number): FallingWaveConfig {
-  const clampedWave = Math.max(1, wave);
-  // Wave 1: ~4.6%/s (~21s fall time), Wave 2: ~5.6%/s, Wave 3: ~6.6%/s, capping at ~11%/s
+  const clampedWave = Math.max(1, Math.floor(wave));
+  // Wave 1: ~4.6%/s (~21s fall time), Wave 2: ~5.6%/s, Wave 3: ~6.6%/s, capping at ~11.1%/s for 390px readability
   const fallSpeed = Number((4.6 + Math.min(6.5, (clampedWave - 1) * 0.95)).toFixed(2));
-  const spawnIntervalSec = Number(Math.max(1.6, 3.2 - Math.min(1.4, (clampedWave - 1) * 0.3)).toFixed(2));
+  const spawnIntervalSec = Number(Math.max(1.5, 3.2 - Math.min(1.7, (clampedWave - 1) * 0.32)).toFixed(2));
   const maxConcurrent = Math.min(5, 2 + Math.floor((clampedWave - 1) / 2));
-  const goldChance = Math.min(0.35, 0.2 + (clampedWave - 1) * 0.03);
+  // Escalate distractor density per wave while clamping at 5 distractors (6 options total) for 390px mobile ergonomics
+  const distractorCount = clampedWave <= 1 ? 3 : clampedWave <= 3 ? 4 : 5;
+  const optionCount = distractorCount + 1;
+  const goldChance = Number(Math.min(0.35, 0.22 + (clampedWave - 1) * 0.03).toFixed(2));
 
   return {
     wave: clampedWave,
-    label: `WAVE ${clampedWave}`,
+    label: `Wave ${clampedWave}`,
     fallSpeed,
     spawnIntervalSec,
     maxConcurrent,
+    distractorCount,
+    optionCount,
     goldChance,
   };
 }

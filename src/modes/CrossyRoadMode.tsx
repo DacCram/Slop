@@ -31,6 +31,7 @@ import {
   type StudySwitcherMode,
 } from '../components/StudyModeSwitcher';
 import { StudySourceSelector } from '../components/StudySourceSelector';
+import { GameBreakTimerBar } from '../components/GameBreakTimerBar';
 import { Confetti } from '../components/Confetti';
 import { shuffle } from '../lib/util';
 import {
@@ -1162,6 +1163,7 @@ export function CrossyRoadMode({
             </div>
 
             <div className="flex items-center gap-1 sm:gap-2 text-xs tabular-nums shrink-0">
+              {!isBreakMode && <GameBreakTimerBar onBackToStudy={onExit} />}
               <span
                 data-testid="roadster-multiplier"
                 className="inline-flex items-center gap-1 rounded-xl bg-sky-950/70 border border-sky-400/30 px-1.5 sm:px-2.5 py-1 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-sky-300"
