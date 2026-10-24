@@ -13,7 +13,7 @@ describe('Feature Settings & Toggles (featureSettings.ts)', () => {
     setRepository(createMemoryRepository());
   });
 
-  it('defaults all features to enabled (true) if unset', () => {
+  it('defaults core features to enabled (true) and linkGameResults to false if unset', () => {
     const settings = getFeatureSettings();
     expect(settings.journalRenderer).toBe(true);
     expect(settings.examMode).toBe(true);
@@ -21,6 +21,7 @@ describe('Feature Settings & Toggles (featureSettings.ts)', () => {
     expect(settings.studyHistory).toBe(true);
     expect(settings.srsOptions).toBe(true);
     expect(settings.tags).toBe(true);
+    expect(settings.linkGameResults).toBe(false);
   });
 
   it('correctly reports isFeatureEnabled for individual keys', () => {
@@ -30,6 +31,18 @@ describe('Feature Settings & Toggles (featureSettings.ts)', () => {
     expect(isFeatureEnabled('studyHistory')).toBe(true);
     expect(isFeatureEnabled('srsOptions')).toBe(true);
     expect(isFeatureEnabled('tags')).toBe(true);
+    expect(isFeatureEnabled('linkGameResults')).toBe(false);
+  });
+
+  it('persists linkGameResults under recall.feature.game_priority with default false', () => {
+    expect(isFeatureEnabled('linkGameResults')).toBe(false);
+    setFeatureEnabled('linkGameResults', true);
+    expect(isFeatureEnabled('linkGameResults')).toBe(true);
+    expect(getRepository().getSetting('recall.feature.game_priority')).toBe('true');
+
+    setFeatureEnabled('linkGameResults', false);
+    expect(isFeatureEnabled('linkGameResults')).toBe(false);
+    expect(getRepository().getSetting('recall.feature.game_priority')).toBe('false');
   });
 
   it('updates a feature toggle and persists it via repository interface', () => {

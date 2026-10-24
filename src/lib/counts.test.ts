@@ -488,3 +488,69 @@ describe('Mutation Testing Killer Suite: Behavior & Boundary Invariants', () => 
   });
 });
 
+
+describe('Item 13: Optional linkGameResults scheduling priority in findNextQueueItem', () => {
+  it('when linkGameResults is OFF (default), preserves baseline ordering 100% regardless of gameMisses', async () => {
+    const { setRepository } = await import('./repo');
+    const { createMemoryRepository } = await import('./repo/memoryRepository');
+    setRepository(createMemoryRepository());
+
+    const rev1 = makeCard({ id: 'rev-1', state: 'review', dueDate: '2026-10-10', gameMisses: 0 });
+    const rev2 = makeCard({ id: 'rev-2', state: 'review', dueDate: '2026-10-09', gameMisses: 0 });
+    const rev3 = makeCard({ id: 'rev-3', state: 'review', dueDate: TODAY, gameMisses: 5 });
+    const deck = makeDeck([rev1, rev2, rev3]);
+
+    // Default (OFF): sorts by dueDate ascending -> rev2 ('2026-10-09') comes first, even though rev3 has 5 gameMisses
+    const next = findNextQueueItem([deck], [], NOW);
+    expect(next?.card.id).toBe('rev-2');
+
+    // Learning cards: sorts by dueAt ascending -> lrn1 comes first even if lrn2 has higher gameMisses
+    const lrn1 = makeCard({ id: 'lrn-1', state: 'learning', dueAt: NOW - 5000, gameMisses: 0 });
+    const lrn2 = makeCard({ id: 'lrn-2', state: 'learning', dueAt: NOW - 1000, gameMisses: 4 });
+    const deckLrn = makeDeck([lrn1, lrn2]);
+    expect(findNextQueueItem([deckLrn], [], NOW)?.card.id).toBe('lrn-1');
+  });
+
+  it('when linkGameResults is ON, prioritizes due learning and due review cards with higher gameMisses without altering queue counts', async () => {
+    const { setRepository } = await import('./repo');
+    const { createMemoryRepository } = await import('./repo/memoryRepository');
+    const { setFeatureEnabled } = await import('./features/featureSettings');
+    setRepository(createMemoryRepository());
+
+    const rev1 = makeCard({ id: 'rev-1', state: 'review', dueDate: '2026-10-09', gameMisses: 0 });
+    const rev2 = makeCard({ id: 'rev-2', state: 'review', dueDate: TODAY, gameMisses: 3 });
+    const rev3 = makeCard({ id: 'rev-3', state: 'review', dueDate: '2026-10-10', gameMisses: 7 });
+    const revFuture = makeCard({ id: 'rev-future', state: 'review', dueDate: '2026-10-25', gameMisses: 99 });
+    const deck = makeDeck([rev1, rev2, rev3, revFuture]);
+
+    const countsBefore = getQueueCounts([deck], [], NOW);
+    setFeatureEnabled('linkGameResults', true);
+
+    try {
+      const countsAfter = getQueueCounts([deck], [], NOW);
+      expect(countsAfter).toEqual(countsBefore);
+
+      // Due review card with highest gameMisses (rev3: 7) comes first, while future card is NOT pulled in
+      const nextRev = findNextQueueItem([deck], [], NOW);
+      expect(nextRev?.card.id).toBe('rev-3');
+
+      // Avoiding rev-3 picks rev-2 (gameMisses: 3) over rev-1 (gameMisses: 0)
+      const secondRev = findNextQueueItem([deck], [], NOW, 'rev-3');
+      expect(secondRev?.card.id).toBe('rev-2');
+
+      // Ready learning cards also prioritize higher gameMisses when due now
+      const lrn1 = makeCard({ id: 'lrn-1', state: 'learning', dueAt: NOW - 5000, gameMisses: 0 });
+      const lrn2 = makeCard({ id: 'lrn-2', state: 'learning', dueAt: NOW - 1000, gameMisses: 4 });
+      const deckLrn = makeDeck([lrn1, lrn2]);
+      expect(findNextQueueItem([deckLrn], [], NOW)?.card.id).toBe('lrn-2');
+
+      // Learn-ahead learning cards also prioritize higher gameMisses
+      const ahead1 = makeCard({ id: 'ahead-1', state: 'learning', dueAt: NOW + 60_000, gameMisses: 0 });
+      const ahead2 = makeCard({ id: 'ahead-2', state: 'learning', dueAt: NOW + 120_000, gameMisses: 2 });
+      const deckAhead = makeDeck([ahead1, ahead2]);
+      expect(findNextQueueItem([deckAhead], [], NOW)?.card.id).toBe('ahead-2');
+    } finally {
+      setFeatureEnabled('linkGameResults', false);
+    }
+  });
+});
