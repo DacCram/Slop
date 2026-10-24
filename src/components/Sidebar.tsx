@@ -205,9 +205,11 @@ export function Sidebar({
     const refresh = () => setStreakNonce((n) => n + 1);
     window.addEventListener('recall:daily-goal-changed', refresh);
     window.addEventListener('recall:streak-log-changed', refresh);
+    window.addEventListener('recall:vacation-changed', refresh);
     return () => {
       window.removeEventListener('recall:daily-goal-changed', refresh);
       window.removeEventListener('recall:streak-log-changed', refresh);
+      window.removeEventListener('recall:vacation-changed', refresh);
     };
   }, []);
 

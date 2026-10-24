@@ -40,6 +40,8 @@ import {
 } from '../lib/examCountdown';
 import { ExamCountdownModal } from '../components/ExamCountdownModal';
 import { DailyGoalWidget } from '../components/DailyGoalWidget';
+import { VacationBacklogModal } from '../components/VacationBacklogModal';
+import { getVacationStatus, resumeNewCards } from '../lib/features/vacationBacklog';
 import { Modal } from '../components/Modal';
 
 interface DashboardHomeProps {
@@ -177,6 +179,7 @@ export function DashboardHome({
   const [selectedForecastDate, setSelectedForecastDate] = useState<string | null>(null);
   const [examModalFolder, setExamModalFolder] = useState<Folder | null>(null);
   const [srsExplainerOpen, setSrsExplainerOpen] = useState(false);
+  const [vacationModalOpen, setVacationModalOpen] = useState(false);
   const [examConfigNonce, setExamConfigNonce] = useState(0);
   const [pacingMode, setPacingMode] = useState<'queue' | 'sprint' | 'due'>('queue');
   const [streakNonce, setStreakNonce] = useState(0);
@@ -185,9 +188,11 @@ export function DashboardHome({
     const refresh = () => setStreakNonce((n) => n + 1);
     window.addEventListener('recall:daily-goal-changed', refresh);
     window.addEventListener('recall:streak-log-changed', refresh);
+    window.addEventListener('recall:vacation-changed', refresh);
     return () => {
       window.removeEventListener('recall:daily-goal-changed', refresh);
       window.removeEventListener('recall:streak-log-changed', refresh);
+      window.removeEventListener('recall:vacation-changed', refresh);
     };
   }, []);
 
@@ -251,10 +256,16 @@ export function DashboardHome({
   const todayReviewed = reviewStatsDays[todayKey] || 0;
   const todayCovered = effectiveStatsDays[todayKey] || 0;
 
+  const vacationStatus = useMemo(() => {
+    return getVacationStatus(todayKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todayKey, streakNonce]);
+
   // Aggregate review counts across displayed decks using unified counts engine
   const queueCounts = useMemo(() => {
     return getQueueCounts(displayedDecks, folders, now);
-  }, [displayedDecks, folders, now]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayedDecks, folders, now, streakNonce]);
 
   const reviewStats = useMemo(() => {
     const coursesWithDue = new Set<string>();
@@ -998,6 +1009,24 @@ export function DashboardHome({
                 </h2>
 
                 {/* Spaced schedule explainer trigger */}
+                <button
+                  type="button"
+                  data-testid="open-vacation-backlog-btn"
+                  onClick={() => setVacationModalOpen(true)}
+                  className={cx(
+                    'flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold border transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
+                    vacationStatus.active
+                      ? 'bg-amber-500/15 text-amber-400 border-amber-500/35'
+                      : 'bg-[var(--surface-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-[var(--border-subtle)]',
+                  )}
+                  aria-label="Vacation mode and backlog catch-up planner"
+                >
+                  <span>
+                    {vacationStatus.active
+                      ? `New paused (${vacationStatus.daysRemaining}d)`
+                      : 'Vacation & Catch-Up'}
+                  </span>
+                </button>
                 <div className="relative inline-flex items-center">
                   <button
                     type="button"
@@ -1502,6 +1531,37 @@ export function DashboardHome({
             cardsCoveredToday={todayCovered}
             totalDue={reviewStats.totalDue}
           />
+
+          {vacationStatus.active && (
+            <div
+              data-testid="home-vacation-banner"
+              className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-xs font-mono"
+            >
+              <span className="text-amber-300 font-semibold">
+                Vacation mode active: New cards paused until {vacationStatus.vacationUntil} ({vacationStatus.daysRemaining}d remaining)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setVacationModalOpen(true)}
+                  className="px-2.5 py-1 rounded-md border border-amber-500/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 font-bold cursor-pointer"
+                >
+                  Catch-Up Plan
+                </button>
+                <button
+                  type="button"
+                  data-testid="home-vacation-resume-btn"
+                  onClick={() => {
+                    resumeNewCards();
+                    setStreakNonce((n) => n + 1);
+                  }}
+                  className="px-2.5 py-1 rounded-md border border-emerald-500/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 font-bold cursor-pointer"
+                >
+                  Resume now
+                </button>
+              </div>
+            </div>
+          )}
         </motion.div>
       </section>
 
@@ -1827,6 +1887,17 @@ export function DashboardHome({
       )}
 
       {/* Spaced Repetition Explainer Modal */}
+      <VacationBacklogModal
+        open={vacationModalOpen}
+        onClose={() => setVacationModalOpen(false)}
+        dueBacklog={queueCounts.reviewDueTotal + queueCounts.learningTotal}
+        today={todayKey}
+        onVacationChange={() => setStreakNonce((n) => n + 1)}
+        onStartCatchUpQuota={(quota) => {
+          if (onStartSprint) onStartSprint(quota);
+          else onOpenGlobalSRS('learned');
+        }}
+      />
       <Modal
         open={srsExplainerOpen}
         onClose={() => setSrsExplainerOpen(false)}
