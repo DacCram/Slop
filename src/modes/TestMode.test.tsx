@@ -254,4 +254,125 @@ describe('TestMode', () => {
       rating: 3,
     });
   });
+
+  it('renders a deterministic one-line Why explanation and Explain with Gemini button on each graded question in the report (Item 16)', () => {
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(createElement(TestMode, { deck }));
+    });
+
+    const getByTestId = (id: string) =>
+      container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+
+    // Scope to Starred (2 cards), MC only
+    act(() => {
+      getByTestId('test-toggle-tf')!.click();
+      getByTestId('test-toggle-matching')!.click();
+      getByTestId('test-toggle-written')!.click();
+      getByTestId('test-scope-starred')!.click();
+    });
+
+    act(() => {
+      getByTestId('test-start-button')!.click();
+    });
+
+    act(() => {
+      getByTestId('test-submit-button')!.click();
+    });
+
+    const whyNodes = container.querySelectorAll('[data-testid^="test-question-why-"]');
+    expect(whyNodes.length).toBe(2);
+    expect(whyNodes[0]?.textContent).toContain('Why:');
+    expect(whyNodes[0]?.textContent).toMatch(/Assets = Liabilities \+ Equity|Do not overstate assets/);
+
+    const geminiBtns = container.querySelectorAll('[data-testid^="test-explain-gemini-"]');
+    expect(geminiBtns.length).toBe(2);
+
+    // Clicking Explain with Gemini opens the GeminiExplainModal
+    act(() => {
+      (geminiBtns[0] as HTMLButtonElement).click();
+    });
+
+    expect(document.body.textContent).toContain('Explain with Gemini');
+  });
+
+  it('supports Exam-Realism Pack: negative marking with Skip (0 pts), per-section timing, and persistent Test History archive (Item 17)', () => {
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(createElement(TestMode, { deck }));
+    });
+
+    const getByTestId = (id: string) =>
+      container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+
+    // Enable Negative Marking (-0.25) and Per-Section Timing (2m)
+    const negBtn = getByTestId('test-negmark-0.25');
+    const secTimeBtn = getByTestId('test-section-time-2');
+    expect(negBtn).not.toBeNull();
+    expect(secTimeBtn).not.toBeNull();
+
+    act(() => {
+      negBtn!.click();
+      secTimeBtn!.click();
+      getByTestId('test-toggle-tf')!.click();
+      getByTestId('test-toggle-matching')!.click();
+      getByTestId('test-toggle-written')!.click();
+      getByTestId('test-scope-starred')!.click();
+    });
+
+    act(() => {
+      getByTestId('test-start-button')!.click();
+    });
+
+    // Section timer is shown in header
+    expect(getByTestId('test-section-timer')).not.toBeNull();
+
+    // Skip (0 pts) button is available when negative marking is active
+    const skipBtn = getByTestId('test-skip-question');
+    expect(skipBtn).not.toBeNull();
+    expect(skipBtn?.textContent).toContain('Skip (0 pts)');
+
+    // Click Skip on Question 1 -> advances to Question 2 with 0 penalty
+    act(() => {
+      skipBtn!.click();
+    });
+
+    // Answer Question 2 wrongly -> -0.25 mark penalty
+    const prompt2 = getByTestId('test-question-prompt')?.textContent ?? '';
+    const expectedSubstr2 = prompt2.includes('Accounting Equation')
+      ? 'Assets = Liabilities + Equity'
+      : 'Do not overstate assets';
+    const wrongOpt = [0, 1, 2, 3]
+      .map((i) => getByTestId(`test-mc-option-${i}`))
+      .find((btn) => !btn?.textContent?.includes(expectedSubstr2));
+    act(() => {
+      wrongOpt!.click();
+    });
+
+    // Submit test
+    act(() => {
+      getByTestId('test-submit-button')!.click();
+    });
+
+    // Report displays both Raw Score and Net Exam Score
+    const rawScoreEl = getByTestId('test-raw-score');
+    const netScoreEl = getByTestId('test-net-score');
+    expect(rawScoreEl).not.toBeNull();
+    expect(netScoreEl).not.toBeNull();
+    expect(rawScoreEl?.textContent).toContain('0 / 2');
+    expect(netScoreEl?.textContent).toContain('-0.25 / 2');
+
+    // Open Test History archive from report screen and inspect the saved attempt
+    const historyBtn = getByTestId('test-open-history');
+    expect(historyBtn).not.toBeNull();
+    act(() => {
+      historyBtn!.click();
+    });
+
+    const historyDrawer = getByTestId('test-history-drawer');
+    expect(historyDrawer).not.toBeNull();
+    expect(historyDrawer?.textContent).toContain('AC113 Financial Accounting Exam');
+  });
 });
