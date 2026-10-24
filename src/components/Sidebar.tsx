@@ -25,7 +25,7 @@ import { cx } from '../lib/util';
 import { readSetting, writeSetting } from '../lib/repo';
 import { getQueueCounts } from '../lib/counts';
 import { srsToday, addDays } from '../lib/date';
-import { calculateStreak } from '../lib/stats';
+import { calculateQualifiedStreak } from '../lib/stats';
 import { getFolderColor } from './FolderModal';
 import { getSyncAdapter, type SyncStatusInfo } from '../lib/sync/index';
 import { AccountModal } from './AccountModal';
@@ -200,7 +200,24 @@ export function Sidebar({
   }, [statsDays, reviewStatsDays]);
 
   // Streak is strictly driven by true SRS reviews (non-review activity does not satisfy streak)
-  const streak = useMemo(() => calculateStreak(reviewStatsDays, todayStr), [reviewStatsDays, todayStr]);
+  const [streakNonce, setStreakNonce] = useState(0);
+  useEffect(() => {
+    const refresh = () => setStreakNonce((n) => n + 1);
+    window.addEventListener('recall:daily-goal-changed', refresh);
+    window.addEventListener('recall:streak-log-changed', refresh);
+    return () => {
+      window.removeEventListener('recall:daily-goal-changed', refresh);
+      window.removeEventListener('recall:streak-log-changed', refresh);
+    };
+  }, []);
+
+  const todayQueueCleared = totalDueAcrossCourses === 0 && (coveredStatsDays[todayStr] || 0) > 0;
+  const qualifiedStreak = useMemo(
+    () => calculateQualifiedStreak(coveredStatsDays, todayStr, { todayQueueCleared }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [coveredStatsDays, todayStr, todayQueueCleared, streakNonce],
+  );
+  const streak = qualifiedStreak.streak;
 
   const todayCovered = coveredStatsDays[todayStr] || 0;
   const todayReviewed = reviewStatsDays[todayStr] || 0;
@@ -843,6 +860,34 @@ export function Sidebar({
             >
               Review
             </button>
+          </div>
+
+          {/* Streak Hygiene Status: At-Risk Badge & Weekly Freeze Indicator */}
+          <div className="flex items-center justify-between gap-1.5 flex-wrap text-[10px] font-mono">
+            {qualifiedStreak.streakAtRisk ? (
+              <span
+                data-testid="sidebar-streak-at-risk-badge"
+                className="inline-flex items-center gap-1 rounded bg-amber-500/15 border border-amber-500/35 px-1.5 py-0.5 font-bold text-amber-400"
+              >
+                <span>Streak at risk</span>
+              </span>
+            ) : (
+              <span className="text-[var(--text-muted)]">
+                {qualifiedStreak.todayQualified ? 'Streak qualified today' : `Goal: ${qualifiedStreak.dailyGoal}/d`}
+              </span>
+            )}
+            <span
+              data-testid="sidebar-streak-freeze-indicator"
+              className={cx(
+                'inline-flex items-center rounded border px-1.5 py-0.5 font-semibold',
+                qualifiedStreak.freezesAvailable > 0
+                  ? 'bg-sky-500/10 border-sky-500/30 text-sky-400'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]',
+              )}
+              title="Weekly streak freeze availability (1 per ISO week)"
+            >
+              {qualifiedStreak.freezesAvailable}/1 freeze
+            </span>
           </div>
 
           {/* 7-Day Habit Activity Dots */}

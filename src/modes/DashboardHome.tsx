@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   BookOpen,
@@ -29,7 +29,8 @@ import {
 import { getCourseColor } from '../lib/courseColors';
 import { cx } from '../lib/util';
 import { addDays, srsToday } from '../lib/date';
-import { calculateStreak } from '../lib/stats';
+import { calculateQualifiedStreak } from '../lib/stats';
+import { claimWeeklyStreakFreeze, recordQueueClearedForDate } from '../lib/features/streakHygiene';
 import { StudyHistorySection } from '../components/StudyHistorySection';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import {
@@ -178,6 +179,17 @@ export function DashboardHome({
   const [srsExplainerOpen, setSrsExplainerOpen] = useState(false);
   const [examConfigNonce, setExamConfigNonce] = useState(0);
   const [pacingMode, setPacingMode] = useState<'queue' | 'sprint' | 'due'>('queue');
+  const [streakNonce, setStreakNonce] = useState(0);
+
+  useEffect(() => {
+    const refresh = () => setStreakNonce((n) => n + 1);
+    window.addEventListener('recall:daily-goal-changed', refresh);
+    window.addEventListener('recall:streak-log-changed', refresh);
+    return () => {
+      window.removeEventListener('recall:daily-goal-changed', refresh);
+      window.removeEventListener('recall:streak-log-changed', refresh);
+    };
+  }, []);
 
   const activeFolder = useMemo(() => {
     return activeFolderId ? folders.find((f) => f.id === activeFolderId) : null;
@@ -362,9 +374,22 @@ export function DashboardHome({
   }, [activeFolderId, effectiveStatsDays, allCards]);
 
   // Streak calculation strictly driven by true SRS reviews
-  const streakDays = useMemo(() => {
-    return calculateStreak(reviewStatsDays, todayKey);
-  }, [reviewStatsDays, todayKey]);
+
+  const todayQueueCleared = queueCounts.totalDue === 0 && todayCovered > 0;
+  useEffect(() => {
+    if (todayQueueCleared) {
+      recordQueueClearedForDate(todayKey);
+    }
+  }, [todayQueueCleared, todayKey]);
+
+  const qualifiedStreak = useMemo(() => {
+    return calculateQualifiedStreak(effectiveStatsDays, todayKey, {
+      todayQueueCleared,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveStatsDays, todayKey, todayQueueCleared, streakNonce]);
+  const streakDays = qualifiedStreak.streak;
+
 
   // 12-Week Activity Heatmap Data (12 weeks = 84 days leading up to today)
   const heatmapData = useMemo(() => {
@@ -1001,6 +1026,42 @@ export function DashboardHome({
 
               <p className="text-[11px] text-[var(--text-secondary)] font-mono">
                 Covered today: <strong className="text-[var(--text-primary)]">{todayReviewed}</strong> cards · Active streak: {streakDays} {streakDays === 1 ? 'day' : 'days'}
+                <span className="mt-1 flex items-center gap-2 flex-wrap">
+                  {qualifiedStreak.streakAtRisk && (
+                    <span
+                      data-testid="streak-at-risk-badge"
+                      className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[10px] font-bold text-amber-400"
+                    >
+                      <Flame className="h-3 w-3 shrink-0" />
+                      <span>Streak at risk · Hit {qualifiedStreak.dailyGoal}/d or clear due queue</span>
+                    </span>
+                  )}
+                  <span
+                    data-testid="streak-freeze-indicator"
+                    className={cx(
+                      'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold',
+                      qualifiedStreak.freezesAvailable > 0
+                        ? 'bg-sky-500/10 border-sky-500/30 text-sky-400'
+                        : 'bg-[var(--surface-inset)] border-[var(--border-subtle)] text-[var(--text-secondary)]',
+                    )}
+                    title="1 streak freeze per ISO week protects a single missed day"
+                  >
+                    <span>{qualifiedStreak.freezesAvailable}/1 freeze this week</span>
+                  </span>
+                  {qualifiedStreak.streakAtRisk && qualifiedStreak.freezesAvailable > 0 && (
+                    <button
+                      type="button"
+                      data-testid="claim-streak-freeze-btn"
+                      onClick={() => {
+                        claimWeeklyStreakFreeze(todayKey);
+                        setStreakNonce((n) => n + 1);
+                      }}
+                      className="rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 px-2 py-0.5 text-[10px] font-bold text-sky-300 transition cursor-pointer"
+                    >
+                      Use Freeze
+                    </button>
+                  )}
+                </span>
               </p>
             </div>
 

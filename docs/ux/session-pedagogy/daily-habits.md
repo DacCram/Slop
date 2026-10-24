@@ -6,7 +6,7 @@
 - **Current Phase**: Initializing workspace (`npm ci`), designing pure helper modules and tests for Item 6 (Daily Goal Widget), Item 8 (Streak Hygiene & Weekly Freeze), and Item 9 (Vacation / Backlog Mode).
 - **Completed Items**:
   - [x] Item 6: Daily goal widget (`src/lib/features/dailyGoal.ts`, `src/components/DailyGoalWidget.tsx`, mounted on `DashboardHome.tsx`)
-  - [ ] Item 8: Streak hygiene (`src/lib/features/streakHygiene.ts`, `src/lib/stats.ts`, surfaced on `DashboardHome.tsx` & `Sidebar.tsx`)
+  - [x] Item 8: Streak hygiene (`src/lib/features/streakHygiene.ts`, `src/lib/stats.ts`, surfaced on `DashboardHome.tsx` & `Sidebar.tsx`)
   - [ ] Item 9: Vacation / backlog mode (`src/lib/features/vacationBacklog.ts`, `src/lib/counts.ts`, `src/components/VacationBacklogModal.tsx`, mounted on `DashboardHome.tsx`)
 
 ---
