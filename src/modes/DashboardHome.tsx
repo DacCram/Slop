@@ -39,6 +39,7 @@ import {
   loadFolderExamConfig,
   calculateFolderExamMetrics,
   type FolderExamConfig,
+  type FolderExamMetrics,
 } from '../lib/examCountdown';
 import { ExamCountdownModal } from '../components/ExamCountdownModal';
 import { DailyGoalWidget } from '../components/DailyGoalWidget';
@@ -2026,7 +2027,7 @@ export function DashboardHome({
         isOpen={warmUpOpen}
         onClose={() => setWarmUpOpen(false)}
         onStartReview={() => onOpenGlobalSRS('all')}
-        onSuccess={() => setTodayReviewed((r) => r + 8)}
+        onSuccess={() => setStreakNonce((n) => n + 1)}
       />
       {cramExamMetrics && (
         <ExamCramModal

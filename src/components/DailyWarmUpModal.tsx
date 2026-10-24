@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowRight,
@@ -8,7 +7,6 @@ import {
   Clock,
   Flame,
   RotateCcw,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type { Deck } from '../types';

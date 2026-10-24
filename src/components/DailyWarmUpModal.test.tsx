@@ -18,8 +18,9 @@ function makeCard(id: string, front: string, back: string): SRSCard {
     lapses: 1,
     interval: 1,
     easeFactor: 2.1,
-    due: '2026-10-24T00:00:00Z',
-    createdAt: '2026-10-24T00:00:00Z',
+    state: 'review',
+    dueDate: '2026-10-24',
+    createdAt: Date.now(),
   };
 }
 
@@ -49,9 +50,14 @@ describe('DailyWarmUpModal', () => {
 
     const deck: Deck = {
       id: 'd1',
+      name: 'Conceptual Framework',
       title: 'Conceptual Framework',
       cards,
-      createdAt: '2026-10-24T00:00:00Z',
+      settings: { newPerDay: 20, reviewsPerDay: 50 },
+      daily: { date: '2026-10-24', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+      matchScores: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
     };
 
     const handleSuccess = vi.fn();

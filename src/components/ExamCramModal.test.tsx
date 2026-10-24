@@ -17,8 +17,9 @@ function makeCard(id: string, front: string, back: string, opts: Partial<SRSCard
     interval: 1,
     easeFactor: 2.2,
     testMisses: 1,
-    due: '2026-10-24T00:00:00Z',
-    createdAt: '2026-10-24T00:00:00Z',
+    state: 'review',
+    dueDate: '2026-10-24',
+    createdAt: Date.now(),
     ...opts,
   };
 }

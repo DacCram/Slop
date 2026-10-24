@@ -9,7 +9,7 @@ import {
 import { readSetting, setRepository } from './repo';
 import { createMemoryRepository } from './repo/memoryRepository';
 
-function makeCard(id: string, reps = 0, lapses = 0, interval = 0, lastStudied?: string): SRSCard {
+function makeCard(id: string, reps = 0, lapses = 0, interval = 0, lastReviewed?: number): SRSCard {
   return {
     id,
     front: `Question ${id}`,
@@ -18,9 +18,10 @@ function makeCard(id: string, reps = 0, lapses = 0, interval = 0, lastStudied?: 
     lapses,
     interval,
     easeFactor: 2.5,
-    due: '2026-10-24T00:00:00Z',
-    createdAt: '2026-10-24T00:00:00Z',
-    lastStudied,
+    dueDate: '2026-10-24',
+    state: reps === 0 ? 'new' : 'review',
+    createdAt: Date.now(),
+    lastReviewed,
   };
 }
 
@@ -32,9 +33,9 @@ describe('Quick-Learn Engine (quickLearn.ts)', () => {
   it('filters unseen cards accurately', () => {
     const cards: SRSCard[] = [
       makeCard('c1', 0, 0, 0),
-      makeCard('c2', 2, 0, 6, '2026-10-20'),
+      makeCard('c2', 2, 0, 6, Date.parse('2026-10-20')),
       makeCard('c3', 0, 0, 0),
-      makeCard('c4', 0, 1, 0, '2026-10-22'),
+      makeCard('c4', 0, 1, 0, Date.parse('2026-10-22')),
     ];
 
     const unseen = getUnseenCards(cards);

@@ -8,7 +8,7 @@ import {
 
 function makeCard(
   id: string,
-  opts: { lapses?: number; ease?: number; due?: string; state?: SRSCard['state'] } = {},
+  opts: { lapses?: number; ease?: number; dueDate?: string; state?: SRSCard['state'] } = {},
 ): SRSCard {
   return {
     id,
@@ -19,15 +19,29 @@ function makeCard(
     interval: 1,
     easeFactor: opts.ease ?? 2.5,
     state: opts.state ?? 'review',
-    due: opts.due ?? new Date(Date.now() - 86400000).toISOString(),
-    createdAt: new Date().toISOString(),
+    dueDate: opts.dueDate ?? new Date(Date.now() - 86400000).toISOString().slice(0, 10),
+    createdAt: Date.now(),
+  };
+}
+
+function makeDeck(id: string, name: string, cards: SRSCard[] = []): Deck {
+  return {
+    id,
+    name,
+    title: name,
+    cards,
+    settings: { newPerDay: 20, reviewsPerDay: 50 },
+    daily: { date: '2026-10-24', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+    matchScores: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
   };
 }
 
 describe('Cross-Deck Mixed Review Engine (crossDeckReview.ts)', () => {
   it('interleaves cards by deck to prevent context blocking', () => {
-    const deckA: Deck = { id: 'deck-a', title: 'Deck A', cards: [], createdAt: '' };
-    const deckB: Deck = { id: 'deck-b', title: 'Deck B', cards: [], createdAt: '' };
+    const deckA = makeDeck('deck-a', 'Deck A');
+    const deckB = makeDeck('deck-b', 'Deck B');
 
     const items: MixedQueueItem[] = [
       { card: makeCard('a1'), deck: deckA, priorityScore: 10 },
@@ -43,24 +57,14 @@ describe('Cross-Deck Mixed Review Engine (crossDeckReview.ts)', () => {
   });
 
   it('builds a mixed queue prioritizing overdue and weak cards across all decks', () => {
-    const deck1: Deck = {
-      id: 'd1',
-      title: 'Taxation',
-      createdAt: '',
-      cards: [
-        makeCard('tax-due', { due: new Date(Date.now() - 3 * 86400000).toISOString() }),
-        makeCard('tax-fresh', { due: new Date(Date.now() + 86400000).toISOString() }),
-      ],
-    };
+    const deck1 = makeDeck('d1', 'Taxation', [
+      makeCard('tax-due', { dueDate: new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10) }),
+      makeCard('tax-fresh', { dueDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10) }),
+    ]);
 
-    const deck2: Deck = {
-      id: 'd2',
-      title: 'Audit',
-      createdAt: '',
-      cards: [
-        makeCard('audit-weak', { lapses: 4, ease: 1.7 }),
-      ],
-    };
+    const deck2 = makeDeck('d2', 'Audit', [
+      makeCard('audit-weak', { lapses: 4, ease: 1.7 }),
+    ]);
 
     const queue = buildCrossDeckMixedQueue([deck1, deck2]);
     const cardIds = queue.map((q) => q.card.id);

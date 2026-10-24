@@ -18,7 +18,7 @@ export interface QuickLearnModeProps {
 }
 
 export function QuickLearnMode({ deck, onExit, onStartDeepLearn }: QuickLearnModeProps) {
-  const { updateCard } = useStore();
+  const { answerCard } = useStore();
   const unseenCards = useMemo(() => getUnseenCards(deck.cards), [deck.cards]);
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -70,18 +70,9 @@ export function QuickLearnMode({ deck, onExit, onStartDeepLearn }: QuickLearnMod
       const nextResults = [...results, result];
       setResults(nextResults);
 
-      // If user got it, update card in store so it enters SRS as seen
+      // If user got it, answer card with Good rating so it enters SRS as seen
       if (gotIt) {
-        const nowIso = new Date().toISOString();
-        const tomorrowIso = new Date(Date.now() + 86400000).toISOString();
-        updateCard(deck.id, {
-          ...currentCard,
-          reps: 1,
-          interval: 1,
-          easeFactor: currentCard.easeFactor ?? 2.5,
-          lastStudied: nowIso,
-          due: tomorrowIso,
-        });
+        answerCard(deck.id, currentCard.id, 3);
       }
 
       if (currentIndex + 1 < unseenCards.length) {
@@ -95,7 +86,7 @@ export function QuickLearnMode({ deck, onExit, onStartDeepLearn }: QuickLearnMod
         setIsComplete(true);
       }
     },
-    [currentCard, currentIndex, unseenCards.length, results, deck.id, updateCard],
+    [currentCard, currentIndex, unseenCards.length, results, deck.id, answerCard],
   );
 
   // Keyboard navigation

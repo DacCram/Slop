@@ -15,8 +15,8 @@ function makeCard(id: string, opts: Partial<SRSCard> = {}): SRSCard {
     interval: 1,
     easeFactor: 2.5,
     state: 'review',
-    due: new Date(Date.now() + 86400000).toISOString(),
-    createdAt: new Date().toISOString(),
+    dueDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+    createdAt: Date.now(),
     ...opts,
   };
 }
@@ -34,7 +34,7 @@ describe('Exam Cram Engine (cramMode.ts)', () => {
       makeCard('c-fresh', { lapses: 0, testMisses: 0 }),
       makeCard('c-test-miss', { testMisses: 3 }),
       makeCard('c-lapsed', { lapses: 2 }),
-      makeCard('c-overdue', { due: new Date(Date.now() - 86400000).toISOString() }),
+      makeCard('c-overdue', { dueDate: new Date(Date.now() - 86400000).toISOString().slice(0, 10) }),
     ];
 
     const queue = buildExamCramQueue(cards, 3);

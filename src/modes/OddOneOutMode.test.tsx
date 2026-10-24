@@ -18,8 +18,9 @@ function makeCard(id: string, front: string): SRSCard {
     lapses: 0,
     interval: 1,
     easeFactor: 2.5,
-    due: '2026-10-24T00:00:00Z',
-    createdAt: '2026-10-24T00:00:00Z',
+    state: 'review',
+    dueDate: '2026-10-24',
+    createdAt: Date.now(),
   };
 }
 
@@ -44,22 +45,32 @@ describe('OddOneOutMode Component', () => {
   it('renders 4 options, evaluates selection, and reveals discrimination explanation', () => {
     const deckA: Deck = {
       id: 'd1',
+      name: 'Current Assets',
       title: 'Current Assets',
       cards: [
         makeCard('c1', 'Cash at Bank'),
         makeCard('c2', 'Trade Receivables'),
         makeCard('c3', 'Inventory'),
       ],
-      createdAt: '',
+      settings: { newPerDay: 20, reviewsPerDay: 50 },
+      daily: { date: '2026-10-24', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+      matchScores: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
     };
 
     const deckB: Deck = {
       id: 'd2',
+      name: 'Non-Current Liabilities',
       title: 'Non-Current Liabilities',
       cards: [
         makeCard('c4', 'Bank Loan 5-Year'),
       ],
-      createdAt: '',
+      settings: { newPerDay: 20, reviewsPerDay: 50 },
+      daily: { date: '2026-10-24', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+      matchScores: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
     };
 
     act(() => {

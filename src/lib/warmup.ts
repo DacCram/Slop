@@ -7,20 +7,18 @@
  */
 
 import type { Deck, SRSCard } from '../types';
-import { isReviewDue } from './sm2';
 import { srsToday } from './date';
 import { readSetting, writeSetting } from './repo';
 
 export const WARM_UP_CARD_COUNT = 8;
 
 export function isWarmUpCandidateDue(card: SRSCard, now = Date.now()): boolean {
-  if (card.due) {
-    const t = new Date(card.due).getTime();
-    if (!isNaN(t)) return t <= now;
-  }
   if (card.dueDate) {
     const t = new Date(card.dueDate).getTime();
     if (!isNaN(t)) return t <= now;
+  }
+  if (card.dueAt) {
+    return card.dueAt <= now;
   }
   return false;
 }
@@ -51,11 +49,9 @@ export function selectWarmUpCards(
       const lapses = card.lapses ?? 0;
       const ease = card.easeFactor ?? 2.5;
       const isDue = isWarmUpCandidateDue(card, now);
-      const dueTime = card.due
-        ? new Date(card.due).getTime()
-        : card.dueDate
+      const dueTime = card.dueDate
         ? new Date(card.dueDate).getTime()
-        : now;
+        : (card.dueAt ?? now);
       const overdueHours = isDue ? Math.max(0, (now - dueTime) / (1000 * 60 * 60)) : 0;
 
       let reason: 'weakest' | 'oldest-due' | 'refresher' = 'refresher';
@@ -73,7 +69,7 @@ export function selectWarmUpCards(
       allCandidates.push({
         card,
         deckId: deck.id,
-        deckTitle: deck.title,
+        deckTitle: deck.name || deck.title || 'Deck',
         reason,
         priorityScore,
       });

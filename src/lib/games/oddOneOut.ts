@@ -24,6 +24,10 @@ export interface OddOneOutRound {
   explanation: string;
 }
 
+function getDeckName(d: Deck): string {
+  return d.name || d.title || 'Deck';
+}
+
 /**
  * Generates an Odd One Out discrimination round from available decks.
  */
@@ -44,27 +48,30 @@ export function generateOddOneOutRound(
       const mainCards = shuffle(mainDeck.cards.filter((c) => !c.hidden)).slice(0, 3);
       const outlierCard = shuffle(outlierDeck.cards.filter((c) => !c.hidden))[0];
 
+      const mainTitle = getDeckName(mainDeck);
+      const outlierTitle = getDeckName(outlierDeck);
+
       const options: OddOneOutOption[] = shuffle([
         ...mainCards.map((c) => ({
           cardId: c.id,
           text: c.front.trim(),
           isOdd: false,
-          deckTitle: mainDeck.title,
+          deckTitle: mainTitle,
         })),
         {
           cardId: outlierCard.id,
           text: outlierCard.front.trim(),
           isOdd: true,
-          deckTitle: outlierDeck.title,
+          deckTitle: outlierTitle,
         },
       ]);
 
       return {
         id: `round-${roundIndex}-${Date.now()}`,
-        commonTheme: mainDeck.title,
+        commonTheme: mainTitle,
         options,
         outlierCardId: outlierCard.id,
-        explanation: `Outlier: "${outlierCard.front.trim()}" belongs to ${outlierDeck.title}, whereas the other 3 belong to ${mainDeck.title}.`,
+        explanation: `Outlier: "${outlierCard.front.trim()}" belongs to ${outlierTitle}, whereas the other 3 belong to ${mainTitle}.`,
       };
     }
   }
@@ -73,6 +80,8 @@ export function generateOddOneOutRound(
   const singleDeck = eligibleDecks[0];
   const activeCards = singleDeck.cards.filter((c) => !c.hidden);
   if (activeCards.length < 4) return null;
+
+  const singleTitle = getDeckName(singleDeck);
 
   // Check if tags exist for grouping
   const taggedCards = activeCards.filter((c) => c.tags && c.tags.length > 0);
@@ -100,13 +109,13 @@ export function generateOddOneOutRound(
             cardId: c.id,
             text: c.front.trim(),
             isOdd: false,
-            deckTitle: singleDeck.title,
+            deckTitle: singleTitle,
           })),
           {
             cardId: outlierCard.id,
             text: outlierCard.front.trim(),
             isOdd: true,
-            deckTitle: singleDeck.title,
+            deckTitle: singleTitle,
           },
         ]);
 
@@ -125,15 +134,15 @@ export function generateOddOneOutRound(
   const picked = shuffle(activeCards).slice(0, 4);
   const outlier = picked[3];
   const options: OddOneOutOption[] = shuffle([
-    { cardId: picked[0].id, text: picked[0].front.trim(), isOdd: false, deckTitle: singleDeck.title },
-    { cardId: picked[1].id, text: picked[1].front.trim(), isOdd: false, deckTitle: singleDeck.title },
-    { cardId: picked[2].id, text: picked[2].front.trim(), isOdd: false, deckTitle: singleDeck.title },
-    { cardId: outlier.id, text: outlier.front.trim(), isOdd: true, deckTitle: singleDeck.title },
+    { cardId: picked[0].id, text: picked[0].front.trim(), isOdd: false, deckTitle: singleTitle },
+    { cardId: picked[1].id, text: picked[1].front.trim(), isOdd: false, deckTitle: singleTitle },
+    { cardId: picked[2].id, text: picked[2].front.trim(), isOdd: false, deckTitle: singleTitle },
+    { cardId: outlier.id, text: outlier.front.trim(), isOdd: true, deckTitle: singleTitle },
   ]);
 
   return {
     id: `round-${roundIndex}-${Date.now()}`,
-    commonTheme: singleDeck.title,
+    commonTheme: singleTitle,
     options,
     outlierCardId: outlier.id,
     explanation: `Outlier: "${outlier.front.trim()}" is the designated outlier for this discrimination round.`,

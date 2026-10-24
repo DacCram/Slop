@@ -1002,7 +1002,7 @@ export default function App() {
                     activeFolderId={activeFolderId}
                     statsDays={store.data.stats.days}
                     onOpenDeck={openDeck}
-                    onOpenGlobalSRS={(filter: 'all' | 'learned' | 'new' = 'all') => {
+                    onOpenGlobalSRS={(filter: 'all' | 'learned' | 'new' | 'mixed' = 'all') => {
                       setGlobalReviewFilter(filter);
                       setCurrentNavView('global-srs');
                     }}

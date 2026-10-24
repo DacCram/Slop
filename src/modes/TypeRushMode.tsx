@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Flame, Heart, RotateCcw, Sparkles, Trophy, Zap } from 'lucide-react';
+import { ArrowLeft, Heart, RotateCcw, Trophy } from 'lucide-react';
 import type { Deck, SRSCard } from '../types';
-import { FormattedCardText } from '../components/FormattedCardText';
 import {
   calculateItemScore,
   createFallingItem,

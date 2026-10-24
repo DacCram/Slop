@@ -17,13 +17,12 @@ export interface MixedQueueItem {
 }
 
 export function isCardReviewDue(card: SRSCard, now = Date.now()): boolean {
-  if (card.due) {
-    const t = new Date(card.due).getTime();
-    if (!isNaN(t)) return t <= now;
-  }
   if (card.dueDate) {
     const t = new Date(card.dueDate).getTime();
     if (!isNaN(t)) return t <= now;
+  }
+  if (card.dueAt) {
+    return card.dueAt <= now;
   }
   return false;
 }
@@ -78,11 +77,9 @@ export function buildCrossDeckMixedQueue(
 
       // Include all due cards, learning cards, or lapsed cards
       if (isDue || lapses > 0 || isLearning) {
-        const dueTime = card.due
-          ? new Date(card.due).getTime()
-          : card.dueDate
+        const dueTime = card.dueDate
           ? new Date(card.dueDate).getTime()
-          : now;
+          : (card.dueAt ?? now);
         const overdueDays = Math.max(0, (now - dueTime) / 86400000);
 
         // Priority score formula: overdue time + lapses + ease demotion

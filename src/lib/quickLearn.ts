@@ -33,7 +33,7 @@ export function getUnseenCards(cards: SRSCard[]): SRSCard[] {
     const reps = card.reps ?? 0;
     const lapses = card.lapses ?? 0;
     const interval = card.interval ?? 0;
-    return reps === 0 && lapses === 0 && interval === 0 && !card.lastStudied;
+    return reps === 0 && lapses === 0 && interval === 0 && card.state === 'new' && !card.lastReviewed;
   });
 }
 

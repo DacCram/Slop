@@ -255,7 +255,7 @@ export function GlobalReviewMode({
     const filtered = activeFolderId ? list.filter((d) => d.folderId === activeFolderId) : list;
     const initial =
       findNextGlobalItem(filtered, folders, Date.now(), undefined, initialCardFilter || 'all') ??
-      (isEndless ? pickEndlessGlobalPracticeItem(filtered, undefined, initialCardFilter || 'all') : null);
+      (isEndless ? pickEndlessGlobalPracticeItem(filtered, undefined, (initialCardFilter === 'mixed' ? 'all' : initialCardFilter) || 'all') : null);
     return initial ? { cardId: initial.card.id, deckId: initial.deck.id } : null;
   });
 
@@ -305,7 +305,7 @@ export function GlobalReviewMode({
     if (currentItem || editing) return;
     const next =
       findNextGlobalItem(effectiveDecks, folders, now, undefined, cardFilter) ??
-      (isEndless ? pickEndlessGlobalPracticeItem(effectiveDecks, undefined, cardFilter) : null);
+      (isEndless ? pickEndlessGlobalPracticeItem(effectiveDecks, undefined, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
     if (next) {
       setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
       setFlipped(false);
@@ -427,7 +427,7 @@ export function GlobalReviewMode({
           : updatedDecks;
         const next =
           findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter) ??
-          (isEndless ? pickEndlessGlobalPracticeItem(decksToQuery, currentItem.card.id, cardFilter) : null);
+          (isEndless ? pickEndlessGlobalPracticeItem(decksToQuery, currentItem.card.id, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
         if (next) {
           setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
           setShownAt((n) => n + 1);

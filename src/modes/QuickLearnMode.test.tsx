@@ -19,8 +19,9 @@ function makeTestCard(id: string, front: string, back: string): SRSCard {
     lapses: 0,
     interval: 0,
     easeFactor: 2.5,
-    due: '2026-10-24T00:00:00Z',
-    createdAt: '2026-10-24T00:00:00Z',
+    dueDate: '2026-10-24',
+    state: 'new',
+    createdAt: Date.now(),
   };
 }
 
@@ -50,17 +51,22 @@ describe('QuickLearnMode Component', () => {
 
     const deck: Deck = {
       id: 'd1',
+      name: 'Accounting Standards',
       title: 'Accounting Standards',
       cards,
-      createdAt: '2026-10-24T00:00:00Z',
+      settings: { newPerDay: 20, reviewsPerDay: 50 },
+      daily: { date: '2026-10-24', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+      matchScores: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
     };
 
-    const memoryRepo = createMemoryRepository({
+    const memoryRepo = createMemoryRepository();
+    memoryRepo.commit({
       version: 1,
       decks: [deck],
       folders: [],
-      studyHistory: [],
-      settings: {},
+      stats: { days: {} },
     });
     setRepository(memoryRepo);
 
@@ -68,7 +74,7 @@ describe('QuickLearnMode Component', () => {
       root.render(
         createElement(
           StoreProvider,
-          { repository: memoryRepo },
+          null,
           createElement(QuickLearnMode, {
             deck,
             onExit: () => {},

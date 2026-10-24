@@ -18,8 +18,9 @@ function makeCard(id: string, front: string, back: string): SRSCard {
     lapses: 0,
     interval: 1,
     easeFactor: 2.5,
-    due: '2026-10-24T00:00:00Z',
-    createdAt: '2026-10-24T00:00:00Z',
+    dueDate: '2026-10-24',
+    state: 'review',
+    createdAt: Date.now(),
   };
 }
 
@@ -48,9 +49,14 @@ describe('TypeRushMode Component', () => {
 
     const deck: Deck = {
       id: 'd1',
+      name: 'Accounting Fundamentals',
       title: 'Accounting Fundamentals',
       cards,
-      createdAt: '2026-10-24T00:00:00Z',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      settings: { newPerDay: 20, reviewsPerDay: 50 },
+      daily: { date: '2026-10-24', newDone: 0, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+      matchScores: [],
     };
 
     act(() => {

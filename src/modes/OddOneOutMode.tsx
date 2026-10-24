@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, HelpCircle, RotateCcw, Sparkles, Target, Trophy, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, CheckCircle2, HelpCircle, RotateCcw, Sparkles, Trophy, XCircle } from 'lucide-react';
 import type { Deck } from '../types';
-import { FormattedCardText } from '../components/FormattedCardText';
 import { generateOddOneOutRound, type OddOneOutOption, type OddOneOutRound } from '../lib/games/oddOneOut';
 import { cx } from '../lib/util';
 

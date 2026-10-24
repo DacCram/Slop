@@ -1,30 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { SRSCard } from '../../types';
 import {
   calculateItemScore,
-  createFallingItem,
   getBestTypeRushScore,
   getStreakMultiplier,
   matchFallingItem,
   saveBestTypeRushScore,
   type FallingItem,
 } from './typeRush';
-import { readSetting, setRepository } from '../repo';
+import { setRepository } from '../repo';
 import { createMemoryRepository } from '../repo/memoryRepository';
-
-function makeCard(id: string, front: string, back: string): SRSCard {
-  return {
-    id,
-    front,
-    back,
-    reps: 1,
-    lapses: 0,
-    interval: 1,
-    easeFactor: 2.5,
-    due: '2026-10-24T00:00:00Z',
-    createdAt: '2026-10-24T00:00:00Z',
-  };
-}
 
 describe('Type Rush Engine (typeRush.ts)', () => {
   beforeEach(() => {
