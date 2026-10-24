@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { DashboardHome } from './DashboardHome';
+import { srsToday } from '../lib/date';
 import type { Deck, Folder } from '../types';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -235,5 +236,34 @@ describe('DashboardHome - Surface Learn, Test, Blocks, Combine Sets', () => {
 
     expect(container.textContent).toContain('Time to Clear');
     expect(container.textContent).toContain('Cleared');
+    const goalWidget = container.querySelector('[data-testid="daily-goal-widget"]');
+    expect(goalWidget).not.toBeNull();
+    expect(goalWidget?.textContent).toContain('Daily Goal');
+  });
+
+  it('mounts DailyGoalWidget on Home showing stats.days[srsToday()] vs goal and Caught up for today state', () => {
+    const today = srsToday();
+    act(() => {
+      root.render(
+        createElement(DashboardHome, {
+          decks: [mockDeck],
+          folders: [mockFolder],
+          activeFolderId: null,
+          statsDays: { [today]: 30 },
+          onOpenDeck: () => {},
+          onOpenGlobalSRS: () => {},
+          onSelectFolder: () => {},
+          onNewFolder: () => {},
+          onImport: () => {},
+          onDeckSettings: () => {},
+          onAssignFolder: () => {},
+        })
+      );
+    });
+
+    const goalWidget = container.querySelector('[data-testid="daily-goal-widget"]');
+    expect(goalWidget).not.toBeNull();
+    expect(goalWidget?.textContent).toContain('30 / 30 cards');
+    expect(goalWidget?.textContent).toContain('Caught up for today');
   });
 });

@@ -38,6 +38,7 @@ import {
   type FolderExamConfig,
 } from '../lib/examCountdown';
 import { ExamCountdownModal } from '../components/ExamCountdownModal';
+import { DailyGoalWidget } from '../components/DailyGoalWidget';
 import { Modal } from '../components/Modal';
 
 interface DashboardHomeProps {
@@ -236,6 +237,7 @@ export function DashboardHome({
   }, [statsDays, reviewStatsDays]);
 
   const todayReviewed = reviewStatsDays[todayKey] || 0;
+  const todayCovered = effectiveStatsDays[todayKey] || 0;
 
   // Aggregate review counts across displayed decks using unified counts engine
   const queueCounts = useMemo(() => {
@@ -1434,6 +1436,11 @@ export function DashboardHome({
               </div>
             );
           })()}
+
+          <DailyGoalWidget
+            cardsCoveredToday={todayCovered}
+            totalDue={reviewStats.totalDue}
+          />
         </motion.div>
       </section>
 
