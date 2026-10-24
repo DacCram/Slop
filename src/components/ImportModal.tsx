@@ -26,6 +26,11 @@ import {
   recordImport,
   getImportHistory,
   undoImport,
+  parseApkg,
+  apkgResultToImportResult,
+  isApkgFileName,
+  readFileAsUint8Array,
+  type ApkgImportResult,
   type ImportHistoryEntry,
   type ImportResult,
   type RoundTripResult,
@@ -42,6 +47,7 @@ export interface ImportSeed {
   fileName: string;
   size: number;
   nonce: number;
+  apkgBytes?: Uint8Array;
 }
 
 interface ImportModalProps {
@@ -90,6 +96,9 @@ export function ImportModal({
   const [fileText, setFileText] = useState('');
   const [fileName, setFileName] = useState('');
   const [fileSize, setFileSize] = useState(0);
+  const [apkgBytes, setApkgBytes] = useState<Uint8Array | null>(null);
+  const [apkgData, setApkgData] = useState<ApkgImportResult | null>(null);
+  const [includeAnkiScheduling, setIncludeAnkiScheduling] = useState(false);
 
   // Parse options
   const [overrideDelimiter, setOverrideDelimiter] = useState<string | undefined>(undefined);
@@ -187,6 +196,9 @@ export function ImportModal({
       setPasteText('');
       setDeckName('');
       setNameTouched(false);
+      setApkgBytes(null);
+      setApkgData(null);
+      setIncludeAnkiScheduling(false);
     }
   }, [open, defaultTargetDeckId, defaultFolderId, refreshHistory, seed, store.decks]);
 
@@ -204,6 +216,8 @@ export function ImportModal({
     setFileName(seed.fileName);
     setFileSize(seed.size);
     setDeckName(deckNameFromFile(seed.fileName));
+    setApkgBytes(seed.apkgBytes ?? null);
+    setIncludeAnkiScheduling(false);
     setNameTouched(false);
     setOverrideDelimiter(undefined);
     setUserEditedCards(null);
@@ -213,9 +227,38 @@ export function ImportModal({
 
   const rawText = tab === 'file' ? fileText : pasteText;
 
+  // Parse Anki .apkg binary when loaded
+  useEffect(() => {
+    if (tab !== 'file' || !apkgBytes) {
+      setApkgData(null);
+      return;
+    }
+    try {
+      const parsed = parseApkg(apkgBytes, { includeScheduling: includeAnkiScheduling });
+      setApkgData(parsed);
+      setParseResult(apkgResultToImportResult(parsed, existingQuestions));
+      setRoundTripResult({
+        isLossless: true,
+        originalNormalised: '',
+        roundTripCsv: '',
+      });
+      setIsParsing(false);
+      if (!nameTouched && parsed.deckName) {
+        setDeckName(parsed.deckName);
+      }
+    } catch (err) {
+      console.error('Anki .apkg parse error:', err);
+      toast.push('Could not parse .apkg archive. Ensure it is a valid Anki export.', { kind: 'error' });
+      setApkgData(null);
+      setParseResult(null);
+      setIsParsing(false);
+    }
+  }, [tab, apkgBytes, includeAnkiScheduling, existingQuestions, nameTouched, toast]);
+
   // Run parser asynchronously in Web Worker
   useEffect(() => {
     const trimmed = rawText.trim();
+    if (tab === 'file' && apkgBytes) return;
     if (!trimmed) {
       setParseResult(null);
       setRoundTripResult(null);
@@ -329,6 +372,25 @@ export function ImportModal({
       const existingDeck = store.getDeck(targetDeckId);
       const preCards = existingDeck?.cards || [];
       store.appendCards(targetDeckId, finalCards);
+      if (apkgData && includeAnkiScheduling) {
+        const afterDeck = store.getDeck(targetDeckId);
+        if (afterDeck) {
+          const appendedSlice = afterDeck.cards.slice(preCards.length);
+          const mergedAppended = appendedSlice.map((card, idx) => {
+            const activeRow = activeCards[idx];
+            const apkgEntry = apkgData.cards[(activeRow?.lineStart ?? idx + 1) - 1] ?? apkgData.cards[idx];
+            if (!apkgEntry) return card;
+            return {
+              ...apkgEntry.srsCard,
+              id: card.id,
+              front: card.front,
+              back: card.back,
+              tags: card.tags,
+            };
+          });
+          store.updateDeckCards(targetDeckId, [...preCards, ...mergedAppended]);
+        }
+      }
 
       const updated = store.getDeck(targetDeckId);
       const addedIds = (updated?.cards || []).slice(preCards.length).map((c) => c.id);
@@ -350,6 +412,21 @@ export function ImportModal({
       onImported(targetDeckId);
     } else {
       const newDeck = store.addDeck(deckName.trim(), finalCards, sourceLabel, targetFolderId || undefined);
+      if (apkgData && includeAnkiScheduling) {
+        const scheduledCards = newDeck.cards.map((card, idx) => {
+          const activeRow = activeCards[idx];
+          const apkgEntry = apkgData.cards[(activeRow?.lineStart ?? idx + 1) - 1] ?? apkgData.cards[idx];
+          if (!apkgEntry) return card;
+          return {
+            ...apkgEntry.srsCard,
+            id: card.id,
+            front: card.front,
+            back: card.back,
+            tags: card.tags,
+          };
+        });
+        store.updateDeckCards(newDeck.id, scheduledCards);
+      }
 
       // Record in 30-day undo history
       recordImport({
@@ -741,16 +818,33 @@ export function ImportModal({
               <input
                 ref={fileInput}
                 type="file"
-                accept=".csv,.tsv,.txt,.json,text/csv,text/plain,text/tab-separated-values"
+                accept=".csv,.tsv,.txt,.json,.apkg,text/csv,text/plain,text/tab-separated-values,application/octet-stream"
+                data-testid="import-modal-file-input"
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
+                  if (f && isApkgFileName(f.name)) {
+                    readFileAsUint8Array(f)
+                      .then((bytes) => {
+                        setTab('file');
+                        setFileName(f.name);
+                        setFileSize(f.size);
+                        setFileText('');
+                        setApkgBytes(bytes);
+                        setNameTouched(false);
+                      })
+                      .catch(() => {
+                        toast.push('Could not read .apkg file.', { kind: 'error' });
+                      });
+                    e.target.value = '';
+                    return;
+                  }
                   if (f) onPickFile(f);
                   e.target.value = '';
                 }}
               />
 
-              {fileText ? (
+              {fileText || apkgBytes ? (
                 <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-500/20 dark:bg-emerald-500/10">
                   <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500 text-white">
                     <FileSpreadsheet className="h-5 w-5" />
@@ -759,7 +853,7 @@ export function ImportModal({
                     <p className="truncate font-semibold">{fileName}</p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {(fileSize / 1024).toFixed(1)} KB ·{' '}
-                      {parseResult ? DELIM_LABEL[parseResult.delimiter] : 'Delimited'}
+                      {apkgBytes ? 'Anki .apkg package' : parseResult ? DELIM_LABEL[parseResult.delimiter] : 'Delimited'}
                     </p>
                   </div>
                   <button className="btn-secondary !px-3 !py-2 text-xs" onClick={() => fileInput.current?.click()}>
@@ -770,6 +864,10 @@ export function ImportModal({
                     aria-label="Remove file"
                     onClick={() => {
                       setFileText('');
+                      setFileName('');
+                      setApkgBytes(null);
+                      setApkgData(null);
+                      setParseResult(null);
                       setFileName('');
                     }}
                   >
@@ -786,9 +884,9 @@ export function ImportModal({
                     <FileUp className="h-7 w-7" />
                   </div>
                   <div>
-                    <p className="text-base font-bold">Drag & drop CSV or TSV file here</p>
+                    <p className="text-base font-bold">Drag & drop Anki .apkg, CSV, or TSV file here</p>
                     <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                      or browse files · .csv, .tsv, .txt
+                      or browse files · .apkg, .csv, .tsv, .txt
                     </p>
                   </div>
                 </button>
@@ -797,6 +895,38 @@ export function ImportModal({
           )}
 
           {/* PARSE DIAGNOSTICS & PREVIEW (RENDERED WHEN PARSED DATA AVAILABLE) */}
+          {apkgBytes && (
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-base)] p-3.5 space-y-2.5 text-xs">
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  data-testid="include-anki-scheduling-checkbox"
+                  checked={includeAnkiScheduling}
+                  onChange={(e) => setIncludeAnkiScheduling(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-[var(--accent-primary)] cursor-pointer"
+                />
+                <span className="space-y-0.5">
+                  <span className="block font-bold text-[var(--text-primary)]">
+                    Include Anki scheduling data (intervals, ease & review state)
+                  </span>
+                  <span className="block text-[11px] text-[var(--text-secondary)]">
+                    {includeAnkiScheduling
+                      ? `Bridging Anki review state, intervals, ease factors, and history (${apkgData?.scheduledCardCount ?? 0} scheduled card(s) detected).`
+                      : 'Off by default: all cards import as fresh New cards.'}
+                  </span>
+                </span>
+              </label>
+
+              {apkgData && apkgData.skippedMediaCount > 0 && (
+                <div
+                  data-testid="apkg-skipped-media-notice"
+                  className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                >
+                  Stripped {apkgData.skippedMediaCount} media reference{apkgData.skippedMediaCount === 1 ? '' : 's'} (images or audio) to keep cards clean plain text.
+                </div>
+              )}
+            </div>
+          )}
           {parseResult && (
             <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-4 pt-1">
               {/* 1. Delimiter Diagnostic & Choice (Offered ONLY when single column suspected) */}
