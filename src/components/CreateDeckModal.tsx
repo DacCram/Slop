@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -7,6 +7,8 @@ import {
   ChevronUp,
   ClipboardPaste,
   FilePlus2,
+  FileUp,
+  X,
   RotateCcw,
   Sparkles,
   Table2,
@@ -14,7 +16,9 @@ import {
 } from 'lucide-react';
 import type { Folder as FolderType, ParsedCard } from '../types';
 import { Modal } from './Modal';
-import { parseImport } from '../lib/import';
+import { parseImport, parseApkg, isApkgFileName, readFileAsUint8Array, type ApkgImportResult } from '../lib/import';
+import { deckNameFromFile } from '../lib/csv';
+import { useOptionalStore } from '../store/StoreContext';
 import { findDuplicateGroups, resolveDuplicates, type DuplicateGroup } from '../lib/duplicates';
 import { cx } from '../lib/util';
 
@@ -50,6 +54,12 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
   const [malformedExpanded, setMalformedExpanded] = useState(false);
   const [customCards, setCustomCards] = useState<ParsedCard[] | null>(null);
   const [duplicatesExpanded, setDuplicatesExpanded] = useState(false);
+  const [apkgBytes, setApkgBytes] = useState<Uint8Array | null>(null);
+  const [apkgFileName, setApkgFileName] = useState('');
+  const [apkgResult, setApkgResult] = useState<ApkgImportResult | null>(null);
+  const [includeAnkiScheduling, setIncludeAnkiScheduling] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const optionalStore = useOptionalStore();
 
   // Reset when opened
   const submitLockRef = useMemo(() => ({ current: false }), []);
@@ -68,6 +78,10 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
       setHeaderOption('auto');
       setSwapFrontBack(false);
       setCustomCards(null);
+      setApkgBytes(null);
+      setApkgFileName('');
+      setApkgResult(null);
+      setIncludeAnkiScheduling(false);
       setDuplicatesExpanded(false);
     }
   }, [open, defaultFolderId, submitLockRef]);
@@ -105,6 +119,48 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
     setCustomCards(null);
     setDuplicatesExpanded(false);
   }, [pastedText, delimiterMode, customDelimiter, headerOption, swapFrontBack]);
+
+  // Parse Anki .apkg binary when uploaded in CreateDeckModal
+  useEffect(() => {
+    if (!apkgBytes) {
+      setApkgResult(null);
+      return;
+    }
+    try {
+      const parsed = parseApkg(apkgBytes, { includeScheduling: includeAnkiScheduling });
+      setApkgResult(parsed);
+      setCustomCards(
+        parsed.cards.map((c) => ({
+          front: swapFrontBack ? c.back : c.front,
+          back: swapFrontBack ? c.front : c.back,
+          tags: c.tags,
+        })),
+      );
+      if (parsed.deckName && (!pasteDeckName.trim() || pasteDeckName === 'Quick Import Set')) {
+        setPasteDeckName(parsed.deckName);
+      }
+    } catch (err) {
+      console.error('CreateDeckModal .apkg parse error:', err);
+      setApkgResult(null);
+    }
+  }, [apkgBytes, includeAnkiScheduling, swapFrontBack, pasteDeckName]);
+
+  const handleFileUpload = async (file: File) => {
+    if (isApkgFileName(file.name)) {
+      const bytes = await readFileAsUint8Array(file);
+      setApkgFileName(file.name);
+      setApkgBytes(bytes);
+      return;
+    }
+    const text = await file.text();
+    setApkgBytes(null);
+    setApkgFileName('');
+    setApkgResult(null);
+    setPastedText(text);
+    if (!pasteDeckName.trim()) {
+      setPasteDeckName(deckNameFromFile(file.name));
+    }
+  };
 
   const activeCards = useMemo(() => customCards ?? parseResult.cards, [customCards, parseResult.cards]);
   const cardsCount = activeCards.length;
@@ -151,6 +207,23 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
     submitLockRef.current = true;
     const finalName = pasteDeckName.trim() || 'Imported Study Set';
     onCreate(finalName, pasteFolderId || undefined, pasteDescription.trim() || undefined, activeCards);
+    if (apkgResult && includeAnkiScheduling && optionalStore) {
+      const createdDeck = [...optionalStore.decks].reverse().find((d) => d.name === finalName);
+      if (createdDeck) {
+        const scheduledCards = createdDeck.cards.map((card, idx) => {
+          const apkgEntry = apkgResult.cards[idx];
+          if (!apkgEntry) return card;
+          return {
+            ...apkgEntry.srsCard,
+            id: card.id,
+            front: card.front,
+            back: card.back,
+            tags: card.tags,
+          };
+        });
+        optionalStore.updateDeckCards(createdDeck.id, scheduledCards);
+      }
+    }
     onClose();
   };
 
@@ -306,10 +379,44 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
             {/* Paste Textarea */}
             <div className="relative">
               <div className="flex items-center justify-between mb-1">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".apkg,.csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values,application/octet-stream"
+                  data-testid="create-deck-file-input"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      handleFileUpload(f).catch((err) => console.error(err));
+                    }
+                    e.target.value = '';
+                  }}
+                />
                 <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Paste CSV / TSV / Flashcard Text
                 </label>
-                {!pastedText && (
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline flex items-center gap-1"
+                  >
+                    <FileUp className="h-3 w-3" />
+                    <span>Upload .apkg / .csv / .tsv</span>
+                  </button>
+                  {!pastedText && !apkgBytes && (
+                    <button
+                      type="button"
+                      onClick={handleLoadSample}
+                      className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline flex items-center gap-1"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Load Gemini Sample</span>
+                    </button>
+                  )}
+                </div>
+                {false && (
                   <button
                     type="button"
                     onClick={handleLoadSample}
@@ -330,6 +437,48 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
             </div>
 
             {/* Header Detection Confirmation Checkbox */}
+            {apkgBytes && (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[var(--text-primary)]">
+                    Anki Package: {apkgFileName} ({cardsCount} card{cardsCount === 1 ? '' : 's'})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setApkgBytes(null);
+                      setApkgFileName('');
+                      setApkgResult(null);
+                      setCustomCards(null);
+                    }}
+                    className="icon-btn !p-1"
+                    aria-label="Remove Anki file"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer select-none font-medium text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    data-testid="create-deck-anki-scheduling-checkbox"
+                    checked={includeAnkiScheduling}
+                    onChange={(e) => setIncludeAnkiScheduling(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 accent-[var(--accent-primary)] cursor-pointer"
+                  />
+                  <span>Include Anki scheduling data (intervals, ease & review state)</span>
+                </label>
+
+                {apkgResult && apkgResult.skippedMediaCount > 0 && (
+                  <div
+                    data-testid="create-deck-skipped-media-notice"
+                    className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                  >
+                    Stripped {apkgResult.skippedMediaCount} media reference{apkgResult.skippedMediaCount === 1 ? '' : 's'} (images or audio) for clean plain-text cards.
+                  </div>
+                )}
+              </div>
+            )}
             {parseResult.headerRow && (
               <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer select-none bg-[var(--bg-surface)] p-2.5 rounded-xl border border-[var(--border-subtle)]">
                 <input

@@ -309,7 +309,11 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
         if (!deck || !card) return null;
         const targetDeckId = deck.id;
         const today = srsToday(now);
-        const updated = schedule(card, rating, now);
+        const updated = schedule(card, rating, now, {
+          deckId: targetDeckId,
+          scheduler: deck.settings.scheduler,
+          desiredRetention: deck.settings.desiredRetention,
+        });
         if (rating === 1 && (card.state === 'new' || card.state === 'learning')) {
           updated.lapses = (card.lapses ?? 0) + 1;
         }

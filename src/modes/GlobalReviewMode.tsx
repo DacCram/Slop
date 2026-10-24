@@ -551,7 +551,11 @@ export function GlobalReviewMode({
 
   const intervals = useMemo(() => {
     if (!currentItem) return null;
-    return previewLabels(currentItem.card, now);
+    return previewLabels(currentItem.card, now, {
+      deckId: currentItem.deck.id,
+      scheduler: currentItem.deck.settings.scheduler,
+      desiredRetention: currentItem.deck.settings.desiredRetention,
+    });
   }, [currentItem, now]);
 
   const activeFolder = useMemo(() => {

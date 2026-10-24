@@ -1,5 +1,30 @@
 import type { DailyCounters, Deck, Rating, SRSCard } from '../types';
 import { addDays, dayStartTimestamp, formatDays, formatMinutes, srsToday, toDateStr } from './date';
+import {
+  fsrsPreviewLabels,
+  fsrsReviewIntervals,
+  getDeckDesiredRetention,
+  getDeckScheduler,
+  scheduleFsrs,
+  type SchedulerType,
+} from './fsrs';
+
+export interface ScheduleOptions {
+  deckId?: string | null;
+  scheduler?: SchedulerType;
+  desiredRetention?: number;
+  now?: number;
+}
+
+function resolveScheduleOptions(options?: ScheduleOptions): {
+  scheduler: SchedulerType;
+  desiredRetention: number;
+} {
+  if (!options) return { scheduler: 'sm2', desiredRetention: 0.9 };
+  const scheduler = options.scheduler ?? getDeckScheduler(options.deckId, undefined);
+  const desiredRetention = options.desiredRetention ?? getDeckDesiredRetention(options.deckId, undefined);
+  return { scheduler, desiredRetention };
+}
 
 /**
  * SM-2 spaced-repetition engine with Anki-style learning steps.
@@ -70,7 +95,26 @@ export function sm2Ease(ef: number, q: number): number {
 }
 
 /** Review-phase intervals for Hard/Good/Easy given the current card (computed with pre-update ease). */
-export function reviewIntervals(card: Pick<SRSCard, 'reps' | 'interval' | 'easeFactor'>) {
+export function reviewIntervals(
+  card: Pick<SRSCard, 'reps' | 'interval' | 'easeFactor'> & Partial<Pick<SRSCard, 'state' | 'lapses' | 'history' | 'lastReviewed'>>,
+  options?: ScheduleOptions,
+) {
+  const resolved = resolveScheduleOptions(options);
+  if (resolved.scheduler === 'fsrs') {
+    return fsrsReviewIntervals(
+      {
+        state: card.state ?? 'review',
+        reps: card.reps,
+        interval: card.interval,
+        easeFactor: card.easeFactor,
+        lapses: card.lapses,
+        history: card.history,
+        lastReviewed: card.lastReviewed,
+      },
+      resolved.desiredRetention,
+      options?.now ?? Date.now(),
+    );
+  }
   const ivl = Math.max(1, card.interval);
   const nextReps = card.reps + 1;
   const hard = Math.max(ivl + 1, Math.round(ivl * HARD_MULTIPLIER));
@@ -99,7 +143,11 @@ function toLearning(c: SRSCard, step: number, delayMin: number, now: number, tod
 }
 
 /** Pure function: returns the card after answering with `rating` at time `now`. */
-export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()): SRSCard {
+export function schedule(card: SRSCard, rating: Rating, now: number = Date.now(), options?: ScheduleOptions): SRSCard {
+  const resolved = resolveScheduleOptions(options);
+  if (resolved.scheduler === 'fsrs') {
+    return scheduleFsrs(card, rating, now, resolved.desiredRetention);
+  }
   const today = srsToday(now);
   const calendarToday = toDateStr(new Date(now));
   let next: SRSCard;
@@ -163,7 +211,11 @@ export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()
 }
 
 /** Next-interval labels for the four rating buttons. */
-export function previewLabels(card: SRSCard, now: number = Date.now()): Record<Rating, string> {
+export function previewLabels(card: SRSCard, now: number = Date.now(), options?: ScheduleOptions): Record<Rating, string> {
+  const resolved = resolveScheduleOptions(options);
+  if (resolved.scheduler === 'fsrs') {
+    return fsrsPreviewLabels(card, now, resolved.desiredRetention);
+  }
   if (card.state === 'new' || card.state === 'learning' || card.reps === 0) {
     const ivls = getLearningIntervals(card);
     return {

@@ -366,7 +366,18 @@ export function ReviewMode({
   );
   const learnedCount = counts.learning + counts.review;
   const allTotal = counts.new + learnedCount;
-  const labels = useMemo(() => (current && revealed ? previewLabels(current, Date.now()) : null), [current, revealed]);
+  const labels = useMemo(() => {
+    if (!current || !revealed) return null;
+    const ownerDeck =
+      deck.id === 'all' || deck.id.startsWith('folder:') || deck.id.startsWith('virtual:') || deck.id.startsWith('combined:')
+        ? store.decks.find((d) => d.cards.some((c) => c.id === current.id)) ?? deck
+        : deck;
+    return previewLabels(current, Date.now(), {
+      deckId: ownerDeck.id,
+      scheduler: ownerDeck.settings.scheduler,
+      desiredRetention: ownerDeck.settings.desiredRetention,
+    });
+  }, [current, revealed, deck, store.decks]);
 
   const reveal = useCallback(() => setRevealed(true), []);
 

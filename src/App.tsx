@@ -612,6 +612,17 @@ export default function App() {
         toast.push('File is too large (max 15 MB).', { kind: 'error' });
         return;
       }
+      const isApkg = /\.apkg$/i.test(file.name);
+      if (isApkg) {
+        try {
+          const buf = await file.arrayBuffer();
+          setSeed({ text: '', fileName: file.name, size: file.size, nonce: Date.now(), apkgBytes: new Uint8Array(buf) });
+          setImportOpen(true);
+        } catch {
+          toast.push('Could not read that .apkg file.', { kind: 'error' });
+        }
+        return;
+      }
       const isJson = /\.json$/i.test(file.name) || file.type === 'application/json';
       const isText = TEXT_EXT.test(file.name) || file.type.startsWith('text/') || file.type === '';
       if (!isJson && !isText) {
