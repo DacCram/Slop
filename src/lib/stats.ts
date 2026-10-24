@@ -1,11 +1,29 @@
 import { addDays, srsToday } from './date';
+import {
+  calculateQualifiedStreak,
+  type QualifiedStreakResult,
+  type StreakHygieneOptions,
+} from './features/streakHygiene';
+
+export { calculateQualifiedStreak, type QualifiedStreakResult, type StreakHygieneOptions };
 
 /**
  * Current review streak in days. Counts consecutive SRS days with at least one review, ending today,
  * or ending yesterday when nothing has been reviewed yet today (today is not over, so the streak is
  * still alive). `days` keys are SRS days recorded with srsToday() at answer time.
+ *
+ * When `options` is provided, enforces streak hygiene (requiring `cardsCovered >= dailyGoal` or
+ * clearing the due queue, plus 1 weekly streak freeze per ISO week). When `options` is omitted,
+ * preserves legacy backward-compatible behavior (`days[d] > 0`) for simulator and legacy callers.
  */
-export function calculateStreak(days: Record<string, number>, today: string = srsToday()): number {
+export function calculateStreak(
+  days: Record<string, number>,
+  today: string = srsToday(),
+  options?: StreakHygieneOptions,
+): number {
+  if (options !== undefined) {
+    return calculateQualifiedStreak(days, today, options).streak;
+  }
   let d = today;
   if (!(days[d] > 0)) d = addDays(d, -1);
   let n = 0;

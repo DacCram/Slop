@@ -3,6 +3,7 @@ import { Flame, TrendingUp, Activity, X, Zap } from 'lucide-react';
 import type { SRSCard, Rating } from '../types';
 import { getReviewsPerDay, getWeeklyRetentionSeries } from '../lib/features/history';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
+import { computeBurnDownProjection } from '../lib/features/vacationBacklog';
 import { calculateStreak, distributePercentages100 } from '../lib/stats';
 import { srsToday, addDays } from '../lib/date';
 import { cx } from '../lib/util';
@@ -371,7 +372,12 @@ export function StudyHistorySection({
         : paceBoost > 0
           ? Math.max(1, Math.ceil(60 / effectiveBurnPace))
           : 0;
-    const zeroDate = daysToZero > 0 ? addDays(todayKey, daysToZero) : todayKey;
+    const { zeroDate } = computeBurnDownProjection({
+      currentDueCount,
+      effectiveBurnPace,
+      todayKey,
+      paceBoost,
+    });
 
     const maxBacklog = Math.max(...points.map((p) => p.backlog), currentDueCount, 10);
     const coords = points.map((p, i) => {

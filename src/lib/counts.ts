@@ -2,6 +2,7 @@ import type { Deck, Folder, SRSCard } from '../types';
 import { addDays, srsToday } from './date';
 import { isFeatureEnabled } from './features/featureSettings';
 import { isReviewDue, limitsLeft, LEARN_AHEAD_MS, MATURE_INTERVAL } from './sm2';
+import { isVacationActive } from './features/vacationBacklog';
 
 export const DEFAULT_COURSE_NEW_PER_DAY = 20;
 
@@ -98,7 +99,8 @@ export function getDeckCounts(
     }
   }
 
-  const effectiveNewLimit = Math.min(newLeft, folderRemainingNew);
+  const vacationPaused = isVacationActive(today);
+  const effectiveNewLimit = vacationPaused ? 0 : Math.min(newLeft, folderRemainingNew);
   const newCount = Math.max(0, Math.min(newTotal, effectiveNewLimit));
   const reviewCount = Math.max(0, Math.min(reviewDue, reviewLeft));
   const total = deck.cards.filter((c) => !c.hidden).length;
@@ -169,7 +171,8 @@ export function getFolderCounts(
     reviewCount += Math.min(deckReviewDue, reviewLeft);
   }
 
-  const newCount = Math.max(0, Math.min(newTotal, folderNewLimit));
+  const vacationPaused = isVacationActive(today);
+  const newCount = vacationPaused ? 0 : Math.max(0, Math.min(newTotal, folderNewLimit));
   const started = learningTotal + learned;
   const totalDue = newCount + learningSoon + reviewCount;
 
@@ -337,7 +340,7 @@ export function findNextQueueItem(
   }
 
   // 3. New cards within deck limit AND course limit
-  if (filter !== 'learned') {
+  if (filter !== 'learned' && !isVacationActive(today)) {
     for (const d of decks) {
       const { newLeft } = limitsLeft(d, today);
       if (newLeft <= 0) continue;
@@ -544,7 +547,7 @@ export function calculateReviewForecast(
 
       // 2. Planned new cards from remaining backlog
       for (const item of backlogItems) {
-        if (item.remainingNew > 0) {
+        if (!isVacationActive(dStr) && item.remainingNew > 0) {
           const quota = Math.min(item.remainingNew, item.dailyCap);
           count += quota;
           item.remainingNew -= quota;
