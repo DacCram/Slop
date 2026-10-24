@@ -37,6 +37,8 @@ import { CrossyRoadMode, isRoadsterIncentiveEnabled } from './modes/CrossyRoadMo
 import { FallingMode } from './modes/FallingMode';
 import { MatchMode } from './modes/MatchMode';
 import { QuickLearnMode } from './modes/QuickLearnMode';
+import { TypeRushMode } from './modes/TypeRushMode';
+import { OddOneOutMode } from './modes/OddOneOutMode';
 import { CrossyRoadBreakModal } from './components/CrossyRoadBreakModal';
 import { DeckEditorView } from './modes/DeckEditorView';
 import { ACTIVE_DECK_KEY, ACTIVE_FOLDER_KEY, downloadFile } from './lib/storage';
@@ -61,6 +63,8 @@ const isMode = (m: string | null): m is StudyMode =>
   m === 'falling' ||
   m === 'match' ||
   m === 'quick-learn' ||
+  m === 'typerush' ||
+  m === 'oddoneout' ||
   m === 'browse';
 
 export function normalizeStudyMode(m: string | null | undefined): StudyMode {
@@ -70,6 +74,8 @@ export function normalizeStudyMode(m: string | null | undefined): StudyMode {
   if (m === 'match') return 'match';
   if (m === 'learn') return 'learn';
   if (m === 'quick-learn') return 'quick-learn';
+  if (m === 'typerush') return 'typerush';
+  if (m === 'oddoneout') return 'oddoneout';
   if (m === 'flashcards') return 'flashcards';
   if (m === 'test') return 'test';
   if (m === 'browse' || m === 'edit') return 'browse';
@@ -542,7 +548,7 @@ export default function App() {
   }, []);
 
   const handleLaunchGame = useCallback(
-    (game: 'blocks' | 'match' | 'roadster' | 'falling' | 'crossy', source: GameSource) => {
+    (game: 'blocks' | 'match' | 'roadster' | 'falling' | 'crossy' | 'typerush' | 'oddoneout', source: GameSource) => {
       const targetMode = normalizeStudyMode(game);
       setGamesHubOpen(false);
       if (source.type === 'deck') {
@@ -891,6 +897,16 @@ export default function App() {
                       deck={activeDeck}
                       onExit={goHome}
                       onStartDeepLearn={() => setMode('learn')}
+                    />
+                  ) : mode === 'typerush' ? (
+                    <TypeRushMode
+                      deck={activeDeck ?? store.decks[0]}
+                      onExit={goHome}
+                    />
+                  ) : mode === 'oddoneout' ? (
+                    <OddOneOutMode
+                      decks={activeDeck ? [activeDeck] : store.decks}
+                      onExit={goHome}
                     />
                   ) : (
                     <FlashcardMode

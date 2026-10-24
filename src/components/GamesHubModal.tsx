@@ -11,6 +11,8 @@ import {
   Rocket,
   Flame,
   Clock,
+  Target,
+  Keyboard,
 } from 'lucide-react';
 import type { Deck, Folder } from '../types';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
@@ -32,7 +34,7 @@ export interface GamesHubModalProps {
   decks: Deck[];
   initialFolderId?: string | null;
   initialDeckId?: string | null;
-  onLaunchGame: (game: 'blocks' | 'match' | 'roadster' | 'falling', source: GameSource) => void;
+  onLaunchGame: (game: 'blocks' | 'match' | 'roadster' | 'falling' | 'typerush' | 'oddoneout', source: GameSource) => void;
 }
 
 export function GamesHubModal({
@@ -459,6 +461,97 @@ export function GamesHubModal({
                       Play Match
                     </span>
                     <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/20 text-amber-300 group-hover:translate-x-0.5 transition-transform">
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </div>
+                  </div>
+                </div>
+                {/* 5. Type Rush Bento Card */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  data-testid="game-card-typerush"
+                  onClick={() => {
+                    onClose();
+                    onLaunchGame('typerush', parsedSource);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onClose();
+                      onLaunchGame('typerush', parsedSource);
+                    }
+                  }}
+                  className="group relative flex flex-col justify-between p-5 rounded-2xl border border-rose-500/25 bg-gradient-to-b from-rose-500/10 via-pink-500/5 to-black/30 hover:border-rose-500/50 hover:bg-rose-500/15 hover:shadow-xl hover:shadow-rose-500/10 transition-all duration-200 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-md shadow-rose-500/20 group-hover:scale-105 transition-transform">
+                        <Keyboard className="h-5 w-5" />
+                      </div>
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/25">
+                        Typed Recall
+                      </span>
+                    </div>
+
+                    <h3 className="text-base font-bold text-[var(--text-primary)] group-hover:text-rose-300 transition-colors">
+                      Type Rush
+                    </h3>
+                    <p className="mt-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+                      Falling definitions. Type the matching term against the clock, graded by the fuzzy grader.
+                    </p>
+                  </div>
+
+                  <div className="mt-5 pt-3 border-t border-white/[0.08] flex items-center justify-between">
+                    <span className="text-xs font-semibold text-rose-400 group-hover:underline flex items-center gap-1">
+                      Play Type Rush
+                    </span>
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/20 text-rose-300 group-hover:translate-x-0.5 transition-transform">
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 6. Odd One Out Bento Card */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  data-testid="game-card-oddoneout"
+                  onClick={() => {
+                    onClose();
+                    onLaunchGame('oddoneout', parsedSource);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onClose();
+                      onLaunchGame('oddoneout', parsedSource);
+                    }
+                  }}
+                  className="group relative flex flex-col justify-between p-5 rounded-2xl border border-indigo-500/25 bg-gradient-to-b from-indigo-500/10 via-purple-500/5 to-black/30 hover:border-indigo-500/50 hover:bg-indigo-500/15 hover:shadow-xl hover:shadow-indigo-500/10 transition-all duration-200 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-md shadow-indigo-500/20 group-hover:scale-105 transition-transform">
+                        <Target className="h-5 w-5" />
+                      </div>
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                        Discrimination
+                      </span>
+                    </div>
+
+                    <h3 className="text-base font-bold text-[var(--text-primary)] group-hover:text-indigo-300 transition-colors">
+                      Odd One Out
+                    </h3>
+                    <p className="mt-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+                      Four concepts appear; one doesn't belong. Practice the discrimination skill tested on MCQ exams.
+                    </p>
+                  </div>
+
+                  <div className="mt-5 pt-3 border-t border-white/[0.08] flex items-center justify-between">
+                    <span className="text-xs font-semibold text-indigo-400 group-hover:underline flex items-center gap-1">
+                      Play Odd One Out
+                    </span>
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/20 text-indigo-300 group-hover:translate-x-0.5 transition-transform">
                       <ArrowRight className="h-3.5 w-3.5" />
                     </div>
                   </div>
