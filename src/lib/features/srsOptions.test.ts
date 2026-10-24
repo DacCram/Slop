@@ -84,6 +84,12 @@ describe('srsOptions - compareAnswer', () => {
     expect(result.isCloseMatch).toBe(false);
     expect(result.similarityScore).toBeLessThan(0.4);
   });
+
+  it('matches typed cloze answers against cloze deletion syntax', () => {
+    const result = compareAnswer('mitochondria', 'The {{c1::mitochondria::organelle}} is the powerhouse of the cell.');
+    expect(result.isExactMatch).toBe(true);
+    expect(result.isCloseMatch).toBe(true);
+  });
 });
 
 describe('srsOptions - settings persistence', () => {

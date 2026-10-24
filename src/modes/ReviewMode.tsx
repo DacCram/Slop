@@ -61,6 +61,7 @@ import {
   setSrsTypeInEnabled,
 } from '../lib/features/srsOptions';
 import { filterCardsByTags } from '../lib/features/tags';
+import { isClozeText, extractClozeDeletions } from '../lib/cloze';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 
 interface Session {
@@ -1187,7 +1188,10 @@ export function ReviewMode({
                                     Your Typed Answer
                                   </span>
                                   {(() => {
-                                    const comp = compareAnswer(typedAnswer, faceContent?.answer ?? current.back);
+                                    const targetAnswer = isClozeText(current.front)
+                                      ? (extractClozeDeletions(current.front)[0]?.answer ?? (faceContent?.answer ?? current.back))
+                                      : (faceContent?.answer ?? current.back);
+                                    const comp = compareAnswer(typedAnswer, targetAnswer);
                                     if (comp.isExactMatch) {
                                       return (
                                         <span className="inline-flex items-center gap-1 font-bold text-[var(--state-review)] bg-[var(--state-review-subtle)] px-2 py-0.5 rounded border border-[var(--state-review)]/30 text-[11px]">

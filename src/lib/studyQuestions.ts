@@ -1,4 +1,5 @@
 import type { SRSCard } from '../types';
+import { isClozeText, extractClozeDeletions } from './cloze';
 
 export type PromptDirection = 'smart' | 'term' | 'definition';
 
@@ -139,6 +140,32 @@ export function resolvePromptAndAnswer(
 } {
   const front = card.front.trim();
   const back = card.back.trim();
+
+  if (isClozeText(front)) {
+    const deletions = extractClozeDeletions(front);
+    const target = deletions[0]?.answer ?? back;
+    return {
+      promptText: front,
+      answerText: target,
+      promptLabel: 'Fill in the blank',
+      answerLabel: 'Missing term',
+      answerSide: 'front',
+      flippedForLength: false,
+    };
+  }
+
+  if (isClozeText(back)) {
+    const deletions = extractClozeDeletions(back);
+    const target = deletions[0]?.answer ?? front;
+    return {
+      promptText: back,
+      answerText: target,
+      promptLabel: 'Fill in the blank',
+      answerLabel: 'Missing term',
+      answerSide: 'back',
+      flippedForLength: false,
+    };
+  }
 
   if (direction === 'definition') {
     return {

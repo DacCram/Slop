@@ -8,6 +8,7 @@
  */
 
 import type { SRSCard } from '../../types';
+import { isClozeText, extractClozeDeletions } from '../cloze';
 import { readSetting, writeSetting } from '../repo';
 
 export function isSrsReverseEnabled(): boolean {
@@ -116,6 +117,16 @@ function levenshteinDistance(a: string, b: string): number {
  * Compares typed answer against expected answer and yields similarity score.
  */
 export function compareAnswer(typed: string, expected: string): AnswerComparison {
+  if (isClozeText(expected)) {
+    const deletions = extractClozeDeletions(expected);
+    for (const d of deletions) {
+      const res = compareAnswer(typed, d.answer);
+      if (res.isExactMatch || res.isCloseMatch) {
+        return res;
+      }
+    }
+  }
+
   const normTyped = normalizeAnswer(typed);
   const normExpected = normalizeAnswer(expected);
 

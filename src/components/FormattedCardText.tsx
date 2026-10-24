@@ -49,14 +49,36 @@ export function toggleKeyTermHighlight(fullText: string, selectedText: string): 
 }
 
 /**
- * Parses inline formatting like **bold**, *italic*, `code`, ~~strikethrough~~, ==highlight== into React nodes.
+ * Parses inline formatting like cloze deletions, **bold**, *italic*, `code`, ~~strikethrough~~, ==highlight== into React nodes.
  */
-export function parseInlineFormatting(str: string): React.ReactNode[] {
+export function parseInlineFormatting(str: string, isAnswer = false): React.ReactNode[] {
   if (!str) return [];
-  const regex = /(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|`[^`]+`|~~[^~]+~~|==[^=]+==)/g;
+  const regex = /(\{\{c\d+::.*?\}\}|\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|`[^`]+`|~~[^~]+~~|==[^=]+==)/g;
   const parts = str.split(regex);
 
   return parts.map((part, index) => {
+    if (part.startsWith('{{c') && part.endsWith('}}')) {
+      const match = /^\{\{c(\d+)::(.*?)(?:::([^}]+))?\}\}$/.exec(part);
+      if (match) {
+        const idx = match[1];
+        const ans = match[2];
+        const hint = match[3];
+        return (
+          <span
+            key={index}
+            className={cx(
+              'inline-flex items-center gap-1 mx-1 px-2 py-0.5 rounded-lg border font-semibold text-sm shadow-xs transition-colors',
+              isAnswer
+                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
+                : 'bg-[var(--accent)]/15 border-[var(--accent)]/30 text-[var(--accent)]',
+            )}
+          >
+            <span className="text-[10px] font-mono opacity-70">c{idx}</span>
+            <span>{isAnswer ? ans : (hint ? `[...${hint}]` : '[...]')}</span>
+          </span>
+        );
+      }
+    }
     if (part.startsWith('***') && part.endsWith('***') && part.length >= 6) {
       return (
         <strong key={index} className="font-semibold text-[var(--text-primary)] underline decoration-[var(--accent)]/40 decoration-2 underline-offset-4">
@@ -167,7 +189,7 @@ export function FormattedCardText({
   }
 
   // Fast path for simple one-line cards with no special markup
-  if (!isMultiLine && !hasStructuredFormatting && blockCount <= 1 && !trimmed.includes('**') && !trimmed.includes('`') && !trimmed.includes('*') && !trimmed.includes('~~') && !trimmed.includes('==')) {
+  if (!isMultiLine && !hasStructuredFormatting && blockCount <= 1 && !trimmed.includes('**') && !trimmed.includes('`') && !trimmed.includes('*') && !trimmed.includes('~~') && !trimmed.includes('==') && !trimmed.includes('{{c')) {
     return (
       <div
         className={cx(
@@ -206,7 +228,7 @@ export function FormattedCardText({
             ];
             return (
               <div key={idx} className={cx(hStyles[block.level - 1] || hStyles[0], 'w-full text-center')}>
-                {parseInlineFormatting(block.text)}
+                {parseInlineFormatting(block.text, isAnswer)}
               </div>
             );
           }
@@ -229,7 +251,7 @@ export function FormattedCardText({
                 )}
               >
                 {block.alertType && alertIcons[block.alertType]}
-                <div className="flex-1 leading-relaxed">{parseInlineFormatting(block.text)}</div>
+                <div className="flex-1 leading-relaxed">{parseInlineFormatting(block.text, isAnswer)}</div>
               </blockquote>
             );
           }
@@ -265,7 +287,7 @@ export function FormattedCardText({
                           key={i}
                           className="px-3 py-2 border-r last:border-r-0 border-slate-200 dark:border-white/10"
                         >
-                          {parseInlineFormatting(h)}
+                          {parseInlineFormatting(h, isAnswer)}
                         </th>
                       ))}
                     </tr>
@@ -278,7 +300,7 @@ export function FormattedCardText({
                             key={ci}
                             className="px-3 py-2 border-r last:border-r-0 border-slate-200 dark:border-white/10"
                           >
-                            {parseInlineFormatting(cell)}
+                            {parseInlineFormatting(cell, isAnswer)}
                           </td>
                         ))}
                       </tr>
@@ -302,7 +324,7 @@ export function FormattedCardText({
                   {block.num}
                 </span>
                 <span className="flex-1 leading-relaxed text-[var(--text-primary)]">
-                  {parseInlineFormatting(block.text)}
+                  {parseInlineFormatting(block.text, isAnswer)}
                 </span>
               </div>
             );
@@ -320,7 +342,7 @@ export function FormattedCardText({
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-glow)] shrink-0 mt-2.5 ml-1.5 select-none" />
                 <span className="flex-1 leading-relaxed text-[var(--text-primary)]">
-                  {parseInlineFormatting(block.text)}
+                  {parseInlineFormatting(block.text, isAnswer)}
                 </span>
               </div>
             );
@@ -332,7 +354,7 @@ export function FormattedCardText({
                 <strong className="font-bold text-[var(--text-primary)]">
                   {block.key}:
                 </strong>{' '}
-                <span>{parseInlineFormatting(block.val)}</span>
+                <span>{parseInlineFormatting(block.val, isAnswer)}</span>
               </div>
             );
 
@@ -343,7 +365,7 @@ export function FormattedCardText({
             }
             return (
               <p key={idx} className="leading-relaxed w-full max-w-2xl mx-auto text-center">
-                {parseInlineFormatting(block.text)}
+                {parseInlineFormatting(block.text, isAnswer)}
               </p>
             );
         }
