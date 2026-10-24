@@ -616,10 +616,18 @@ export function CombineDecksModal({
         </div>
 
         {/* 5. Footer Actions */}
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
-          <button type="button" onClick={onClose} className="btn-secondary !py-2 !px-4 !text-xs">
-            Cancel
-          </button>
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <div>
+            {selectedDecks.length < 2 && (
+              <span className="text-[11px] font-mono text-amber-400">
+                Select at least 2 sets to combine
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} className="btn-secondary !py-2 !px-4 !text-xs">
+              Cancel
+            </button>
           <button
             type="button"
             disabled={!canSubmit}
@@ -630,6 +638,7 @@ export function CombineDecksModal({
             <Layers className="h-3.5 w-3.5" />
             <span>Create Combined Set ({preview.cards.length} cards)</span>
           </button>
+          </div>
         </div>
       </div>
     </Modal>

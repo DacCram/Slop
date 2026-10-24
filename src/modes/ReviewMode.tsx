@@ -110,6 +110,7 @@ interface ReviewModeProps {
   deck: Deck;
   sessionLimit?: number;
   tagFilter?: string[];
+  scopedCardIds?: string[];
   endlessMode?: boolean;
   checkpointInterval?: number;
   onSwitchMode: (m: StudyMode | 'library') => void;
@@ -120,6 +121,7 @@ export function ReviewMode({
   deck,
   sessionLimit,
   tagFilter,
+  scopedCardIds,
   endlessMode,
   checkpointInterval = REVIEW_CHECKPOINT_INTERVAL,
   onSwitchMode,
@@ -150,12 +152,16 @@ export function ReviewMode({
   const parentFolder = deck.folderId ? store.folders.find((f) => f.id === deck.folderId) : undefined;
   const allDecksInFolder = parentFolder ? store.decks.filter((d) => d.folderId === parentFolder.id) : undefined;
 
-  // Base visible cards, optionally filtered by tags
+  // Base visible cards, optionally filtered by tags & scoped IDs
   const tagFilteredCards = useMemo(() => {
-    const visibleCards = deck.cards.filter((c) => !c.hidden);
+    let visibleCards = deck.cards.filter((c) => !c.hidden);
+    if (scopedCardIds && scopedCardIds.length > 0) {
+      const scopedSet = new Set(scopedCardIds);
+      visibleCards = visibleCards.filter((c) => scopedSet.has(c.id));
+    }
     if (!activeTagFilter || activeTagFilter.length === 0) return visibleCards;
     return filterCardsByTags(visibleCards, activeTagFilter);
-  }, [deck.cards, activeTagFilter]);
+  }, [deck.cards, scopedCardIds, activeTagFilter]);
 
   // Construct allowed session cards slice if limit is specified
   const sessionCardIds = useMemo(() => {
@@ -212,6 +218,9 @@ export function ReviewMode({
       filter: 'all',
     });
     if (dueCard) return dueCard.id;
+    if (scopedCardIds && scopedCardIds.length > 0 && activeDeckSlice.cards.length > 0) {
+      return activeDeckSlice.cards[0].id;
+    }
     if (isEndless) {
       return pickEndlessPracticeCard(activeDeckSlice.cards, undefined, 'all')?.id ?? null;
     }
@@ -333,6 +342,7 @@ export function ReviewMode({
     if (current || editing) return;
     const next =
       pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now, filter: cardFilter }) ??
+      (scopedCardIds && scopedCardIds.length > 0 ? activeDeckSlice.cards[0] ?? null : null) ??
       (isEndless ? pickEndlessPracticeCard(activeDeckSlice.cards, undefined, cardFilter) : null);
     if (next) {
       setCurrentId(next.id);
@@ -410,7 +420,11 @@ export function ReviewMode({
           now: t,
           avoidCardId: current.id,
           filter: cardFilter,
-        }) ?? (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, current.id, cardFilter) : null);
+        }) ??
+        (scopedCardIds && scopedCardIds.length > 0
+          ? nextDeckSlice.cards.find((c) => c.id !== current.id) ?? null
+          : null) ??
+        (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, current.id, cardFilter) : null);
       setCurrentId(next?.id ?? null);
       setRevealed(false);
       setTypedAnswer('');

@@ -104,7 +104,7 @@ export function setLastSentReminderDay(dayStr: string | null): void {
  */
 export function formatReminderBody(dueCount: number): string {
   const safeCount = Math.max(0, Math.round(dueCount));
-  return `Your ${safeCount} reviews are due`;
+  return safeCount === 1 ? 'Your 1 review is due' : `Your ${safeCount} reviews are due`;
 }
 
 /**

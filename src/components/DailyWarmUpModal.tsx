@@ -16,6 +16,7 @@ import {
   selectWarmUpCards,
   type WarmUpCardItem,
 } from '../lib/warmup';
+import { useOptionalStore } from '../store/StoreContext';
 import { cx } from '../lib/util';
 
 export interface DailyWarmUpModalProps {
@@ -33,6 +34,7 @@ export function DailyWarmUpModal({
   onStartReview,
   onSuccess,
 }: DailyWarmUpModalProps) {
+  const optionalStore = useOptionalStore();
   const warmUpItems = useMemo(() => selectWarmUpCards(decks), [decks]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
@@ -68,6 +70,17 @@ export function DailyWarmUpModal({
 
   const currentItem: WarmUpCardItem | undefined = warmUpItems[currentIndex];
 
+  const handleClose = useCallback(() => {
+    if (currentIndex > 0 && !isComplete) {
+      if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+        if (!window.confirm('Discard warm-up session progress?')) {
+          return;
+        }
+      }
+    }
+    onClose();
+  }, [currentIndex, isComplete, onClose]);
+
   const handleNext = useCallback(() => {
     if (currentIndex + 1 < warmUpItems.length) {
       setIsFlipped(false);
@@ -75,10 +88,18 @@ export function DailyWarmUpModal({
     } else {
       // Completed warm-up sprint!
       recordWarmUpCompletion(warmUpItems.length);
+      optionalStore?.recordCardsCovered?.(warmUpItems.length);
       setIsComplete(true);
       if (onSuccess) onSuccess(warmUpItems.length);
     }
-  }, [currentIndex, warmUpItems.length, onSuccess]);
+  }, [currentIndex, warmUpItems.length, onSuccess, optionalStore]);
+
+  const handleGrade = useCallback((gotIt: boolean) => {
+    if (!gotIt && currentItem) {
+      optionalStore?.recordCardMisses?.([currentItem.card.id], 'review');
+    }
+    handleNext();
+  }, [currentItem, handleNext, optionalStore]);
 
   // Keyboard shortcut: Space to flip, Enter to advance
   useEffect(() => {
@@ -139,7 +160,7 @@ export function DailyWarmUpModal({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               data-testid="warmup-close-btn"
               className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-inset)] transition"
               aria-label="Close warm-up"
@@ -259,15 +280,26 @@ export function DailyWarmUpModal({
                   <span>Reveal Answer (Space)</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  data-testid="warmup-next-btn"
-                  onClick={handleNext}
-                  className="btn-primary w-full py-3 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <span>{currentIndex + 1 < warmUpItems.length ? 'Next Card' : 'Finish Warm-Up'}</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center gap-2 w-full">
+                  <button
+                    type="button"
+                    data-testid="warmup-miss-btn"
+                    onClick={() => handleGrade(false)}
+                    className="btn-secondary flex-1 py-3 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer text-rose-400 border-rose-500/30 hover:bg-rose-500/10"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>Missed</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="warmup-next-btn"
+                    onClick={() => handleGrade(true)}
+                    className="btn-primary flex-1 py-3 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span>{currentIndex + 1 < warmUpItems.length ? 'Got It' : 'Finish Warm-Up'}</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               )}
             </div>
           </div>

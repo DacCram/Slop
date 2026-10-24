@@ -4,7 +4,11 @@ import {
   Brain,
   Folder,
   Layers,
+  Plus,
   Search,
+  Settings,
+  Sparkles,
+  Upload,
   X,
 } from 'lucide-react';
 import type { Deck, Folder as FolderType } from '../types';
@@ -25,11 +29,12 @@ interface CommandPaletteProps {
   isDarkTheme?: boolean;
   onOpenWeakSpots?: () => void;
   onCombineSets?: () => void;
+  onOpenSettings?: () => void;
 }
 
 interface PaletteAction {
   id: string;
-  category: 'Courses' | 'Decks' | 'Cards';
+  category: 'Actions' | 'Courses' | 'Decks' | 'Cards';
   title: string;
   subtitle?: string;
   icon: React.ReactNode;
@@ -45,7 +50,11 @@ export function CommandPalette({
   onSelectDeck,
   onSelectCourse,
   onSelectCard,
+  onNewDeck,
+  onImport,
+  onOpenWeakSpots,
   onCombineSets,
+  onOpenSettings,
 }: CommandPaletteProps) {
   useBodyScrollLock(open);
   const [query, setQuery] = useState('');
@@ -56,7 +65,79 @@ export function CommandPalette({
 
   // Build items list - strictly content jumper: Courses, Decks, Cards
   const allItems: PaletteAction[] = useMemo(() => {
-    const list: PaletteAction[] = [];
+    const list: PaletteAction[] = [];    // Actions category (surfaced when user searches)
+    if (query.trim().length > 0) {
+      if (onNewDeck) {
+        list.push({
+          id: 'action-new-deck',
+          category: 'Actions',
+          title: 'Create New Deck',
+          subtitle: 'Add a new flashcard deck',
+          badge: 'Action',
+          icon: <Plus className="h-4 w-4 text-emerald-400" />,
+          onSelect: () => {
+            onClose();
+            onNewDeck();
+          },
+        });
+      }
+      if (onImport) {
+        list.push({
+          id: 'action-import',
+          category: 'Actions',
+          title: 'Import Cards (CSV / Anki .apkg)',
+          subtitle: 'Batch create cards from CSV or Anki packages',
+          badge: 'Action',
+          icon: <Upload className="h-4 w-4 text-sky-400" />,
+          onSelect: () => {
+            onClose();
+            onImport();
+          },
+        });
+      }
+      if (onOpenWeakSpots) {
+        list.push({
+          id: 'action-weak-spots',
+          category: 'Actions',
+          title: 'Diagnose Weak Spots & Leeches',
+          subtitle: 'Review high-lapse memory failure cards',
+          badge: 'Action',
+          icon: <Sparkles className="h-4 w-4 text-amber-400" />,
+          onSelect: () => {
+            onClose();
+            onOpenWeakSpots();
+          },
+        });
+      }
+      if (onCombineSets) {
+        list.push({
+          id: 'action-combine',
+          category: 'Actions',
+          title: 'Combine Sets',
+          subtitle: 'Merge multiple decks into a unified set',
+          badge: 'Action',
+          icon: <Layers className="h-4 w-4 text-purple-400" />,
+          onSelect: () => {
+            onClose();
+            onCombineSets();
+          },
+        });
+      }
+      if (onOpenSettings) {
+        list.push({
+          id: 'action-settings',
+          category: 'Actions',
+          title: 'Open Settings',
+          subtitle: 'Configure daily goals, reminders, and shortcuts',
+          badge: 'Action',
+          icon: <Settings className="h-4 w-4 text-slate-400" />,
+          onSelect: () => {
+            onClose();
+            onOpenSettings();
+          },
+        });
+      }
+    }
 
     // Courses
     courses.forEach((c) => {

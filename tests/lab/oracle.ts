@@ -62,6 +62,9 @@ export function oracleSchedule(card: SRSCard, rating: Rating, now: number = Date
         step: 0,
         dueAt: now + 1 * 60_000,
         dueDate: today,
+        easeFactor: card.state === 'new' && !card.relearning
+          ? Math.round(Math.max(1.3, card.easeFactor - 0.2) * 100) / 100
+          : card.easeFactor,
         lastReviewed: now,
       };
       history.push({ t: now, r: rating, ivl: nextCard.interval, ef: nextCard.easeFactor, s: card.state });
@@ -100,7 +103,7 @@ export function oracleSchedule(card: SRSCard, rating: Rating, now: number = Date
       nextCard.history = history.slice(-60);
       return nextCard;
     }
-    // Easy: graduate 4d
+    // Easy: graduate 4d (+0.10 ease)
     const interval = 4;
     const nextCard: SRSCard = {
       ...card,
@@ -110,6 +113,7 @@ export function oracleSchedule(card: SRSCard, rating: Rating, now: number = Date
       dueAt: undefined,
       reps: Math.max(1, card.reps + 1),
       interval,
+      easeFactor: Math.round(Math.max(1.3, card.easeFactor + 0.1) * 100) / 100,
       dueDate: addDays(calendarToday, interval),
       lastReviewed: now,
     };

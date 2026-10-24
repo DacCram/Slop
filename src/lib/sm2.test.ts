@@ -43,6 +43,24 @@ describe('sm2Ease (canonical SM-2 formula)', () => {
   it('never drops below 1.3', () => {
     expect(sm2Ease(1.35, 3)).toBe(1.3);
   });
+
+  it('updates ease factors on new/learning ratings: Easy raises ease, Again then Good preserves reduced ease', () => {
+    const newCardEasy = card({ state: 'new', easeFactor: 2.5 });
+    const graduatedEasy = schedule(newCardEasy, 4, NOW);
+    expect(graduatedEasy.state).toBe('review');
+    expect(graduatedEasy.interval).toBe(4);
+    expect(graduatedEasy.easeFactor).toBe(2.6);
+
+    const newCardAgain = card({ state: 'new', easeFactor: 2.5 });
+    const learningAgain = schedule(newCardAgain, 1, NOW);
+    expect(learningAgain.state).toBe('learning');
+    expect(learningAgain.easeFactor).toBe(2.3);
+
+    const graduatedGood = schedule(learningAgain, 3, NOW);
+    expect(graduatedGood.state).toBe('review');
+    expect(graduatedGood.interval).toBe(1);
+    expect(graduatedGood.easeFactor).toBe(2.3);
+  });
 });
 
 describe('learning phase', () => {

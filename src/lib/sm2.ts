@@ -157,18 +157,24 @@ export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()
     const learningIvl = getLearningIntervals(card);
 
     switch (rating) {
-      case 1: // Again: 1m
+      case 1: // Again: 1m (-0.20 ease on fresh new card)
         next = toLearning(card, 0, learningIvl.again.intervalMinutes, now, today);
+        if (card.state === 'new' && !card.relearning) {
+          next.easeFactor = round2(Math.max(MIN_EASE, card.easeFactor - LAPSE_EASE_PENALTY));
+        }
         break;
       case 2: // Hard: 5m
         next = toLearning(card, 0, learningIvl.hard.intervalMinutes, now, today);
         break;
-      case 3: // Good: 1d
+      case 3: // Good: 1d (preserve ease)
         next = graduate(card, learningIvl.good.intervalDays, calendarToday);
         break;
-      case 4: // Easy: 4d
+      case 4: // Easy: 4d (+0.10 ease)
       default:
-        next = graduate(card, learningIvl.easy.intervalDays, calendarToday);
+        next = {
+          ...graduate(card, learningIvl.easy.intervalDays, calendarToday),
+          easeFactor: sm2Ease(card.easeFactor, 5),
+        };
         break;
     }
   } else {

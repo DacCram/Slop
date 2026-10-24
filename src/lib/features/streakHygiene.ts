@@ -14,10 +14,10 @@
 
 import { addDays, srsToday } from '../date';
 import { readSetting, writeSetting } from '../repo';
-import { DAILY_GOAL_SETTING_KEY, readDailyGoal } from './dailyGoal';
+import { DAILY_GOAL_SETTING_KEY, DEFAULT_DAILY_GOAL, readDailyGoal } from './dailyGoal';
 
 export const STREAK_LOG_SETTING_KEY = 'recall.streak.log';
-export const DEFAULT_STREAK_GOAL = 15;
+export const DEFAULT_STREAK_GOAL = DEFAULT_DAILY_GOAL;
 
 export interface StreakLogData {
   clearedDates: string[];

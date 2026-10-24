@@ -8,6 +8,8 @@ import {
   Table2,
   Rocket,
   Flame,
+  Keyboard,
+  Target,
   type LucideIcon,
 } from 'lucide-react';
 import { cx } from '../lib/util';
@@ -21,6 +23,8 @@ export type StudySwitcherMode =
   | 'roadster'
   | 'falling'
   | 'match'
+  | 'typerush'
+  | 'oddoneout'
   | 'edit';
 
 export interface StudyModeSwitcherProps {
@@ -54,6 +58,7 @@ const CORE_MODE_TABS: ModeTab[] = [
   {
     key: 'flashcards',
     label: 'Flashcards',
+    shortLabel: 'Cards',
     icon: BookOpen,
     tooltip: 'Casual Wheel Flashcards',
   },
@@ -84,7 +89,7 @@ const CORE_MODE_TABS: ModeTab[] = [
   },
 ];
 
-const GAME_EXTRA_TABS: Record<'roadster' | 'falling', ModeTab> = {
+const GAME_EXTRA_TABS: Record<'roadster' | 'falling' | 'typerush' | 'oddoneout', ModeTab> = {
   roadster: {
     key: 'roadster',
     label: 'Roadster',
@@ -96,6 +101,18 @@ const GAME_EXTRA_TABS: Record<'roadster' | 'falling', ModeTab> = {
     label: 'Falling',
     icon: Flame,
     tooltip: 'Falling Terms Arcade Game',
+  },
+  typerush: {
+    key: 'typerush',
+    label: 'Type Rush',
+    icon: Keyboard,
+    tooltip: 'Falling Terms Typed Recall Game',
+  },
+  oddoneout: {
+    key: 'oddoneout',
+    label: 'Odd One Out',
+    icon: Target,
+    tooltip: 'Concept Discrimination Game',
   },
 };
 
@@ -110,15 +127,27 @@ export function StudyModeSwitcher({
 
   const tabs: ModeTab[] = [...CORE_MODE_TABS];
   if (includeAllGames) {
-    // Insert both roadster and falling right after blocks
     const blocksIdx = tabs.findIndex((t) => t.key === 'blocks');
-    tabs.splice(blocksIdx + 1, 0, GAME_EXTRA_TABS.roadster, GAME_EXTRA_TABS.falling);
+    tabs.splice(
+      blocksIdx + 1,
+      0,
+      GAME_EXTRA_TABS.roadster,
+      GAME_EXTRA_TABS.falling,
+      GAME_EXTRA_TABS.typerush,
+      GAME_EXTRA_TABS.oddoneout
+    );
   } else if (activeKey === 'roadster') {
     const blocksIdx = tabs.findIndex((t) => t.key === 'blocks');
     tabs.splice(blocksIdx + 1, 0, GAME_EXTRA_TABS.roadster);
   } else if (activeKey === 'falling') {
     const blocksIdx = tabs.findIndex((t) => t.key === 'blocks');
     tabs.splice(blocksIdx + 1, 0, GAME_EXTRA_TABS.falling);
+  } else if (activeKey === 'typerush') {
+    const blocksIdx = tabs.findIndex((t) => t.key === 'blocks');
+    tabs.splice(blocksIdx + 1, 0, GAME_EXTRA_TABS.typerush);
+  } else if (activeKey === 'oddoneout') {
+    const blocksIdx = tabs.findIndex((t) => t.key === 'blocks');
+    tabs.splice(blocksIdx + 1, 0, GAME_EXTRA_TABS.oddoneout);
   }
 
   return (

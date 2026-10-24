@@ -18,6 +18,7 @@ import {
   Sparkles,
   Sun,
   Table2,
+  Target,
   Upload,
 } from 'lucide-react';
 import type { Deck, StudyMode } from '../types';
@@ -34,6 +35,8 @@ export const MODES: { key: StudyMode; label: string; icon: typeof Brain }[] = [
   { key: 'roadster', label: 'Roadster', icon: Rocket },
   { key: 'falling', label: 'Falling', icon: Flame },
   { key: 'match', label: 'Match', icon: LayoutGrid },
+  { key: 'typerush', label: 'Type Rush', icon: Keyboard },
+  { key: 'oddoneout', label: 'Odd One Out', icon: Target },
   { key: 'browse', label: 'Browse', icon: Table2 },
 ];
 

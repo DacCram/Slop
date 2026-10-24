@@ -111,7 +111,13 @@ export function computeHash(state: RouteState): string {
                   ? 'falling'
                   : state.mode === 'match'
                     ? 'match'
-                    : 'review';
+                    : state.mode === 'quick-learn'
+                      ? 'quick-learn'
+                      : state.mode === 'typerush'
+                        ? 'typerush'
+                        : state.mode === 'oddoneout'
+                          ? 'oddoneout'
+                          : 'review';
     return `#/study/${encodeURIComponent(state.activeDeckId)}/${studySub}`;
   }
   if (state.currentNavView === 'global-srs') {
@@ -215,6 +221,7 @@ export default function App() {
   const [studyOptionsDeck, setStudyOptionsDeck] = useState<Deck | null>(null);
   const [studySessionLimit, setStudySessionLimit] = useState<number | undefined>(undefined);
   const [studySessionTags, setStudySessionTags] = useState<string[] | undefined>(undefined);
+  const [studySessionCardIds, setStudySessionCardIds] = useState<string[] | undefined>(undefined);
   const [focusEditorCardId, setFocusEditorCardId] = useState<string | null>(null);
   const [focusNonce, setFocusNonce] = useState(0);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
@@ -472,7 +479,10 @@ export default function App() {
         mode === 'test' ||
         mode === 'blocks' ||
         mode === 'roadster' ||
-        mode === 'falling')) ||
+        mode === 'falling' ||
+        mode === 'quick-learn' ||
+        mode === 'typerush' ||
+        mode === 'oddoneout')) ||
     (!activeDeck && currentNavView === 'global-srs');
 
   useEffect(() => writeSetting(ACTIVE_DECK_KEY, activeDeck ? activeDeck.id : null), [activeDeck]);
@@ -588,6 +598,7 @@ export default function App() {
     (cards: SRSCard[], deckId: string) => {
       setWeakSpotsModalOpen(false);
       setStudySessionLimit(cards.length);
+      setStudySessionCardIds(cards.map((c) => c.id));
       openDeck(deckId, 'review');
       toast.push(`Studying ${cards.length} weak spots`);
     },
@@ -827,6 +838,7 @@ export default function App() {
                       deck={activeDeck}
                       sessionLimit={studySessionLimit}
                       tagFilter={studySessionTags}
+                      scopedCardIds={studySessionCardIds}
                       onSwitchMode={(m) => handleSwitchStudyMode(m)}
                       onOpenCardInEditor={(cardId) => {
                         setFocusEditorCardId(cardId);
@@ -1042,7 +1054,7 @@ export default function App() {
         {!isStudyView && (
           <BottomNav
             currentView={activeDeck ? 'deck' : currentNavView}
-            isGamesActive={Boolean(activeDeck && (mode === 'blocks' || mode === 'match' || mode === 'roadster' || mode === 'falling'))}
+            isGamesActive={Boolean(activeDeck && (mode === 'blocks' || mode === 'match' || mode === 'roadster' || mode === 'falling' || mode === 'typerush' || mode === 'oddoneout'))}
             isMatchActive={Boolean(activeDeck && mode === 'match')}
             onNavigate={(v) => {
               if (v === 'global-srs') {

@@ -94,7 +94,7 @@ describe('PWA Study Reminders (src/lib/pwa/reminders.ts)', () => {
   describe('Notification copy and getQueueCounts integration', () => {
     it('formats notification body as "Your ${dueCount} reviews are due"', () => {
       expect(formatReminderBody(12)).toBe('Your 12 reviews are due');
-      expect(formatReminderBody(1)).toBe('Your 1 reviews are due');
+      expect(formatReminderBody(1)).toBe('Your 1 review is due');
       expect(formatReminderBody(0)).toBe('Your 0 reviews are due');
     });
 

@@ -376,6 +376,12 @@ export function DashboardHome({
       }
     }
 
+    const totalReviewCards = Object.values(folderCounts).reduce((a, b) => a + b, 0);
+    const plannedNew = Math.max(0, selectedForecastDay.count - totalReviewCards);
+    if (plannedNew > 0) {
+      items.push({ id: 'planned-new', name: 'Planned New Cards', count: plannedNew, isCourse: false });
+    }
+
     items.sort((a, b) => b.count - a.count);
     return items;
   }, [selectedForecastDate, selectedForecastDay, decks, folders, todayKey]);
@@ -667,7 +673,14 @@ export function DashboardHome({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => onOpenGlobalSRS('all')}
+                    onClick={() => {
+                      if (activeFolder) {
+                        onSelectFolder(activeFolder.id);
+                        onOpenDeck(`folder:${activeFolder.id}`, 'review');
+                      } else {
+                        onOpenGlobalSRS('all');
+                      }
+                    }}
                     className="btn-primary min-h-[34px] h-8 px-3.5 text-xs font-bold shadow-card flex items-center gap-1.5 cursor-pointer text-[#0a0c10]"
                   >
                     <Sparkles className="h-3.5 w-3.5 shrink-0" />
@@ -1073,7 +1086,7 @@ export function DashboardHome({
               )}
 
               <p className="text-[11px] text-[var(--text-secondary)] font-mono">
-                Covered today: <strong className="text-[var(--text-primary)]">{todayReviewed}</strong> cards · Active streak: {streakDays} {streakDays === 1 ? 'day' : 'days'}
+                Covered today: <strong className="text-[var(--text-primary)]">{todayCovered}</strong> cards · Active streak: {streakDays} {streakDays === 1 ? 'day' : 'days'}
                 <span className="mt-1 flex items-center gap-2 flex-wrap">
                   {qualifiedStreak.streakAtRisk && (
                     <span
@@ -1749,7 +1762,7 @@ export function DashboardHome({
                           type="button"
                           onClick={() => {
                             onSelectFolder(folder.id);
-                            onOpenGlobalSRS('all');
+                            onOpenDeck(`folder:${folder.id}`, 'review');
                           }}
                           className="btn-primary min-h-[28px] px-2.5 py-1 text-[10px] font-mono font-bold rounded-lg flex items-center gap-1 cursor-pointer text-[#0a0c10]"
                         >

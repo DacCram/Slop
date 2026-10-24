@@ -51,7 +51,7 @@ interface DeckEditorViewProps {
   focusNonce?: number;
 }
 
-type FilterKey = 'all' | 'new' | 'learning' | 'mature' | 'hidden' | 'duplicates';
+type FilterKey = 'all' | 'new' | 'learning' | 'graduated' | 'mature' | 'hidden' | 'duplicates';
 
 export function DeckEditorView({
   deck,
@@ -455,6 +455,7 @@ export function DeckEditorView({
     return deck.cards.filter((c) => {
       if (filter === 'new' && c.state !== 'new') return false;
       if (filter === 'learning' && c.state !== 'learning') return false;
+      if (filter === 'graduated' && !(c.state === 'review' && c.interval < MATURE_INTERVAL)) return false;
       if (filter === 'mature' && !(c.interval >= MATURE_INTERVAL)) return false;
       if (filter === 'hidden' && !c.hidden) return false;
       if (filter === 'duplicates' && !duplicateCardIds.has(c.id)) return false;
@@ -638,7 +639,14 @@ export function DeckEditorView({
         {/* Card Stats Summary Pill */}
         <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-white/[0.06] text-xs font-mono text-slate-500 dark:text-zinc-400">
           <div className="flex items-center gap-3">
-            <span>Total:{' '}<strong className="text-slate-800 dark:text-zinc-200">{counts.total} {counts.total === 1 ? 'card' : 'cards'}</strong></span>
+            <span>
+              Total:{' '}
+              <strong className="text-slate-800 dark:text-zinc-200">
+                {hiddenCount > 0
+                  ? `${deck.cards.length} cards (${counts.total} active, ${hiddenCount} hidden)`
+                  : `${counts.total} ${counts.total === 1 ? 'card' : 'cards'}`}
+              </strong>
+            </span>
             <span>·</span>
             <span>Mature: <strong className="text-emerald-600 dark:text-emerald-400">{maturePct}%</strong></span>
             <span>·</span>
@@ -703,6 +711,7 @@ export function DeckEditorView({
               ['all', `All (${deck.cards.length})`],
               ['new', `New (${counts.newTotal})`],
               ['learning', `Learning (${counts.learningTotal})`],
+              ['graduated', `Graduated (${counts.learned})`],
               ['mature', `Mature (${counts.mature})`],
               ...(hiddenCount > 0 ? ([['hidden', `Hidden (${hiddenCount})`]] as [FilterKey, string][]) : []),
               ...(dupCardsTotal > 0 ? ([['duplicates', `Duplicates (${dupCardsTotal})`]] as [FilterKey, string][]) : []),
@@ -939,6 +948,8 @@ function CardEditorRow({
   const [showPreview, setShowPreview] = useState(false);
   const [showImageInput, setShowImageInput] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState('');
+  const [showTagInput, setShowTagInput] = useState(false);
+  const [tagInput, setTagInput] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -1260,21 +1271,66 @@ function CardEditorRow({
                   </span>
                 ))}
                 {onUpdateTags && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const input = window.prompt('Enter tag (e.g. accounting):');
-                      if (input) {
-                        const updated = addTagToCard(card, input);
-                        onUpdateTags(updated.tags ?? []);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
-                    title="Add tag to card"
-                  >
-                    <Plus className="h-2.5 w-2.5" />
-                    <span>Tag</span>
-                  </button>
+                  showTagInput ? (
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-0.5 shadow-xs">
+                      <input
+                        type="text"
+                        value={tagInput}
+                        onChange={(e) => setTagInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (tagInput.trim()) {
+                              const updated = addTagToCard(card, tagInput.trim());
+                              onUpdateTags(updated.tags ?? []);
+                              setShowTagInput(false);
+                              setTagInput('');
+                            }
+                          } else if (e.key === 'Escape') {
+                            setShowTagInput(false);
+                          }
+                        }}
+                        placeholder="Tag name..."
+                        className="w-24 text-[11px] bg-transparent border-0 outline-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] px-1 font-mono"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (tagInput.trim()) {
+                            const updated = addTagToCard(card, tagInput.trim());
+                            onUpdateTags(updated.tags ?? []);
+                            setShowTagInput(false);
+                            setTagInput('');
+                          }
+                        }}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[var(--accent-primary)] text-[var(--accent-foreground)] cursor-pointer"
+                      >
+                        Add
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowTagInput(false)}
+                        className="p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer"
+                        title="Cancel"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTagInput(true);
+                        setTagInput('');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
+                      title="Add tag to card"
+                    >
+                      <Plus className="h-2.5 w-2.5" />
+                      <span>Tag</span>
+                    </button>
+                  )
                 )}
               </>
             )}

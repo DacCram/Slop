@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -161,6 +161,15 @@ export function TestMode({
   const [historyScope, setHistoryScope] = useState<'deck' | 'all'>('deck');
   const [testHistory, setTestHistory] = useState<SavedTestAttempt[]>(() => loadTestHistory());
   const [selectedHistoryAttemptId, setSelectedHistoryAttemptId] = useState<string | null>(null);
+  const scoreHeaderRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (phase === 'report' && scoreHeaderRef.current) {
+      if (typeof scoreHeaderRef.current.scrollIntoView === 'function') {
+        scoreHeaderRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [phase]);
 
   const today = useMemo(() => srsToday(), []);
 
@@ -457,10 +466,12 @@ export function TestMode({
     [currentIdx, questions.length],
   );
 
+
+
   const handleSubmitTest = useCallback(() => {
     // Finalize grading for all questions
     const finalized: Record<string, TestQuestionResponse> = {};
-    const missedCardIds: string[] = [];
+    const rawMissedCardIds: string[] = [];
 
     for (const q of questions) {
       const existing = responses[q.id];
@@ -496,18 +507,19 @@ export function TestMode({
           for (const sub of q.matchingItems) {
             const userChoice = finalized[q.id].matchingAnswers?.[sub.cardId];
             if (!userChoice || userChoice !== sub.correctAnswer) {
-              missedCardIds.push(sub.cardId);
+              rawMissedCardIds.push(sub.cardId);
             }
           }
         }
       } else {
         if (!finalized[q.id].isCorrect) {
-          missedCardIds.push(q.card.id);
+          rawMissedCardIds.push(q.card.id);
         }
       }
     }
 
     const finalElapsedSec = Math.max(elapsedSec, Math.floor((Date.now() - startedAt) / 1000));
+    const missedCardIds = Array.from(new Set(rawMissedCardIds));
     setResponses(finalized);
     setElapsedSec(finalElapsedSec);
     setPhase('report');
@@ -625,6 +637,8 @@ export function TestMode({
     sectionTimeLimitMinutes,
     startedAt,
   ]);
+
+  
 
   const handleOverrideQuestion = useCallback(
     (questionId: string) => {
@@ -1770,7 +1784,7 @@ export function TestMode({
           {reportStats.pct >= 80 && <Confetti />}
 
           {/* Diagnostic Summary Hero */}
-          <div className="glass-panel rounded-3xl p-6 sm:p-8">
+          <div ref={scoreHeaderRef} className="glass-panel rounded-3xl p-6 sm:p-8">
             <div className="flex flex-wrap items-center justify-between gap-6">
               <div className="flex items-center gap-5">
                 {/* Percentage Ring */}

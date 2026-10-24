@@ -7,6 +7,7 @@ import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { computeBurnDownProjection } from '../lib/features/vacationBacklog';
 import { calculateStreak, distributePercentages100 } from '../lib/stats';
 import { srsToday, addDays } from '../lib/date';
+import { readSetting, writeSetting } from '../lib/repo';
 import { cx } from '../lib/util';
 
 interface StudyHistorySectionProps {
@@ -46,7 +47,17 @@ export function StudyHistorySection({
   const [selectedRating, setSelectedRating] = useState<Rating | null>(null);
 
   // Backlog Burn-Down interactive state (pace simulator + point selection/hover)
-  const [paceBoost, setPaceBoost] = useState<0 | 15 | 30 | 50>(0);
+  const [paceBoost, setPaceBoost] = useState<0 | 15 | 30 | 50>(() => {
+    const stored = readSetting('recall.burndown.pace');
+    const val = Number(stored);
+    if (val === 15 || val === 30 || val === 50) return val;
+    return 0;
+  });
+
+  const handlePaceBoostChange = (boost: 0 | 15 | 30 | 50) => {
+    setPaceBoost(boost);
+    writeSetting('recall.burndown.pace', String(boost));
+  };
   const [hoveredBurnIdx, setHoveredBurnIdx] = useState<number | null>(null);
   const [selectedBurnIdx, setSelectedBurnIdx] = useState<number | null>(null);
 
@@ -1529,7 +1540,7 @@ export function StudyHistorySection({
                       key={item.boost}
                       type="button"
                       data-testid={item.testId}
-                      onClick={() => setPaceBoost(item.boost)}
+                      onClick={() => handlePaceBoostChange(item.boost)}
                       className={cx(
                         'px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold transition cursor-pointer',
                         active

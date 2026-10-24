@@ -154,12 +154,21 @@ export function WeakSpotsModal({
           )}
         </div>
 
-        {/* Tab explanation note */}
-        <p className="text-[11px] text-[var(--text-secondary)] font-mono">
-          {tab === 'hardest'
-            ? 'Ranked by failure rate, lapse frequency, and lowest ease factors (SM-2 difficulty).'
-            : 'Leeches are cards with 4 or more lapses that repeatedly reset to 1-day intervals.'}
-        </p>
+        {/* Tab explanation note & diagnostic legend */}
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 p-3 space-y-1.5 text-xs">
+          <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+            <Flame className="h-3.5 w-3.5 text-amber-500" />
+            <span>Diagnostic Criteria</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[var(--text-secondary)] font-mono">
+            <div>
+              <strong className="text-[var(--text-primary)]">Hardest Cards:</strong> Cards with ≥ 1 lapse or ease &lt; 2.30, ranked by failure rate and SM-2 difficulty.
+            </div>
+            <div>
+              <strong className="text-amber-400">Leeches:</strong> Memory sinkholes with ≥ 3 lapses that repeatedly reset to 1-day intervals.
+            </div>
+          </div>
+        </div>
 
         {/* Cards Leaderboard */}
         {displayedCards.length === 0 ? (
@@ -168,7 +177,7 @@ export function WeakSpotsModal({
             <h4 className="text-sm font-bold text-[var(--text-primary)]">No Weak Spots Detected</h4>
             <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
               {tab === 'leeches'
-                ? 'No cards currently have ≥ 4 lapses. Your memory retention is solid!'
+                ? 'No cards currently have ≥ 3 lapses. Your memory retention is solid!'
                 : 'All studied cards are progressing cleanly through SM-2 intervals.'}
             </p>
           </div>

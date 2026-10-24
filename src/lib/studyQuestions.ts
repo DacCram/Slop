@@ -1,3 +1,37 @@
+const ACCOUNTING_SYNONYM_REPLACEMENTS: [RegExp, string][] = [
+  // Debts / obligations -> liabilities
+  [/\b(?:debts?|obligations?)\b/gi, 'liabilities'],
+  // Within a year / within 12 months / within one year
+  [/\bwithin\s+(?:a|1|one)\s+years?\b/gi, 'within 12 months'],
+  [/\bwithin\s+a\s+twelve\s+month\s+period\b/gi, 'within 12 months'],
+  [/\bnormal\s+operating\s+cycle\b/gi, 'operating cycle'],
+  // Creditors -> trade payables
+  [/\b(?:trade\s+creditors?|creditors?)\b/gi, 'trade payables'],
+  // Debtors -> trade receivables
+  [/\b(?:trade\s+debtors?|debtors?)\b/gi, 'trade receivables'],
+  // Short-term loans / debts -> short term debt
+  [/\b(?:short[- ]term\s+loans?|short[- ]term\s+debts?|bank\s+overdrafts?)\b/gi, 'short term debt'],
+  // Sales / turnover -> revenue
+  [/\b(?:turnover|sales)\b/gi, 'revenue'],
+  // Stock -> inventory
+  [/\bstock\b/gi, 'inventory'],
+  // Capitalised / recognised spelling normalization
+  [/\bcapitali[sz]ed\b/gi, 'capitalized'],
+  [/\brecogni[sz]ed\b/gi, 'recognized'],
+  // Settled / paid / discharged
+  [/\b(?:paid|satisfied|cleared|discharged)\b/gi, 'settled'],
+  // Examples: such as / for example / e.g.
+  [/\b(?:for\s+example|e\.?g\.?)\b/gi, 'such as'],
+];
+
+export function applyAccountingSynonyms(str: string): string {
+  let s = str;
+  for (const [pattern, replacement] of ACCOUNTING_SYNONYM_REPLACEMENTS) {
+    s = s.replace(pattern, replacement);
+  }
+  return s.replace(/\s+/g, ' ').trim();
+}
+
 import type { SRSCard } from '../types';
 import { isClozeText, extractClozeDeletions } from './cloze';
 
@@ -29,6 +63,9 @@ export function normalizeAnswerForGrading(raw: string): string {
 
   // Strip leading question wrappers: "What is/are", "What does", "What do", etc.
   text = text.replace(/^(?:what|which|who|where|when|why|how)\s+(?:is|are|was|were|do|does|did|can|could|should|would|will)\s+/i, '');
+
+  // Apply accounting synonyms FIRST before stripping single letter articles
+  text = applyAccountingSynonyms(text);
 
   return text
     .replace(/[^\w\s.|+-]/g, ' ')

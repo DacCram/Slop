@@ -222,7 +222,6 @@ export function Sidebar({
   const streak = qualifiedStreak.streak;
 
   const todayCovered = coveredStatsDays[todayStr] || 0;
-  const todayReviewed = reviewStatsDays[todayStr] || 0;
 
   const habitDays = useMemo(() => {
     const list = [];
@@ -760,7 +759,7 @@ export function Sidebar({
         <div className="hidden md:flex p-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex-col items-center gap-2.5">
           <button
             onClick={() => onNavigate('global-srs')}
-            title={`${streak} day streak · Covered today: ${todayReviewed} ${todayReviewed === 1 ? 'card' : 'cards'} · Click to review`}
+            title={`${streak} day streak · Covered today: ${todayCovered} ${todayCovered === 1 ? 'card' : 'cards'} · Click to review`}
             aria-label="Daily Streak - Click to review"
             className="relative h-9 w-9 flex items-center justify-center rounded-xl bg-orange-500/10 text-orange-500 border border-orange-500/20 hover:scale-105 transition"
           >

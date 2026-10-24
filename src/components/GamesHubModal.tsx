@@ -452,7 +452,7 @@ export function GamesHubModal({
                       Match
                     </h3>
                     <p className="mt-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-                      High-speed scatter grid. Race the clock to pair ${selectedSourceName} terms and definitions as fast as possible.
+                      High-speed scatter grid. Race the clock to pair {selectedSourceName} terms and definitions as fast as possible.
                     </p>
                   </div>
 
