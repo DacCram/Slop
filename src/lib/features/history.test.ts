@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getReviewsPerDay, getWeeklyRetentionSeries } from './history';
+import { getReviewsPerDay, getWeeklyRetentionSeries, hasMeaningfulActivityData, calculatePerDeckRetention, calculateForecastAccuracy } from './history';
 import type { ReviewLogEntry, SRSCard } from '../../types';
 
 describe('Study History & Heatmap Aggregations (history.ts)', () => {
@@ -236,4 +236,111 @@ describe('Study History & Heatmap Aggregations (history.ts)', () => {
       expect(retention[0].retentionPercentage).toBe(100);
     });
   });
+
+  describe('hasMeaningfulActivityData (Item 19)', () => {
+    it('returns false when there are 0 active study days or sparse activity (< 5 active days and < 25 reviews)', () => {
+      expect(hasMeaningfulActivityData([])).toBe(false);
+      expect(hasMeaningfulActivityData([{ date: '2026-10-10', count: 0 }])).toBe(false);
+      expect(
+        hasMeaningfulActivityData([
+          { date: '2026-10-10', count: 5 },
+          { date: '2026-10-11', count: 6 },
+          { date: '2026-10-12', count: 4 },
+          { date: '2026-10-13', count: 3 },
+        ]),
+      ).toBe(false);
+    });
+
+    it('returns true when there are >= 5 active study days even with small daily counts', () => {
+      expect(
+        hasMeaningfulActivityData([
+          { date: '2026-10-08', count: 1 },
+          { date: '2026-10-09', count: 1 },
+          { date: '2026-10-10', count: 1 },
+          { date: '2026-10-11', count: 1 },
+          { date: '2026-10-12', count: 1 },
+        ]),
+      ).toBe(true);
+    });
+
+    it('returns true when total reviews >= 25 even across fewer than 5 active days', () => {
+      expect(
+        hasMeaningfulActivityData([
+          { date: '2026-10-11', count: 15 },
+          { date: '2026-10-12', count: 10 },
+        ]),
+      ).toBe(true);
+    });
+
+    it('supports Record<string, number> stats.days maps as input', () => {
+      expect(hasMeaningfulActivityData({ '2026-10-12': 4 })).toBe(false);
+      expect(hasMeaningfulActivityData({ '2026-10-11': 12, '2026-10-12': 14 })).toBe(true);
+    });
+  });
+  describe('Item 20: calculatePerDeckRetention & calculateForecastAccuracy', () => {
+    it('calculates per-deck retention percentage correctly', () => {
+      const now = Date.now();
+      const mockDecks: any[] = [
+        {
+          id: 'deck-1',
+          name: 'Accounting Principles',
+          cards: [
+            {
+              id: 'c1',
+              history: [
+                { t: now - 86400000, r: 3, ivl: 1, ef: 2.5, s: 'review' },
+                { t: now - 43200000, r: 4, ivl: 3, ef: 2.6, s: 'review' },
+              ],
+            },
+            {
+              id: 'c2',
+              history: [
+                { t: now - 86400000, r: 1, ivl: 1, ef: 2.3, s: 'learning' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'deck-2',
+          name: 'Taxation Law',
+          cards: [{ id: 'c3', history: [] }],
+        },
+      ];
+
+      const ret = calculatePerDeckRetention(mockDecks, 30, now);
+      expect(ret).toHaveLength(2);
+      expect(ret[0].deckId).toBe('deck-1');
+      expect(ret[0].totalReviews).toBe(3);
+      expect(ret[0].successfulReviews).toBe(2);
+      expect(ret[0].retentionPercentage).toBe(67);
+      expect(ret[1].deckId).toBe('deck-2');
+      expect(ret[1].retentionPercentage).toBeNull();
+    });
+
+    it('computes forecast accuracy against actual review outcomes', () => {
+      const now = Date.now();
+      const mockDecks: any[] = [
+        {
+          id: 'deck-1',
+          cards: [
+            {
+              id: 'c1',
+              history: [
+                { t: now - 86400000 * 5, r: 3, ivl: 4, ef: 2.5, s: 'review' },
+                { t: now - 86400000 * 1, r: 3, ivl: 10, ef: 2.5, s: 'review' },
+              ],
+            },
+          ],
+        },
+      ];
+
+      const fa = calculateForecastAccuracy(mockDecks);
+      expect(fa.totalAnalyzed).toBe(1);
+      expect(fa.overallActual).toBe(100);
+      expect(fa.overallPredicted).toBeGreaterThan(0);
+      expect(fa.buckets.length).toBe(3);
+    });
+  });
 });
+
+

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Flame, TrendingUp, Activity, X, Zap } from 'lucide-react';
-import type { SRSCard, Rating } from '../types';
-import { getReviewsPerDay, getWeeklyRetentionSeries } from '../lib/features/history';
+import type { SRSCard, Rating, Deck } from '../types';
+import { getReviewsPerDay, getWeeklyRetentionSeries, hasMeaningfulActivityData, calculatePerDeckRetention, calculateForecastAccuracy } from '../lib/features/history';
+import { useOptionalStore } from '../store/StoreContext';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { calculateStreak, distributePercentages100 } from '../lib/stats';
 import { srsToday, addDays } from '../lib/date';
@@ -9,6 +10,7 @@ import { cx } from '../lib/util';
 
 interface StudyHistorySectionProps {
   cards: SRSCard[];
+  decks?: Deck[];
   statsDays?: Record<string, number>;
   now?: number;
   className?: string;
@@ -18,6 +20,7 @@ interface StudyHistorySectionProps {
 
 export function StudyHistorySection({
   cards,
+  decks,
   statsDays = {},
   now = Date.now(),
   className,
@@ -53,6 +56,9 @@ export function StudyHistorySection({
 
   const hasReviewEntries = allReviewEntries.length > 0;
 
+  const optionalStore = useOptionalStore();
+  const effectiveDecks = useMemo(() => decks || optionalStore?.data?.decks || [], [decks, optionalStore?.data?.decks]);
+
   // Compute 12-week daily reviews from pure core
   const dailyHistory = useMemo(() => {
     const raw = getReviewsPerDay(cards, 12, now);
@@ -62,6 +68,20 @@ export function StudyHistorySection({
       count: hasReviewEntries ? d.count : (statsDays[d.date] || 0),
     }));
   }, [cards, statsDays, now, hasReviewEntries]);
+
+  const hasData = useMemo(() => hasMeaningfulActivityData(dailyHistory), [dailyHistory]);
+  const [gridExpanded, setGridExpanded] = useState<boolean>(false);
+  const isGridVisible = hasData || gridExpanded;
+
+  const deckRetention = useMemo(
+    () => calculatePerDeckRetention(effectiveDecks, 30, now),
+    [effectiveDecks, now],
+  );
+
+  const forecastAccuracy = useMemo(
+    () => calculateForecastAccuracy(effectiveDecks),
+    [effectiveDecks],
+  );
 
   // Compute 8-week retention trend series from pure core
   const retentionSeries = useMemo(() => {
@@ -484,6 +504,15 @@ export function StudyHistorySection({
                 </button>
                 <button
                   type="button"
+                  data-testid="activity-grid-collapse-toggle"
+                  onClick={() => setGridExpanded((prev) => !prev)}
+                  className="px-1.5 py-0.5 text-[10px] font-mono font-medium rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  title="Toggle 12-Week Grid Visibility"
+                >
+                  {isGridVisible ? 'Collapse' : 'Expand'}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setHeatmapMetric('accuracy')}
                   className={cx(
                     'px-1.5 py-0.5 text-[10px] font-mono font-medium rounded-md transition cursor-pointer',
@@ -501,6 +530,27 @@ export function StudyHistorySection({
           {/* Heatmap + Summary Well */}
           <div className="flex flex-col xl:flex-row items-stretch gap-2.5">
             {/* Left: 12-Week x 7-Day Matrix */}
+            {!isGridVisible ? (
+              <div
+                data-testid="activity-grid-collapsed-banner"
+                className="shrink-0 flex flex-col items-center justify-center p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-center gap-1.5 w-full xl:w-[280px] min-h-[120px]"
+              >
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  12-Week Grid Collapsed
+                </span>
+                <span className="text-[10px] text-[var(--text-secondary)]">
+                  Study consistently (5+ days or 25+ reviews) to expand automatically.
+                </span>
+                <button
+                  type="button"
+                  data-testid="activity-grid-collapse-toggle"
+                  onClick={() => setGridExpanded(true)}
+                  className="mt-1 px-2.5 py-1 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-card)] text-[10px] font-semibold text-[var(--text-primary)] transition cursor-pointer"
+                >
+                  Show 12-Week Grid
+                </button>
+              </div>
+            ) : (
             <div className="shrink-0 flex flex-col justify-between">
               <div className="flex items-stretch gap-1">
                 {/* Day Labels */}
@@ -603,6 +653,7 @@ export function StudyHistorySection({
                 </div>
               </div>
             </div>
+            )}
 
             {/* Right: Interactive Overview Well */}
             <div className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 flex flex-col justify-between min-h-[120px]">
@@ -1353,6 +1404,56 @@ export function StudyHistorySection({
                     style={{ width: `${100 - intervalsAndPace.maturePct}%` }}
                     className="h-full bg-[var(--state-learning)] transition-all duration-300"
                   />
+                </div>
+              </div>
+
+              {/* Item 20: Per-Deck Retention & Forecast Accuracy */}
+              <div data-testid="per-deck-retention-panel" className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="text-[var(--text-primary)] font-semibold">Per-Deck Retention (30D)</span>
+                  <span className="text-[10px] text-[var(--text-secondary)]">Target: 85-90%</span>
+                </div>
+                {deckRetention.length === 0 || deckRetention.every((d) => d.totalReviews === 0) ? (
+                  <p className="text-[10px] font-mono text-[var(--text-secondary)]">No review logs recorded yet</p>
+                ) : (
+                  <div className="space-y-1 max-h-24 overflow-y-auto pr-1">
+                    {deckRetention.map((d) => (
+                      <div key={d.deckId} className="flex items-center justify-between text-[10px] font-mono">
+                        <span className="text-[var(--text-secondary)] truncate max-w-[140px]">{d.deckName}</span>
+                        <span className="font-bold text-[var(--text-primary)] tabular-nums">
+                          {d.retentionPercentage !== null ? `${d.retentionPercentage}% (${d.totalReviews})` : 'No logs'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div data-testid="forecast-accuracy-panel" className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="text-[var(--text-primary)] font-semibold">Forecast Accuracy</span>
+                  <span className="text-[10px] text-[var(--text-secondary)] tabular-nums">
+                    Predicted: {forecastAccuracy.overallPredicted}% · Actual: {forecastAccuracy.overallActual}%
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-[var(--text-secondary)]">
+                  <span>Calibration Gap</span>
+                  <span className={cx(
+                    'font-bold tabular-nums',
+                    Math.abs(forecastAccuracy.calibrationGap) <= 5 ? 'text-emerald-400' : 'text-amber-400'
+                  )}>
+                    {forecastAccuracy.calibrationGap >= 0 ? `+${forecastAccuracy.calibrationGap}%` : `${forecastAccuracy.calibrationGap}%`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1 pt-0.5">
+                  {forecastAccuracy.buckets.map((b) => (
+                    <div key={b.range} className="p-1 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-center">
+                      <span className="text-[9px] font-mono text-[var(--text-tertiary)] block">{b.range}</span>
+                      <span className="text-[10px] font-mono font-bold text-[var(--text-primary)] tabular-nums block">
+                        {b.count > 0 ? `${b.actualRate}%` : 'N/A'}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

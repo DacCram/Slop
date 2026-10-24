@@ -162,3 +162,178 @@ export function getWeeklyRetentionSeries(
 
   return series;
 }
+
+export const MIN_MEANINGFUL_ACTIVE_DAYS = 5;
+export const MIN_MEANINGFUL_TOTAL_REVIEWS = 25;
+
+/**
+ * Determines whether the user has accumulated meaningful study activity in the 12-week window
+ * (>= 5 active study days OR >= 25 total reviews) to justify expanding the 84-cell activity grid
+ * by default instead of showing a demotivating wall of zeros.
+ *
+ * Accepts:
+ * - `DailyReviewCount[]` (or any array of `{ count: number }`)
+ * - `Record<string, number>` (e.g. `stats.days` map)
+ * - `number[]` (array of daily counts)
+ */
+export function hasMeaningfulActivityData(
+  days:
+    | ReadonlyArray<{ count: number } | number>
+    | Record<string, number>
+    | null
+    | undefined,
+  options?: { minActiveDays?: number; minTotalReviews?: number },
+): boolean {
+  if (!days) return false;
+  const minActiveDays = options?.minActiveDays ?? MIN_MEANINGFUL_ACTIVE_DAYS;
+  const minTotalReviews = options?.minTotalReviews ?? MIN_MEANINGFUL_TOTAL_REVIEWS;
+
+  let counts: number[] = [];
+  if (Array.isArray(days)) {
+    counts = days.map((item) => {
+      if (typeof item === 'number') return item;
+      if (item && typeof item === 'object' && 'count' in item && typeof item.count === 'number') {
+        return item.count;
+      }
+      return 0;
+    });
+  } else if (typeof days === 'object') {
+    counts = Object.values(days as Record<string, number>).filter(
+      (v): v is number => typeof v === 'number',
+    );
+  }
+
+  let activeDays = 0;
+  let totalReviews = 0;
+  for (const c of counts) {
+    if (c > 0) {
+      activeDays++;
+      totalReviews += c;
+    }
+  }
+
+  return activeDays >= minActiveDays || totalReviews >= minTotalReviews;
+}
+
+export interface DeckRetentionMetric {
+  deckId: string;
+  deckName: string;
+  totalReviews: number;
+  successfulReviews: number;
+  retentionPercentage: number | null;
+}
+
+export function calculatePerDeckRetention(
+  decks: ReadonlyArray<Deck>,
+  windowDays: number = 30,
+  nowMs: number = Date.now(),
+): DeckRetentionMetric[] {
+  const cutoff = nowMs - windowDays * 86_400_000;
+  return decks.map((deck) => {
+    let total = 0;
+    let successful = 0;
+    for (const card of deck.cards) {
+      if (!card.history) continue;
+      for (const entry of card.history) {
+        if (entry.t >= cutoff) {
+          total++;
+          if (entry.r >= 3) {
+            successful++;
+          }
+        }
+      }
+    }
+    return {
+      deckId: deck.id,
+      deckName: deck.name || deck.title || 'Untitled Deck',
+      totalReviews: total,
+      successfulReviews: successful,
+      retentionPercentage: total > 0 ? Math.round((successful / total) * 100) : null,
+    };
+  });
+}
+
+export interface ForecastAccuracyBucket {
+  range: string;
+  predictedMean: number;
+  actualRate: number;
+  count: number;
+}
+
+export interface ForecastAccuracyResult {
+  totalAnalyzed: number;
+  overallPredicted: number;
+  overallActual: number;
+  calibrationGap: number;
+  buckets: ForecastAccuracyBucket[];
+}
+
+export function calculateForecastAccuracy(
+  decks: ReadonlyArray<Deck>,
+): ForecastAccuracyResult {
+  let totalReviews = 0;
+  let sumPredicted = 0;
+  let sumActual = 0;
+
+  interface DataPoint {
+    predicted: number;
+    actual: number;
+  }
+  const points: DataPoint[] = [];
+
+  for (const deck of decks) {
+    for (const card of deck.cards) {
+      if (!card.history || card.history.length < 2) continue;
+      for (let i = 1; i < card.history.length; i++) {
+        const prev = card.history[i - 1];
+        const curr = card.history[i];
+        const daysElapsed = Math.max(0.1, (curr.t - prev.t) / 86_400_000);
+        const scheduledIvl = Math.max(1, prev.ivl);
+        const predicted = Math.min(0.99, Math.max(0.1, Math.pow(0.9, daysElapsed / scheduledIvl)));
+        const actual = curr.r >= 3 ? 1 : 0;
+        points.push({ predicted, actual });
+        totalReviews++;
+        sumPredicted += predicted;
+        sumActual += actual;
+      }
+    }
+  }
+
+  if (points.length === 0) {
+    return {
+      totalAnalyzed: 0,
+      overallPredicted: 90,
+      overallActual: 90,
+      calibrationGap: 0,
+      buckets: [],
+    };
+  }
+
+  const overallPredicted = Math.round((sumPredicted / totalReviews) * 100);
+  const overallActual = Math.round((sumActual / totalReviews) * 100);
+
+  const bLow = points.filter((p) => p.predicted < 0.8);
+  const bMid = points.filter((p) => p.predicted >= 0.8 && p.predicted < 0.9);
+  const bHigh = points.filter((p) => p.predicted >= 0.9);
+
+  const makeBucket = (range: string, pts: DataPoint[]): ForecastAccuracyBucket => {
+    if (pts.length === 0) return { range, predictedMean: 0, actualRate: 0, count: 0 };
+    const pMean = Math.round((pts.reduce((acc, p) => acc + p.predicted, 0) / pts.length) * 100);
+    const aRate = Math.round((pts.reduce((acc, p) => acc + p.actual, 0) / pts.length) * 100);
+    return { range, predictedMean: pMean, actualRate: aRate, count: pts.length };
+  };
+
+  const buckets = [
+    makeBucket('<80%', bLow),
+    makeBucket('80-90%', bMid),
+    makeBucket('90-100%', bHigh),
+  ];
+
+  return {
+    totalAnalyzed: totalReviews,
+    overallPredicted,
+    overallActual,
+    calibrationGap: overallActual - overallPredicted,
+    buckets,
+  };
+}
