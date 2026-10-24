@@ -240,8 +240,12 @@ function readRoadsterPref(key: string): string | null {
   return inMemorySettings.get(key) ?? null;
 }
 
-function writeRoadsterPref(key: string, value: string): void {
-  inMemorySettings.set(key, value);
+function writeRoadsterPref(key: string, value: string | null): void {
+  if (value === null) {
+    inMemorySettings.delete(key);
+  } else {
+    inMemorySettings.set(key, value);
+  }
   writeSetting(key, value);
 }
 
@@ -259,9 +263,9 @@ export function saveRoadsterHighScore(score: number): number {
 }
 
 export function isRoadsterIncentiveEnabled(): boolean {
-  const raw = readRoadsterPref(ROADSTER_INCENTIVE_KEY);
-  if (raw === null || raw === undefined) return true;
-  return raw !== 'false' && raw !== '0';
+  const fromRepo = readSetting(ROADSTER_INCENTIVE_KEY);
+  if (fromRepo === null || fromRepo === undefined) return false;
+  return fromRepo === 'true' || fromRepo === '1';
 }
 
 export function setRoadsterIncentiveEnabled(enabled: boolean): void {

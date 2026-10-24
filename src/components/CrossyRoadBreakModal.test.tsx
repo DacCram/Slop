@@ -3,6 +3,14 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CrossyRoadBreakModal } from './CrossyRoadBreakModal';
+import { SettingsModal } from './SettingsModal';
+import { StoreProvider } from '../store/StoreContext';
+import { ToastProvider } from '../store/ToastContext';
+import {
+  ROADSTER_INCENTIVE_KEY,
+  isRoadsterIncentiveEnabled,
+} from '../modes/CrossyRoadMode';
+import { writeSetting } from '../lib/repo';
 import type { Deck } from '../types';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -127,5 +135,48 @@ describe('CrossyRoadBreakModal (15-Card Study Incentive)', () => {
     });
 
     expect(handleClose).toHaveBeenCalledTimes(1);
+    expect(isRoadsterIncentiveEnabled()).toBe(false);
+  });
+
+  it('defaults the SettingsModal "Tesla Roadster Study Breaks (Every 15 Cards)" switch to OFF when unset and toggles ON/OFF', () => {
+    writeSetting(ROADSTER_INCENTIVE_KEY, null);
+    expect(isRoadsterIncentiveEnabled()).toBe(false);
+
+    act(() => {
+      root.render(
+        createElement(
+          StoreProvider,
+          null,
+          createElement(
+            ToastProvider,
+            null,
+            createElement(SettingsModal, {
+              open: true,
+              onClose: vi.fn(),
+            }),
+          ),
+        ),
+      );
+    });
+
+    const toggleSwitch = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Toggle Tesla Roadster Study Breaks"]',
+    );
+    expect(toggleSwitch).not.toBeNull();
+    expect(toggleSwitch?.getAttribute('aria-checked')).toBe('false');
+
+    // Toggle ON
+    act(() => {
+      toggleSwitch?.click();
+    });
+    expect(toggleSwitch?.getAttribute('aria-checked')).toBe('true');
+    expect(isRoadsterIncentiveEnabled()).toBe(true);
+
+    // Toggle OFF
+    act(() => {
+      toggleSwitch?.click();
+    });
+    expect(toggleSwitch?.getAttribute('aria-checked')).toBe('false');
+    expect(isRoadsterIncentiveEnabled()).toBe(false);
   });
 });
