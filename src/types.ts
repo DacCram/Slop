@@ -60,6 +60,10 @@ export interface SRSCard {
 export interface DeckSettings {
   newPerDay: number;
   reviewsPerDay: number;
+  /** Optional per-deck scheduler override (defaults to 'sm2'; also persisted via recall.deck.scheduler.<deckId>) */
+  scheduler?: 'sm2' | 'fsrs';
+  /** Optional target retention for FSRS in [0.75, 0.97] (defaults to 0.90) */
+  desiredRetention?: number;
 }
 
 export interface DailyCounters {
