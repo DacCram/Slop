@@ -1,8 +1,8 @@
 # HANDOFF — Silver Surfer Redux
 
-## Current Status: Phase 1 (THE 3D CORE) COMPLETE & VERIFIED LIVE
+## Current Status: Phase 2 (GAMEPLAY SYSTEMS) COMPLETE & VERIFIED LIVE
 
-Phase 1 (The 3D Core) was implemented faithful to `roadster-rush-true-spec.md` and the `silver-surfer-assets.zip` pack, ported directly from Neon Dash's logic/render architecture, object pooling, and 120 Hz fixed-step loop. All acceptance criteria pass on the LIVE deployment at `https://recall.recall-flashcards.workers.dev`.
+Phase 1 (The 3D Core) and Phase 2 (Gameplay Systems) are implemented faithful to `roadster-rush-true-spec.md`, the `silver-surfer-assets.zip` pack, and Slopcards invariants, and verified passing on the LIVE deployment at `https://recall.recall-flashcards.workers.dev` (Version ID `0a1f573c-4b02-4e72-aa6d-dd62a4c39ab2`).
 
 ---
 
@@ -93,13 +93,46 @@ Live capture artifacts stored in `<appDataDir>\brain\<conversation-id>\live-phas
 
 ---
 
-## 4. Next: Phase 2 (GAMEPLAY SYSTEMS) — For Sonnet 5.5
+## 4. What Was Completed in Phase 2 (GAMEPLAY SYSTEMS)
 
-Per the brief, Sonnet 5.5 performs Phase 2:
-1. **Gold bolt lines**: Lines of 7 to 13 bolts (+10 points each, already generated in `spawner.ts`, verify full pickup mechanics and line visuals in HUD).
-2. **Purple 2x disc**: Spawning every 400 to 600 m floating in air above road; collecting sets combo multiplier to x2 (distance points doubled while active; must be visible, collectible, and x2 must not activate without disc).
-3. **Exact scoring arithmetic**: Score = metres + 10/bolt + 80/roll + Big Air, all multiplied by combo. Ensure HUD displays SCORE, x1/x2, distance in M, AIR bar, bolt count.
-4. **Game Over & Pause Polish**: Game over panel with random headline ("TOTAL LOSS", "END OF THE LINE", "WRECKED", "FENDER BENDER") + random quip ("Maybe try going over next time.", etc.), score, BEST, DISTANCE M, BOLTS, x BEST COMBO, RETRY / Space to go again. Pause modal with "PAUSED", "The traffic will wait. It always does.", RESUME, PRESS P TO RESUME.
-5. **Persistence**: Best score persists in local storage per pool.
-6. **Revive Polish**: 1 revive per run, 3s invulnerability with blinking car sprite, respawn in safe lane (already in `reviveRun`, verify HUD and quiz flow).
-7. **Acceptance**: Live verification of scoring arithmetic across 3 runs, 2x disc collected within 600 m, safe revive. End with HANDOFF.md update.
+### Fixes & Polish Implemented
+- **`src/games/silver-surfer/logic/constants.ts`**: Tuned `DISC2X_Y = 3.6` and `DISC2X_RADIUS = 2.3` so ground driving (`y = 0`) never auto-collects the floating `2x` disc while hops and mid-flight climbs catch it reliably.
+- **`src/modes/SilverSurferMode.tsx`**:
+  - Added `bestCombo` state synced from `engine.bestCombo` (`reset` to `1` on start/retry) so Game Over always renders `x{bestCombo}` even after a `2x` multiplier expires mid-run.
+  - Aligned HUD distance display with `Math.floor(eng.distance + 1e-6)` to match `run.ts` scoring semantics.
+  - Replaced `setHighScore` inside the 60 Hz HUD callback with `highScoreRef`, `lastSavedBestRef`, `poolIdRef`, and durable `persistHighScore(candidate, flushNow)` (`getRepository().flush()`) on crash, pause (`handleTogglePause`), and unmount — preventing RAF loop teardown/re-registration and ensuring `BEST` survives immediate page reloads.
+  - Switched HUD & Game Over multiplier labels from Unicode `×` to ASCII `x` (`x1` / `x2`), and rendered both `NEW BEST` and `BEST <n>` on Game Over when beating a record.
+  - Improved top-left HUD text legibility over the golden-hour sky (`text-stone-100`, subtle text shadow, `text-fuchsia-300` for `x2`).
+  - Fixed light-mode CSS variable bleeding inside the dark Revive quiz modal by scoping `['--text-primary' as string]: '#FAF9F5'` and `!text-[#FAF9F5]` on `<FormattedCardText>`.
+- **Automated Test & Verification Coverage**:
+  - `src/games/silver-surfer/logic/run.test.ts`: Expanded to 14 unit tests covering 7–13 bolt lines (`+10` each, zero near-miss bonus), `2x` disc 400–600 m spawning & ground-gating & `2x` rate doubling & `bestCombo` preservation after expiry, 3-seed exact `x1` arithmetic, and all 6 verbatim signs.
+  - `src/modes/SilverSurferMode.test.tsx`: Expanded to 3 integration tests verifying `P` key pause/resume copy, 1-revive-per-run gating, Game Over headlines/quips/`BEST`/`BOLTS`/`x2 BEST COMBO`, and `BEST` persistence across remount.
+  - `scripts/verify-ss-phase2.mjs`: Automated live Playwright verification covering Hub-only nav isolation, 3-run scoring arithmetic, `2x` disc visibility/collection/expiry, safe-lane 1-per-run revive, all 6 overhead signs, pause, Game Over, and reload `BEST` persistence.
+
+---
+
+## 5. Phase 2 Live Verification Numbers (`https://recall.recall-flashcards.workers.dev`)
+
+Verified post-deploy via `scripts/verify-ss-phase2.mjs` (`0` test failures, live screenshots in `<appDataDir>\brain\<conversation-id>\live-phase2-v2\`):
+
+| Check | Target / Spec | Live Measured | Status |
+|---|---|---|---|
+| TypeScript & Vitest | Zero TS errors, all tests pass | `npx tsc --noEmit`: 0 errors; `npx vitest run`: 164 files / 1312 tests pass | **PASS** |
+| Hub-only navigation | Absent from top nav | No Silver Surfer link in top nav | **PASS** |
+| Gold bolt lines | Lines of 7–13, `+10` each, no near-miss | Observed 7–13 lines & exact `+10` arithmetic | **PASS** |
+| Run #1 (`x1` exact arithmetic) | `floor(dist) + 10*bolts + 80*rolls + bigAir` | `score=458 == floor(198.15) + 10*10 + 80*2 + 0` | **PASS** |
+| Run #2 (`2x` disc + expiry + revive) | Spawn 400–600 m, `x2` distance rate, 1 revive safe lane + `x2 BEST COMBO` | `2x disc @ 401.2 m`, `ratio = 2.000x`, `bestCombo = x2`, `revive lane = 1`, `score = 1907` | **PASS** |
+| Run #3 (`x1` + Big Air arithmetic) | Exact match on 3rd independent seed | `score=459 == floor(198.15) + 10*4 + 80*1 + 141` | **PASS** |
+| Overhead green signs | All 6 verbatim signs with drawn arrows | All 6 indices observed in run + screenshots | **PASS** |
+| Pause modal (`P` key) | `PAUSED`, `"The traffic will wait. It always does."`, `RESUME`, `PRESS P TO RESUME` | Verified live + `ss-p2-2-pause.png` | **PASS** |
+| Revive quiz contrast & limit | 1 revive/run, readable text on dark modal, 3 s invuln, 2nd crash -> Game Over | Verified live + `ss-p2-6-revive.png` | **PASS** |
+| Game Over & reload `BEST` | Random headline + quip, `BEST`, `DISTANCE M`, `BOLTS`, `x2 BEST COMBO`, reload persists `BEST` | `TOTAL LOSS` / `1,907` / `1055 M` / `39 BOLTS` / `x2`; reload `BEST 1,907` | **PASS** |
+
+---
+
+## 6. Next: Phase 3 (HUB WIRING & FINAL POLISH) — For Flash
+
+Per the strategic brief, Flash executes Phase 3:
+1. **Slopcards Hub & Session Integration**: Double-check session break timer, deck/folder scoping (`All Courses` / specific decks), audio toggle persistence, mobile/touch HUD controls polish, and mobile viewport layout without overlapping HUD badges.
+2. **Pre-existing CSP Note**: `index.html` contains a pre-existing inline theme bootstrap script flagged in browser console on Cloudflare Worker strict CSP (`script-src 'self' https://accounts.google.com`) — decide whether to address globally in Phase 3 or leave untouched.
+3. **Final Regression & Live Sign-off**: Run full Vitest + live Chromium regression sweep across Slopcards Hub -> Silver Surfer -> Revive -> Game Over -> Return to Hub -> Study modes.

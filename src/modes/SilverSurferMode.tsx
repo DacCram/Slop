@@ -22,6 +22,7 @@ import { StudySourceSelector } from '../components/StudySourceSelector';
 import { GameBreakTimerBar } from '../components/GameBreakTimerBar';
 import { Confetti } from '../components/Confetti';
 import { shuffle } from '../lib/util';
+import { getRepository } from '../lib/repo';
 import {
   AIR_MAX,
   GAME_OVER_HEADLINES,
@@ -73,6 +74,7 @@ export function SilverSurferMode({
   const [highScore, setHighScore] = useState(() => loadSilverSurferHighScore(poolId));
   const [newRecord, setNewRecord] = useState(false);
   const [multiplier, setMultiplier] = useState(1);
+  const [bestCombo, setBestCombo] = useState(1);
   const [distance, setDistance] = useState(0);
   const [airMeter, setAirMeter] = useState(AIR_MAX);
   const [bolts, setBolts] = useState(0);
@@ -80,6 +82,10 @@ export function SilverSurferMode({
   const [bigAirBanner, setBigAirBanner] = useState<{ seconds: number; points: number } | null>(
     null,
   );
+  const poolIdRef = useRef(poolId);
+  poolIdRef.current = poolId;
+  const highScoreRef = useRef(highScore);
+  const lastSavedBestRef = useRef(highScore);
 
   const [gameOverHeadline, setGameOverHeadline] = useState<(typeof GAME_OVER_HEADLINES)[number]>(
     GAME_OVER_HEADLINES[0],
@@ -111,7 +117,10 @@ export function SilverSurferMode({
   isBreakPausedRef.current = isBreakPaused;
 
   useEffect(() => {
-    setHighScore(loadSilverSurferHighScore(poolId));
+    const loaded = loadSilverSurferHighScore(poolId);
+    highScoreRef.current = loaded;
+    lastSavedBestRef.current = loaded;
+    setHighScore(loaded);
   }, [poolId]);
 
   useEffect(() => {
@@ -197,12 +206,34 @@ export function SilverSurferMode({
     };
   }, []);
 
+  const persistHighScore = useCallback((candidate: number, flushNow = false) => {
+    const target = Math.max(candidate, highScoreRef.current);
+    let wrote = false;
+    if (target > lastSavedBestRef.current) {
+      const saved = saveSilverSurferHighScore(target, poolIdRef.current);
+      lastSavedBestRef.current = saved;
+      highScoreRef.current = Math.max(highScoreRef.current, saved);
+      setHighScore(highScoreRef.current);
+      wrote = true;
+    }
+    if (flushNow && (wrote || target > 0)) {
+      void getRepository().flush();
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      persistHighScore(engineRef.current?.score ?? 0, true);
+    };
+  }, [persistHighScore]);
+
   const syncHudFromEngine = useCallback(
     (eng: SilverSurferState) => {
       const curScore = eng.score;
       setScore(curScore);
       setMultiplier(eng.multiplier);
-      setDistance(Math.floor(eng.distance));
+      setBestCombo(eng.bestCombo);
+      setDistance(Math.floor(eng.distance + 1e-6));
       setAirMeter(Math.round(eng.airMeter));
       setBolts(eng.boltsCollected);
       setBarrelRolls(eng.barrelRollsCount);
@@ -215,13 +246,16 @@ export function SilverSurferMode({
         setBigAirBanner(null);
       }
 
-      if (curScore > highScore) {
-        const saved = saveSilverSurferHighScore(curScore, poolId);
-        setHighScore(saved);
+      if (curScore > highScoreRef.current) {
+        highScoreRef.current = curScore;
+        setHighScore(curScore);
         setNewRecord(true);
+        if (curScore - lastSavedBestRef.current >= 50) {
+          persistHighScore(curScore, false);
+        }
       }
     },
-    [highScore, poolId],
+    [persistHighScore],
   );
 
   const handleBackToStudy = useCallback(() => {
@@ -244,6 +278,7 @@ export function SilverSurferMode({
     resetInputs();
     setScore(0);
     setMultiplier(1);
+    setBestCombo(1);
     setDistance(0);
     setAirMeter(AIR_MAX);
     setBolts(0);
@@ -274,11 +309,14 @@ export function SilverSurferMode({
 
   const handleTogglePause = useCallback(() => {
     if (status === 'playing') {
+      resetInputs();
+      persistHighScore(engineRef.current?.score ?? 0, true);
       setStatus('paused');
     } else if (status === 'paused') {
+      resetInputs();
       setStatus('playing');
     }
-  }, [status]);
+  }, [persistHighScore, resetInputs, status]);
 
   // Responsive canvas observer
   useEffect(() => {
@@ -483,6 +521,7 @@ export function SilverSurferMode({
 
         if (result.crashed) {
           resetInputs();
+          persistHighScore(eng.score, true);
           const reason =
             eng.crashHumanReason ||
             (result.crashVehicle
@@ -699,16 +738,18 @@ export function SilverSurferMode({
           {status === 'playing' && (
             <>
               {/* Top-Left: SCORE with x1/x2, large score, M distance, AIR with thin bar */}
-              <div className="absolute top-3 left-3 z-20 flex flex-col gap-0.5 text-white pointer-events-none drop-shadow-md">
+              <div className="absolute top-3 left-3 z-20 flex flex-col gap-0.5 text-white pointer-events-none [text-shadow:0_1px_4px_rgba(0,0,0,0.88)]">
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-stone-300">
+                  <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-stone-100">
                     SCORE
                   </span>
                   <span
                     data-testid="silversurfer-multiplier"
-                    className="text-xs font-mono font-bold text-amber-400"
+                    className={`text-xs font-mono font-extrabold ${
+                      multiplier > 1 ? 'text-fuchsia-300' : 'text-amber-300'
+                    }`}
                   >
-                    ×{multiplier}
+                    x{multiplier}
                   </span>
                 </div>
                 <div
@@ -719,7 +760,7 @@ export function SilverSurferMode({
                 </div>
                 <div
                   data-testid="silversurfer-distance"
-                  className="text-xs font-mono font-semibold text-stone-300 tracking-wide"
+                  className="text-xs font-mono font-semibold text-stone-100 tracking-wide"
                 >
                   {distance.toLocaleString()} M
                 </div>
@@ -729,7 +770,7 @@ export function SilverSurferMode({
                   data-testid="silversurfer-air-meter"
                   className="mt-1 flex items-center gap-1.5 w-36 sm:w-44"
                 >
-                  <span className="text-[10px] font-mono font-bold tracking-wider text-stone-400">
+                  <span className="text-[10px] font-mono font-bold tracking-wider text-stone-100">
                     AIR
                   </span>
                   <div className="relative flex-1 h-1.5 bg-black/60 rounded-full overflow-hidden border border-white/20">
@@ -943,7 +984,10 @@ export function SilverSurferMode({
                 </button>
 
                 {highScore > 0 && (
-                  <div className="text-xs font-mono font-bold text-amber-400 uppercase tracking-widest">
+                  <div
+                    data-testid="silversurfer-start-best"
+                    className="text-xs font-mono font-bold text-amber-400 uppercase tracking-widest"
+                  >
                     BEST {highScore.toLocaleString()}
                   </div>
                 )}
@@ -1048,8 +1092,11 @@ export function SilverSurferMode({
                   <p className="text-xs font-mono text-stone-400 mb-2">{crashReason}</p>
                 )}
 
-                <div className="rounded-xl bg-stone-900 border border-stone-800 p-4 text-sm sm:text-base font-serif font-medium text-stone-200 leading-relaxed mb-3">
-                  <FormattedCardText text={resolvedPrompt.promptText} />
+                <div
+                  className="rounded-xl bg-stone-900 border border-stone-800 p-4 text-sm sm:text-base font-serif font-medium text-[#FAF9F5] leading-relaxed mb-3"
+                  style={{ ['--text-primary' as string]: '#FAF9F5' }}
+                >
+                  <FormattedCardText text={resolvedPrompt.promptText} className="!text-[#FAF9F5]" />
                 </div>
 
                 <div className="flex-1 min-h-0 overflow-y-auto space-y-2 scrollbar-thin">
@@ -1138,34 +1185,39 @@ export function SilverSurferMode({
                   >
                     {score.toLocaleString()}
                   </div>
-                  {newRecord ? (
+                  {newRecord && (
                     <div className="text-xs font-mono font-bold text-amber-400 mt-1 uppercase tracking-widest">
                       NEW BEST
                     </div>
-                  ) : (
-                    highScore > 0 && (
-                      <div
-                        data-testid="silversurfer-gameover-best"
-                        className="text-xs font-mono font-bold text-stone-400 mt-1 uppercase tracking-widest"
-                      >
-                        BEST {highScore.toLocaleString()}
-                      </div>
-                    )
+                  )}
+                  {highScore > 0 && (
+                    <div
+                      data-testid="silversurfer-gameover-best"
+                      className="text-xs font-mono font-bold text-stone-400 mt-1 uppercase tracking-widest"
+                    >
+                      BEST {highScore.toLocaleString()}
+                    </div>
                   )}
                 </div>
 
-                {/* Bottom row of three figures: " DISTANCE M", " BOLTS", "× BEST COMBO" */}
+                {/* Bottom row of three figures: " DISTANCE M", " BOLTS", "x BEST COMBO" */}
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-stone-800 text-[11px] font-mono">
                   <div className="flex flex-col items-center">
-                    <span className="font-bold text-white">{distance}</span>
+                    <span data-testid="silversurfer-gameover-distance" className="font-bold text-white">
+                      {distance}
+                    </span>
                     <span className="text-stone-400 text-[10px]">DISTANCE M</span>
                   </div>
                   <div className="flex flex-col items-center">
-                    <span className="font-bold text-amber-400">{bolts}</span>
+                    <span data-testid="silversurfer-gameover-bolts" className="font-bold text-amber-400">
+                      {bolts}
+                    </span>
                     <span className="text-stone-400 text-[10px]">BOLTS</span>
                   </div>
                   <div className="flex flex-col items-center">
-                    <span className="font-bold text-white">×{multiplier}</span>
+                    <span data-testid="silversurfer-gameover-best-combo" className="font-bold text-white">
+                      x{bestCombo}
+                    </span>
                     <span className="text-stone-400 text-[10px]">BEST COMBO</span>
                   </div>
                 </div>

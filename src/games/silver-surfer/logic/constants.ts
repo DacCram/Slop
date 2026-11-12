@@ -77,8 +77,8 @@ export const FLYING_ALTITUDES = [7.6, 8.6, 9.6];
 export const BOLT_RADIUS = 1.3;
 export const BOLT_SPACING = 3.6;
 export const BOLT_Y = 0.9;
-export const DISC2X_RADIUS = 1.9;
-export const DISC2X_Y = 4.2;
+export const DISC2X_RADIUS = 2.3;
+export const DISC2X_Y = 3.6;
 
 export const REVIVE_INVULN = 3.0;
 
