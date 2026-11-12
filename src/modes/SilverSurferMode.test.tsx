@@ -82,13 +82,17 @@ describe('SilverSurferMode UI & True Clone Verification (Sections 1–9)', () =>
       );
     });
 
-    // Check title layout & tagline
+    // Check title layout, tagline, menu BEST, LOADING 100%, mute toggle, and controls footer
     expect(container.textContent).toContain('SILVER');
     expect(container.textContent).toContain('SURFER');
     expect(container.textContent).toContain('Traffic is a ground-level problem.');
     expect(container.textContent).toContain('PRESS SPACE TO START');
-    expect(container.textContent).toContain('W / ↑ / SHIFT ACCELERATE • A/D LANES • SPACE HOP AND FLY • Q/E BARREL ROLL');
+    expect(container.textContent).toContain('BEST 0');
+    expect(container.textContent).toContain('W / UP / SHIFT ACCELERATE • A/D LANES • SPACE HOP AND FLY • Q/E BARREL ROLL');
     expect(container.textContent).toContain('LOADING 100%');
+    expect(container.querySelector('[data-testid="silversurfer-loading-label"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="silversurfer-start-mute-toggle"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="silversurfer-mute-toggle"]')).not.toBeNull();
 
     // Hub-only negative check: no tablist
     expect(container.querySelector('[role="tablist"]')).toBeNull();
@@ -315,6 +319,39 @@ describe('SilverSurferMode UI & True Clone Verification (Sections 1–9)', () =>
       const startBest = container.querySelector('[data-testid="silversurfer-start-best"]');
       expect(startBest).not.toBeNull();
       expect(startBest?.textContent).toContain('BEST');
+
+      // Test Mute toggle & clean Exit to Hub callback
+      const muteBtn = container.querySelector<HTMLButtonElement>('[data-testid="silversurfer-mute-toggle"]');
+      expect(muteBtn?.getAttribute('aria-label')).toBe('Mute Audio');
+      act(() => {
+        muteBtn?.click();
+      });
+      expect(muteBtn?.getAttribute('aria-label')).toBe('Unmute Audio');
+
+      const exitSpy = vi.fn();
+      act(() => {
+        root.render(
+          createElement(
+            StoreProvider,
+            null,
+            createElement(
+              ToastProvider,
+              null,
+              createElement(SilverSurferMode, {
+                deck: mockDeck,
+                enableFlashcards: true,
+                onExit: exitSpy,
+              }),
+            ),
+          ),
+        );
+      });
+      const exitBtn = container.querySelector<HTMLButtonElement>('[data-testid="silversurfer-header-exit"]');
+      expect(exitBtn).not.toBeNull();
+      act(() => {
+        exitBtn?.click();
+      });
+      expect(exitSpy).toHaveBeenCalledTimes(1);
     } finally {
       window.requestAnimationFrame = origRaf;
       window.cancelAnimationFrame = origCancelRaf;

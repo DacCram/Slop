@@ -337,4 +337,61 @@ describe('silver surfer core', () => {
     expect(run.signOrder.slice().sort()).toEqual([0, 1, 2, 3, 4, 5]);
     expect(seen.sort()).toEqual([0, 1, 2, 3, 4, 5]);
   });
+
+  it('flight lifts with zero delay and drains AIR from the very first fixed step', () => {
+    const run = emptyRun(31);
+    expect(run.player.y).toBe(0);
+    expect(run.player.air).toBe(AIR.max);
+    stepRun(run, FIXED_STEP, { ...idle(), flyHeld: true });
+    expect(run.player.thrusting).toBe(true);
+    expect(run.player.air).toBeLessThan(AIR.max);
+    expect(run.player.vy).toBeGreaterThan(0);
+    expect(run.player.y).toBeGreaterThan(0);
+  });
+
+  it('landing from flight onto an occupied traffic lane is fatal', () => {
+    const run = emptyRun(41);
+    run.player.y = 3.0;
+    run.player.grounded = false;
+    run.player.flown = true;
+    run.vehicles.push({
+      id: 9001,
+      type: 'sedan',
+      lane: CENTER_LANE,
+      x: laneX(CENTER_LANE),
+      y: 0,
+      z: run.player.dist + 2.0,
+      speed: 12,
+      flying: false,
+      variant: 0,
+    });
+    for (let i = 0; i < 180 && run.state === 'running'; i++) {
+      stepRun(run, FIXED_STEP, { ...idle(), dive: true });
+    }
+    expect(run.state).toBe('dead');
+    expect(run.crashed).toBe(true);
+    expect(run.deathBy?.id).toBe(9001);
+  });
+
+  it('changing lanes sideways into occupied traffic is fatal', () => {
+    const run = emptyRun(51);
+    run.vehicles.push({
+      id: 9002,
+      type: 'taxi',
+      lane: CENTER_LANE + 1,
+      x: laneX(CENTER_LANE + 1),
+      y: 0,
+      z: run.player.dist + 2.5,
+      speed: 12,
+      flying: false,
+      variant: 0,
+    });
+    expect(actLane(run, 1)).toBe(true);
+    for (let i = 0; i < 60 && run.state === 'running'; i++) {
+      stepRun(run, FIXED_STEP, idle());
+    }
+    expect(run.state).toBe('dead');
+    expect(run.crashed).toBe(true);
+    expect(run.deathBy?.id).toBe(9002);
+  });
 });

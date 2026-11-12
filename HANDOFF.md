@@ -130,9 +130,37 @@ Verified post-deploy via `scripts/verify-ss-phase2.mjs` (`0` test failures, live
 
 ---
 
-## 6. Next: Phase 3 (HUB WIRING & FINAL POLISH) — For Flash
+## 6. What Was Completed in Phase 3 (HUB WIRING & FINAL POLISH)
 
-Per the strategic brief, Flash executes Phase 3:
-1. **Slopcards Hub & Session Integration**: Double-check session break timer, deck/folder scoping (`All Courses` / specific decks), audio toggle persistence, mobile/touch HUD controls polish, and mobile viewport layout without overlapping HUD badges.
-2. **Pre-existing CSP Note**: `index.html` contains a pre-existing inline theme bootstrap script flagged in browser console on Cloudflare Worker strict CSP (`script-src 'self' https://accounts.google.com`) — decide whether to address globally in Phase 3 or leave untouched.
-3. **Final Regression & Live Sign-off**: Run full Vitest + live Chromium regression sweep across Slopcards Hub -> Silver Surfer -> Revive -> Game Over -> Return to Hub -> Study modes.
+**Status**: **COMPLETE & VERIFIED LIVE** on `https://recall.recall-flashcards.workers.dev` (Cloudflare Workers Version ID: `f0eb43cf-f181-476e-a83c-735f50dc0bfd`).
+
+### Hub Wiring, Menu Compliance & Mobile Polish
+- **Hub-only Navigation Audit**: Confirmed Silver Surfer appears ONLY inside `GamesHubModal.tsx` (`[data-testid="game-card-silversurfer"]`) and `App.tsx`, and is absent from `TopNav`, `Sidebar` links, `BottomNav` tabs, and `AppHeader`.
+- **`src/modes/SilverSurferMode.tsx`**:
+  - Aligned start menu copy & controls verbatim with the Phase 3 spec: permanent top-left `LOADING 100%` indicator (`data-testid="silversurfer-loading-label"`), top-right `data-testid="silversurfer-start-mute-toggle"`, unconditional `BEST {highScore.toLocaleString()}`, and verbatim footer controls `W / UP / SHIFT ACCELERATE • A/D LANES • SPACE HOP AND FLY • Q/E BARREL ROLL`. Removed redundant hidden loader DOM and synced `isLoadedRef`.
+  - Fixed resume from Pause (`RESUME` button and `Space` while paused) to invoke `handleTogglePause` (calling `resetInputs()`), and added `window` `blur` reset plus `setPointerCapture`/`onLostPointerCapture` on `DIVE`, `ACCELERATE`, and `FLY` so held touch/pointer inputs never stick.
+  - Responsive mobile (`375×812`) & desktop layout: wrapped `<header>` cleanly on narrow screens, organized bottom touch controls into non-overlapping corner clusters below `sm` (keeping `>=44×44` targets cleanly separated), and lifted `silversurfer-srs-notice` above the 2-row mobile controls (`bottom-[7.25rem] sm:bottom-16`).
+- **Pre-existing CSP Note**: Left `index.html`'s pre-existing inline theme bootstrap script untouched (outside Silver Surfer Phase 3 scope); `verify-ss-phase2.mjs` and `verify-ss-phase3.mjs` ignore only that exact CSP line and assert zero other console/page errors.
+- **Automated Tests & Live Suite**:
+  - `src/games/silver-surfer/logic/run.test.ts`: Expanded to 17 tests (added zero-delay flight takeoff + first-frame `AIR` drain, fatal landing from flight onto occupied traffic, and fatal sideways lane-change into occupied traffic).
+  - `src/modes/SilverSurferMode.test.tsx`: Expanded to 3 tests verifying verbatim menu controls, `BEST 0`, `LOADING 100%`, mute toggle `aria-label`, and `silversurfer-header-exit` Hub return.
+  - `scripts/verify-ss-phase3.mjs`: Automated Playwright Phase 3 suite verifying Hub-only isolation & round-trip exit, verbatim Menu elements, all 7 November audit defects live, and `375×812` mobile touch ergonomics & layout.
+
+---
+
+## 7. Phase 3 Live Verification Numbers (`https://recall.recall-flashcards.workers.dev`)
+
+Verified post-deploy on Version `f0eb43cf-f181-476e-a83c-735f50dc0bfd`:
+- **TypeScript & Vitest**: `npx tsc --noEmit` (0 errors); `npx vitest run` (164 files / 1315 tests pass, including 17/17 in `run.test.ts` and 3/3 in `SilverSurferMode.test.tsx`).
+- **Phase 2 Regression (`scripts/verify-ss-phase2.mjs`)**: Exited `0` (`ALL PHASE 2 LIVE VERIFICATION CHECKS PASSED`; screenshots in `live-phase3-regression/`).
+- **Phase 3 Suite (`scripts/verify-ss-phase3.mjs`)**: Exited `0` (`ALL PHASE 3 LIVE VERIFICATION CHECKS PASSED`; screenshots in `live-phase3/`):
+
+| Check | Target / Spec | Live Measured | Status |
+|---|---|---|---|
+| Menu verbatim spec | `SILVER SURFER`, tagline, verbatim controls, `BEST`, `LOADING 100%`, mute | All exact text & controls present; `ss-p3-1-menu.png` | **PASS** |
+| Defect #1 & #7 (Sun & Down arrow) | Sun disc ahead; `Brake lights / Next 40 miles ↓` arrow | Sun visible @ `NDC(0.00, 0.24)`; arrow `lowerWhite=4462 > upperWhite=3519` | **PASS** |
+| Defects #2, #3, #4 (Takeoff, Refill, 2x) | Immediate lift/flames/drain; `~700 m` AIR refill; `2x` disc `400–600 m` | `y=0.83m` + flames+glow active immediately; implied `700.0m`; `2x` @ `455.6m` | **PASS** |
+| Defect #6A & #6B (Collisions) | Lane change into traffic & landing on traffic both fatal | Both fatal (`6A` -> Revive, `6B` -> Game Over) | **PASS** |
+| Defect #5 (Safe-lane revive) | Integer lane `0..4`, never `±9.0m` edge line, `3 s` invuln | Respawned centered on lane `0` (`x=-7.20m`) | **PASS** |
+| Hub-to-Game-to-Hub round-trip | Absent from navbars; clean unmount back to Hub | Unmounted `silver-surfer-mode` on exit; `ss-p3-5-returned-hub.png` | **PASS** |
+| Mobile `375×812` touch ergonomics | Header `<=375px`, controls `>=44×44`, zero overlap/clip | Zero overlaps/clipping; active steer/roll/fly response; `ss-p3-3/4` | **PASS** |

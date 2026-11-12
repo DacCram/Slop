@@ -112,6 +112,7 @@ export function SilverSurferMode({
     height: 480,
   });
   const [isLoaded, setIsLoaded] = useState(false);
+  const isLoadedRef = useRef(false);
   const [isBreakPaused, setIsBreakPaused] = useState(false);
   const isBreakPausedRef = useRef(false);
   isBreakPausedRef.current = isBreakPaused;
@@ -364,9 +365,9 @@ export function SilverSurferMode({
       }
 
       if (status === 'paused') {
-        if (e.code === 'KeyP' || e.code === 'Space') {
+        if (e.code === 'Space') {
           e.preventDefault();
-          setStatus('playing');
+          handleTogglePause();
         }
         return;
       }
@@ -457,15 +458,18 @@ export function SilverSurferMode({
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', resetInputs);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', resetInputs);
     };
   }, [
     handleStartOrRestart,
     handleTogglePause,
     mcOptions,
     quizInputMode,
+    resetInputs,
     status,
   ]);
 
@@ -565,7 +569,8 @@ export function SilverSurferMode({
             canvasDims.height,
             status === 'start',
           );
-          if (threeRendererRef.current.isLoaded && !isLoaded) {
+          if (threeRendererRef.current.isLoaded && !isLoadedRef.current) {
+            isLoadedRef.current = true;
             setIsLoaded(true);
           }
         }
@@ -633,7 +638,7 @@ export function SilverSurferMode({
           paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.25rem)',
         }}
       >
-        <div className="flex items-center justify-between gap-1.5 rounded-xl px-3 py-1.5 bg-[#141413]/90 border border-stone-800 text-stone-200 backdrop-blur-md">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 rounded-xl px-2.5 sm:px-3 py-1.5 bg-[#141413]/90 border border-stone-800 text-stone-200 backdrop-blur-md">
           {/* Left: Back to Games Hub */}
           <div className="flex items-center gap-2 min-w-0">
             {onExit && (
@@ -652,7 +657,7 @@ export function SilverSurferMode({
               <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-stone-300 truncate">
                 SILVER SURFER
               </span>
-              <span className="text-[10px] text-stone-400 font-mono">
+              <span className="hidden sm:inline text-[10px] text-stone-400 font-mono">
                 5-LANE FREEWAY
               </span>
             </div>
@@ -726,13 +731,6 @@ export function SilverSurferMode({
             style={{ width: '100%', height: '100%', touchAction: 'none' }}
             className="w-full h-full block touch-none select-none"
           />
-
-          {/* Loading indicator: only visible while scene is loading */}
-          {!isLoaded && (
-            <div className="absolute top-2 right-2 z-20 pointer-events-none text-[10px] font-mono text-stone-500 uppercase tracking-widest animate-pulse">
-              LOADING 100%
-            </div>
-          )}
 
           {/* Section 9 HUD in play */}
           {status === 'playing' && (
@@ -823,10 +821,10 @@ export function SilverSurferMode({
                 </div>
               )}
 
-              {/* Section 2 & 9 Touch controls */}
-              <div className="absolute bottom-3 inset-x-3 z-20 flex items-end justify-between pointer-events-none">
+              {/* Section 2 & 9 Touch controls (compact 2-row corner clusters on phones, single row on sm+) */}
+              <div className="absolute bottom-2.5 sm:bottom-3 inset-x-2.5 sm:inset-x-3 z-20 flex items-end justify-between gap-2 pointer-events-none">
                 {/* Bottom-left: ROLL L, ◀, ▶ */}
-                <div className="flex items-center gap-1.5 pointer-events-auto">
+                <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center pointer-events-auto">
                   <button
                     type="button"
                     data-testid="silversurfer-roll-left"
@@ -835,81 +833,97 @@ export function SilverSurferMode({
                   >
                     ROLL L
                   </button>
-                  <button
-                    type="button"
-                    data-testid="silversurfer-steer-left"
-                    onClick={() => triggerLaneChange(engineRef.current, -1)}
-                    className="min-h-[44px] min-w-[44px] h-11 w-11 rounded-lg border border-stone-700 bg-stone-900/90 text-white font-mono text-base font-bold flex items-center justify-center active:scale-95 transition cursor-pointer backdrop-blur-md shadow-lg"
-                    aria-label="Lane Left"
-                  >
-                    ◀
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="silversurfer-steer-right"
-                    onClick={() => triggerLaneChange(engineRef.current, 1)}
-                    className="min-h-[44px] min-w-[44px] h-11 w-11 rounded-lg border border-stone-700 bg-stone-900/90 text-white font-mono text-base font-bold flex items-center justify-center active:scale-95 transition cursor-pointer backdrop-blur-md shadow-lg"
-                    aria-label="Lane Right"
-                  >
-                    ▶
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="silversurfer-steer-left"
+                      onClick={() => triggerLaneChange(engineRef.current, -1)}
+                      className="min-h-[44px] min-w-[44px] h-11 w-11 rounded-lg border border-stone-700 bg-stone-900/90 text-white font-mono text-base font-bold flex items-center justify-center active:scale-95 transition cursor-pointer backdrop-blur-md shadow-lg"
+                      aria-label="Lane Left"
+                    >
+                      ◀
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="silversurfer-steer-right"
+                      onClick={() => triggerLaneChange(engineRef.current, 1)}
+                      className="min-h-[44px] min-w-[44px] h-11 w-11 rounded-lg border border-stone-700 bg-stone-900/90 text-white font-mono text-base font-bold flex items-center justify-center active:scale-95 transition cursor-pointer backdrop-blur-md shadow-lg"
+                      aria-label="Lane Right"
+                    >
+                      ▶
+                    </button>
+                  </div>
                 </div>
 
                 {/* Bottom-right: ROLL R, DIVE, ACCELERATE, FLY */}
-                <div className="flex items-center gap-1.5 pointer-events-auto">
-                  <button
-                    type="button"
-                    data-testid="silversurfer-roll-right"
-                    onClick={() => triggerBarrelRoll(engineRef.current, 1, muted)}
-                    className="min-h-[44px] min-w-[62px] h-11 px-2.5 rounded-lg border border-stone-700 bg-stone-900/90 text-stone-200 font-mono text-xs font-bold active:scale-95 transition cursor-pointer backdrop-blur-md shadow-lg"
-                  >
-                    ROLL R
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="silversurfer-dive-btn"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      virtualDiveRef.current = true;
-                      inputRef.current.dive = true;
-                    }}
-                    onPointerUp={() => {
-                      virtualDiveRef.current = false;
-                      inputRef.current.dive = false;
-                    }}
-                    onPointerCancel={() => {
-                      virtualDiveRef.current = false;
-                      inputRef.current.dive = false;
-                    }}
-                    className="min-h-[44px] min-w-[56px] h-11 px-2.5 rounded-lg border border-stone-700 bg-stone-900/90 text-stone-200 font-mono text-xs font-bold active:scale-95 transition cursor-pointer backdrop-blur-md shadow-lg"
-                  >
-                    DIVE
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="silversurfer-accelerate-btn"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      virtualAccelerateRef.current = true;
-                      inputRef.current.accelerate = true;
-                    }}
-                    onPointerUp={() => {
-                      virtualAccelerateRef.current = false;
-                      inputRef.current.accelerate = false;
-                    }}
-                    onPointerCancel={() => {
-                      virtualAccelerateRef.current = false;
-                      inputRef.current.accelerate = false;
-                    }}
-                    className="min-h-[44px] min-w-[70px] h-11 px-2.5 rounded-lg border border-stone-700 bg-stone-900/90 text-stone-200 font-mono text-xs font-bold active:scale-95 transition cursor-pointer backdrop-blur-md shadow-lg"
-                  >
-                    ACCELERATE
-                  </button>
+                <div className="flex flex-col items-end gap-1.5 sm:flex-row sm:items-center pointer-events-auto">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="silversurfer-roll-right"
+                      onClick={() => triggerBarrelRoll(engineRef.current, 1, muted)}
+                      className="min-h-[44px] min-w-[62px] h-11 px-2.5 rounded-lg border border-stone-700 bg-stone-900/90 text-stone-200 font-mono text-xs font-bold active:scale-95 transition cursor-pointer backdrop-blur-md shadow-lg"
+                    >
+                      ROLL R
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="silversurfer-dive-btn"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.setPointerCapture?.(e.pointerId);
+                        virtualDiveRef.current = true;
+                        inputRef.current.dive = true;
+                      }}
+                      onPointerUp={() => {
+                        virtualDiveRef.current = false;
+                        inputRef.current.dive = false;
+                      }}
+                      onPointerCancel={() => {
+                        virtualDiveRef.current = false;
+                        inputRef.current.dive = false;
+                      }}
+                      onLostPointerCapture={() => {
+                        virtualDiveRef.current = false;
+                        inputRef.current.dive = false;
+                      }}
+                      className="min-h-[44px] min-w-[54px] h-11 px-2.5 rounded-lg border border-stone-700 bg-stone-900/90 text-stone-200 font-mono text-xs font-bold active:scale-95 transition cursor-pointer backdrop-blur-md shadow-lg"
+                    >
+                      DIVE
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="silversurfer-accelerate-btn"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.setPointerCapture?.(e.pointerId);
+                        virtualAccelerateRef.current = true;
+                        inputRef.current.accelerate = true;
+                      }}
+                      onPointerUp={() => {
+                        virtualAccelerateRef.current = false;
+                        inputRef.current.accelerate = false;
+                      }}
+                      onPointerCancel={() => {
+                        virtualAccelerateRef.current = false;
+                        inputRef.current.accelerate = false;
+                      }}
+                      onLostPointerCapture={() => {
+                        virtualAccelerateRef.current = false;
+                        inputRef.current.accelerate = false;
+                      }}
+                      className="min-h-[44px] min-w-[70px] h-11 px-2.5 rounded-lg border border-stone-700 bg-stone-900/90 text-stone-200 font-mono text-xs font-bold active:scale-95 transition cursor-pointer backdrop-blur-md shadow-lg"
+                    >
+                      ACCELERATE
+                    </button>
                   <button
                     type="button"
                     data-testid="silversurfer-fly-btn"
                     onPointerDown={(e) => {
                       e.preventDefault();
+                      e.currentTarget.setPointerCapture?.(e.pointerId);
                       inputRef.current.hopTrigger = true; // lifts immediately
                       inputRef.current.flyHeld = true;
                       flyButtonPressTimeRef.current = performance.now();
@@ -922,17 +936,22 @@ export function SilverSurferMode({
                       flyButtonPressTimeRef.current = null;
                       inputRef.current.flyHeld = false;
                     }}
-                    className="min-h-[44px] min-w-[56px] h-11 px-3.5 rounded-lg bg-white text-black font-mono text-xs font-black shadow-xl active:scale-95 transition cursor-pointer"
+                    onLostPointerCapture={() => {
+                      flyButtonPressTimeRef.current = null;
+                      inputRef.current.flyHeld = false;
+                    }}
+                    className="min-h-[44px] min-w-[54px] h-11 px-3.5 rounded-lg bg-white text-black font-mono text-xs font-black shadow-xl active:scale-95 transition cursor-pointer"
                   >
                     FLY
                   </button>
+                  </div>
                 </div>
               </div>
 
               {/* Bottom centre notice, positioned above touch buttons so it never sits behind them */}
               <div
                 data-testid="silversurfer-srs-notice"
-                className="absolute bottom-16 inset-x-0 z-20 text-center text-[10px] font-mono text-stone-400 pointer-events-none select-none px-4"
+                className="absolute bottom-[7.25rem] sm:bottom-16 inset-x-0 z-20 text-center text-[9px] sm:text-[10px] font-mono text-stone-400 pointer-events-none select-none px-4"
               >
                 Games do not write ratings into your spaced-repetition (SRS) schedule
               </div>
@@ -945,10 +964,22 @@ export function SilverSurferMode({
               data-testid="silversurfer-start-screen"
               className="absolute inset-0 z-30 flex flex-col items-center justify-between p-6 sm:p-8 bg-black/60 backdrop-blur-sm select-none"
             >
-              {/* Header Sound toggle */}
-              <div className="w-full flex justify-end">
+              {/* Header: LOADING 100% label + top-right Sound toggle */}
+              <div className="w-full flex items-center justify-between">
+                <div
+                  data-testid="silversurfer-loading-label"
+                  className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold tracking-widest uppercase text-stone-300"
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isLoaded ? 'bg-emerald-400' : 'bg-stone-400'
+                    }`}
+                  />
+                  <span>LOADING 100%</span>
+                </div>
                 <button
                   type="button"
+                  data-testid="silversurfer-start-mute-toggle"
                   onClick={handleToggleMute}
                   className="min-h-[44px] min-w-[44px] h-11 w-11 rounded-lg border border-stone-700 bg-stone-900/80 text-stone-300 hover:text-white flex items-center justify-center active:scale-95 transition cursor-pointer"
                   aria-label={muted ? 'Unmute' : 'Mute'}
@@ -983,20 +1014,18 @@ export function SilverSurferMode({
                   PRESS SPACE TO START
                 </button>
 
-                {highScore > 0 && (
-                  <div
-                    data-testid="silversurfer-start-best"
-                    className="text-xs font-mono font-bold text-amber-400 uppercase tracking-widest"
-                  >
-                    BEST {highScore.toLocaleString()}
-                  </div>
-                )}
+                <div
+                  data-testid="silversurfer-start-best"
+                  className="text-xs font-mono font-bold text-amber-400 uppercase tracking-widest"
+                >
+                  BEST {highScore.toLocaleString()}
+                </div>
               </div>
 
               {/* Footer controls line & SRS note */}
               <div className="flex flex-col items-center gap-1.5 text-center">
                 <div className="text-[10px] sm:text-[11px] font-mono text-stone-400 uppercase tracking-wider">
-                  W / ↑ / SHIFT ACCELERATE • A/D LANES • SPACE HOP AND FLY • Q/E BARREL ROLL
+                  W / UP / SHIFT ACCELERATE • A/D LANES • SPACE HOP AND FLY • Q/E BARREL ROLL
                 </div>
                 <div
                   data-testid="silversurfer-srs-notice"
@@ -1029,7 +1058,7 @@ export function SilverSurferMode({
                 <button
                   type="button"
                   data-testid="silversurfer-resume-btn"
-                  onClick={() => setStatus('playing')}
+                  onClick={handleTogglePause}
                   className="min-h-[44px] px-8 py-2.5 rounded-lg bg-white text-black font-mono font-bold text-xs uppercase tracking-wider hover:bg-stone-200 active:scale-95 transition cursor-pointer shadow-xl"
                 >
                   RESUME
