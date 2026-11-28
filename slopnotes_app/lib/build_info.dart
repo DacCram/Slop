@@ -3,7 +3,7 @@
 /// `BUILD_NUMBER` is the Actions run number and `BUILD_SHA` is the commit that
 /// produced the IPA. Both are visible in the app chrome so a real-device tester
 /// can prove which artifact they are exercising.
-const String kAppVersion = '0.1.0';
+const String kAppVersion = '0.2.0';
 
 const String kBuildNumber = String.fromEnvironment(
   'BUILD_NUMBER',

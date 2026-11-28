@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - spike/flutter-ink-pdf
+      - phase2/core-app
     paths:
       - 'slopnotes_app/**'
       - '.github/workflows/flutter-spike-ipa.yml'
@@ -51,7 +52,7 @@ jobs:
       - name: Build unsigned iOS app
         run: |
           flutter build ios --release --no-codesign \
-            --build-name 0.1.0 \
+            --build-name 0.2.0 \
             --build-number "${{ github.run_number }}" \
             --dart-define=BUILD_NUMBER="${{ github.run_number }}" \
             --dart-define=BUILD_SHA="${{ github.sha }}"
@@ -60,7 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           APP_PATH="build/ios/iphoneos/Runner.app"
-          IPA_NAME="SlopNotesSpike-unsigned-${{ github.run_number }}.ipa"
+          IPA_NAME="SlopNotes-unsigned-${{ github.run_number }}.ipa"
           test -d "$APP_PATH"
           rm -rf build/ios/ipa
           mkdir -p build/ios/ipa/Payload
@@ -82,7 +83,7 @@ jobs:
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: slopnotes-spike-unsigned-ipa-${{ github.run_number }}
+          name: slopnotes-phase2-unsigned-ipa-${{ github.run_number }}
           path: slopnotes_app/build/ios/ipa/
           if-no-files-found: error
           retention-days: 30
@@ -90,13 +91,13 @@ jobs:
       - name: Write job summary
         run: |
           {
-            echo "### SlopNotes iPad spike"
+            echo "### SlopNotes Phase 2 iPad IPA"
             echo ""
             echo "- Commit: \`${{ github.sha }}\`"
-            echo "- Artifact: \`slopnotes-spike-unsigned-ipa-${{ github.run_number }}\`"
-            echo "- IPA: \`SlopNotesSpike-unsigned-${{ github.run_number }}.ipa\`"
+            echo "- Artifact: \`slopnotes-phase2-unsigned-ipa-${{ github.run_number }}\`"
+            echo "- IPA: \`SlopNotes-unsigned-${{ github.run_number }}.ipa\`"
             echo "- Signing: none (SideStore signs on device)"
             echo ""
             echo "An IPA artifact is not a device pass. The real-iPad gate still"
-            echo "requires the checklist in \`slopnotes_app/README.md\`."
+            echo "requires screenshot parity plus AC113, AC116 and Law printout checks."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,1609 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/gestures.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pdfx/pdfx.dart' as pdfx;
+
+import '../docs/docx_parser.dart';
+import '../docs/office_renderer.dart';
+import '../docs/pptx_parser.dart';
+import '../docs/xlsx_parser.dart';
+import '../ink/ink_engine.dart';
+import '../models/ink.dart';
+import '../models/settings.dart';
+import '../models/viewport_transform.dart';
+import '../models/workspace.dart';
+import 'accounting_shape_layer.dart';
+import 'canvas_ruler.dart';
+import 'ink_painter.dart';
+import 'text_box_layer.dart';
+
+const double kPrintoutLeftGutter = 220.0;
+const double kPrintoutRightSpace = 720.0;
+const double kPrintoutPageGap = 28.0;
+const double kBlankCanvasWidth = 1480.0;
+const double kBlankCanvasHeight = 2200.0;
+
+class PlacedPrintoutSlice {
+  const PlacedPrintoutSlice({
+    required this.globalPageIndex,
+    required this.printout,
+    required this.localPageIndex,
+    required this.pageRect,
+    required this.rowRect,
+  });
+
+  final int globalPageIndex;
+  final PagePrintout printout;
+  final int localPageIndex;
+  final Rect pageRect;
+  final Rect rowRect;
+}
+
+class ContinuousCanvasController {
+  _ContinuousCanvasState? _state;
+
+  void zoomIn() => _state?._stepZoom(0.18);
+  void zoomOut() => _state?._stepZoom(-0.18);
+
+  /// Fits document width while preserving the current page & vertical context.
+  void fitWidthPreservingContext() => _state?._fitWidthPreservingContext();
+
+  void scrollToPage(int oneBasedPage) => _state?._scrollToPage(oneBasedPage);
+  void scrollToTop() => _state?._scrollToTop();
+  int get currentVisiblePage => _state?._currentVisiblePage ?? 1;
+  double get currentScale => _state?._transform.scale ?? 1.0;
+
+  Future<Uint8List?> capturePreviewPng() =>
+      _state?._capturePreviewPng() ?? Future<Uint8List?>.value(null);
+}
+
+class ContinuousCanvas extends StatefulWidget {
+  const ContinuousCanvas({
+    super.key,
+    required this.page,
+    required this.inkDoc,
+    required this.textBoxes,
+    required this.vectorShapes,
+    required this.accountingShapes,
+    required this.activeTool,
+    required this.settings,
+    required this.activeVectorShapeKind,
+    required this.ruler,
+    required this.controller,
+    required this.onRulerChange,
+    required this.onViewportChanged,
+    required this.onInkCommitted,
+    required this.onTextBoxesChanged,
+    required this.onVectorShapesChanged,
+    required this.onAccountingShapesChanged,
+    required this.onActiveTextBoxChanged,
+    required this.activeTextBoxId,
+    this.onCanvasPointerDown,
+  });
+
+  final NotePage page;
+  final InkDocument inkDoc;
+  final List<TextBoxItem> textBoxes;
+  final List<VectorShapeItem> vectorShapes;
+  final List<AccountingShapeItem> accountingShapes;
+  final InkTool activeTool;
+  final SlopSettings settings;
+  final VectorShapeKind activeVectorShapeKind;
+  final RulerState ruler;
+  final ContinuousCanvasController controller;
+  final ValueChanged<RulerState> onRulerChange;
+  final ValueChanged<PersistedViewport> onViewportChanged;
+  final VoidCallback onInkCommitted;
+  final ValueChanged<List<TextBoxItem>> onTextBoxesChanged;
+  final ValueChanged<List<VectorShapeItem>> onVectorShapesChanged;
+  final ValueChanged<List<AccountingShapeItem>> onAccountingShapesChanged;
+  final ValueChanged<String?> onActiveTextBoxChanged;
+  final String? activeTextBoxId;
+  final VoidCallback? onCanvasPointerDown;
+
+  @override
+  State<ContinuousCanvas> createState() => _ContinuousCanvasState();
+}
+
+class _ContinuousCanvasState extends State<ContinuousCanvas>
+    with SingleTickerProviderStateMixin {
+  final GlobalKey _repaintKey = GlobalKey();
+  final StrokePointSmoother _smoother = StrokePointSmoother();
+  final Map<int, ui.Image> _rasterCache = <int, ui.Image>{};
+  final Set<int> _renderingPages = <int>{};
+  final Map<String, pdfx.PdfDocument> _openPdfs = <String, pdfx.PdfDocument>{};
+
+  late ViewportTransform _transform;
+  late AnimationController _momentumCtrl;
+  Offset _momentumVelocity = Offset.zero;
+
+  List<PlacedPrintoutSlice> _slices = <PlacedPrintoutSlice>[];
+  double _worldWidth = kBlankCanvasWidth;
+  double _worldHeight = kBlankCanvasHeight;
+
+  int? _activeStylusPointer;
+  int? _activeStylusPageIndex;
+  Offset? _lastEraserLocal;
+  bool _isPinching = false;
+  Timer? _pinchSettleTimer;
+  Timer? _viewportSaveTimer;
+  Timer? _holdSnapTimer;
+
+  // Lasso state
+  final List<Offset> _lassoPoints = <Offset>[];
+  Set<String> _selectedStrokeIds = <String>{};
+  Set<String> _selectedTextBoxIds = <String>{};
+  Offset? _lassoDragStart;
+
+  // Shape drawing state
+  Offset? _shapeStart;
+  Offset? _shapeCurrent;
+
+  // Accounting selection
+  String? _selectedAccountingId;
+
+  // Trackpad pan/zoom & touch gesture state
+  final Map<int, Offset> _touchPointers = <int, Offset>{};
+  double? _pinchStartScale;
+  Offset? _pinchStartFocal;
+  Offset? _panZoomLastFocal;
+  double? _panZoomStartScale;
+
+  int _currentVisiblePage = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller._state = this;
+    _momentumCtrl = AnimationController.unbounded(vsync: this)
+      ..addListener(_onMomentumTick);
+    _restoreInitialViewport();
+    _rebuildLayout();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleVisibleRenders());
+  }
+
+  @override
+  void didUpdateWidget(covariant ContinuousCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    widget.controller._state = this;
+    if (oldWidget.page.id != widget.page.id) {
+      _clearCaches();
+      _selectedStrokeIds = <String>{};
+      _selectedTextBoxIds = <String>{};
+      _lastEraserLocal = null;
+      _restoreInitialViewport();
+      _rebuildLayout();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleVisibleRenders());
+    } else if (oldWidget.page.printouts.length != widget.page.printouts.length) {
+      _rebuildLayout();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleVisibleRenders());
+    }
+    if (oldWidget.activeTool != widget.activeTool) {
+      _lastEraserLocal = null;
+      if (widget.activeTool != InkTool.lasso) {
+        _lassoPoints.clear();
+        _selectedStrokeIds = <String>{};
+        _selectedTextBoxIds = <String>{};
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.controller._state == this) {
+      widget.controller._state = null;
+    }
+    _pinchSettleTimer?.cancel();
+    _viewportSaveTimer?.cancel();
+    _holdSnapTimer?.cancel();
+    _momentumCtrl.dispose();
+    _clearCaches();
+    super.dispose();
+  }
+
+  void _clearCaches() {
+    for (final img in _rasterCache.values) {
+      img.dispose();
+    }
+    _rasterCache.clear();
+    _renderingPages.clear();
+    for (final doc in _openPdfs.values) {
+      doc.close();
+    }
+    _openPdfs.clear();
+  }
+
+  void _restoreInitialViewport() {
+    final saved = widget.page.lastViewport;
+    if (saved != null) {
+      _transform = ViewportTransform(
+        scale: saved.scale.clamp(0.4, 3.5),
+        translation: Offset(saved.tx, saved.ty),
+      );
+    } else {
+      _transform = const ViewportTransform(
+        scale: 0.78,
+        translation: Offset(28, 76),
+      );
+    }
+  }
+
+  void _rebuildLayout() {
+    final slices = <PlacedPrintoutSlice>[];
+    if (widget.page.printouts.isEmpty) {
+      _slices = slices;
+      _worldWidth = kBlankCanvasWidth;
+      _worldHeight = kBlankCanvasHeight;
+      return;
+    }
+
+    var cursorY = 32.0;
+    var maxPageW = 595.0;
+    var globalIdx = 0;
+
+    for (final pr in widget.page.printouts) {
+      final count = math.max(1, pr.pageCount);
+      for (var i = 0; i < count; i++) {
+        final sz = i < pr.pageSizes.length
+            ? pr.pageSizes[i]
+            : const PageSizeEntry(widthPt: 595, heightPt: 842);
+        // Normalize printout width around 595..760 logical units while keeping exact aspect ratio.
+        final displayW = sz.widthPt.clamp(420.0, 820.0);
+        final displayH = displayW * (sz.heightPt / math.max(1.0, sz.widthPt));
+        maxPageW = math.max(maxPageW, displayW);
+
+        final pageRect = Rect.fromLTWH(
+          kPrintoutLeftGutter,
+          cursorY,
+          displayW,
+          displayH,
+        );
+        final rowRect = Rect.fromLTWH(
+          0,
+          cursorY,
+          kPrintoutLeftGutter + displayW + kPrintoutRightSpace,
+          displayH,
+        );
+        slices.add(
+          PlacedPrintoutSlice(
+            globalPageIndex: globalIdx,
+            printout: pr,
+            localPageIndex: i,
+            pageRect: pageRect,
+            rowRect: rowRect,
+          ),
+        );
+        globalIdx++;
+        cursorY += displayH + kPrintoutPageGap;
+      }
+    }
+
+    _slices = slices;
+    _worldWidth = kPrintoutLeftGutter + maxPageW + kPrintoutRightSpace;
+    _worldHeight = math.max(kBlankCanvasHeight, cursorY + 240);
+  }
+
+  void _onMomentumTick() {
+    final dt = 0.016;
+    if (_momentumVelocity.distance < 8.0) {
+      _momentumCtrl.stop();
+      return;
+    }
+    _applyTranslation(_transform.translation + _momentumVelocity * dt);
+    _momentumVelocity *= 0.91;
+  }
+
+  void _applyTranslation(Offset next) {
+    final minTx = -(_worldWidth * _transform.scale - 180);
+    const maxTx = 180.0;
+    final minTy = -(_worldHeight * _transform.scale - 180);
+    const maxTy = 160.0;
+
+    setState(() {
+      _transform = _transform.copyWith(
+        translation: Offset(
+          next.dx.clamp(math.min(minTx, maxTx), math.max(minTx, maxTx)),
+          next.dy.clamp(math.min(minTy, maxTy), math.max(minTy, maxTy)),
+        ),
+      );
+      _updateCurrentVisiblePage();
+    });
+    _scheduleVisibleRenders();
+    _scheduleViewportPersist();
+  }
+
+  void _stepZoom(double delta) {
+    final box = context.findRenderObject() as RenderBox?;
+    final focal = box != null
+        ? Offset(box.size.width / 2, box.size.height / 2)
+        : const Offset(400, 300);
+    final nextScale = (_transform.scale + delta).clamp(0.4, 3.5);
+    _zoomAroundFocal(nextScale, focal);
+    _schedulePinchSettle();
+  }
+
+  void _zoomAroundFocal(double nextScale, Offset focal) {
+    final worldBefore = _transform.toDocument(focal);
+    final nextTx = focal.dx - worldBefore.dx * nextScale;
+    final nextTy = focal.dy - worldBefore.dy * nextScale;
+    setState(() {
+      _transform = ViewportTransform(
+        scale: nextScale,
+        translation: Offset(nextTx, nextTy),
+      );
+      _updateCurrentVisiblePage();
+    });
+    _scheduleViewportPersist();
+  }
+
+  void _fitWidthPreservingContext() {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final vw = box.size.width;
+    final targetW = _slices.isNotEmpty
+        ? _slices.first.pageRect.width + 180
+        : 920.0;
+    final nextScale = (vw / targetW).clamp(0.45, 2.2);
+
+    // Keep the current vertical world anchor centered in the viewport!
+    final centerWorldY =
+        (box.size.height * 0.3 - _transform.translation.dy) / _transform.scale;
+    final nextTy = box.size.height * 0.3 - centerWorldY * nextScale;
+    final nextTx = _slices.isNotEmpty ? -(kPrintoutLeftGutter * 0.55) * nextScale : 24.0;
+
+    setState(() {
+      _transform = ViewportTransform(
+        scale: nextScale,
+        translation: Offset(nextTx, nextTy),
+      );
+    });
+    _scheduleVisibleRenders();
+    _scheduleViewportPersist();
+  }
+
+  void _scrollToPage(int oneBasedPage) {
+    if (_slices.isEmpty) return;
+    final idx = (oneBasedPage - 1).clamp(0, _slices.length - 1);
+    final targetY = _slices[idx].rowRect.top;
+    _applyTranslation(Offset(_transform.translation.dx, 76 - targetY * _transform.scale));
+  }
+
+  void _scrollToTop() {
+    _applyTranslation(Offset(_transform.translation.dx, 76));
+  }
+
+  void _updateCurrentVisiblePage() {
+    if (_slices.isEmpty) {
+      _currentVisiblePage = 1;
+      return;
+    }
+    final box = context.findRenderObject() as RenderBox?;
+    final vh = box?.size.height ?? 800;
+    final centerWorldY = (vh * 0.35 - _transform.translation.dy) / _transform.scale;
+    for (final s in _slices) {
+      if (centerWorldY >= s.rowRect.top - 40 &&
+          centerWorldY <= s.rowRect.bottom + 40) {
+        _currentVisiblePage = s.globalPageIndex + 1;
+        return;
+      }
+    }
+  }
+
+  void _schedulePinchSettle() {
+    _isPinching = true;
+    _pinchSettleTimer?.cancel();
+    _pinchSettleTimer = Timer(const Duration(milliseconds: 140), () {
+      if (!mounted) return;
+      _isPinching = false;
+      _scheduleVisibleRenders(forceSharp: true);
+    });
+  }
+
+  void _scheduleViewportPersist() {
+    _viewportSaveTimer?.cancel();
+    _viewportSaveTimer = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      widget.onViewportChanged(
+        PersistedViewport(
+          tx: _transform.translation.dx,
+          ty: _transform.translation.dy,
+          scale: _transform.scale,
+          worldY: -_transform.translation.dy / _transform.scale,
+          updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+    });
+  }
+
+  Future<void> _scheduleVisibleRenders({bool forceSharp = false}) async {
+    if (_slices.isEmpty || !mounted) return;
+    final box = context.findRenderObject() as RenderBox?;
+    final vh = box?.size.height ?? 900;
+    final topWorld = -_transform.translation.dy / _transform.scale - 400;
+    final bottomWorld = (vh - _transform.translation.dy) / _transform.scale + 400;
+
+    final visibleIndices = <int>{};
+    for (final s in _slices) {
+      if (s.rowRect.bottom >= topWorld && s.rowRect.top <= bottomWorld) {
+        visibleIndices.add(s.globalPageIndex);
+      }
+    }
+    // Preload 1 page before and after visible range.
+    final preload = <int>{
+      for (final idx in visibleIndices) ...<int>[
+        if (idx - 1 >= 0) idx - 1,
+        idx,
+        if (idx + 1 < _slices.length) idx + 1,
+      ],
+    };
+
+    // Evict distant rasters (> 2 pages away from visible range).
+    final toEvict = _rasterCache.keys
+        .where((k) => !preload.contains(k) && !preload.contains(k - 1) && !preload.contains(k + 1))
+        .toList();
+    for (final k in toEvict) {
+      _rasterCache.remove(k)?.dispose();
+    }
+
+    if (_isPinching && !forceSharp) return;
+
+    for (final idx in preload) {
+      if (_renderingPages.contains(idx)) continue;
+      if (_rasterCache.containsKey(idx) && !forceSharp) continue;
+      _renderSlice(idx);
+    }
+  }
+
+  Future<void> _renderSlice(int globalIdx) async {
+    if (globalIdx < 0 || globalIdx >= _slices.length) return;
+    final slice = _slices[globalIdx];
+    _renderingPages.add(globalIdx);
+    try {
+      final pr = slice.printout;
+      final targetScale = (_transform.scale * 1.5).clamp(1.25, 2.6);
+      final w = (slice.pageRect.width * targetScale).round().clamp(120, 2400);
+      final h = (slice.pageRect.height * targetScale).round().clamp(120, 3200);
+
+      Uint8List? pngBytes;
+      if (pr.kind == PrintoutKind.pdf && await File(pr.storedPath).exists()) {
+        var doc = _openPdfs[pr.storedPath];
+        doc ??= await pdfx.PdfDocument.openFile(pr.storedPath);
+        _openPdfs[pr.storedPath] = doc;
+        final page = await doc.getPage(slice.localPageIndex + 1);
+        final img = await page.render(
+          width: w.toDouble(),
+          height: h.toDouble(),
+          format: pdfx.PdfPageImageFormat.png,
+        );
+        pngBytes = img?.bytes;
+        await page.close();
+      } else if (pr.kind == PrintoutKind.pptx && await File(pr.storedPath).exists()) {
+        final pptx = await OfficeDocumentCache.loadPptx(pr.storedPath);
+        if (slice.localPageIndex < pptx.slides.length) {
+          final slide = pptx.slides[slice.localPageIndex];
+          final imgs = await OfficeRenderer.decodeSlideImages(slide);
+          pngBytes = await OfficeRenderer.renderToPng(
+            width: slice.pageRect.width,
+            height: slice.pageRect.height,
+            pixelRatio: targetScale,
+            painter: (canvas, size) => OfficeRenderer.paintPptxSlide(
+              canvas,
+              size,
+              slide,
+              decodedImages: imgs,
+            ),
+          );
+          for (final img in imgs.values) {
+            img.dispose();
+          }
+        }
+      } else if (pr.kind == PrintoutKind.docx && await File(pr.storedPath).exists()) {
+        final docx = await OfficeDocumentCache.loadDocx(pr.storedPath);
+        if (slice.localPageIndex < docx.pages.length) {
+          pngBytes = await OfficeRenderer.renderToPng(
+            width: slice.pageRect.width,
+            height: slice.pageRect.height,
+            pixelRatio: targetScale,
+            painter: (canvas, size) => OfficeRenderer.paintDocxPage(
+              canvas,
+              size,
+              docx.pages[slice.localPageIndex],
+            ),
+          );
+        }
+      } else if (pr.kind == PrintoutKind.xlsx && await File(pr.storedPath).exists()) {
+        final xlsx = await OfficeDocumentCache.loadXlsx(pr.storedPath);
+        if (slice.localPageIndex < xlsx.pages.length) {
+          pngBytes = await OfficeRenderer.renderToPng(
+            width: slice.pageRect.width,
+            height: slice.pageRect.height,
+            pixelRatio: targetScale,
+            painter: (canvas, size) => OfficeRenderer.paintXlsxPage(
+              canvas,
+              size,
+              xlsx.pages[slice.localPageIndex],
+            ),
+          );
+        }
+      } else if (pr.kind == PrintoutKind.image && await File(pr.storedPath).exists()) {
+        pngBytes = await File(pr.storedPath).readAsBytes();
+      }
+
+      if (pngBytes != null && pngBytes.isNotEmpty && mounted) {
+        final codec = await ui.instantiateImageCodec(pngBytes);
+        final frame = await codec.getNextFrame();
+        if (mounted) {
+          final old = _rasterCache[globalIdx];
+          _rasterCache[globalIdx] = frame.image;
+          old?.dispose();
+          setState(() {});
+        } else {
+          frame.image.dispose();
+        }
+      }
+    } catch (_) {
+      // Ignore transient render errors.
+    } finally {
+      _renderingPages.remove(globalIdx);
+    }
+  }
+
+  Future<Uint8List?> _capturePreviewPng() async {
+    try {
+      final boundary =
+          _repaintKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null) return null;
+      final image = await boundary.toImage(pixelRatio: 0.75);
+      final bd = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      return bd?.buffer.asUint8List();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool _isInkPointer(PointerEvent e) {
+    if (e.kind == PointerDeviceKind.stylus ||
+        e.kind == PointerDeviceKind.invertedStylus) {
+      return true;
+    }
+    if (widget.settings.fingerDrawingEnabled &&
+        e.kind == PointerDeviceKind.touch) {
+      return true;
+    }
+    // Trackpad/mouse clicks on paper never draw ink.
+    return false;
+  }
+
+  ({int pageIdx, Offset norm, Offset world}) _worldAndNormForLocal(Offset local) {
+    final world = _transform.toDocument(local);
+    if (_slices.isEmpty) {
+      return (
+        pageIdx: 0,
+        norm: Offset(
+          world.dx / _worldWidth,
+          world.dy / _worldHeight,
+        ),
+        world: world,
+      );
+    }
+
+    PlacedPrintoutSlice chosen = _slices.last;
+    for (final s in _slices) {
+      if (world.dy <= s.rowRect.bottom + kPrintoutPageGap * 0.5) {
+        chosen = s;
+        break;
+      }
+    }
+    // Normalize relative to the full rowRect so left & right writing spaces
+    // map cleanly without clipping!
+    return (
+      pageIdx: chosen.globalPageIndex,
+      norm: Offset(
+        (world.dx - chosen.rowRect.left) / chosen.rowRect.width,
+        (world.dy - chosen.rowRect.top) / chosen.rowRect.height,
+      ),
+      world: world,
+    );
+  }
+
+  void _onPointerDown(PointerDownEvent e) {
+    widget.onCanvasPointerDown?.call();
+    _momentumCtrl.stop();
+
+    final isInkInput = _isInkPointer(e);
+    final tool = e.kind == PointerDeviceKind.invertedStylus
+        ? InkTool.eraser
+        : widget.activeTool;
+
+    if (isInkInput &&
+        (tool == InkTool.pen ||
+            tool == InkTool.highlighter ||
+            tool == InkTool.eraser)) {
+      _activeStylusPointer = e.pointer;
+      final pos = _worldAndNormForLocal(e.localPosition);
+      _activeStylusPageIndex = pos.pageIdx;
+
+      if (tool == InkTool.eraser) {
+        setState(() => _lastEraserLocal = e.localPosition);
+        final normRadius = widget.settings.eraserThickness / _worldWidth;
+        widget.inkDoc.eraseSegment(
+          pageIndex: pos.pageIdx,
+          from: pos.norm,
+          to: pos.norm,
+          radius: normRadius,
+          pixelMode: widget.settings.eraserMode == EraserMode.pixel,
+        );
+        return;
+      }
+
+      _smoother.reset();
+      var worldPt = pos.world;
+      if (widget.ruler.visible) {
+        worldPt = InkEngine.snapPointToRuler(
+          point: worldPt,
+          rulerCenter: widget.ruler.center,
+          angleRad: widget.ruler.angleRad,
+        );
+      }
+      final normPt = _slices.isEmpty
+          ? Offset(worldPt.dx / _worldWidth, worldPt.dy / _worldHeight)
+          : Offset(
+              (worldPt.dx - _slices[pos.pageIdx].rowRect.left) /
+                  _slices[pos.pageIdx].rowRect.width,
+              (worldPt.dy - _slices[pos.pageIdx].rowRect.top) /
+                  _slices[pos.pageIdx].rowRect.height,
+            );
+      final smoothed = _smoother.push(
+        InkPoint(
+          x: normPt.dx,
+          y: normPt.dy,
+          pressure: e.pressure,
+          tilt: e.tilt,
+        ),
+      );
+      final isHl = tool == InkTool.highlighter;
+      final widthNorm = (isHl
+              ? widget.settings.highlighterThickness
+              : widget.settings.penThickness) /
+          _worldWidth;
+      final colorHex = isHl
+          ? widget.settings.highlighterColorHex
+          : widget.settings.penColorHex;
+      final color = _parseArgb(colorHex);
+
+      widget.inkDoc.beginStroke(
+        pageIndex: pos.pageIdx,
+        point: smoothed,
+        width: widthNorm,
+        tool: isHl ? InkTool.highlighter : InkTool.pen,
+        colorArgb: color,
+      );
+      return;
+    }
+
+    // Non-ink tools with tap/drag
+    final world = _transform.toDocument(e.localPosition);
+    if (tool == InkTool.text && e.kind != PointerDeviceKind.touch) {
+      _handleTextTap(world);
+      return;
+    }
+
+    if (tool == InkTool.lasso &&
+        (isInkInput || e.kind == PointerDeviceKind.mouse)) {
+      _activeStylusPointer = e.pointer;
+      final pos = _worldAndNormForLocal(e.localPosition);
+      _activeStylusPageIndex = pos.pageIdx;
+      setState(() {
+        _lassoPoints
+          ..clear()
+          ..add(pos.norm);
+        _lassoDragStart = world;
+      });
+      return;
+    }
+
+    if (tool == InkTool.shapes &&
+        (isInkInput || e.kind == PointerDeviceKind.mouse)) {
+      _activeStylusPointer = e.pointer;
+      setState(() {
+        _shapeStart = world;
+        _shapeCurrent = world;
+      });
+      return;
+    }
+
+    // Touch pan/pinch tracking
+    if (e.kind == PointerDeviceKind.touch) {
+      _touchPointers[e.pointer] = e.localPosition;
+      if (_touchPointers.length == 2) {
+        final pts = _touchPointers.values.toList();
+        _pinchStartScale = _transform.scale;
+        _pinchStartFocal = (pts[0] + pts[1]) / 2;
+      }
+    }
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    if (e.pointer == _activeStylusPointer) {
+      final tool = e.kind == PointerDeviceKind.invertedStylus
+          ? InkTool.eraser
+          : widget.activeTool;
+      final pos = _worldAndNormForLocal(e.localPosition);
+      final targetPage = _activeStylusPageIndex ?? pos.pageIdx;
+
+      if (tool == InkTool.eraser) {
+        final prevLocal = _lastEraserLocal ?? e.localPosition;
+        final prevPos = _worldAndNormForLocal(prevLocal);
+        setState(() => _lastEraserLocal = e.localPosition);
+        final normRadius = widget.settings.eraserThickness / _worldWidth;
+        widget.inkDoc.eraseSegment(
+          pageIndex: targetPage,
+          from: prevPos.norm,
+          to: pos.norm,
+          radius: normRadius,
+          pixelMode: widget.settings.eraserMode == EraserMode.pixel,
+        );
+        return;
+      }
+
+      if (tool == InkTool.lasso) {
+        setState(() => _lassoPoints.add(pos.norm));
+        return;
+      }
+
+      if (tool == InkTool.shapes && _shapeStart != null) {
+        setState(() => _shapeCurrent = pos.world);
+        return;
+      }
+
+      var worldPt = pos.world;
+      if (widget.ruler.visible) {
+        worldPt = InkEngine.snapPointToRuler(
+          point: worldPt,
+          rulerCenter: widget.ruler.center,
+          angleRad: widget.ruler.angleRad,
+        );
+      }
+      final normPt = _slices.isEmpty
+          ? Offset(worldPt.dx / _worldWidth, worldPt.dy / _worldHeight)
+          : Offset(
+              (worldPt.dx - _slices[targetPage].rowRect.left) /
+                  _slices[targetPage].rowRect.width,
+              (worldPt.dy - _slices[targetPage].rowRect.top) /
+                  _slices[targetPage].rowRect.height,
+            );
+      final smoothed = _smoother.push(
+        InkPoint(
+          x: normPt.dx,
+          y: normPt.dy,
+          pressure: e.pressure,
+          tilt: e.tilt,
+        ),
+      );
+      widget.inkDoc.appendPoint(smoothed);
+
+      // Restart hold-to-snap timer when pen pauses at end of stroke.
+      _holdSnapTimer?.cancel();
+      if (widget.settings.shapeSnapEnabled && tool == InkTool.pen) {
+        _holdSnapTimer = Timer(const Duration(milliseconds: 420), () {
+          final active = widget.inkDoc.activeStroke;
+          if (active == null) return;
+          final snapped = InkEngine.detectAndSnapShape(active);
+          if (snapped != null && mounted) {
+            widget.inkDoc.endStroke(postProcess: (_) => snapped);
+            _activeStylusPointer = null;
+            widget.onInkCommitted();
+          }
+        });
+      }
+      return;
+    }
+
+    // Touch pan & two-finger pinch (never affects chrome, focal stays put)
+    if (_touchPointers.containsKey(e.pointer)) {
+      final prev = _touchPointers[e.pointer]!;
+      _touchPointers[e.pointer] = e.localPosition;
+      if (_touchPointers.length == 1 && widget.activeTool == InkTool.pan ||
+          (_touchPointers.length == 1 && !widget.settings.fingerDrawingEnabled)) {
+        _applyTranslation(_transform.translation + (e.localPosition - prev));
+      } else if (_touchPointers.length == 2 && _pinchStartScale != null) {
+        final pts = _touchPointers.values.toList();
+        final focal = (pts[0] + pts[1]) / 2;
+        final dist = (pts[0] - pts[1]).distance.clamp(20.0, 2000.0);
+        final startDist = _pinchStartFocal != null
+            ? math.max(20.0, dist)
+            : dist;
+        // Scale delta computed smoothly from delta distance ratio.
+        final deltaScale =
+            ((pts[0] - pts[1]).distance / startDist).clamp(0.85, 1.18);
+        final nextScale = (_transform.scale * deltaScale).clamp(0.4, 3.5);
+        _zoomAroundFocal(nextScale, focal);
+        _schedulePinchSettle();
+      }
+    }
+  }
+
+  void _onPointerUpOrCancel(PointerEvent e) {
+    _holdSnapTimer?.cancel();
+    if (e.pointer == _activeStylusPointer) {
+      final tool = e.kind == PointerDeviceKind.invertedStylus
+          ? InkTool.eraser
+          : widget.activeTool;
+      final pageIdx = _activeStylusPageIndex ?? 0;
+      _activeStylusPointer = null;
+      _activeStylusPageIndex = null;
+
+      if (tool == InkTool.eraser) {
+        setState(() => _lastEraserLocal = null);
+        widget.onInkCommitted();
+        return;
+      }
+
+      if (tool == InkTool.lasso) {
+        final strokes = widget.inkDoc.strokesForPage(pageIdx);
+        final selStrokes = InkEngine.selectStrokesInPolygon(
+          strokes: strokes,
+          polygon: _lassoPoints,
+        );
+        final worldPoly = _lassoPoints.map((np) {
+          if (_slices.isEmpty) {
+            return Offset(np.dx * _worldWidth, np.dy * _worldHeight);
+          }
+          final r = _slices[pageIdx].rowRect;
+          return Offset(r.left + np.dx * r.width, r.top + np.dy * r.height);
+        }).toList();
+        final selText = InkEngine.selectTextBoxesInPolygon(
+          textBoxes: widget.textBoxes,
+          polygon: worldPoly,
+        );
+        setState(() {
+          _lassoPoints.clear();
+          _selectedStrokeIds = selStrokes;
+          _selectedTextBoxIds = selText;
+        });
+        return;
+      }
+
+      if (tool == InkTool.shapes && _shapeStart != null && _shapeCurrent != null) {
+        final rect = Rect.fromPoints(_shapeStart!, _shapeCurrent!);
+        setState(() {
+          _shapeStart = null;
+          _shapeCurrent = null;
+        });
+        if (rect.width > 12 || rect.height > 12) {
+          final item = VectorShapeItem(
+            id: 'vs_${DateTime.now().microsecondsSinceEpoch}',
+            kind: widget.activeVectorShapeKind,
+            x: rect.left,
+            y: rect.top,
+            width: math.max(24, rect.width),
+            height: math.max(24, rect.height),
+            strokeColorHex: widget.settings.penColorHex,
+            strokeWidth: widget.settings.penThickness,
+          );
+          widget.onVectorShapesChanged(<VectorShapeItem>[
+            ...widget.vectorShapes,
+            item,
+          ]);
+        }
+        return;
+      }
+
+      final committed = widget.inkDoc.endStroke(
+        postProcess: (raw) {
+          if (widget.settings.scribbleEraseEnabled &&
+              InkEngine.detectScribbleToErase(raw)) {
+            widget.inkDoc.eraseAt(
+              pageIndex: raw.pageIndex,
+              normalizedPoint: raw.bounds.center,
+              radius: math.max(raw.bounds.width, raw.bounds.height) * 0.6,
+            );
+            return raw.copyWith(points: const <InkPoint>[]);
+          }
+          if (widget.settings.handwritingCleanupEnabled) {
+            return InkEngine.cleanupHandwritingStroke(raw);
+          }
+          return raw;
+        },
+      );
+      if (committed != null) {
+        widget.onInkCommitted();
+      }
+      return;
+    }
+
+    _touchPointers.remove(e.pointer);
+    if (_touchPointers.length < 2) {
+      _pinchStartScale = null;
+      _pinchStartFocal = null;
+    }
+  }
+
+  void _onPointerSignal(PointerSignalEvent e) {
+    if (e is PointerScrollEvent) {
+      // Discrete mouse wheel scrolls WITHOUT momentum.
+      _momentumCtrl.stop();
+      if (e.scrollDelta.dy.abs() > 0 || e.scrollDelta.dx.abs() > 0) {
+        _applyTranslation(
+          _transform.translation - Offset(e.scrollDelta.dx, e.scrollDelta.dy),
+        );
+      }
+    }
+  }
+
+  void _onPointerPanZoomStart(PointerPanZoomStartEvent e) {
+    _momentumCtrl.stop();
+    _panZoomLastFocal = e.localPosition;
+    _panZoomStartScale = _transform.scale;
+  }
+
+  void _onPointerPanZoomUpdate(PointerPanZoomUpdateEvent e) {
+    if ((e.scale - 1.0).abs() > 0.01 && _panZoomStartScale != null) {
+      final nextScale = (_panZoomStartScale! * e.scale).clamp(0.4, 3.5);
+      _zoomAroundFocal(nextScale, e.localPosition);
+      _schedulePinchSettle();
+    } else if (_panZoomLastFocal != null) {
+      _applyTranslation(_transform.translation + e.localPanDelta);
+    }
+    _panZoomLastFocal = e.localPosition;
+  }
+
+  void _onPointerPanZoomEnd(PointerPanZoomEndEvent e) {
+    _panZoomLastFocal = null;
+    _panZoomStartScale = null;
+    // Trackpad pan gets smooth momentum.
+    if (e.velocity.pixelsPerSecond.distance > 60) {
+      _momentumVelocity = e.velocity.pixelsPerSecond * 0.45;
+      _momentumCtrl.value = 0;
+      _momentumCtrl.animateTo(1, duration: const Duration(milliseconds: 900));
+    }
+  }
+
+  void _handleTextTap(Offset world) {
+    // Repeated empty clicks leave ONLY the last empty text box.
+    final cleaned = widget.textBoxes
+        .where((tb) => tb.text.trim().isNotEmpty)
+        .toList();
+    final created = TextBoxItem(
+      id: 'tb_${DateTime.now().microsecondsSinceEpoch}',
+      x: world.dx,
+      y: world.dy,
+      colorHex: widget.settings.penColorHex,
+    );
+    widget.onTextBoxesChanged(<TextBoxItem>[...cleaned, created]);
+    widget.onActiveTextBoxChanged(created.id);
+  }
+
+  Color _paperBgColor() {
+    if (widget.settings.darkPaper || widget.page.paperTone == PaperTone.obsidian) {
+      return const Color(0xFF161518);
+    }
+    return switch (widget.page.paperTone) {
+      PaperTone.ivory => const Color(0xFFFAF9F5),
+      PaperTone.warmCream => const Color(0xFFFBF6EA),
+      PaperTone.sage => const Color(0xFFF1F4EE),
+      PaperTone.obsidian => const Color(0xFF161518),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final paperBg = _paperBgColor();
+    final darkPaper =
+        widget.settings.darkPaper || widget.page.paperTone == PaperTone.obsidian;
+    final inkToolActive = widget.activeTool == InkTool.pen ||
+        widget.activeTool == InkTool.highlighter ||
+        widget.activeTool == InkTool.eraser;
+
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: _onPointerDown,
+      onPointerMove: _onPointerMove,
+      onPointerUp: _onPointerUpOrCancel,
+      onPointerCancel: _onPointerUpOrCancel,
+      onPointerSignal: _onPointerSignal,
+      onPointerPanZoomStart: _onPointerPanZoomStart,
+      onPointerPanZoomUpdate: _onPointerPanZoomUpdate,
+      onPointerPanZoomEnd: _onPointerPanZoomEnd,
+      child: RepaintBoundary(
+        key: _repaintKey,
+        child: Container(
+          color: paperBg,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: <Widget>[
+              // Transformed World Canvas
+              Transform(
+                transform: _transform.toMatrix4(),
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: _worldWidth,
+                  height: _worldHeight,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: <Widget>[
+                      // Seamless paper ruling across full continuous canvas
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _PaperRulingPainter(
+                            template: widget.page.paperTemplate,
+                            darkPaper: darkPaper,
+                          ),
+                        ),
+                      ),
+
+                      // Printout slices (or single blank canvas ink layer)
+                      if (_slices.isEmpty)
+                        Positioned.fill(
+                          child: Stack(
+                            children: <Widget>[
+                              CustomPaint(
+                                size: Size(_worldWidth, _worldHeight),
+                                painter: CommittedInkPainter(
+                                  ink: widget.inkDoc,
+                                  pageIndex: 0,
+                                  revision: widget.inkDoc.revision,
+                                  selectedStrokeIds: _selectedStrokeIds,
+                                  darkPaper: darkPaper,
+                                ),
+                              ),
+                              CustomPaint(
+                                size: Size(_worldWidth, _worldHeight),
+                                painter: ActiveInkPainter(
+                                  ink: widget.inkDoc,
+                                  pageIndex: 0,
+                                  darkPaper: darkPaper,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        for (final slice in _slices) ...<Widget>[
+                          // Printout bitmap + horizontal Page N / M badge
+                          Positioned(
+                            left: slice.pageRect.left,
+                            top: slice.pageRect.top,
+                            width: slice.pageRect.width,
+                            height: slice.pageRect.height,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                boxShadow: <BoxShadow>[
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.10),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Stack(
+                                children: <Widget>[
+                                  if (_rasterCache[slice.globalPageIndex] != null)
+                                    Positioned.fill(
+                                      child: RawImage(
+                                        image: _rasterCache[slice.globalPageIndex],
+                                        fit: BoxFit.fill,
+                                      ),
+                                    )
+                                  else
+                                    const Center(
+                                      child: SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                    ),
+                                  // Horizontal Page N / M badge
+                                  Positioned(
+                                    right: 10,
+                                    top: 10,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xCC1B0A18),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        'Page ${slice.globalPageIndex + 1} / ${_slices.length}',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
+                          // Ink layer spanning printout + left/right margins
+                          Positioned(
+                            left: slice.rowRect.left,
+                            top: slice.rowRect.top,
+                            width: slice.rowRect.width,
+                            height: slice.rowRect.height,
+                            child: Stack(
+                              children: <Widget>[
+                                CustomPaint(
+                                  size: slice.rowRect.size,
+                                  painter: CommittedInkPainter(
+                                    ink: widget.inkDoc,
+                                    pageIndex: slice.globalPageIndex,
+                                    revision: widget.inkDoc.revision,
+                                    selectedStrokeIds: _selectedStrokeIds,
+                                    darkPaper: darkPaper,
+                                  ),
+                                ),
+                                CustomPaint(
+                                  size: slice.rowRect.size,
+                                  painter: ActiveInkPainter(
+                                    ink: widget.inkDoc,
+                                    pageIndex: slice.globalPageIndex,
+                                    darkPaper: darkPaper,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                      // Vector Shapes layer
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _VectorShapeLayerPainter(
+                            shapes: widget.vectorShapes,
+                            previewRect: _shapeStart != null && _shapeCurrent != null
+                                ? Rect.fromPoints(_shapeStart!, _shapeCurrent!)
+                                : null,
+                            previewKind: widget.activeVectorShapeKind,
+                            previewColor: hexToColor(widget.settings.penColorHex),
+                          ),
+                        ),
+                      ),
+
+                      // Blank Accounting Templates layer (stylus passes through to ink!)
+                      AccountingShapeLayer(
+                        shapes: widget.accountingShapes,
+                        inkToolActive: inkToolActive,
+                        selectedId: _selectedAccountingId,
+                        darkPaper: darkPaper,
+                        onSelect: (id) =>
+                            setState(() => _selectedAccountingId = id),
+                        onUpdate: (updated) {
+                          final next = <AccountingShapeItem>[
+                            for (final s in widget.accountingShapes)
+                              if (s.id == updated.id) updated else s,
+                          ];
+                          widget.onAccountingShapesChanged(next);
+                        },
+                        onDelete: (id) {
+                          final next = widget.accountingShapes
+                              .where((s) => s.id != id)
+                              .toList();
+                          setState(() => _selectedAccountingId = null);
+                          widget.onAccountingShapesChanged(next);
+                        },
+                      ),
+
+                      // Text Boxes layer
+                      TextBoxLayer(
+                        textBoxes: widget.textBoxes,
+                        activeId: widget.activeTextBoxId,
+                        textModeActive: widget.activeTool == InkTool.text,
+                        inkToolActive: inkToolActive,
+                        selectedIds: _selectedTextBoxIds,
+                        darkPaper: darkPaper,
+                        onSelect: widget.onActiveTextBoxChanged,
+                        onChanged: (updated) {
+                          final next = <TextBoxItem>[
+                            for (final tb in widget.textBoxes)
+                              if (tb.id == updated.id) updated else tb,
+                          ];
+                          widget.onTextBoxesChanged(next);
+                        },
+                        onDelete: (id) {
+                          final next = widget.textBoxes
+                              .where((tb) => tb.id != id)
+                              .toList();
+                          widget.onTextBoxesChanged(next);
+                        },
+                      ),
+
+                      // Active Lasso polygon overlay
+                      if (_lassoPoints.length >= 2)
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: _LassoOverlayPainter(
+                              points: _lassoPoints,
+                              slices: _slices,
+                              activePageIndex: _activeStylusPageIndex ?? 0,
+                              worldWidth: _worldWidth,
+                              worldHeight: _worldHeight,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Active Eraser ring (ONLY while dragging; disappears immediately on lift)
+              if (_lastEraserLocal != null &&
+                  widget.activeTool == InkTool.eraser)
+                Positioned(
+                  left: _lastEraserLocal!.dx - widget.settings.eraserThickness / 2,
+                  top: _lastEraserLocal!.dy - widget.settings.eraserThickness / 2,
+                  width: widget.settings.eraserThickness,
+                  height: widget.settings.eraserThickness,
+                  child: IgnorePointer(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFFF43F5E),
+                          width: 1.5,
+                        ),
+                        color: const Color(0x22F43F5E),
+                      ),
+                    ),
+                  ),
+                ),
+
+              // Lasso selection action bar
+              if (_selectedStrokeIds.isNotEmpty || _selectedTextBoxIds.isNotEmpty)
+                Positioned(
+                  top: 86,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xEE1B0A18),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: Colors.white24),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            '${_selectedStrokeIds.length + _selectedTextBoxIds.length} selected',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'Delete selected',
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              size: 16,
+                              color: Color(0xFFF87171),
+                            ),
+                            onPressed: _deleteSelected,
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'Clear selection',
+                            icon: const Icon(
+                              Icons.close,
+                              size: 16,
+                              color: Colors.white70,
+                            ),
+                            onPressed: () => setState(() {
+                              _selectedStrokeIds = <String>{};
+                              _selectedTextBoxIds = <String>{};
+                            }),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+              // Thin iPhone-style vertical scrollbar indicator
+              Positioned(
+                right: 4,
+                top: 76,
+                bottom: 92,
+                child: _ThinVerticalScrollbar(
+                  worldHeight: _worldHeight,
+                  scale: _transform.scale,
+                  ty: _transform.translation.dy,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _deleteSelected() {
+    if (_selectedStrokeIds.isNotEmpty) {
+      final pageIdx = _currentVisiblePage - 1;
+      final remaining = widget.inkDoc
+          .strokesForPage(pageIdx)
+          .where((s) => !_selectedStrokeIds.contains(s.id))
+          .toList();
+      widget.inkDoc.replacePageStrokes(pageIdx, remaining);
+      widget.onInkCommitted();
+    }
+    if (_selectedTextBoxIds.isNotEmpty) {
+      widget.onTextBoxesChanged(
+        widget.textBoxes
+            .where((t) => !_selectedTextBoxIds.contains(t.id))
+            .toList(),
+      );
+    }
+    setState(() {
+      _selectedStrokeIds = <String>{};
+      _selectedTextBoxIds = <String>{};
+    });
+  }
+
+  int _parseArgb(String hex) {
+    var clean = hex.trim().replaceAll('#', '');
+    if (clean.length == 6) clean = 'FF$clean';
+    return int.tryParse(clean, radix: 16) ?? 0xF0141413;
+  }
+}
+
+class _PaperRulingPainter extends CustomPainter {
+  _PaperRulingPainter({required this.template, required this.darkPaper});
+  final PaperTemplate template;
+  final bool darkPaper;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (template == PaperTemplate.blank) return;
+    final lineColor = darkPaper
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFF64748B).withValues(alpha: 0.14);
+    final p = Paint()
+      ..color = lineColor
+      ..strokeWidth = 0.8;
+
+    if (template == PaperTemplate.lined) {
+      for (double y = 36; y < size.height; y += 32) {
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
+      }
+    } else if (template == PaperTemplate.grid) {
+      for (double y = 32; y < size.height; y += 32) {
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
+      }
+      for (double x = 32; x < size.width; x += 32) {
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), p);
+      }
+    } else if (template == PaperTemplate.dotted) {
+      final dotPaint = Paint()..color = lineColor;
+      for (double y = 32; y < size.height; y += 32) {
+        for (double x = 32; x < size.width; x += 32) {
+          canvas.drawCircle(Offset(x, y), 1.1, dotPaint);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PaperRulingPainter oldDelegate) =>
+      oldDelegate.template != template || oldDelegate.darkPaper != darkPaper;
+}
+
+class _VectorShapeLayerPainter extends CustomPainter {
+  _VectorShapeLayerPainter({
+    required this.shapes,
+    required this.previewRect,
+    required this.previewKind,
+    required this.previewColor,
+  });
+
+  final List<VectorShapeItem> shapes;
+  final Rect? previewRect;
+  final VectorShapeKind previewKind;
+  final Color previewColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final s in shapes) {
+      final rect = Rect.fromLTWH(s.x, s.y, s.width, s.height);
+      _drawKind(
+        canvas,
+        rect,
+        s.kind,
+        _hex(s.strokeColorHex),
+        s.strokeWidth,
+      );
+    }
+    if (previewRect != null) {
+      _drawKind(canvas, previewRect!, previewKind, previewColor, 2.4);
+    }
+  }
+
+  void _drawKind(
+    Canvas canvas,
+    Rect rect,
+    VectorShapeKind kind,
+    Color color,
+    double width,
+  ) {
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    switch (kind) {
+      case VectorShapeKind.rect:
+        canvas.drawRect(rect, p);
+      case VectorShapeKind.roundedRect:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(12)),
+          p,
+        );
+      case VectorShapeKind.ellipse:
+        canvas.drawOval(rect, p);
+      case VectorShapeKind.triangle:
+        final path = Path()
+          ..moveTo(rect.center.dx, rect.top)
+          ..lineTo(rect.right, rect.bottom)
+          ..lineTo(rect.left, rect.bottom)
+          ..close();
+        canvas.drawPath(path, p);
+      case VectorShapeKind.diamond:
+        final path = Path()
+          ..moveTo(rect.center.dx, rect.top)
+          ..lineTo(rect.right, rect.center.dy)
+          ..lineTo(rect.center.dx, rect.bottom)
+          ..lineTo(rect.left, rect.center.dy)
+          ..close();
+        canvas.drawPath(path, p);
+      case VectorShapeKind.line:
+        canvas.drawLine(rect.topLeft, rect.bottomRight, p);
+      case VectorShapeKind.arrow:
+        canvas.drawLine(rect.topLeft, rect.bottomRight, p);
+        final angle = math.atan2(rect.height, rect.width);
+        const headLen = 14.0;
+        final p1 = rect.bottomRight -
+            Offset(
+              math.cos(angle - 0.5) * headLen,
+              math.sin(angle - 0.5) * headLen,
+            );
+        final p2 = rect.bottomRight -
+            Offset(
+              math.cos(angle + 0.5) * headLen,
+              math.sin(angle + 0.5) * headLen,
+            );
+        canvas.drawLine(rect.bottomRight, p1, p);
+        canvas.drawLine(rect.bottomRight, p2, p);
+    }
+  }
+
+  Color _hex(String hex) {
+    var clean = hex.replaceAll('#', '');
+    if (clean.length == 6) clean = 'FF$clean';
+    return Color(int.tryParse(clean, radix: 16) ?? 0xFF1A1A1A);
+  }
+
+  @override
+  bool shouldRepaint(covariant _VectorShapeLayerPainter oldDelegate) => true;
+}
+
+class _LassoOverlayPainter extends CustomPainter {
+  _LassoOverlayPainter({
+    required this.points,
+    required this.slices,
+    required this.activePageIndex,
+    required this.worldWidth,
+    required this.worldHeight,
+  });
+
+  final List<Offset> points;
+  final List<PlacedPrintoutSlice> slices;
+  final int activePageIndex;
+  final double worldWidth;
+  final double worldHeight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final path = Path();
+    Offset toWorld(Offset np) {
+      if (slices.isEmpty) {
+        return Offset(np.dx * worldWidth, np.dy * worldHeight);
+      }
+      final r = slices[activePageIndex.clamp(0, slices.length - 1)].rowRect;
+      return Offset(r.left + np.dx * r.width, r.top + np.dy * r.height);
+    }
+
+    final first = toWorld(points.first);
+    path.moveTo(first.dx, first.dy);
+    for (final pt in points.skip(1)) {
+      final w = toWorld(pt);
+      path.lineTo(w.dx, w.dy);
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = const Color(0x223B82F6)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = const Color(0xFF3B82F6)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _LassoOverlayPainter oldDelegate) => true;
+}
+
+class _ThinVerticalScrollbar extends StatelessWidget {
+  const _ThinVerticalScrollbar({
+    required this.worldHeight,
+    required this.scale,
+    required this.ty,
+  });
+
+  final double worldHeight;
+  final double scale;
+  final double ty;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final trackH = constraints.maxHeight;
+        final contentH = math.max(1.0, worldHeight * scale);
+        final thumbFraction = (trackH / contentH).clamp(0.06, 1.0);
+        final thumbH = math.max(24.0, trackH * thumbFraction);
+        final scrollFrac = (-ty / math.max(1.0, contentH - trackH)).clamp(0.0, 1.0);
+        final top = (trackH - thumbH) * scrollFrac;
+
+        return SizedBox(
+          width: 4,
+          child: Stack(
+            children: <Widget>[
+              Positioned(
+                top: top,
+                left: 0,
+                right: 0,
+                height: thumbH,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.28),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

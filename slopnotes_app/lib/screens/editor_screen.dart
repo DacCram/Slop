@@ -1,0 +1,1653 @@
+import 'dart:async';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../docs/document_importer.dart';
+import '../docs/outline_extractor.dart';
+import '../models/ink.dart';
+import '../models/settings.dart';
+import '../models/workspace.dart';
+import '../services/pdf_exporter.dart';
+import '../services/preview_store.dart';
+import '../services/settings_store.dart';
+import '../services/todo_store.dart';
+import '../services/workspace_store.dart';
+import '../theme/slop_theme.dart';
+import '../widgets/canvas_ruler.dart';
+import '../widgets/command_palette.dart';
+import '../widgets/contents_drawer.dart';
+import '../widgets/continuous_canvas.dart';
+import '../widgets/settings_studio_dialog.dart';
+import '../widgets/todo_overlay.dart';
+import '../widgets/zoom_window_overlay.dart';
+
+enum _EditorPopover {
+  none,
+  notebook,
+  section,
+  page,
+  addMenu,
+  viewMenu,
+  swatches,
+  size,
+  shapes,
+  accounting,
+  magic,
+}
+
+class EditorScreen extends StatefulWidget {
+  const EditorScreen({
+    super.key,
+    required this.tokens,
+    required this.pageId,
+    required this.workspace,
+    required this.settingsStore,
+    required this.previewStore,
+    required this.todoStore,
+    required this.onSelectPage,
+    required this.onBackDashboard,
+  });
+
+  final SlopTokens tokens;
+  final String pageId;
+  final WorkspaceStore workspace;
+  final SettingsStore settingsStore;
+  final PreviewStore previewStore;
+  final TodoStore todoStore;
+  final ValueChanged<NotePage> onSelectPage;
+  final VoidCallback onBackDashboard;
+
+  @override
+  State<EditorScreen> createState() => _EditorScreenState();
+}
+
+class _EditorScreenState extends State<EditorScreen> {
+  final ContinuousCanvasController _canvasCtrl = ContinuousCanvasController();
+  PagePayload? _payload;
+  bool _loading = true;
+
+  InkTool _activeTool = InkTool.pen;
+  VectorShapeKind _activeShapeKind = VectorShapeKind.rect;
+  RulerState _ruler = const RulerState();
+  bool _zoomWindowOpen = false;
+  Rect _zoomTargetRect = const Rect.fromLTWH(0.24, 0.20, 0.28, 0.12);
+  String? _activeTextBoxId;
+
+  bool _sidebarOpen = true;
+  bool _sidebarPinned = false;
+  bool _contentsOpen = false;
+  bool _contentsPinned = false;
+  bool _fullscreen = false;
+  bool _dockExpanded = true;
+  _EditorPopover _openPopover = _EditorPopover.none;
+
+  Timer? _previewCaptureTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrentPage();
+  }
+
+  @override
+  void didUpdateWidget(covariant EditorScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pageId != widget.pageId) {
+      _captureAndSavePreview();
+      _loadCurrentPage();
+    }
+  }
+
+  @override
+  void dispose() {
+    _previewCaptureTimer?.cancel();
+    _captureAndSavePreview();
+    super.dispose();
+  }
+
+  Future<void> _loadCurrentPage() async {
+    setState(() => _loading = true);
+    final payload = await widget.workspace.loadPagePayload(widget.pageId);
+    if (!mounted) return;
+    setState(() {
+      _payload = payload;
+      _loading = false;
+      _activeTextBoxId = null;
+      _openPopover = _EditorPopover.none;
+    });
+  }
+
+  void _togglePopover(_EditorPopover target) {
+    setState(() {
+      _openPopover = _openPopover == target ? _EditorPopover.none : target;
+    });
+  }
+
+  void _onCanvasPointerDown() {
+    if (_openPopover != _EditorPopover.none) {
+      setState(() => _openPopover = _EditorPopover.none);
+    }
+    if (_sidebarOpen && !_sidebarPinned) {
+      setState(() => _sidebarOpen = false);
+    }
+    if (_contentsOpen && !_contentsPinned) {
+      setState(() => _contentsOpen = false);
+    }
+  }
+
+  void _schedulePreviewCapture() {
+    _previewCaptureTimer?.cancel();
+    _previewCaptureTimer = Timer(
+      const Duration(milliseconds: 900),
+      _captureAndSavePreview,
+    );
+  }
+
+  Future<void> _captureAndSavePreview() async {
+    final bytes = await _canvasCtrl.capturePreviewPng();
+    if (bytes != null && bytes.isNotEmpty) {
+      await widget.previewStore.savePreview(widget.pageId, bytes);
+    }
+  }
+
+  Future<void> _importIntoPage(NotePage page) async {
+    const typeGroup = XTypeGroup(
+      label: 'Documents & Images',
+      extensions: <String>[
+        'pdf',
+        'pptx',
+        'docx',
+        'xlsx',
+        'png',
+        'jpg',
+        'jpeg',
+        'webp',
+      ],
+    );
+    final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
+    if (file == null) return;
+
+    final result = await DocumentImporter.importFile(file.path);
+    final payload = _payload;
+    if (payload == null) return;
+
+    final mergedOutline = OutlineExtractor.mergeOutlinePreservingManual(
+      existing: payload.outline,
+      extracted: result.outline,
+    );
+    payload.outline = mergedOutline;
+
+    await widget.workspace.updatePageMeta(
+      page.id,
+      (cur) => cur.copyWith(
+        printouts: <PagePrintout>[...cur.printouts, result.printout],
+        outline: mergedOutline,
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    await widget.workspace.savePagePayload(page.id);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _exportPdf(NotePage page) async {
+    final payload = _payload;
+    if (payload == null) return;
+    final out = await PdfExporter.exportPageToPdf(
+      page: page,
+      inkDoc: payload.inkDoc,
+      textBoxes: payload.textBoxes,
+      vectorShapes: payload.vectorShapes,
+      accountingShapes: payload.accountingShapes,
+      shareAfterExport: true,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Exported PDF: ${out.path.split('/').last}')),
+    );
+  }
+
+  void _insertAccountingTemplate(AccountingShapeKind kind) {
+    final payload = _payload;
+    if (payload == null) return;
+    final item = AccountingShapeItem.createBlank(
+      id: 'acc_${DateTime.now().microsecondsSinceEpoch}',
+      kind: kind,
+      x: 260,
+      y: 160 + payload.accountingShapes.length * 40.0,
+    );
+    payload.accountingShapes = <AccountingShapeItem>[
+      ...payload.accountingShapes,
+      item,
+    ];
+    setState(() => _openPopover = _EditorPopover.none);
+    widget.workspace.savePagePayload(widget.pageId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = widget.tokens;
+    final s = widget.settingsStore.settings;
+
+    return AnimatedBuilder(
+      animation: Listenable.merge(<Listenable>[
+        widget.workspace,
+        widget.todoStore,
+      ]),
+      builder: (context, _) {
+        final page = widget.workspace.pageById(widget.pageId);
+        if (page == null) {
+          return Scaffold(
+            backgroundColor: tokens.bg,
+            body: Center(
+              child: TextButton(
+                onPressed: widget.onBackDashboard,
+                child: const Text('Page not found · Return Home'),
+              ),
+            ),
+          );
+        }
+        final nb = widget.workspace.notebookById(page.notebookId);
+        final sec = widget.workspace.sectionById(page.sectionId);
+        final openTodoCount = widget.todoStore.openItems.length;
+
+        return Scaffold(
+          backgroundColor: tokens.bg,
+          body: Stack(
+            children: <Widget>[
+              // Continuous Page Canvas
+              Positioned.fill(
+                child: _loading || _payload == null
+                    ? const Center(child: CircularProgressIndicator())
+                    : ContinuousCanvas(
+                        page: page,
+                        inkDoc: _payload!.inkDoc,
+                        textBoxes: _payload!.textBoxes,
+                        vectorShapes: _payload!.vectorShapes,
+                        accountingShapes: _payload!.accountingShapes,
+                        activeTool: _activeTool,
+                        settings: s,
+                        activeVectorShapeKind: _activeShapeKind,
+                        ruler: _ruler,
+                        controller: _canvasCtrl,
+                        activeTextBoxId: _activeTextBoxId,
+                        onCanvasPointerDown: _onCanvasPointerDown,
+                        onRulerChange: (next) => setState(() => _ruler = next),
+                        onViewportChanged: (vp) {
+                          widget.workspace.saveViewport(page.id, vp);
+                          _schedulePreviewCapture();
+                          if (mounted) setState(() {});
+                        },
+                        onInkCommitted: () {
+                          widget.workspace.savePagePayload(page.id);
+                          _schedulePreviewCapture();
+                          if (mounted) setState(() {});
+                        },
+                        onTextBoxesChanged: (next) {
+                          _payload!.textBoxes = next;
+                          widget.workspace.savePagePayload(page.id);
+                          setState(() {});
+                        },
+                        onVectorShapesChanged: (next) {
+                          _payload!.vectorShapes = next;
+                          widget.workspace.savePagePayload(page.id);
+                          setState(() {});
+                        },
+                        onAccountingShapesChanged: (next) {
+                          _payload!.accountingShapes = next;
+                          widget.workspace.savePagePayload(page.id);
+                          setState(() {});
+                        },
+                        onActiveTextBoxChanged: (id) {
+                          setState(() => _activeTextBoxId = id);
+                        },
+                      ),
+              ),
+
+              // Straightedge Ruler Overlay
+              CanvasRulerOverlay(
+                ruler: _ruler,
+                tokens: tokens,
+                onChange: (next) => setState(() => _ruler = next),
+              ),
+
+              // Top-left Breadcrumb Pill + Top-right Circular Controls
+              if (!_fullscreen)
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 10,
+                  left: 14,
+                  right: 14,
+                  child: Row(
+                    children: <Widget>[
+                      Flexible(
+                        child: _buildBreadcrumbPill(tokens, page, nb, sec),
+                      ),
+                      const SizedBox(width: 12),
+                      _buildTopRightControls(tokens, page),
+                    ],
+                  ),
+                )
+              else
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 10,
+                  right: 14,
+                  child: SlopOrbButton(
+                    tokens: tokens,
+                    icon: Icons.fullscreen_exit,
+                    tooltip: 'Exit Fullscreen',
+                    onTap: () => setState(() => _fullscreen = false),
+                  ),
+                ),
+
+              // Left Auto-hiding & Pinnable Sidebar
+              if (_sidebarOpen && !_fullscreen)
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 64,
+                  left: 14,
+                  bottom: 86,
+                  child: _buildLeftSidebar(tokens, page, nb, sec),
+                ),
+
+              // Right Auto-hiding & Pinnable Contents Drawer
+              if (_contentsOpen && !_fullscreen && _payload != null)
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 64,
+                  right: 14,
+                  bottom: 86,
+                  child: ContentsDrawer(
+                    tokens: tokens,
+                    outline: _payload!.outline,
+                    currentPage: _canvasCtrl.currentVisiblePage,
+                    pinned: _contentsPinned,
+                    onTogglePin: () =>
+                        setState(() => _contentsPinned = !_contentsPinned),
+                    onClose: () => setState(() => _contentsOpen = false),
+                    onSelectEntry: (entry) {
+                      _canvasCtrl.scrollToPage(entry.pageNumber);
+                      if (!_contentsPinned) {
+                        setState(() => _contentsOpen = false);
+                      }
+                    },
+                    onAddChapter: () {
+                      final pgNum = _canvasCtrl.currentVisiblePage;
+                      final entry = OutlineEntry(
+                        id: 'man_${DateTime.now().microsecondsSinceEpoch}',
+                        title: 'Chapter (p.$pgNum)',
+                        pageNumber: pgNum,
+                        level: 1,
+                        source: OutlineSource.manual,
+                      );
+                      _payload!.outline = <OutlineEntry>[
+                        ..._payload!.outline,
+                        entry,
+                      ];
+                      widget.workspace.savePagePayload(page.id);
+                      setState(() {});
+                    },
+                    onRenameEntry: (entry, nextTitle) {
+                      _payload!.outline = <OutlineEntry>[
+                        for (final e in _payload!.outline)
+                          if (e.id == entry.id)
+                            e.copyWith(title: nextTitle)
+                          else
+                            e,
+                      ];
+                      widget.workspace.savePagePayload(page.id);
+                      setState(() {});
+                    },
+                    onDeleteEntry: (id) {
+                      _payload!.outline = _payload!.outline
+                          .where((e) => e.id != id)
+                          .toList();
+                      widget.workspace.savePagePayload(page.id);
+                      setState(() {});
+                    },
+                    onSetStartHere: (entry) {
+                      final pgNum = _canvasCtrl.currentVisiblePage;
+                      _payload!.outline = <OutlineEntry>[
+                        for (final e in _payload!.outline)
+                          if (e.id == entry.id)
+                            e.copyWith(pageNumber: pgNum)
+                          else
+                            e,
+                      ];
+                      widget.workspace.savePagePayload(page.id);
+                      setState(() {});
+                    },
+                  ),
+                ),
+
+              // Text Formatting Bar (ONLY visible in text mode!)
+              if (_activeTool == InkTool.text &&
+                  _activeTextBoxId != null &&
+                  _payload != null)
+                Positioned(
+                  bottom: 84,
+                  left: 0,
+                  right: 0,
+                  child: Center(child: _buildTextFormatBar(tokens)),
+                ),
+
+              // Zoom Window Loupe
+              if (_zoomWindowOpen && _payload != null)
+                Positioned(
+                  bottom: 86,
+                  left: 24,
+                  child: ZoomWindowOverlay(
+                    tokens: tokens,
+                    inkDoc: _payload!.inkDoc,
+                    pageIndex: _canvasCtrl.currentVisiblePage - 1,
+                    targetRect: _zoomTargetRect,
+                    penColorArgb:
+                        hexToColor(s.penColorHex).toARGB32(),
+                    penWidthNorm: s.penThickness / 1200.0,
+                    onAdvanceTarget: () {
+                      setState(() {
+                        var nextLeft = _zoomTargetRect.left + 0.24;
+                        var nextTop = _zoomTargetRect.top;
+                        if (nextLeft + _zoomTargetRect.width > 0.92) {
+                          nextLeft = 0.24;
+                          nextTop = (nextTop + 0.14).clamp(0.05, 0.85);
+                        }
+                        _zoomTargetRect = Rect.fromLTWH(
+                          nextLeft,
+                          nextTop,
+                          _zoomTargetRect.width,
+                          _zoomTargetRect.height,
+                        );
+                      });
+                    },
+                    onClose: () => setState(() => _zoomWindowOpen = false),
+                    onStrokeCommitted: () =>
+                        widget.workspace.savePagePayload(page.id),
+                  ),
+                ),
+
+              // Active Popover (strictly ONE open at a time!)
+              if (_openPopover != _EditorPopover.none && !_fullscreen)
+                _buildActivePopover(tokens, page, nb, sec, s),
+
+              // Bottom-Centre Circular Dock
+              if (!_fullscreen)
+                Positioned(
+                  bottom: MediaQuery.of(context).padding.bottom + 14,
+                  left: 14,
+                  right: 170,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _buildBottomDock(tokens, s, openTodoCount),
+                  ),
+                ),
+
+              // Bottom-Right Scroll-Up & Zoom Pill
+              if (!_fullscreen)
+                Positioned(
+                  bottom: MediaQuery.of(context).padding.bottom + 14,
+                  right: 14,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      SlopOrbButton(
+                        tokens: tokens,
+                        icon: Icons.arrow_upward,
+                        tooltip: 'Scroll to top',
+                        size: 36,
+                        onTap: _canvasCtrl.scrollToTop,
+                      ),
+                      const SizedBox(width: 8),
+                      _buildZoomPill(tokens),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBreadcrumbPill(
+    SlopTokens tokens,
+    NotePage page,
+    NoteNotebook? nb,
+    NoteSection? sec,
+  ) {
+    final nbColor = hexToColor(nb?.colorHex ?? '#D97757');
+    return SlopGlassCard(
+      tokens: tokens,
+      strong: true,
+      borderRadius: 999,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SlopOrbButton(
+              tokens: tokens,
+              icon: Icons.arrow_back,
+              tooltip: 'Back to Dashboard',
+              size: 30,
+              onTap: widget.onBackDashboard,
+            ),
+            const SizedBox(width: 4),
+            SlopOrbButton(
+              tokens: tokens,
+              icon: Icons.view_sidebar_outlined,
+              tooltip: 'Toggle Sidebar',
+              size: 30,
+              active: _sidebarOpen,
+              onTap: () => setState(() => _sidebarOpen = !_sidebarOpen),
+            ),
+            const SizedBox(width: 6),
+            _breadcrumbDropdownChip(
+              tokens,
+              dotColor: nbColor,
+              label: nb?.title ?? 'Notebook',
+              onTap: () => _togglePopover(_EditorPopover.notebook),
+            ),
+            Text(' / ', style: TextStyle(color: tokens.textSubtle)),
+            _breadcrumbDropdownChip(
+              tokens,
+              label: sec?.title ?? 'Section',
+              onTap: () => _togglePopover(_EditorPopover.section),
+            ),
+            Text(' / ', style: TextStyle(color: tokens.textSubtle)),
+            _breadcrumbDropdownChip(
+              tokens,
+              label: page.title,
+              onTap: () => _togglePopover(_EditorPopover.page),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              width: 7,
+              height: 7,
+              decoration: const BoxDecoration(
+                color: Color(0xFF10B981),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+            SlopOrbButton(
+              tokens: tokens,
+              icon: Icons.search,
+              tooltip: 'Search',
+              size: 30,
+              onTap: () => showCommandPalette(
+                context: context,
+                tokens: tokens,
+                workspace: widget.workspace,
+                onOpenPage: widget.onSelectPage,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _breadcrumbDropdownChip(
+    SlopTokens tokens, {
+    Color? dotColor,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (dotColor != null) ...<Widget>[
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 130),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: tokens.text,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.keyboard_arrow_down, size: 15, color: tokens.textMuted),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopRightControls(SlopTokens tokens, NotePage page) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        SlopOrbButton(
+          tokens: tokens,
+          icon: Icons.list_alt_outlined,
+          tooltip: 'Contents',
+          size: 36,
+          active: _contentsOpen,
+          onTap: () => setState(() => _contentsOpen = !_contentsOpen),
+        ),
+        const SizedBox(width: 6),
+        SlopOrbButton(
+          tokens: tokens,
+          icon: Icons.add,
+          tooltip: 'Import / Insert',
+          size: 36,
+          active: _openPopover == _EditorPopover.addMenu,
+          onTap: () => _togglePopover(_EditorPopover.addMenu),
+        ),
+        const SizedBox(width: 6),
+        SlopOrbButton(
+          tokens: tokens,
+          icon: Icons.layers_outlined,
+          tooltip: 'Paper & Tools',
+          size: 36,
+          active: _openPopover == _EditorPopover.viewMenu,
+          onTap: () => _togglePopover(_EditorPopover.viewMenu),
+        ),
+        const SizedBox(width: 6),
+        SlopOrbButton(
+          tokens: tokens,
+          icon: Icons.ios_share,
+          tooltip: 'Export PDF with Ink',
+          size: 36,
+          onTap: () => _exportPdf(page),
+        ),
+        const SizedBox(width: 6),
+        SlopOrbButton(
+          tokens: tokens,
+          icon: Icons.settings_outlined,
+          tooltip: 'Settings & Studio',
+          size: 36,
+          onTap: () => showSettingsStudioDialog(
+            context: context,
+            tokens: tokens,
+            settingsStore: widget.settingsStore,
+          ),
+        ),
+        const SizedBox(width: 6),
+        SlopOrbButton(
+          tokens: tokens,
+          icon: Icons.fullscreen,
+          tooltip: 'Fullscreen',
+          size: 36,
+          onTap: () => setState(() => _fullscreen = true),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLeftSidebar(
+    SlopTokens tokens,
+    NotePage currentPage,
+    NoteNotebook? nb,
+    NoteSection? sec,
+  ) {
+    final pages = sec != null
+        ? widget.workspace.pagesForSection(sec.id)
+        : <NotePage>[];
+    return SlopGlassCard(
+      tokens: tokens,
+      strong: true,
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
+      child: SizedBox(
+        width: 240,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    sec?.title ?? 'Section',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: tokens.text,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: _sidebarPinned ? 'Unpin Sidebar' : 'Pin Sidebar',
+                  icon: Icon(
+                    _sidebarPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    size: 16,
+                    color: _sidebarPinned ? tokens.accent : tokens.textMuted,
+                  ),
+                  onPressed: () =>
+                      setState(() => _sidebarPinned = !_sidebarPinned),
+                ),
+              ],
+            ),
+            Text(
+              'Pages (${pages.length})',
+              style: TextStyle(color: tokens.textSubtle, fontSize: 11),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView.builder(
+                itemCount: pages.length,
+                itemBuilder: (context, idx) {
+                  final pg = pages[idx];
+                  final isCurrent = pg.id == currentPage.id;
+                  final isSubpage = pg.parentPageId != null;
+                  return Container(
+                    margin: EdgeInsets.only(
+                      bottom: 5,
+                      left: isSubpage ? 16 : 0,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isCurrent ? tokens.accentSoft : tokens.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isCurrent ? tokens.accent : tokens.glassBorder,
+                      ),
+                    ),
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 2,
+                      ),
+                      onTap: () => widget.onSelectPage(pg),
+                      title: Text(
+                        pg.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: isCurrent ? tokens.accent : tokens.text,
+                          fontSize: 12.5,
+                          fontWeight:
+                              isCurrent ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${pg.strokeCount} strokes · ${pg.printouts.length} docs',
+                        style: TextStyle(
+                          color: tokens.textSubtle,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                      trailing: PopupMenuButton<String>(
+                        icon: Icon(
+                          Icons.more_horiz,
+                          size: 15,
+                          color: tokens.textSubtle,
+                        ),
+                        color: tokens.glassStrong,
+                        onSelected: (action) async {
+                          if (action == 'rename') {
+                            _promptRenamePage(pg);
+                          } else if (action == 'subpage' && nb != null && sec != null) {
+                            final sub = await widget.workspace.createPage(
+                              nb.id,
+                              sec.id,
+                              'Subpage',
+                              parentPageId: pg.id,
+                            );
+                            widget.onSelectPage(sub);
+                          } else if (action == 'delete') {
+                            await widget.workspace.deletePage(pg.id);
+                          }
+                        },
+                        itemBuilder: (_) => <PopupMenuEntry<String>>[
+                          PopupMenuItem<String>(
+                            value: 'rename',
+                            child: Text(
+                              'Rename',
+                              style: TextStyle(color: tokens.text),
+                            ),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'subpage',
+                            child: Text(
+                              'Add Subpage',
+                              style: TextStyle(color: tokens.text),
+                            ),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'delete',
+                            child: Text(
+                              'Move to Recycle Bin',
+                              style: TextStyle(color: Color(0xFFEF4444)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 8),
+            ElevatedButton.icon(
+              onPressed: nb != null && sec != null
+                  ? () async {
+                      final pg = await widget.workspace.createPage(
+                        nb.id,
+                        sec.id,
+                        'Page ${pages.length + 1}',
+                      );
+                      widget.onSelectPage(pg);
+                    }
+                  : null,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: tokens.accent,
+                foregroundColor: tokens.accentFg,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('New Page', style: TextStyle(fontSize: 12.5)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomDock(
+    SlopTokens tokens,
+    SlopSettings s,
+    int openTodoCount,
+  ) {
+    final inkDoc = _payload?.inkDoc;
+    final activeHex = _activeTool == InkTool.highlighter
+        ? s.highlighterColorHex
+        : s.penColorHex;
+
+    return SlopGlassCard(
+      tokens: tokens,
+      strong: true,
+      borderRadius: 999,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            // Undo & Redo belong in the bottom toolbar (NOT top bar).
+            SlopOrbButton(
+              tokens: tokens,
+              icon: Icons.undo,
+              tooltip: 'Undo',
+              size: 34,
+              onTap: (inkDoc?.canUndo ?? false)
+                  ? () {
+                      inkDoc!.undo();
+                      widget.workspace.savePagePayload(widget.pageId);
+                      setState(() {});
+                    }
+                  : null,
+            ),
+            const SizedBox(width: 4),
+            SlopOrbButton(
+              tokens: tokens,
+              icon: Icons.redo,
+              tooltip: 'Redo',
+              size: 34,
+              onTap: (inkDoc?.canRedo ?? false)
+                  ? () {
+                      inkDoc!.redo();
+                      widget.workspace.savePagePayload(widget.pageId);
+                      setState(() {});
+                    }
+                  : null,
+            ),
+            const SizedBox(width: 8),
+            _toolOrb(tokens, InkTool.pan, Icons.pan_tool_outlined, 'Hand'),
+            _toolOrb(tokens, InkTool.lasso, Icons.gesture, 'Lasso'),
+            _toolOrb(tokens, InkTool.pen, Icons.edit, 'Pen'),
+            _toolOrb(
+              tokens,
+              InkTool.highlighter,
+              Icons.highlight,
+              'Highlighter',
+            ),
+            _toolOrb(
+              tokens,
+              InkTool.eraser,
+              Icons.auto_fix_normal,
+              'Eraser',
+            ),
+            if (_dockExpanded) ...<Widget>[
+              _toolOrb(
+                tokens,
+                InkTool.shapes,
+                Icons.category_outlined,
+                'Shapes',
+                onExtraTap: () => _togglePopover(_EditorPopover.shapes),
+              ),
+              _toolOrb(tokens, InkTool.text, Icons.title, 'Text'),
+              const SizedBox(width: 6),
+              // Active Color Swatch button
+              GestureDetector(
+                onTap: () => _togglePopover(_EditorPopover.swatches),
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: hexToColor(activeHex),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SlopOrbButton(
+                tokens: tokens,
+                icon: Icons.line_weight,
+                tooltip: 'Stroke Size',
+                size: 34,
+                active: _openPopover == _EditorPopover.size,
+                onTap: () => _togglePopover(_EditorPopover.size),
+              ),
+              const SizedBox(width: 4),
+              SlopOrbButton(
+                tokens: tokens,
+                icon: Icons.table_chart_outlined,
+                tooltip: 'Accounting Templates',
+                size: 34,
+                active: _openPopover == _EditorPopover.accounting,
+                onTap: () => _togglePopover(_EditorPopover.accounting),
+              ),
+              const SizedBox(width: 4),
+              SlopOrbButton(
+                tokens: tokens,
+                icon: Icons.auto_awesome,
+                tooltip: 'Smart Ink & Cleanup',
+                size: 34,
+                active: _openPopover == _EditorPopover.magic,
+                onTap: () => _togglePopover(_EditorPopover.magic),
+              ),
+              const SizedBox(width: 4),
+              SlopOrbButton(
+                tokens: tokens,
+                icon: Icons.straighten,
+                tooltip: 'Ruler',
+                size: 34,
+                active: _ruler.visible,
+                onTap: () =>
+                    setState(() => _ruler = _ruler.copyWith(visible: !_ruler.visible)),
+              ),
+              const SizedBox(width: 4),
+              SlopOrbButton(
+                tokens: tokens,
+                icon: Icons.zoom_in,
+                tooltip: 'Zoom Window',
+                size: 34,
+                active: _zoomWindowOpen,
+                onTap: () => setState(() => _zoomWindowOpen = !_zoomWindowOpen),
+              ),
+              const SizedBox(width: 4),
+              SlopOrbButton(
+                tokens: tokens,
+                icon: Icons.check_circle_outline,
+                tooltip: 'To-dos',
+                size: 34,
+                badgeCount: openTodoCount,
+                onTap: () => showSlopcardsTodoOverlay(
+                  context: context,
+                  tokens: tokens,
+                  todoStore: widget.todoStore,
+                ),
+              ),
+            ],
+            const SizedBox(width: 4),
+            SlopOrbButton(
+              tokens: tokens,
+              icon: _dockExpanded ? Icons.chevron_left : Icons.chevron_right,
+              tooltip: _dockExpanded ? 'Compact dock' : 'Expand dock',
+              size: 30,
+              onTap: () => setState(() => _dockExpanded = !_dockExpanded),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _toolOrb(
+    SlopTokens tokens,
+    InkTool tool,
+    IconData icon,
+    String tooltip, {
+    VoidCallback? onExtraTap,
+  }) {
+    final active = _activeTool == tool;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: SlopOrbButton(
+        tokens: tokens,
+        icon: icon,
+        tooltip: tooltip,
+        size: 34,
+        active: active,
+        onTap: () {
+          setState(() => _activeTool = tool);
+          if (onExtraTap != null) onExtraTap();
+        },
+      ),
+    );
+  }
+
+  Widget _buildZoomPill(SlopTokens tokens) {
+    final pct = (_canvasCtrl.currentScale * 100).round();
+    return SlopGlassCard(
+      tokens: tokens,
+      strong: true,
+      borderRadius: 999,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: Icon(Icons.remove, size: 16, color: tokens.text),
+            onPressed: _canvasCtrl.zoomOut,
+          ),
+          Text(
+            '$pct%',
+            style: TextStyle(
+              color: tokens.text,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: Icon(Icons.add, size: 16, color: tokens.text),
+            onPressed: _canvasCtrl.zoomIn,
+          ),
+          TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: Size.zero,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            ),
+            onPressed: _canvasCtrl.fitWidthPreservingContext,
+            child: Text(
+              'Fit',
+              style: TextStyle(
+                color: tokens.accent,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTextFormatBar(SlopTokens tokens) {
+    final idx =
+        _payload!.textBoxes.indexWhere((tb) => tb.id == _activeTextBoxId);
+    if (idx < 0) return const SizedBox.shrink();
+    final tb = _payload!.textBoxes[idx];
+
+    void updateTb(TextBoxItem next) {
+      final list = List<TextBoxItem>.of(_payload!.textBoxes);
+      list[idx] = next;
+      _payload!.textBoxes = list;
+      widget.workspace.savePagePayload(widget.pageId);
+      setState(() {});
+    }
+
+    return SlopGlassCard(
+      tokens: tokens,
+      strong: true,
+      borderRadius: 999,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.format_bold,
+              size: 18,
+              color: tb.bold ? tokens.accent : tokens.text,
+            ),
+            onPressed: () => updateTb(tb.copyWith(bold: !tb.bold)),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.format_italic,
+              size: 18,
+              color: tb.italic ? tokens.accent : tokens.text,
+            ),
+            onPressed: () => updateTb(tb.copyWith(italic: !tb.italic)),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.format_underline,
+              size: 18,
+              color: tb.underline ? tokens.accent : tokens.text,
+            ),
+            onPressed: () => updateTb(tb.copyWith(underline: !tb.underline)),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: Icon(Icons.text_decrease, size: 17, color: tokens.text),
+            onPressed: () => updateTb(
+              tb.copyWith(fontSize: (tb.fontSize - 2).clamp(10.0, 36.0)),
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: Icon(Icons.text_increase, size: 17, color: tokens.text),
+            onPressed: () => updateTb(
+              tb.copyWith(fontSize: (tb.fontSize + 2).clamp(10.0, 36.0)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActivePopover(
+    SlopTokens tokens,
+    NotePage page,
+    NoteNotebook? nb,
+    NoteSection? sec,
+    SlopSettings s,
+  ) {
+    final isTop = _openPopover == _EditorPopover.notebook ||
+        _openPopover == _EditorPopover.section ||
+        _openPopover == _EditorPopover.page ||
+        _openPopover == _EditorPopover.addMenu ||
+        _openPopover == _EditorPopover.viewMenu;
+
+    return Positioned(
+      top: isTop ? MediaQuery.of(context).padding.top + 64 : null,
+      bottom: isTop ? null : MediaQuery.of(context).padding.bottom + 76,
+      left: (_openPopover == _EditorPopover.notebook ||
+              _openPopover == _EditorPopover.section ||
+              _openPopover == _EditorPopover.page)
+          ? 18
+          : null,
+      right: (_openPopover == _EditorPopover.addMenu ||
+              _openPopover == _EditorPopover.viewMenu)
+          ? 18
+          : ((!isTop) ? 140 : null),
+      child: SlopGlassCard(
+        tokens: tokens,
+        strong: true,
+        borderRadius: 18,
+        padding: const EdgeInsets.all(12),
+        child: SizedBox(
+          width: 260,
+          child: _popoverContent(tokens, page, nb, sec, s),
+        ),
+      ),
+    );
+  }
+
+  Widget _popoverContent(
+    SlopTokens tokens,
+    NotePage page,
+    NoteNotebook? nb,
+    NoteSection? sec,
+    SlopSettings s,
+  ) {
+    switch (_openPopover) {
+      case _EditorPopover.notebook:
+        final nbs = widget.workspace.activeNotebooks;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            for (final item in nbs)
+              ListTile(
+                dense: true,
+                leading: CircleAvatar(
+                  radius: 6,
+                  backgroundColor: hexToColor(item.colorHex),
+                ),
+                title: Text(
+                  item.title,
+                  style: TextStyle(color: tokens.text, fontSize: 13),
+                ),
+                onTap: () {
+                  setState(() => _openPopover = _EditorPopover.none);
+                  final pages = widget.workspace.pagesForNotebook(item.id);
+                  final target = widget.workspace.pageById(item.lastPageId) ??
+                      (pages.isNotEmpty ? pages.first : null);
+                  if (target != null) widget.onSelectPage(target);
+                },
+              ),
+          ],
+        );
+
+      case _EditorPopover.section:
+        final secs = nb != null
+            ? widget.workspace.sectionsForNotebook(nb.id)
+            : <NoteSection>[];
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            for (final item in secs)
+              ListTile(
+                dense: true,
+                title: Text(
+                  item.title,
+                  style: TextStyle(color: tokens.text, fontSize: 13),
+                ),
+                onTap: () async {
+                  setState(() => _openPopover = _EditorPopover.none);
+                  final pages = widget.workspace.pagesForSection(item.id);
+                  if (pages.isNotEmpty) {
+                    widget.onSelectPage(pages.first);
+                  } else if (nb != null) {
+                    final created = await widget.workspace.createPage(
+                      nb.id,
+                      item.id,
+                      'Page 1',
+                    );
+                    widget.onSelectPage(created);
+                  }
+                },
+              ),
+            if (nb != null)
+              TextButton.icon(
+                onPressed: () async {
+                  final newSec = await widget.workspace.createSection(
+                    nb.id,
+                    'Section ${secs.length + 1}',
+                  );
+                  final newPg = await widget.workspace.createPage(
+                    nb.id,
+                    newSec.id,
+                    'Page 1',
+                  );
+                  if (mounted) {
+                    setState(() => _openPopover = _EditorPopover.none);
+                    widget.onSelectPage(newPg);
+                  }
+                },
+                icon: Icon(Icons.add, size: 16, color: tokens.accent),
+                label: Text(
+                  'New Section',
+                  style: TextStyle(color: tokens.accent),
+                ),
+              ),
+          ],
+        );
+
+      case _EditorPopover.page:
+        final pages = sec != null
+            ? widget.workspace.pagesForSection(sec.id)
+            : <NotePage>[];
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            for (final item in pages)
+              ListTile(
+                dense: true,
+                title: Text(
+                  item.title,
+                  style: TextStyle(color: tokens.text, fontSize: 13),
+                ),
+                onTap: () {
+                  setState(() => _openPopover = _EditorPopover.none);
+                  widget.onSelectPage(item);
+                },
+              ),
+            TextButton.icon(
+              onPressed: () {
+                setState(() => _openPopover = _EditorPopover.none);
+                _promptRenamePage(page);
+              },
+              icon: Icon(Icons.edit_outlined, size: 16, color: tokens.accent),
+              label: Text(
+                'Rename Current Page',
+                style: TextStyle(color: tokens.accent),
+              ),
+            ),
+          ],
+        );
+
+      case _EditorPopover.addMenu:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              dense: true,
+              leading: Icon(Icons.picture_as_pdf_outlined, color: tokens.accent),
+              title: Text(
+                'Import PDF / PPTX / DOCX / XLSX',
+                style: TextStyle(color: tokens.text, fontSize: 13),
+              ),
+              onTap: () {
+                setState(() => _openPopover = _EditorPopover.none);
+                _importIntoPage(page);
+              },
+            ),
+            ListTile(
+              dense: true,
+              leading: Icon(Icons.table_chart_outlined, color: tokens.accent),
+              title: Text(
+                'Insert T-Account (Blank)',
+                style: TextStyle(color: tokens.text, fontSize: 13),
+              ),
+              onTap: () =>
+                  _insertAccountingTemplate(AccountingShapeKind.tAccount),
+            ),
+          ],
+        );
+
+      case _EditorPopover.viewMenu:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Paper Tone',
+              style: TextStyle(color: tokens.textSubtle, fontSize: 11),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              children: <Widget>[
+                for (final tone in PaperTone.values)
+                  ChoiceChip(
+                    label: Text(
+                      tone.name,
+                      style: TextStyle(color: tokens.text, fontSize: 11),
+                    ),
+                    selected: page.paperTone == tone,
+                    onSelected: (_) => widget.workspace.updatePageMeta(
+                      page.id,
+                      (cur) => cur.copyWith(paperTone: tone),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Ruling',
+              style: TextStyle(color: tokens.textSubtle, fontSize: 11),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              children: <Widget>[
+                for (final tpl in PaperTemplate.values)
+                  ChoiceChip(
+                    label: Text(
+                      tpl.name,
+                      style: TextStyle(color: tokens.text, fontSize: 11),
+                    ),
+                    selected: page.paperTemplate == tpl,
+                    onSelected: (_) => widget.workspace.updatePageMeta(
+                      page.id,
+                      (cur) => cur.copyWith(paperTemplate: tpl),
+                    ),
+                  ),
+              ],
+            ),
+            SwitchListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Finger Drawing',
+                style: TextStyle(color: tokens.text, fontSize: 12.5),
+              ),
+              value: s.fingerDrawingEnabled,
+              onChanged: (v) => widget.settingsStore.update(
+                s.copyWith(fingerDrawingEnabled: v),
+              ),
+            ),
+          ],
+        );
+
+      case _EditorPopover.swatches:
+        final isHl = _activeTool == InkTool.highlighter;
+        final list = isHl ? kHighlighterSwatches : kInkSwatches;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: <Widget>[
+            for (final hex in list)
+              GestureDetector(
+                onTap: () {
+                  widget.settingsStore.update(
+                    isHl
+                        ? s.copyWith(highlighterColorHex: hex)
+                        : s.copyWith(penColorHex: hex),
+                  );
+                  setState(() => _openPopover = _EditorPopover.none);
+                },
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: hexToColor(hex),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                ),
+              ),
+          ],
+        );
+
+      case _EditorPopover.size:
+        final isHl = _activeTool == InkTool.highlighter;
+        final isEr = _activeTool == InkTool.eraser;
+        final val = isEr
+            ? s.eraserThickness
+            : (isHl ? s.highlighterThickness : s.penThickness);
+        final min = isEr ? 6.0 : (isHl ? 8.0 : 1.0);
+        final max = isEr ? 60.0 : (isHl ? 48.0 : 20.0);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              isEr
+                  ? 'Eraser Size (${val.round()}px)'
+                  : (isHl
+                      ? 'Highlighter Size (${val.round()}px)'
+                      : 'Pen Thickness (${val.toStringAsFixed(1)}px)'),
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Slider(
+              value: val.clamp(min, max),
+              min: min,
+              max: max,
+              activeColor: tokens.accent,
+              onChanged: (next) {
+                if (isEr) {
+                  widget.settingsStore.update(s.copyWith(eraserThickness: next));
+                } else if (isHl) {
+                  widget.settingsStore.update(
+                    s.copyWith(highlighterThickness: next),
+                  );
+                } else {
+                  widget.settingsStore.update(s.copyWith(penThickness: next));
+                }
+              },
+            ),
+            if (isEr)
+              Row(
+                children: <Widget>[
+                  ChoiceChip(
+                    label: Text(
+                      'Stroke',
+                      style: TextStyle(color: tokens.text, fontSize: 11),
+                    ),
+                    selected: s.eraserMode == EraserMode.stroke,
+                    onSelected: (_) => widget.settingsStore.update(
+                      s.copyWith(eraserMode: EraserMode.stroke),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: Text(
+                      'Pixel',
+                      style: TextStyle(color: tokens.text, fontSize: 11),
+                    ),
+                    selected: s.eraserMode == EraserMode.pixel,
+                    onSelected: (_) => widget.settingsStore.update(
+                      s.copyWith(eraserMode: EraserMode.pixel),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        );
+
+      case _EditorPopover.shapes:
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (final kind in VectorShapeKind.values)
+              ChoiceChip(
+                label: Text(
+                  kind.name,
+                  style: TextStyle(color: tokens.text, fontSize: 11.5),
+                ),
+                selected: _activeShapeKind == kind,
+                onSelected: (_) {
+                  setState(() {
+                    _activeShapeKind = kind;
+                    _activeTool = InkTool.shapes;
+                    _openPopover = _EditorPopover.none;
+                  });
+                },
+              ),
+          ],
+        );
+
+      case _EditorPopover.accounting:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              dense: true,
+              title: Text(
+                'Blank T-Account (Dr / Cr)',
+                style: TextStyle(color: tokens.text, fontSize: 13),
+              ),
+              onTap: () =>
+                  _insertAccountingTemplate(AccountingShapeKind.tAccount),
+            ),
+            ListTile(
+              dense: true,
+              title: Text(
+                'Blank SPL Template',
+                style: TextStyle(color: tokens.text, fontSize: 13),
+              ),
+              onTap: () => _insertAccountingTemplate(AccountingShapeKind.spl),
+            ),
+            ListTile(
+              dense: true,
+              title: Text(
+                'Blank SOFP Template',
+                style: TextStyle(color: tokens.text, fontSize: 13),
+              ),
+              onTap: () => _insertAccountingTemplate(AccountingShapeKind.sofp),
+            ),
+          ],
+        );
+
+      case _EditorPopover.magic:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SwitchListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Hold-to-Snap Shapes',
+                style: TextStyle(color: tokens.text, fontSize: 12.5),
+              ),
+              value: s.shapeSnapEnabled,
+              onChanged: (v) =>
+                  widget.settingsStore.update(s.copyWith(shapeSnapEnabled: v)),
+            ),
+            SwitchListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Handwriting Cleanup',
+                style: TextStyle(color: tokens.text, fontSize: 12.5),
+              ),
+              value: s.handwritingCleanupEnabled,
+              onChanged: (v) => widget.settingsStore.update(
+                s.copyWith(handwritingCleanupEnabled: v),
+              ),
+            ),
+            SwitchListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Scribble-to-Erase',
+                style: TextStyle(color: tokens.text, fontSize: 12.5),
+              ),
+              value: s.scribbleEraseEnabled,
+              onChanged: (v) => widget.settingsStore.update(
+                s.copyWith(scribbleEraseEnabled: v),
+              ),
+            ),
+          ],
+        );
+
+      case _EditorPopover.none:
+        return const SizedBox.shrink();
+    }
+  }
+
+  Future<void> _promptRenamePage(NotePage page) async {
+    final ctrl = TextEditingController(text: page.title);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename Page'),
+        content: TextField(controller: ctrl, autofocus: true),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (next != null && next.trim().isNotEmpty) {
+      await widget.workspace.renamePage(page.id, next.trim());
+    }
+  }
+}

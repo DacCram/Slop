@@ -4,11 +4,12 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
-enum InkTool { pen, eraser }
+/// Focused tool set (Pencil intentionally removed per UX spec).
+enum InkTool { pan, lasso, pen, highlighter, eraser, shapes, text }
 
 /// One sampled Pencil point in normalized page coordinates.
 ///
-/// `x` and `y` are fractions of the PDF page's width and height, so they are
+/// `x` and `y` are fractions of the page/canvas width and height, so they are
 /// independent of zoom, scroll, device size, and orientation. `pressure` and
 /// `tilt` are normalized 0..1 where Flutter exposes them.
 @immutable
@@ -26,6 +27,15 @@ class InkPoint {
   final double tilt;
 
   Offset get offset => Offset(x, y);
+
+  InkPoint copyWith({double? x, double? y, double? pressure, double? tilt}) {
+    return InkPoint(
+      x: x ?? this.x,
+      y: y ?? this.y,
+      pressure: pressure ?? this.pressure,
+      tilt: tilt ?? this.tilt,
+    );
+  }
 
   List<Object?> toJson() => <Object?>[
     _round(x),
@@ -52,13 +62,15 @@ class InkPoint {
   }
 }
 
-/// A vector stroke on a single PDF page.
+/// A vector stroke on a single page.
 class InkStroke {
   InkStroke({
     required this.id,
     required this.pageIndex,
     required this.points,
     this.width = 0.0034,
+    this.tool = InkTool.pen,
+    this.colorArgb = 0xF0141413,
   });
 
   final String id;
@@ -68,11 +80,18 @@ class InkStroke {
   /// Base stroke width as a fraction of the page width. Pressure and tilt
   /// modulate this at paint time; the result stays resolution-independent.
   final double width;
+  final InkTool tool;
+  final int colorArgb;
 
   double widthAt(InkPoint point) {
+    if (tool == InkTool.highlighter) {
+      return width;
+    }
     final pressure = point.pressure.clamp(0.0, 1.0);
     final tilt = point.tilt.clamp(0.0, 1.0);
-    return width * (0.42 + 0.58 * pressure) * (1 + 0.38 * tilt);
+    // OneNote-like smooth pressure responsiveness without sudden dropouts.
+    final pScale = 0.82 + math.pow(pressure, 0.72) * 0.42;
+    return width * pScale * (1 + 0.25 * tilt);
   }
 
   Rect get bounds {
@@ -92,10 +111,30 @@ class InkStroke {
     return Rect.fromLTRB(minX, minY, maxX, maxY);
   }
 
+  InkStroke copyWith({
+    String? id,
+    int? pageIndex,
+    List<InkPoint>? points,
+    double? width,
+    InkTool? tool,
+    int? colorArgb,
+  }) {
+    return InkStroke(
+      id: id ?? this.id,
+      pageIndex: pageIndex ?? this.pageIndex,
+      points: points ?? this.points,
+      width: width ?? this.width,
+      tool: tool ?? this.tool,
+      colorArgb: colorArgb ?? this.colorArgb,
+    );
+  }
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'id': id,
       'w': _round(width),
+      if (tool != InkTool.pen) 't': tool.name,
+      if (colorArgb != 0xF0141413) 'c': colorArgb,
       'p': <Object?>[for (final point in points) point.toJson()],
     };
   }
@@ -118,20 +157,21 @@ class InkStroke {
     if (points.isEmpty) {
       return null;
     }
+    final toolName = value['t']?.toString();
+    final tool = toolName == 'highlighter' ? InkTool.highlighter : InkTool.pen;
+    final colorArgb = (value['c'] as num?)?.toInt() ?? 0xF0141413;
     return InkStroke(
       id: value['id']?.toString() ?? _newStrokeId(),
       pageIndex: pageIndex,
       points: points,
       width: _asDouble(value['w']) ?? 0.0034,
+      tool: tool,
+      colorArgb: colorArgb,
     );
   }
 }
 
-/// In-memory ink for one PDF.
-///
-/// Committed changes notify [InkDocument] listeners. The in-progress stroke is
-/// exposed through [activeListenable] so the active-stroke painter can repaint
-/// without forcing every committed stroke on the page through the rasterizer.
+/// In-memory ink for one page/document with undo/redo history.
 class InkDocument extends ChangeNotifier {
   InkDocument({Map<int, List<InkStroke>>? pages}) {
     if (pages != null) {
@@ -145,6 +185,11 @@ class InkDocument extends ChangeNotifier {
 
   final Map<int, List<InkStroke>> _pages = <int, List<InkStroke>>{};
   final _ActiveNotifier _activeNotifier = _ActiveNotifier();
+  final List<Map<int, List<InkStroke>>> _undoStack =
+      <Map<int, List<InkStroke>>>[];
+  final List<Map<int, List<InkStroke>>> _redoStack =
+      <Map<int, List<InkStroke>>>[];
+
   InkStroke? _active;
   int _revision = 0;
 
@@ -153,6 +198,9 @@ class InkDocument extends ChangeNotifier {
   int get revision => _revision;
 
   InkStroke? get activeStroke => _active;
+
+  bool get canUndo => _undoStack.isNotEmpty;
+  bool get canRedo => _redoStack.isNotEmpty;
 
   int get totalStrokeCount {
     var total = 0;
@@ -168,12 +216,62 @@ class InkDocument extends ChangeNotifier {
 
   int strokeCountForPage(int pageIndex) => _pages[pageIndex]?.length ?? 0;
 
-  void beginStroke({required int pageIndex, required InkPoint point}) {
+  void _pushUndoSnapshot() {
+    final snap = <int, List<InkStroke>>{
+      for (final e in _pages.entries) e.key: List<InkStroke>.of(e.value),
+    };
+    _undoStack.add(snap);
+    if (_undoStack.length > 60) {
+      _undoStack.removeAt(0);
+    }
+    _redoStack.clear();
+  }
+
+  bool undo() {
+    if (_undoStack.isEmpty) return false;
+    final current = <int, List<InkStroke>>{
+      for (final e in _pages.entries) e.key: List<InkStroke>.of(e.value),
+    };
+    _redoStack.add(current);
+    final prev = _undoStack.removeLast();
+    _pages
+      ..clear()
+      ..addAll(prev);
+    _revision++;
+    notifyListeners();
+    return true;
+  }
+
+  bool redo() {
+    if (_redoStack.isEmpty) return false;
+    final current = <int, List<InkStroke>>{
+      for (final e in _pages.entries) e.key: List<InkStroke>.of(e.value),
+    };
+    _undoStack.add(current);
+    final next = _redoStack.removeLast();
+    _pages
+      ..clear()
+      ..addAll(next);
+    _revision++;
+    notifyListeners();
+    return true;
+  }
+
+  void beginStroke({
+    required int pageIndex,
+    required InkPoint point,
+    double width = 0.0034,
+    InkTool tool = InkTool.pen,
+    int colorArgb = 0xF0141413,
+  }) {
     commitActive();
     _active = InkStroke(
       id: _newStrokeId(),
       pageIndex: pageIndex,
       points: <InkPoint>[point],
+      width: width,
+      tool: tool,
+      colorArgb: colorArgb,
     );
     _activeNotifier.notify();
   }
@@ -193,23 +291,28 @@ class InkDocument extends ChangeNotifier {
     _activeNotifier.notify();
   }
 
-  InkStroke? endStroke() {
-    final stroke = commitActive();
-    return stroke;
+  InkStroke? endStroke({InkStroke Function(InkStroke raw)? postProcess}) {
+    return commitActive(postProcess: postProcess);
   }
 
   /// Used when the app is backgrounded mid-stroke. The partial stroke is kept
   /// rather than silently discarded.
-  InkStroke? commitActive() {
+  InkStroke? commitActive({InkStroke Function(InkStroke raw)? postProcess}) {
     final active = _active;
     if (active == null) {
       return null;
     }
     _active = null;
     if (active.points.isNotEmpty) {
-      _pages.putIfAbsent(active.pageIndex, () => <InkStroke>[]).add(active);
+      _pushUndoSnapshot();
+      final finalStroke = postProcess != null ? postProcess(active) : active;
+      _pages
+          .putIfAbsent(finalStroke.pageIndex, () => <InkStroke>[])
+          .add(finalStroke);
       _revision++;
       notifyListeners();
+      _activeNotifier.notify();
+      return finalStroke;
     }
     _activeNotifier.notify();
     return active;
@@ -221,6 +324,21 @@ class InkDocument extends ChangeNotifier {
     }
     _active = null;
     _activeNotifier.notify();
+  }
+
+  void replacePageStrokes(
+    int pageIndex,
+    List<InkStroke> next, {
+    bool recordUndo = true,
+  }) {
+    if (recordUndo) _pushUndoSnapshot();
+    if (next.isEmpty) {
+      _pages.remove(pageIndex);
+    } else {
+      _pages[pageIndex] = List<InkStroke>.of(next);
+    }
+    _revision++;
+    notifyListeners();
   }
 
   /// Removes whole strokes touched by the eraser. Returns the number removed.
@@ -247,6 +365,7 @@ class InkDocument extends ChangeNotifier {
     if (removed == 0) {
       return 0;
     }
+    _pushUndoSnapshot();
     if (kept.isEmpty) {
       _pages.remove(pageIndex);
     } else {
@@ -257,7 +376,48 @@ class InkDocument extends ChangeNotifier {
     return removed;
   }
 
+  /// Swept-segment eraser supporting both whole-stroke and pixel-split modes.
+  int eraseSegment({
+    required int pageIndex,
+    required Offset from,
+    required Offset to,
+    required double radius,
+    bool pixelMode = false,
+  }) {
+    final strokes = _pages[pageIndex];
+    if (strokes == null || strokes.isEmpty) return 0;
+
+    final kept = <InkStroke>[];
+    var changed = 0;
+
+    for (final stroke in strokes) {
+      final hit = _strokeHitSegment(stroke, from, to, radius);
+      if (!hit) {
+        kept.add(stroke);
+        continue;
+      }
+      changed++;
+      if (pixelMode && stroke.points.length > 2) {
+        kept.addAll(_splitStrokeByEraser(stroke, from, to, radius));
+      }
+    }
+
+    if (changed == 0) return 0;
+    _pushUndoSnapshot();
+    if (kept.isEmpty) {
+      _pages.remove(pageIndex);
+    } else {
+      _pages[pageIndex] = kept;
+    }
+    _revision++;
+    notifyListeners();
+    return changed;
+  }
+
   int clearPage(int pageIndex) {
+    final existing = _pages[pageIndex];
+    if (existing == null || existing.isEmpty) return 0;
+    _pushUndoSnapshot();
     final removed = _pages.remove(pageIndex)?.length ?? 0;
     if (removed > 0) {
       _revision++;
@@ -279,6 +439,8 @@ class InkDocument extends ChangeNotifier {
     }
     return <String, Object?>{'version': 1, 'pages': pages};
   }
+
+  Map<String, Object?> toJsonMap() => toJson();
 
   String encode() => jsonEncode(toJson());
 
@@ -315,6 +477,8 @@ class InkDocument extends ChangeNotifier {
     return InkDocument.fromJson(decoded);
   }
 
+  static InkDocument fromJsonString(String source) => decode(source);
+
   @override
   void dispose() {
     _activeNotifier.dispose();
@@ -331,7 +495,8 @@ bool _strokeHit(InkStroke stroke, Offset point, double radius) {
   final points = stroke.points;
   if (points.length == 1) {
     final center = points.first.offset;
-    return (center - point).distance <= radius + stroke.widthAt(points.first) / 2;
+    return (center - point).distance <=
+        radius + stroke.widthAt(points.first) / 2;
   }
 
   for (var i = 1; i < points.length; i++) {
@@ -346,6 +511,63 @@ bool _strokeHit(InkStroke stroke, Offset point, double radius) {
   return false;
 }
 
+bool _strokeHitSegment(InkStroke stroke, Offset eA, Offset eB, double radius) {
+  final rect = Rect.fromPoints(eA, eB).inflate(radius + stroke.width);
+  if (!rect.overlaps(stroke.bounds.inflate(stroke.width))) {
+    return false;
+  }
+  final pts = stroke.points;
+  if (pts.length == 1) {
+    return _distanceToSegment(pts.first.offset, eA, eB) <=
+        radius + stroke.widthAt(pts.first) / 2;
+  }
+  for (var i = 1; i < pts.length; i++) {
+    final a = pts[i - 1].offset;
+    final b = pts[i].offset;
+    final r = radius + stroke.width * 0.5;
+    if (_distanceBetweenSegments(a, b, eA, eB) <= r) {
+      return true;
+    }
+  }
+  return false;
+}
+
+List<InkStroke> _splitStrokeByEraser(
+  InkStroke stroke,
+  Offset eA,
+  Offset eB,
+  double radius,
+) {
+  final out = <InkStroke>[];
+  var current = <InkPoint>[];
+  for (final pt in stroke.points) {
+    final hit =
+        _distanceToSegment(pt.offset, eA, eB) <= radius + stroke.width * 0.5;
+    if (hit) {
+      if (current.length >= 2) {
+        out.add(
+          stroke.copyWith(
+            id: _newStrokeId(),
+            points: List<InkPoint>.of(current),
+          ),
+        );
+      }
+      current = <InkPoint>[];
+    } else {
+      current.add(pt);
+    }
+  }
+  if (current.length >= 2) {
+    out.add(
+      stroke.copyWith(
+        id: _newStrokeId(),
+        points: List<InkPoint>.of(current),
+      ),
+    );
+  }
+  return out;
+}
+
 double _distanceToSegment(Offset point, Offset a, Offset b) {
   final ab = b - a;
   final lengthSquared = ab.dx * ab.dx + ab.dy * ab.dy;
@@ -356,6 +578,14 @@ double _distanceToSegment(Offset point, Offset a, Offset b) {
   final t = ((ap.dx * ab.dx + ap.dy * ab.dy) / lengthSquared).clamp(0.0, 1.0);
   final projection = a + ab * t;
   return (point - projection).distance;
+}
+
+double _distanceBetweenSegments(Offset a, Offset b, Offset c, Offset d) {
+  var minD = _distanceToSegment(a, c, d);
+  minD = math.min(minD, _distanceToSegment(b, c, d));
+  minD = math.min(minD, _distanceToSegment(c, a, b));
+  minD = math.min(minD, _distanceToSegment(d, a, b));
+  return minD;
 }
 
 double _round(double value) {
