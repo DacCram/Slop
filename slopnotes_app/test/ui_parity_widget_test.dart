@@ -26,6 +26,12 @@ void main() {
     final previews = PreviewStore(rootDirectory: tmp);
     final todos = TodoStore(rootDirectory: tmp);
 
+    await tester.runAsync(() async {
+      await settings.load();
+      await ws.load();
+      await todos.load();
+    });
+
     await tester.pumpWidget(
       SlopNotesApp(
         settingsStoreOverride: settings,
@@ -34,7 +40,9 @@ void main() {
         todoStoreOverride: todos,
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('SlopNotes'), findsOneWidget);
     expect(find.text('Notebooks'), findsOneWidget);

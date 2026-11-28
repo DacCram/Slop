@@ -87,10 +87,21 @@ class _SlopNotesAppState extends State<SlopNotesApp>
   }
 
   Future<void> _bootstrap() async {
+    if (_settingsStore.loaded && _workspaceStore.loaded && _todoStore.loaded) {
+      final lastId = _settingsStore.settings.lastOpenPageId;
+      final lastPage = lastId != null ? _workspaceStore.pageById(lastId) : null;
+      if (lastPage != null && !lastPage.isDeleted) {
+        _activePageId = lastPage.id;
+        _route = _AppRoute.editor;
+      }
+      _ready = true;
+      return;
+    }
+
     await Future.wait(<Future<void>>[
-      _settingsStore.load(),
-      _workspaceStore.load(),
-      _todoStore.load(),
+      if (!_settingsStore.loaded) _settingsStore.load(),
+      if (!_workspaceStore.loaded) _workspaceStore.load(),
+      if (!_todoStore.loaded) _todoStore.load(),
     ]);
 
     // Reopen restores the last opened page and edit position when available.
