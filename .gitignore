@@ -1,5 +1,7 @@
 node_modules
 dist
+dist-notes/
+.wrangler/
 *.log
 .DS_Store
 .vite
