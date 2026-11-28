@@ -64,7 +64,7 @@ class NativeBridge {
         'extractPdfOutlineAndText',
         <String, Object?>{
           'path': path,
-          if (maxPages != null) 'maxPages': maxPages,
+          'maxPages': ?maxPages,
         },
       );
       if (raw == null) return null;
@@ -141,7 +141,7 @@ class NativeBridge {
         'shareFile',
         <String, Object?>{
           'path': path,
-          if (subject != null) 'subject': subject,
+          'subject': ?subject,
         },
       );
       return ok ?? false;

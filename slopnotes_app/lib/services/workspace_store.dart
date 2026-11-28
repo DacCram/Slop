@@ -163,7 +163,7 @@ class WorkspaceStore extends ChangeNotifier {
           }
           if (decoded['pages'] is List) {
             for (final item in decoded['pages'] as List) {
-              final pg = NotePage.fromJson(item);
+              final pg = NotePage.fromIndexJson(item);
               if (pg != null) _pages.add(pg);
             }
           }

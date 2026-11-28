@@ -223,9 +223,8 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
                           physics: const NeverScrollableScrollPhysics(),
                           buildDefaultDragHandles: false,
                           itemCount: open.length,
-                          onReorder: (oldIdx, newIdx) {
-                            final adj = newIdx > oldIdx ? newIdx - 1 : newIdx;
-                            widget.todoStore.reorderOpen(oldIdx, adj);
+                          onReorderItem: (oldIdx, newIdx) {
+                            widget.todoStore.reorderOpen(oldIdx, newIdx);
                           },
                           itemBuilder: (context, idx) {
                             final item = open[idx];

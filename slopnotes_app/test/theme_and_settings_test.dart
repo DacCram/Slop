@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:slopnotes_spike/models/settings.dart';
 import 'package:slopnotes_spike/services/settings_store.dart';
 import 'package:slopnotes_spike/theme/slop_theme.dart';
 import 'package:slopnotes_spike/utils/os_shortcuts.dart';

@@ -12,7 +12,7 @@ import '../models/ink.dart';
 import '../models/workspace.dart';
 import '../services/atomic_file.dart';
 import '../services/native_bridge.dart';
-import 'office_renderer.dart';
+import '../docs/office_renderer.dart';
 
 class PdfExporter {
   static Future<File> exportPageToPdf({

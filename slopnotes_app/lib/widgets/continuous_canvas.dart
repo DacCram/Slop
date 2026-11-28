@@ -5,18 +5,17 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfx/pdfx.dart' as pdfx;
 
-import '../docs/docx_parser.dart';
 import '../docs/office_renderer.dart';
-import '../docs/pptx_parser.dart';
-import '../docs/xlsx_parser.dart';
 import '../ink/ink_engine.dart';
 import '../models/ink.dart';
 import '../models/settings.dart';
 import '../models/viewport_transform.dart';
 import '../models/workspace.dart';
+import '../theme/slop_theme.dart' show hexToColor;
 import 'accounting_shape_layer.dart';
 import 'canvas_ruler.dart';
 import 'ink_painter.dart';
@@ -138,7 +137,6 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   final List<Offset> _lassoPoints = <Offset>[];
   Set<String> _selectedStrokeIds = <String>{};
   Set<String> _selectedTextBoxIds = <String>{};
-  Offset? _lassoDragStart;
 
   // Shape drawing state
   Offset? _shapeStart;
@@ -153,6 +151,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   Offset? _pinchStartFocal;
   Offset? _panZoomLastFocal;
   double? _panZoomStartScale;
+  Offset _lastPanVelocity = Offset.zero;
+  DateTime? _lastPanSampleTime;
 
   int _currentVisiblePage = 1;
 
@@ -223,12 +223,12 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     if (saved != null) {
       _transform = ViewportTransform(
         scale: saved.scale.clamp(0.4, 3.5),
-        translation: Offset(saved.tx, saved.ty),
+        offset: Offset(saved.tx, saved.ty),
       );
     } else {
       _transform = const ViewportTransform(
         scale: 0.78,
-        translation: Offset(28, 76),
+        offset: Offset(28, 76),
       );
     }
   }
@@ -294,7 +294,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       _momentumCtrl.stop();
       return;
     }
-    _applyTranslation(_transform.translation + _momentumVelocity * dt);
+    _applyTranslation(_transform.offset + _momentumVelocity * dt);
     _momentumVelocity *= 0.91;
   }
 
@@ -306,7 +306,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
 
     setState(() {
       _transform = _transform.copyWith(
-        translation: Offset(
+        offset: Offset(
           next.dx.clamp(math.min(minTx, maxTx), math.max(minTx, maxTx)),
           next.dy.clamp(math.min(minTy, maxTy), math.max(minTy, maxTy)),
         ),
@@ -328,13 +328,13 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   }
 
   void _zoomAroundFocal(double nextScale, Offset focal) {
-    final worldBefore = _transform.toDocument(focal);
+    final worldBefore = _transform.screenToDoc(focal);
     final nextTx = focal.dx - worldBefore.dx * nextScale;
     final nextTy = focal.dy - worldBefore.dy * nextScale;
     setState(() {
       _transform = ViewportTransform(
         scale: nextScale,
-        translation: Offset(nextTx, nextTy),
+        offset: Offset(nextTx, nextTy),
       );
       _updateCurrentVisiblePage();
     });
@@ -352,14 +352,14 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
 
     // Keep the current vertical world anchor centered in the viewport!
     final centerWorldY =
-        (box.size.height * 0.3 - _transform.translation.dy) / _transform.scale;
+        (box.size.height * 0.3 - _transform.offset.dy) / _transform.scale;
     final nextTy = box.size.height * 0.3 - centerWorldY * nextScale;
     final nextTx = _slices.isNotEmpty ? -(kPrintoutLeftGutter * 0.55) * nextScale : 24.0;
 
     setState(() {
       _transform = ViewportTransform(
         scale: nextScale,
-        translation: Offset(nextTx, nextTy),
+        offset: Offset(nextTx, nextTy),
       );
     });
     _scheduleVisibleRenders();
@@ -370,11 +370,11 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     if (_slices.isEmpty) return;
     final idx = (oneBasedPage - 1).clamp(0, _slices.length - 1);
     final targetY = _slices[idx].rowRect.top;
-    _applyTranslation(Offset(_transform.translation.dx, 76 - targetY * _transform.scale));
+    _applyTranslation(Offset(_transform.offset.dx, 76 - targetY * _transform.scale));
   }
 
   void _scrollToTop() {
-    _applyTranslation(Offset(_transform.translation.dx, 76));
+    _applyTranslation(Offset(_transform.offset.dx, 76));
   }
 
   void _updateCurrentVisiblePage() {
@@ -384,7 +384,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     }
     final box = context.findRenderObject() as RenderBox?;
     final vh = box?.size.height ?? 800;
-    final centerWorldY = (vh * 0.35 - _transform.translation.dy) / _transform.scale;
+    final centerWorldY = (vh * 0.35 - _transform.offset.dy) / _transform.scale;
     for (final s in _slices) {
       if (centerWorldY >= s.rowRect.top - 40 &&
           centerWorldY <= s.rowRect.bottom + 40) {
@@ -410,10 +410,10 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       if (!mounted) return;
       widget.onViewportChanged(
         PersistedViewport(
-          tx: _transform.translation.dx,
-          ty: _transform.translation.dy,
+          tx: _transform.offset.dx,
+          ty: _transform.offset.dy,
           scale: _transform.scale,
-          worldY: -_transform.translation.dy / _transform.scale,
+          worldY: -_transform.offset.dy / _transform.scale,
           updatedAtMs: DateTime.now().millisecondsSinceEpoch,
         ),
       );
@@ -424,8 +424,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     if (_slices.isEmpty || !mounted) return;
     final box = context.findRenderObject() as RenderBox?;
     final vh = box?.size.height ?? 900;
-    final topWorld = -_transform.translation.dy / _transform.scale - 400;
-    final bottomWorld = (vh - _transform.translation.dy) / _transform.scale + 400;
+    final topWorld = -_transform.offset.dy / _transform.scale - 400;
+    final bottomWorld = (vh - _transform.offset.dy) / _transform.scale + 400;
 
     final visibleIndices = <int>{};
     for (final s in _slices) {
@@ -581,7 +581,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   }
 
   ({int pageIdx, Offset norm, Offset world}) _worldAndNormForLocal(Offset local) {
-    final world = _transform.toDocument(local);
+    final world = _transform.screenToDoc(local);
     if (_slices.isEmpty) {
       return (
         pageIdx: 0,
@@ -688,7 +688,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     }
 
     // Non-ink tools with tap/drag
-    final world = _transform.toDocument(e.localPosition);
+    final world = _transform.screenToDoc(e.localPosition);
     if (tool == InkTool.text && e.kind != PointerDeviceKind.touch) {
       _handleTextTap(world);
       return;
@@ -703,7 +703,6 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         _lassoPoints
           ..clear()
           ..add(pos.norm);
-        _lassoDragStart = world;
       });
       return;
     }
@@ -811,7 +810,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       _touchPointers[e.pointer] = e.localPosition;
       if (_touchPointers.length == 1 && widget.activeTool == InkTool.pan ||
           (_touchPointers.length == 1 && !widget.settings.fingerDrawingEnabled)) {
-        _applyTranslation(_transform.translation + (e.localPosition - prev));
+        _applyTranslation(_transform.offset + (e.localPosition - prev));
       } else if (_touchPointers.length == 2 && _pinchStartScale != null) {
         final pts = _touchPointers.values.toList();
         final focal = (pts[0] + pts[1]) / 2;
@@ -931,7 +930,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       _momentumCtrl.stop();
       if (e.scrollDelta.dy.abs() > 0 || e.scrollDelta.dx.abs() > 0) {
         _applyTranslation(
-          _transform.translation - Offset(e.scrollDelta.dx, e.scrollDelta.dy),
+          _transform.offset - Offset(e.scrollDelta.dx, e.scrollDelta.dy),
         );
       }
     }
@@ -941,6 +940,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     _momentumCtrl.stop();
     _panZoomLastFocal = e.localPosition;
     _panZoomStartScale = _transform.scale;
+    _lastPanVelocity = Offset.zero;
+    _lastPanSampleTime = DateTime.now();
   }
 
   void _onPointerPanZoomUpdate(PointerPanZoomUpdateEvent e) {
@@ -949,7 +950,13 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       _zoomAroundFocal(nextScale, e.localPosition);
       _schedulePinchSettle();
     } else if (_panZoomLastFocal != null) {
-      _applyTranslation(_transform.translation + e.localPanDelta);
+      final now = DateTime.now();
+      final dtMs = _lastPanSampleTime != null
+          ? now.difference(_lastPanSampleTime!).inMilliseconds.clamp(4, 100)
+          : 16;
+      _lastPanVelocity = e.localPanDelta * (1000.0 / dtMs);
+      _lastPanSampleTime = now;
+      _applyTranslation(_transform.offset + e.localPanDelta);
     }
     _panZoomLastFocal = e.localPosition;
   }
@@ -958,11 +965,12 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     _panZoomLastFocal = null;
     _panZoomStartScale = null;
     // Trackpad pan gets smooth momentum.
-    if (e.velocity.pixelsPerSecond.distance > 60) {
-      _momentumVelocity = e.velocity.pixelsPerSecond * 0.45;
+    if (_lastPanVelocity.distance > 60) {
+      _momentumVelocity = _lastPanVelocity * 0.45;
       _momentumCtrl.value = 0;
       _momentumCtrl.animateTo(1, duration: const Duration(milliseconds: 900));
     }
+    _lastPanVelocity = Offset.zero;
   }
 
   void _handleTextTap(Offset world) {
@@ -1020,7 +1028,9 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
             children: <Widget>[
               // Transformed World Canvas
               Transform(
-                transform: _transform.toMatrix4(),
+                transform: Matrix4.identity()
+                  ..translateByDouble(_transform.offset.dx, _transform.offset.dy, 0.0, 1.0)
+                  ..scaleByDouble(_transform.scale, _transform.scale, 1.0, 1.0),
                 alignment: Alignment.topLeft,
                 child: SizedBox(
                   width: _worldWidth,
@@ -1329,7 +1339,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                 child: _ThinVerticalScrollbar(
                   worldHeight: _worldHeight,
                   scale: _transform.scale,
-                  ty: _transform.translation.dy,
+                  ty: _transform.offset.dy,
                 ),
               ),
             ],
