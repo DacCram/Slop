@@ -30,11 +30,13 @@ void main() {
     final previews = PreviewStore(rootDirectory: tmp);
     final todos = TodoStore(rootDirectory: tmp);
 
+    debugPrint('UI_TEST: 1 before runAsync');
     await tester.runAsync(() async {
       await settings.load();
       await ws.load();
       await todos.load();
     });
+    debugPrint('UI_TEST: 2 after runAsync');
 
     final tokens = SlopTokens.resolve(
       surfaceMode: SlopSurfaceMode.fuchsia,
@@ -43,6 +45,7 @@ void main() {
       fontMode: SlopFontMode.defaultFont,
     );
 
+    debugPrint('UI_TEST: 3 before pumpWidget');
     await tester.pumpWidget(
       MaterialApp(
         theme: tokens.toThemeData(),
@@ -59,6 +62,7 @@ void main() {
         ),
       ),
     );
+    debugPrint('UI_TEST: 4 after pumpWidget');
 
     expect(find.text('SlopNotes'), findsOneWidget);
     expect(find.text('Notebooks'), findsOneWidget);
