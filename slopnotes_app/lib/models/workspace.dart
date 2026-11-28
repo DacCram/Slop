@@ -29,18 +29,30 @@ class PersistedViewport {
     required this.scale,
     required this.worldY,
     required this.updatedAtMs,
+    this.worldX = 0.0,
   });
 
   final double tx;
   final double ty;
   final double scale;
+  final double worldX;
   final double worldY;
   final int updatedAtMs;
+
+  bool get isValid =>
+      tx.isFinite &&
+      ty.isFinite &&
+      scale.isFinite &&
+      scale >= 0.35 &&
+      scale <= 4.0 &&
+      worldX.isFinite &&
+      worldY.isFinite;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'tx': tx,
     'ty': ty,
     'scale': scale,
+    'worldX': worldX,
     'worldY': worldY,
     'updatedAtMs': updatedAtMs,
   };
@@ -51,10 +63,12 @@ class PersistedViewport {
     final ty = (raw['ty'] as num?)?.toDouble();
     final scale = (raw['scale'] as num?)?.toDouble();
     if (tx == null || ty == null || scale == null) return null;
+    if (!tx.isFinite || !ty.isFinite || !scale.isFinite) return null;
     return PersistedViewport(
       tx: tx,
       ty: ty,
       scale: scale.clamp(0.35, 4.0),
+      worldX: (raw['worldX'] as num?)?.toDouble() ?? 0.0,
       worldY: (raw['worldY'] as num?)?.toDouble() ?? 0.0,
       updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? 0,
     );
@@ -94,6 +108,11 @@ class PagePrintout {
     required this.pageCount,
     required this.pageSizes,
     this.extractedText = '',
+    this.blobId,
+    this.canonicalPdfBlobId,
+    this.storageKey,
+    this.pageRange,
+    this.webMeta,
   });
 
   final String id;
@@ -104,6 +123,37 @@ class PagePrintout {
   final int pageCount;
   final List<PageSizeEntry> pageSizes;
   final String extractedText;
+  final String? blobId;
+  final String? canonicalPdfBlobId;
+  final String? storageKey;
+  final List<int>? pageRange;
+  final Map<String, Object?>? webMeta;
+
+  PagePrintout copyWith({
+    String? storedPath,
+    String? storageKey,
+    String? blobId,
+    String? canonicalPdfBlobId,
+    int? pageCount,
+    List<PageSizeEntry>? pageSizes,
+    String? extractedText,
+  }) {
+    return PagePrintout(
+      id: id,
+      kind: kind,
+      fileName: fileName,
+      storedPath: storedPath ?? this.storedPath,
+      sha256: sha256,
+      pageCount: pageCount ?? this.pageCount,
+      pageSizes: pageSizes ?? this.pageSizes,
+      extractedText: extractedText ?? this.extractedText,
+      blobId: blobId ?? this.blobId,
+      canonicalPdfBlobId: canonicalPdfBlobId ?? this.canonicalPdfBlobId,
+      storageKey: storageKey ?? this.storageKey,
+      pageRange: pageRange,
+      webMeta: webMeta,
+    );
+  }
 
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
@@ -114,13 +164,18 @@ class PagePrintout {
     'pageCount': pageCount,
     'pageSizes': <Object?>[for (final s in pageSizes) s.toJson()],
     if (extractedText.isNotEmpty) 'extractedText': extractedText,
+    if (blobId != null) 'blobId': blobId,
+    if (canonicalPdfBlobId != null) 'canonicalPdfBlobId': canonicalPdfBlobId,
+    if (storageKey != null) 'storageKey': storageKey,
+    if (pageRange != null) 'pageRange': pageRange,
+    if (webMeta != null) 'webMeta': webMeta,
   };
 
   static PagePrintout? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final id = raw['id']?.toString();
-    final storedPath = raw['storedPath']?.toString();
-    if (id == null || storedPath == null) return null;
+    final storedPath = raw['storedPath']?.toString() ?? raw['storageKey']?.toString() ?? '';
+    if (id == null) return null;
     final rawSizes = raw['pageSizes'];
     final sizes = <PageSizeEntry>[];
     if (rawSizes is List) {
@@ -133,6 +188,14 @@ class PagePrintout {
       (k) => k.name == kindName,
       orElse: () => PrintoutKind.pdf,
     );
+    List<int>? pageRange;
+    if (raw['pageRange'] is List && (raw['pageRange'] as List).length >= 2) {
+      final r = raw['pageRange'] as List;
+      pageRange = <int>[
+        (r[0] as num?)?.toInt() ?? 1,
+        (r[1] as num?)?.toInt() ?? 1,
+      ];
+    }
     return PagePrintout(
       id: id,
       kind: kind,
@@ -142,6 +205,13 @@ class PagePrintout {
       pageCount: math.max(1, (raw['pageCount'] as num?)?.toInt() ?? sizes.length),
       pageSizes: sizes,
       extractedText: raw['extractedText']?.toString() ?? '',
+      blobId: raw['blobId']?.toString(),
+      canonicalPdfBlobId: raw['canonicalPdfBlobId']?.toString(),
+      storageKey: raw['storageKey']?.toString(),
+      pageRange: pageRange,
+      webMeta: raw['webMeta'] is Map
+          ? Map<String, Object?>.from(raw['webMeta'] as Map)
+          : null,
     );
   }
 }
@@ -585,6 +655,9 @@ class NoteNotebook {
     this.isFavourite = false,
     this.deletedAtMs,
     this.lastPageId,
+    this.order = 0,
+    this.updatedAtHlc,
+    this.webExtra,
   });
 
   final String id;
@@ -597,6 +670,9 @@ class NoteNotebook {
   final int updatedAtMs;
   final int? deletedAtMs;
   final String? lastPageId;
+  final int order;
+  final String? updatedAtHlc;
+  final Map<String, Object?>? webExtra;
 
   bool get isDeleted => deletedAtMs != null;
 
@@ -626,6 +702,9 @@ class NoteNotebook {
     int? deletedAtMs,
     bool clearDeletedAt = false,
     String? lastPageId,
+    int? order,
+    String? updatedAtHlc,
+    Map<String, Object?>? webExtra,
   }) {
     return NoteNotebook(
       id: id,
@@ -638,6 +717,9 @@ class NoteNotebook {
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       deletedAtMs: clearDeletedAt ? null : (deletedAtMs ?? this.deletedAtMs),
       lastPageId: lastPageId ?? this.lastPageId,
+      order: order ?? this.order,
+      updatedAtHlc: updatedAtHlc ?? this.updatedAtHlc,
+      webExtra: webExtra ?? this.webExtra,
     );
   }
 
@@ -652,6 +734,9 @@ class NoteNotebook {
     'updatedAtMs': updatedAtMs,
     if (deletedAtMs != null) 'deletedAtMs': deletedAtMs,
     if (lastPageId != null) 'lastPageId': lastPageId,
+    if (order != 0) 'order': order,
+    if (updatedAtHlc != null) 'updatedAtHlc': updatedAtHlc,
+    if (webExtra != null) 'webExtra': webExtra,
   };
 
   static NoteNotebook? fromJson(Object? raw) {
@@ -670,6 +755,11 @@ class NoteNotebook {
       updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? 0,
       deletedAtMs: (raw['deletedAtMs'] as num?)?.toInt(),
       lastPageId: raw['lastPageId']?.toString(),
+      order: (raw['order'] as num?)?.toInt() ?? 0,
+      updatedAtHlc: raw['updatedAtHlc']?.toString(),
+      webExtra: raw['webExtra'] is Map
+          ? Map<String, Object?>.from(raw['webExtra'] as Map)
+          : null,
     );
   }
 }
@@ -685,6 +775,8 @@ class NoteSection {
     required this.createdAtMs,
     required this.updatedAtMs,
     this.deletedAtMs,
+    this.updatedAtHlc,
+    this.webExtra,
   });
 
   final String id;
@@ -695,6 +787,8 @@ class NoteSection {
   final int createdAtMs;
   final int updatedAtMs;
   final int? deletedAtMs;
+  final String? updatedAtHlc;
+  final Map<String, Object?>? webExtra;
 
   bool get isDeleted => deletedAtMs != null;
 
@@ -705,6 +799,8 @@ class NoteSection {
     int? updatedAtMs,
     int? deletedAtMs,
     bool clearDeletedAt = false,
+    String? updatedAtHlc,
+    Map<String, Object?>? webExtra,
   }) {
     return NoteSection(
       id: id,
@@ -715,6 +811,8 @@ class NoteSection {
       createdAtMs: createdAtMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       deletedAtMs: clearDeletedAt ? null : (deletedAtMs ?? this.deletedAtMs),
+      updatedAtHlc: updatedAtHlc ?? this.updatedAtHlc,
+      webExtra: webExtra ?? this.webExtra,
     );
   }
 
@@ -727,6 +825,8 @@ class NoteSection {
     'createdAtMs': createdAtMs,
     'updatedAtMs': updatedAtMs,
     if (deletedAtMs != null) 'deletedAtMs': deletedAtMs,
+    if (updatedAtHlc != null) 'updatedAtHlc': updatedAtHlc,
+    if (webExtra != null) 'webExtra': webExtra,
   };
 
   static NoteSection? fromJson(Object? raw) {
@@ -743,6 +843,10 @@ class NoteSection {
       createdAtMs: (raw['createdAtMs'] as num?)?.toInt() ?? 0,
       updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? 0,
       deletedAtMs: (raw['deletedAtMs'] as num?)?.toInt(),
+      updatedAtHlc: raw['updatedAtHlc']?.toString(),
+      webExtra: raw['webExtra'] is Map
+          ? Map<String, Object?>.from(raw['webExtra'] as Map)
+          : null,
     );
   }
 }
@@ -769,6 +873,8 @@ class NotePage {
     this.lastViewport,
     this.strokeCount = 0,
     this.ocrText = '',
+    this.updatedAtHlc,
+    this.webExtra,
   });
 
   final String id;
@@ -790,6 +896,8 @@ class NotePage {
   final PersistedViewport? lastViewport;
   final int strokeCount;
   final String ocrText;
+  final String? updatedAtHlc;
+  final Map<String, Object?>? webExtra;
 
   bool get isDeleted => deletedAtMs != null;
   bool get hasPdf => printouts.any((p) => p.kind == PrintoutKind.pdf);
@@ -830,6 +938,8 @@ class NotePage {
     PersistedViewport? lastViewport,
     int? strokeCount,
     String? ocrText,
+    String? updatedAtHlc,
+    Map<String, Object?>? webExtra,
   }) {
     return NotePage(
       id: id,
@@ -852,6 +962,8 @@ class NotePage {
       lastViewport: lastViewport ?? this.lastViewport,
       strokeCount: strokeCount ?? this.strokeCount,
       ocrText: ocrText ?? this.ocrText,
+      updatedAtHlc: updatedAtHlc ?? this.updatedAtHlc,
+      webExtra: webExtra ?? this.webExtra,
     );
   }
 
@@ -871,6 +983,8 @@ class NotePage {
     if (lastViewport != null) 'lastViewport': lastViewport!.toJson(),
     'strokeCount': strokeCount,
     if (ocrText.isNotEmpty) 'ocrText': ocrText,
+    if (updatedAtHlc != null) 'updatedAtHlc': updatedAtHlc,
+    if (webExtra != null) 'webExtra': webExtra,
   };
 
   static NotePage? fromIndexJson(Object? raw) {
@@ -916,6 +1030,10 @@ class NotePage {
       lastViewport: PersistedViewport.fromJson(raw['lastViewport']),
       strokeCount: (raw['strokeCount'] as num?)?.toInt() ?? 0,
       ocrText: raw['ocrText']?.toString() ?? '',
+      updatedAtHlc: raw['updatedAtHlc']?.toString(),
+      webExtra: raw['webExtra'] is Map
+          ? Map<String, Object?>.from(raw['webExtra'] as Map)
+          : null,
     );
   }
 }

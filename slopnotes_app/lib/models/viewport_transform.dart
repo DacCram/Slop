@@ -1,6 +1,9 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+
+import 'workspace.dart';
 
 /// The only place screen coordinates and document coordinates meet.
 ///
@@ -127,4 +130,71 @@ class ViewportTransform {
 
   @override
   int get hashCode => Object.hash(scale, offset);
+}
+
+/// Validates a persisted viewport against the current viewport and world bounds.
+///
+/// If [saved] is null, contains NaN/Infinity, has an out-of-range scale, or
+/// places the world offscreen (insufficient overlap with the viewport), returns
+/// a clean fit-width transform so the editor never opens blank.
+ViewportTransform sanitizeViewportTransform({
+  PersistedViewport? saved,
+  required Size viewportSize,
+  required double worldWidth,
+  required double worldHeight,
+  required bool hasPrintouts,
+  double? firstPrintoutWidth,
+  double leftGutter = 220.0,
+}) {
+  final vw = viewportSize.width.isFinite && viewportSize.width > 0
+      ? viewportSize.width
+      : 1024.0;
+  final vh = viewportSize.height.isFinite && viewportSize.height > 0
+      ? viewportSize.height
+      : 768.0;
+  final safeWorldW = worldWidth.isFinite && worldWidth > 0 ? worldWidth : 1480.0;
+  final safeWorldH =
+      worldHeight.isFinite && worldHeight > 0 ? worldHeight : 2200.0;
+
+  ViewportTransform fitDefault() {
+    final targetW = hasPrintouts
+        ? (firstPrintoutWidth ?? 680.0) + 180.0
+        : 920.0;
+    final fitScale = (vw / math.max(320.0, targetW)).clamp(0.45, 2.0);
+    final fitTx = hasPrintouts
+        ? -(leftGutter * 0.55) * fitScale
+        : ((vw - safeWorldW * fitScale) * 0.5).clamp(-400.0, 120.0);
+    return ViewportTransform(
+      scale: fitScale,
+      offset: Offset(fitTx, 76.0),
+    );
+  }
+
+  if (saved == null || !saved.isValid) {
+    return fitDefault();
+  }
+
+  final s = saved.scale.clamp(0.4, 3.5);
+  final tx = saved.tx;
+  final ty = saved.ty;
+  if (!tx.isFinite || !ty.isFinite || !s.isFinite) {
+    return fitDefault();
+  }
+
+  final worldScreenRect = Rect.fromLTWH(
+    tx,
+    ty,
+    safeWorldW * s,
+    safeWorldH * s,
+  );
+  final screenRect = Rect.fromLTWH(0, 0, vw, vh);
+  final overlap = worldScreenRect.intersect(screenRect);
+  final minW = math.min(120.0, vw * 0.25);
+  final minH = math.min(120.0, vh * 0.25);
+
+  if (overlap.width < minW || overlap.height < minH) {
+    return fitDefault();
+  }
+
+  return ViewportTransform(scale: s, offset: Offset(tx, ty));
 }

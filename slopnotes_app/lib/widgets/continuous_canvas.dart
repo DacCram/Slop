@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfx/pdfx.dart' as pdfx;
 
@@ -15,6 +15,8 @@ import '../models/ink.dart';
 import '../models/settings.dart';
 import '../models/viewport_transform.dart';
 import '../models/workspace.dart';
+import '../services/file_reader.dart';
+import '../services/platform_storage.dart';
 import '../theme/slop_theme.dart' show hexToColor;
 import 'accounting_shape_layer.dart';
 import 'canvas_ruler.dart';
@@ -45,6 +47,8 @@ class PlacedPrintoutSlice {
 
 class ContinuousCanvasController {
   _ContinuousCanvasState? _state;
+  final ValueNotifier<double> scaleNotifier = ValueNotifier<double>(0.78);
+  final ValueNotifier<int> visiblePageNotifier = ValueNotifier<int>(1);
 
   void zoomIn() => _state?._stepZoom(0.18);
   void zoomOut() => _state?._stepZoom(-0.18);
@@ -55,10 +59,15 @@ class ContinuousCanvasController {
   void scrollToPage(int oneBasedPage) => _state?._scrollToPage(oneBasedPage);
   void scrollToTop() => _state?._scrollToTop();
   int get currentVisiblePage => _state?._currentVisiblePage ?? 1;
-  double get currentScale => _state?._transform.scale ?? 1.0;
+  double get currentScale => _state?._transform.scale ?? scaleNotifier.value;
 
   Future<Uint8List?> capturePreviewPng() =>
       _state?._capturePreviewPng() ?? Future<Uint8List?>.value(null);
+
+  void dispose() {
+    scaleNotifier.dispose();
+    visiblePageNotifier.dispose();
+  }
 }
 
 class ContinuousCanvas extends StatefulWidget {
@@ -83,6 +92,8 @@ class ContinuousCanvas extends StatefulWidget {
     required this.onActiveTextBoxChanged,
     required this.activeTextBoxId,
     this.onCanvasPointerDown,
+    this.storage,
+    this.onRequestMissingBlob,
   });
 
   final NotePage page;
@@ -104,6 +115,8 @@ class ContinuousCanvas extends StatefulWidget {
   final ValueChanged<String?> onActiveTextBoxChanged;
   final String? activeTextBoxId;
   final VoidCallback? onCanvasPointerDown;
+  final PlatformStorage? storage;
+  final Future<Uint8List?> Function(PagePrintout printout)? onRequestMissingBlob;
 
   @override
   State<ContinuousCanvas> createState() => _ContinuousCanvasState();
@@ -148,12 +161,16 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   // Trackpad pan/zoom & touch gesture state
   final Map<int, Offset> _touchPointers = <int, Offset>{};
   double? _pinchStartScale;
-  Offset? _pinchStartFocal;
+  double? _pinchStartDistance;
   Offset? _panZoomLastFocal;
   double? _panZoomStartScale;
   Offset _lastPanVelocity = Offset.zero;
   DateTime? _lastPanSampleTime;
+  int? _panningPointer;
+  Offset? _lastPanPointerPos;
 
+  bool _viewportSanitized = false;
+  Size _lastViewportSize = Size.zero;
   int _currentVisiblePage = 1;
 
   @override
@@ -219,8 +236,9 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   }
 
   void _restoreInitialViewport() {
+    _viewportSanitized = false;
     final saved = widget.page.lastViewport;
-    if (saved != null) {
+    if (saved != null && saved.isValid) {
       _transform = ViewportTransform(
         scale: saved.scale.clamp(0.4, 3.5),
         offset: Offset(saved.tx, saved.ty),
@@ -230,6 +248,35 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         scale: 0.78,
         offset: Offset(28, 76),
       );
+    }
+    widget.controller.scaleNotifier.value = _transform.scale;
+  }
+
+  void _ensureSanitizedViewport(Size viewportSize) {
+    if (viewportSize.width <= 0 || viewportSize.height <= 0) return;
+    if (_viewportSanitized && _lastViewportSize == viewportSize) return;
+    _lastViewportSize = viewportSize;
+    if (!_viewportSanitized) {
+      _viewportSanitized = true;
+      final next = sanitizeViewportTransform(
+        saved: widget.page.lastViewport,
+        viewportSize: viewportSize,
+        worldWidth: _worldWidth,
+        worldHeight: _worldHeight,
+        hasPrintouts: _slices.isNotEmpty,
+        firstPrintoutWidth:
+            _slices.isNotEmpty ? _slices.first.pageRect.width : null,
+        leftGutter: kPrintoutLeftGutter,
+      );
+      if (next != _transform) {
+        _transform = next;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            widget.controller.scaleNotifier.value = _transform.scale;
+          }
+        });
+      }
+      _updateCurrentVisiblePage();
     }
   }
 
@@ -328,16 +375,25 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   }
 
   void _zoomAroundFocal(double nextScale, Offset focal) {
+    final clampedScale = nextScale.clamp(0.4, 3.5);
     final worldBefore = _transform.screenToDoc(focal);
-    final nextTx = focal.dx - worldBefore.dx * nextScale;
-    final nextTy = focal.dy - worldBefore.dy * nextScale;
+    final rawTx = focal.dx - worldBefore.dx * clampedScale;
+    final rawTy = focal.dy - worldBefore.dy * clampedScale;
+    final minTx = -(_worldWidth * clampedScale - 180);
+    const maxTx = 180.0;
+    final minTy = -(_worldHeight * clampedScale - 180);
+    const maxTy = 160.0;
     setState(() {
       _transform = ViewportTransform(
-        scale: nextScale,
-        offset: Offset(nextTx, nextTy),
+        scale: clampedScale,
+        offset: Offset(
+          rawTx.clamp(math.min(minTx, maxTx), math.max(minTx, maxTx)),
+          rawTy.clamp(math.min(minTy, maxTy), math.max(minTy, maxTy)),
+        ),
       );
       _updateCurrentVisiblePage();
     });
+    widget.controller.scaleNotifier.value = _transform.scale;
     _scheduleViewportPersist();
   }
 
@@ -361,7 +417,9 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         scale: nextScale,
         offset: Offset(nextTx, nextTy),
       );
+      _updateCurrentVisiblePage();
     });
+    widget.controller.scaleNotifier.value = _transform.scale;
     _scheduleVisibleRenders();
     _scheduleViewportPersist();
   }
@@ -380,6 +438,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   void _updateCurrentVisiblePage() {
     if (_slices.isEmpty) {
       _currentVisiblePage = 1;
+      widget.controller.visiblePageNotifier.value = 1;
       return;
     }
     final box = context.findRenderObject() as RenderBox?;
@@ -389,6 +448,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       if (centerWorldY >= s.rowRect.top - 40 &&
           centerWorldY <= s.rowRect.bottom + 40) {
         _currentVisiblePage = s.globalPageIndex + 1;
+        widget.controller.visiblePageNotifier.value = _currentVisiblePage;
         return;
       }
     }
@@ -459,6 +519,25 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     }
   }
 
+  Future<Uint8List?> _loadPrintoutBytes(PagePrintout pr) async {
+    final store = widget.storage ?? createDefaultPlatformStorage();
+    if (pr.storageKey != null) {
+      final b = await store.readBytes(pr.storageKey!);
+      if (b != null && b.isNotEmpty) return b;
+    }
+    if (pr.storedPath.isNotEmpty) {
+      final b = await store.readBytes(pr.storedPath);
+      if (b != null && b.isNotEmpty) return b;
+      final local = await readLocalFileBytes(pr.storedPath);
+      if (local != null && local.isNotEmpty) return local;
+    }
+    if (widget.onRequestMissingBlob != null) {
+      final downloaded = await widget.onRequestMissingBlob!(pr);
+      if (downloaded != null && downloaded.isNotEmpty) return downloaded;
+    }
+    return null;
+  }
+
   Future<void> _renderSlice(int globalIdx) async {
     if (globalIdx < 0 || globalIdx >= _slices.length) return;
     final slice = _slices[globalIdx];
@@ -468,12 +547,14 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       final targetScale = (_transform.scale * 1.5).clamp(1.25, 2.6);
       final w = (slice.pageRect.width * targetScale).round().clamp(120, 2400);
       final h = (slice.pageRect.height * targetScale).round().clamp(120, 3200);
+      final bytes = await _loadPrintoutBytes(pr);
+      if (bytes == null || bytes.isEmpty) return;
 
       Uint8List? pngBytes;
-      if (pr.kind == PrintoutKind.pdf && await File(pr.storedPath).exists()) {
-        var doc = _openPdfs[pr.storedPath];
-        doc ??= await pdfx.PdfDocument.openFile(pr.storedPath);
-        _openPdfs[pr.storedPath] = doc;
+      if (pr.kind == PrintoutKind.pdf) {
+        var doc = _openPdfs[pr.id];
+        doc ??= await pdfx.PdfDocument.openData(bytes);
+        _openPdfs[pr.id] = doc;
         final page = await doc.getPage(slice.localPageIndex + 1);
         final img = await page.render(
           width: w.toDouble(),
@@ -482,8 +563,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         );
         pngBytes = img?.bytes;
         await page.close();
-      } else if (pr.kind == PrintoutKind.pptx && await File(pr.storedPath).exists()) {
-        final pptx = await OfficeDocumentCache.loadPptx(pr.storedPath);
+      } else if (pr.kind == PrintoutKind.pptx) {
+        final pptx = await OfficeDocumentCache.loadPptxBytes(pr.id, bytes);
         if (slice.localPageIndex < pptx.slides.length) {
           final slide = pptx.slides[slice.localPageIndex];
           final imgs = await OfficeRenderer.decodeSlideImages(slide);
@@ -502,8 +583,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
             img.dispose();
           }
         }
-      } else if (pr.kind == PrintoutKind.docx && await File(pr.storedPath).exists()) {
-        final docx = await OfficeDocumentCache.loadDocx(pr.storedPath);
+      } else if (pr.kind == PrintoutKind.docx) {
+        final docx = await OfficeDocumentCache.loadDocxBytes(pr.id, bytes);
         if (slice.localPageIndex < docx.pages.length) {
           pngBytes = await OfficeRenderer.renderToPng(
             width: slice.pageRect.width,
@@ -516,8 +597,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
             ),
           );
         }
-      } else if (pr.kind == PrintoutKind.xlsx && await File(pr.storedPath).exists()) {
-        final xlsx = await OfficeDocumentCache.loadXlsx(pr.storedPath);
+      } else if (pr.kind == PrintoutKind.xlsx) {
+        final xlsx = await OfficeDocumentCache.loadXlsxBytes(pr.id, bytes);
         if (slice.localPageIndex < xlsx.pages.length) {
           pngBytes = await OfficeRenderer.renderToPng(
             width: slice.pageRect.width,
@@ -530,8 +611,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
             ),
           );
         }
-      } else if (pr.kind == PrintoutKind.image && await File(pr.storedPath).exists()) {
-        pngBytes = await File(pr.storedPath).readAsBytes();
+      } else if (pr.kind == PrintoutKind.image) {
+        pngBytes = bytes;
       }
 
       if (pngBytes != null && pngBytes.isNotEmpty && mounted) {
@@ -567,6 +648,13 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     }
   }
 
+  bool _isDesktopOrWeb() {
+    if (kIsWeb) return true;
+    return defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.linux;
+  }
+
   bool _isInkPointer(PointerEvent e) {
     if (e.kind == PointerDeviceKind.stylus ||
         e.kind == PointerDeviceKind.invertedStylus) {
@@ -576,7 +664,14 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         e.kind == PointerDeviceKind.touch) {
       return true;
     }
-    // Trackpad/mouse clicks on paper never draw ink.
+    // On PC Web / Desktop, primary mouse button draws when an ink tool is active.
+    if (_isDesktopOrWeb() &&
+        e.kind == PointerDeviceKind.mouse &&
+        (e.buttons & kPrimaryMouseButton) != 0 &&
+        (e.buttons & kMiddleMouseButton) == 0 &&
+        (e.buttons & kSecondaryMouseButton) == 0) {
+      return true;
+    }
     return false;
   }
 
@@ -717,13 +812,21 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       return;
     }
 
+    // Mouse middle-drag or Hand tool drag on PC/Web
+    if (e.kind == PointerDeviceKind.mouse &&
+        (tool == InkTool.pan || (e.buttons & kMiddleMouseButton) != 0)) {
+      _panningPointer = e.pointer;
+      _lastPanPointerPos = e.localPosition;
+      return;
+    }
+
     // Touch pan/pinch tracking
     if (e.kind == PointerDeviceKind.touch) {
       _touchPointers[e.pointer] = e.localPosition;
       if (_touchPointers.length == 2) {
         final pts = _touchPointers.values.toList();
         _pinchStartScale = _transform.scale;
-        _pinchStartFocal = (pts[0] + pts[1]) / 2;
+        _pinchStartDistance = math.max(20.0, (pts[0] - pts[1]).distance);
       }
     }
   }
@@ -804,6 +907,14 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       return;
     }
 
+    // Mouse pan drag
+    if (e.pointer == _panningPointer && _lastPanPointerPos != null) {
+      final delta = e.localPosition - _lastPanPointerPos!;
+      _lastPanPointerPos = e.localPosition;
+      _applyTranslation(_transform.offset + delta);
+      return;
+    }
+
     // Touch pan & two-finger pinch (never affects chrome, focal stays put)
     if (_touchPointers.containsKey(e.pointer)) {
       final prev = _touchPointers[e.pointer]!;
@@ -811,17 +922,14 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       if (_touchPointers.length == 1 && widget.activeTool == InkTool.pan ||
           (_touchPointers.length == 1 && !widget.settings.fingerDrawingEnabled)) {
         _applyTranslation(_transform.offset + (e.localPosition - prev));
-      } else if (_touchPointers.length == 2 && _pinchStartScale != null) {
+      } else if (_touchPointers.length == 2 &&
+          _pinchStartScale != null &&
+          _pinchStartDistance != null) {
         final pts = _touchPointers.values.toList();
         final focal = (pts[0] + pts[1]) / 2;
         final dist = (pts[0] - pts[1]).distance.clamp(20.0, 2000.0);
-        final startDist = _pinchStartFocal != null
-            ? math.max(20.0, dist)
-            : dist;
-        // Scale delta computed smoothly from delta distance ratio.
-        final deltaScale =
-            ((pts[0] - pts[1]).distance / startDist).clamp(0.85, 1.18);
-        final nextScale = (_transform.scale * deltaScale).clamp(0.4, 3.5);
+        final nextScale =
+            (_pinchStartScale! * (dist / _pinchStartDistance!)).clamp(0.4, 3.5);
         _zoomAroundFocal(nextScale, focal);
         _schedulePinchSettle();
       }
@@ -917,17 +1025,32 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       return;
     }
 
+    if (e.pointer == _panningPointer) {
+      _panningPointer = null;
+      _lastPanPointerPos = null;
+      return;
+    }
+
     _touchPointers.remove(e.pointer);
     if (_touchPointers.length < 2) {
       _pinchStartScale = null;
-      _pinchStartFocal = null;
+      _pinchStartDistance = null;
     }
   }
 
   void _onPointerSignal(PointerSignalEvent e) {
     if (e is PointerScrollEvent) {
-      // Discrete mouse wheel scrolls WITHOUT momentum.
       _momentumCtrl.stop();
+      final mod = HardwareKeyboard.instance.isControlPressed ||
+          HardwareKeyboard.instance.isMetaPressed;
+      if (mod && e.scrollDelta.dy.abs() > 0) {
+        final nextScale =
+            (_transform.scale * (1.0 - e.scrollDelta.dy * 0.002)).clamp(0.4, 3.5);
+        _zoomAroundFocal(nextScale, e.localPosition);
+        _schedulePinchSettle();
+        return;
+      }
+      // Discrete mouse wheel scrolls WITHOUT momentum.
       if (e.scrollDelta.dy.abs() > 0 || e.scrollDelta.dx.abs() > 0) {
         _applyTranslation(
           _transform.offset - Offset(e.scrollDelta.dx, e.scrollDelta.dy),
@@ -1009,35 +1132,46 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         widget.activeTool == InkTool.highlighter ||
         widget.activeTool == InkTool.eraser;
 
-    return Listener(
-      behavior: HitTestBehavior.opaque,
-      onPointerDown: _onPointerDown,
-      onPointerMove: _onPointerMove,
-      onPointerUp: _onPointerUpOrCancel,
-      onPointerCancel: _onPointerUpOrCancel,
-      onPointerSignal: _onPointerSignal,
-      onPointerPanZoomStart: _onPointerPanZoomStart,
-      onPointerPanZoomUpdate: _onPointerPanZoomUpdate,
-      onPointerPanZoomEnd: _onPointerPanZoomEnd,
-      child: RepaintBoundary(
-        key: _repaintKey,
-        child: Container(
-          color: paperBg,
-          child: Stack(
-            clipBehavior: Clip.hardEdge,
-            children: <Widget>[
-              // Transformed World Canvas
-              Transform(
-                transform: Matrix4.identity()
-                  ..translateByDouble(_transform.offset.dx, _transform.offset.dy, 0.0, 1.0)
-                  ..scaleByDouble(_transform.scale, _transform.scale, 1.0, 1.0),
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: _worldWidth,
-                  height: _worldHeight,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: <Widget>[
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _ensureSanitizedViewport(constraints.biggest);
+        return Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: _onPointerDown,
+          onPointerMove: _onPointerMove,
+          onPointerUp: _onPointerUpOrCancel,
+          onPointerCancel: _onPointerUpOrCancel,
+          onPointerSignal: _onPointerSignal,
+          onPointerPanZoomStart: _onPointerPanZoomStart,
+          onPointerPanZoomUpdate: _onPointerPanZoomUpdate,
+          onPointerPanZoomEnd: _onPointerPanZoomEnd,
+          child: RepaintBoundary(
+            key: _repaintKey,
+            child: Container(
+              color: paperBg,
+              child: Stack(
+                clipBehavior: Clip.hardEdge,
+                children: <Widget>[
+                  // Transformed World Canvas (OverflowBox prevents viewport clamping)
+                  Positioned.fill(
+                    child: ClipRect(
+                      child: Transform(
+                        transform: Matrix4.identity()
+                          ..translateByDouble(_transform.offset.dx, _transform.offset.dy, 0.0, 1.0)
+                          ..scaleByDouble(_transform.scale, _transform.scale, 1.0, 1.0),
+                        alignment: Alignment.topLeft,
+                        child: OverflowBox(
+                          alignment: Alignment.topLeft,
+                          minWidth: _worldWidth,
+                          maxWidth: _worldWidth,
+                          minHeight: _worldHeight,
+                          maxHeight: _worldHeight,
+                          child: SizedBox(
+                            width: _worldWidth,
+                            height: _worldHeight,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: <Widget>[
                       // Seamless paper ruling across full continuous canvas
                       Positioned.fill(
                         child: CustomPaint(
@@ -1250,6 +1384,9 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                   ),
                 ),
               ),
+            ),
+          ),
+        ),
 
               // Active Eraser ring (ONLY while dragging; disappears immediately on lift)
               if (_lastEraserLocal != null &&
@@ -1346,6 +1483,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
           ),
         ),
       ),
+    );
+      },
     );
   }
 
@@ -1588,9 +1727,12 @@ class _ThinVerticalScrollbar extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final trackH = constraints.maxHeight;
+        if (!trackH.isFinite || trackH <= 0) {
+          return const SizedBox(width: 4);
+        }
         final contentH = math.max(1.0, worldHeight * scale);
         final thumbFraction = (trackH / contentH).clamp(0.06, 1.0);
-        final thumbH = math.max(24.0, trackH * thumbFraction);
+        final thumbH = math.min(trackH, math.max(24.0, trackH * thumbFraction));
         final scrollFrac = (-ty / math.max(1.0, contentH - trackH)).clamp(0.0, 1.0);
         final top = (trackH - thumbH) * scrollFrac;
 

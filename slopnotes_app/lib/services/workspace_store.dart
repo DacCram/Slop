@@ -1,16 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../models/ink.dart';
 import '../models/workspace.dart';
 import '../theme/slop_theme.dart';
-import 'atomic_file.dart';
+import 'platform_storage.dart';
 
 class PagePayload {
   PagePayload({
@@ -29,19 +26,38 @@ class PagePayload {
 }
 
 class WorkspaceStore extends ChangeNotifier {
-  WorkspaceStore({Directory? rootDirectory}) : _rootOverride = rootDirectory;
+  WorkspaceStore({PlatformStorage? storage}) : _storageOverride = storage;
 
-  final Directory? _rootOverride;
+  final PlatformStorage? _storageOverride;
+  PlatformStorage? _cachedStorage;
   final List<NoteNotebook> _notebooks = <NoteNotebook>[];
   final List<NoteSection> _sections = <NoteSection>[];
   final List<NotePage> _pages = <NotePage>[];
+  final List<Map<String, Object?>> _templates = <Map<String, Object?>>[];
   final Map<String, int> _dailyEditCounts = <String, int>{};
   final Map<String, PagePayload> _loadedPayloads = <String, PagePayload>{};
   final Map<String, Future<void>> _saveQueues = <String, Future<void>>{};
   Future<void> _indexQueue = Future<void>.value();
   bool _loaded = false;
 
+  /// Optional callback invoked whenever local data changes (for debounced sync).
+  void Function(String kind, String id)? onLocalMutation;
+
+  /// Optional test hook to simulate payload load errors.
+  Future<PagePayload> Function(String pageId)? payloadLoaderOverride;
+
+  PlatformStorage get storage =>
+      _cachedStorage ??= _storageOverride ?? createDefaultPlatformStorage();
+
   bool get loaded => _loaded;
+
+  List<NoteNotebook> get allNotebooks => List<NoteNotebook>.unmodifiable(_notebooks);
+  List<NoteSection> get allSections => List<NoteSection>.unmodifiable(_sections);
+  List<NotePage> get allPages => List<NotePage>.unmodifiable(_pages);
+  List<Map<String, Object?>> get templates =>
+      List<Map<String, Object?>>.unmodifiable(_templates);
+  Map<String, int> get dailyEditCounts =>
+      Map<String, int>.unmodifiable(_dailyEditCounts);
 
   List<NoteNotebook> get activeNotebooks => _notebooks
       .where((n) => !n.isDeleted)
@@ -113,6 +129,8 @@ class WorkspaceStore extends ChangeNotifier {
     return null;
   }
 
+  PagePayload? peekCachedPayload(String pageId) => _loadedPayloads[pageId];
+
   int get editsLast7Days {
     final now = DateTime.now();
     var sum = 0;
@@ -131,22 +149,16 @@ class WorkspaceStore extends ChangeNotifier {
     });
   }
 
-  Future<Directory> _resolveDir() async {
-    if (_rootOverride != null) return _rootOverride;
-    return getApplicationDocumentsDirectory();
-  }
-
   Future<void> load() async {
-    final dir = await _resolveDir();
-    final indexFile = File(p.join(dir.path, 'workspace_index.json'));
-    if (await indexFile.exists()) {
+    final raw = await storage.readString('workspace_index.json');
+    if (raw != null && raw.isNotEmpty) {
       try {
-        final raw = await indexFile.readAsString();
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
           _notebooks.clear();
           _sections.clear();
           _pages.clear();
+          _templates.clear();
           _dailyEditCounts.clear();
 
           if (decoded['notebooks'] is List) {
@@ -165,6 +177,13 @@ class WorkspaceStore extends ChangeNotifier {
             for (final item in decoded['pages'] as List) {
               final pg = NotePage.fromIndexJson(item);
               if (pg != null) _pages.add(pg);
+            }
+          }
+          if (decoded['templates'] is List) {
+            for (final item in decoded['templates'] as List) {
+              if (item is Map) {
+                _templates.add(Map<String, Object?>.from(item));
+              }
             }
           }
           if (decoded['dailyEdits'] is Map) {
@@ -190,9 +209,9 @@ class WorkspaceStore extends ChangeNotifier {
 
   Future<void> _seedStarterWorkspace({bool persist = true}) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final nbId = 'nb_starter';
-    final secId = 'sec_starter';
-    final pgId = 'pg_starter';
+    const nbId = 'nb_starter';
+    const secId = 'sec_starter';
+    const pgId = 'pg_starter';
 
     _notebooks.add(
       NoteNotebook(
@@ -266,10 +285,11 @@ class WorkspaceStore extends ChangeNotifier {
       title: title.trim().isEmpty ? 'Untitled Notebook' : title.trim(),
       courseCode: courseCode?.trim().isEmpty ?? true ? null : courseCode!.trim(),
       colorHex: chosenColor,
-      folder: folder,
+      folder: folder?.trim().isEmpty ?? true ? null : folder!.trim(),
       createdAtMs: now,
       updatedAtMs: now,
       lastPageId: pgId,
+      order: _notebooks.length,
     );
     final sec = NoteSection(
       id: secId,
@@ -296,6 +316,9 @@ class WorkspaceStore extends ChangeNotifier {
     _recordEdit();
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('notebooks', nb.id);
+    onLocalMutation?.call('sections', sec.id);
+    onLocalMutation?.call('pages', pg.id);
     return nb;
   }
 
@@ -310,6 +333,7 @@ class WorkspaceStore extends ChangeNotifier {
     );
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('notebooks', notebookId);
   }
 
   Future<void> toggleFavouriteNotebook(String notebookId) async {
@@ -317,18 +341,24 @@ class WorkspaceStore extends ChangeNotifier {
     if (idx < 0) return;
     _notebooks[idx] = _notebooks[idx].copyWith(
       isFavourite: !_notebooks[idx].isFavourite,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('notebooks', notebookId);
   }
 
   Future<void> deleteNotebook(String notebookId) async {
     final idx = _notebooks.indexWhere((n) => n.id == notebookId);
     if (idx < 0) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    _notebooks[idx] = _notebooks[idx].copyWith(deletedAtMs: now);
+    _notebooks[idx] = _notebooks[idx].copyWith(
+      deletedAtMs: now,
+      updatedAtMs: now,
+    );
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('notebooks', notebookId);
   }
 
   Future<void> restoreNotebook(String notebookId) async {
@@ -340,13 +370,16 @@ class WorkspaceStore extends ChangeNotifier {
     );
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('notebooks', notebookId);
   }
 
   Future<void> permanentlyDeleteNotebook(String notebookId) async {
     _notebooks.removeWhere((n) => n.id == notebookId);
     _sections.removeWhere((s) => s.notebookId == notebookId);
-    final removedPages =
-        _pages.where((pg) => pg.notebookId == notebookId).map((pg) => pg.id).toList();
+    final removedPages = _pages
+        .where((pg) => pg.notebookId == notebookId)
+        .map((pg) => pg.id)
+        .toList();
     _pages.removeWhere((pg) => pg.notebookId == notebookId);
     notifyListeners();
     await _persistIndex();
@@ -371,6 +404,7 @@ class WorkspaceStore extends ChangeNotifier {
     _sections.add(sec);
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('sections', sec.id);
     return sec;
   }
 
@@ -385,6 +419,7 @@ class WorkspaceStore extends ChangeNotifier {
     );
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('sections', sectionId);
   }
 
   Future<NotePage> createPage(
@@ -429,6 +464,7 @@ class WorkspaceStore extends ChangeNotifier {
       payload.outline = List<OutlineEntry>.of(outline);
       await savePagePayload(pg.id);
     }
+    onLocalMutation?.call('pages', pg.id);
     return pg;
   }
 
@@ -443,6 +479,7 @@ class WorkspaceStore extends ChangeNotifier {
     );
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('pages', pageId);
   }
 
   Future<void> updatePageMeta(
@@ -464,15 +501,20 @@ class WorkspaceStore extends ChangeNotifier {
     if (recordEdit) _recordEdit();
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('pages', pageId);
   }
 
   Future<void> deletePage(String pageId) async {
     final idx = _pages.indexWhere((pg) => pg.id == pageId);
     if (idx < 0) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    _pages[idx] = _pages[idx].copyWith(deletedAtMs: now);
+    _pages[idx] = _pages[idx].copyWith(
+      deletedAtMs: now,
+      updatedAtMs: now,
+    );
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('pages', pageId);
   }
 
   Future<void> restorePage(String pageId) async {
@@ -484,6 +526,7 @@ class WorkspaceStore extends ChangeNotifier {
     );
     notifyListeners();
     await _persistIndex();
+    onLocalMutation?.call('pages', pageId);
   }
 
   Future<void> permanentlyDeletePage(String pageId) async {
@@ -520,17 +563,21 @@ class WorkspaceStore extends ChangeNotifier {
     final cached = _loadedPayloads[pageId];
     if (cached != null) return cached;
 
-    final dir = await _resolveDir();
-    final file = File(p.join(dir.path, 'pages', '$pageId.json'));
+    if (payloadLoaderOverride != null) {
+      final loaded = await payloadLoaderOverride!(pageId);
+      _loadedPayloads[pageId] = loaded;
+      return loaded;
+    }
+
     var inkDoc = InkDocument();
     var textBoxes = <TextBoxItem>[];
     var vectorShapes = <VectorShapeItem>[];
     var accountingShapes = <AccountingShapeItem>[];
     var outline = <OutlineEntry>[];
 
-    if (await file.exists()) {
+    final raw = await storage.readString('pages/$pageId.json');
+    if (raw != null && raw.isNotEmpty) {
       try {
-        final raw = await file.readAsString();
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
           if (decoded['ink'] != null) {
@@ -587,8 +634,6 @@ class WorkspaceStore extends ChangeNotifier {
   Future<void> _writePagePayload(String pageId) async {
     final payload = _loadedPayloads[pageId];
     if (payload == null) return;
-    final dir = await _resolveDir();
-    final file = File(p.join(dir.path, 'pages', '$pageId.json'));
     final data = <String, Object?>{
       'version': 2,
       'ink': payload.inkDoc.toJsonMap(),
@@ -601,7 +646,7 @@ class WorkspaceStore extends ChangeNotifier {
       ],
       'outline': <Object?>[for (final o in payload.outline) o.toJson()],
     };
-    await writeStringAtomic(file, jsonEncode(data));
+    await storage.writeString('pages/$pageId.json', jsonEncode(data));
 
     final idx = _pages.indexWhere((pg) => pg.id == pageId);
     if (idx >= 0) {
@@ -617,6 +662,7 @@ class WorkspaceStore extends ChangeNotifier {
       _recordEdit();
       notifyListeners();
       await _persistIndex();
+      onLocalMutation?.call('pages', pageId);
     }
   }
 
@@ -627,26 +673,168 @@ class WorkspaceStore extends ChangeNotifier {
     await _persistIndex();
   }
 
-  Future<void> _deletePagePayloadFile(String pageId) async {
-    final dir = await _resolveDir();
-    final file = File(p.join(dir.path, 'pages', '$pageId.json'));
-    if (await file.exists()) {
-      await file.delete();
+  /// Creates a non-destructive conflict copy of a local page before applying
+  /// an incoming divergent remote/migrated version.
+  Future<NotePage?> createConflictCopy(String pageId) async {
+    final existing = pageById(pageId);
+    if (existing == null) return null;
+    final existingPayload = await loadPagePayload(pageId);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final copyId = _newId('pg_conflict');
+
+    final copiedStrokes = <int, List<InkStroke>>{};
+    for (var i = 0; i < math.max(1, existing.printouts.length * 200); i++) {
+      final s = existingPayload.inkDoc.strokesForPage(i);
+      if (s.isNotEmpty) {
+        copiedStrokes[i] = List<InkStroke>.of(s);
+      }
+      if (existing.printouts.isEmpty && i == 0) break;
     }
+
+    final copyPage = NotePage(
+      id: copyId,
+      notebookId: existing.notebookId,
+      sectionId: existing.sectionId,
+      parentPageId: existing.parentPageId,
+      title: '${existing.title} (Conflict Copy)',
+      order: existing.order + 1,
+      createdAtMs: now,
+      updatedAtMs: now,
+      paperTemplate: existing.paperTemplate,
+      paperTone: existing.paperTone,
+      printouts: List<PagePrintout>.of(existing.printouts),
+      outline: List<OutlineEntry>.of(existingPayload.outline),
+      textBoxes: List<TextBoxItem>.of(existingPayload.textBoxes),
+      vectorShapes: List<VectorShapeItem>.of(existingPayload.vectorShapes),
+      accountingShapes:
+          List<AccountingShapeItem>.of(existingPayload.accountingShapes),
+      lastViewport: existing.lastViewport,
+      strokeCount: existingPayload.inkDoc.totalStrokeCount,
+      ocrText: existing.ocrText,
+    );
+
+    _pages.add(copyPage);
+    _loadedPayloads[copyId] = PagePayload(
+      inkDoc: InkDocument(pages: copiedStrokes),
+      textBoxes: List<TextBoxItem>.of(existingPayload.textBoxes),
+      vectorShapes: List<VectorShapeItem>.of(existingPayload.vectorShapes),
+      accountingShapes:
+          List<AccountingShapeItem>.of(existingPayload.accountingShapes),
+      outline: List<OutlineEntry>.of(existingPayload.outline),
+    );
+    await _writePagePayload(copyId);
+    notifyListeners();
+    await _persistIndex();
+    onLocalMutation?.call('pages', copyId);
+    return copyPage;
+  }
+
+  /// Upserts notebooks, sections, pages + payloads, templates, and stats
+  /// from sync or migration without full reload.
+  Future<void> applyImportedOrSyncedEntities({
+    List<NoteNotebook> notebooks = const <NoteNotebook>[],
+    List<NoteSection> sections = const <NoteSection>[],
+    List<({NotePage page, PagePayload payload})> pages =
+        const <({NotePage page, PagePayload payload})>[],
+    List<Map<String, Object?>> templates = const <Map<String, Object?>>[],
+    Map<String, int> dailyEdits = const <String, int>{},
+    bool removeStarterIfEmpty = false,
+  }) async {
+    if (removeStarterIfEmpty &&
+        _notebooks.length == 1 &&
+        _notebooks.first.id == 'nb_starter' &&
+        _pages.length == 1 &&
+        _pages.first.id == 'pg_starter' &&
+        _pages.first.strokeCount == 0 &&
+        notebooks.isNotEmpty) {
+      _notebooks.clear();
+      _sections.clear();
+      _pages.clear();
+      _loadedPayloads.remove('pg_starter');
+    }
+
+    for (final nb in notebooks) {
+      final idx = _notebooks.indexWhere((e) => e.id == nb.id);
+      if (idx < 0) {
+        _notebooks.add(nb);
+      } else {
+        _notebooks[idx] = nb;
+      }
+    }
+
+    for (final sec in sections) {
+      final idx = _sections.indexWhere((e) => e.id == sec.id);
+      if (idx < 0) {
+        _sections.add(sec);
+      } else {
+        _sections[idx] = sec;
+      }
+    }
+
+    for (final entry in pages) {
+      final pg = entry.page;
+      final idx = _pages.indexWhere((e) => e.id == pg.id);
+      if (idx < 0) {
+        _pages.add(pg);
+      } else {
+        _pages[idx] = pg;
+      }
+      _loadedPayloads[pg.id] = entry.payload;
+      final data = <String, Object?>{
+        'version': 2,
+        'ink': entry.payload.inkDoc.toJsonMap(),
+        'textBoxes': <Object?>[
+          for (final tb in entry.payload.textBoxes) tb.toJson(),
+        ],
+        'vectorShapes': <Object?>[
+          for (final vs in entry.payload.vectorShapes) vs.toJson(),
+        ],
+        'accountingShapes': <Object?>[
+          for (final acc in entry.payload.accountingShapes) acc.toJson(),
+        ],
+        'outline': <Object?>[
+          for (final o in entry.payload.outline) o.toJson(),
+        ],
+      };
+      await storage.writeString('pages/${pg.id}.json', jsonEncode(data));
+    }
+
+    for (final tpl in templates) {
+      final id = tpl['id']?.toString();
+      if (id == null) continue;
+      final idx = _templates.indexWhere((t) => t['id']?.toString() == id);
+      if (idx < 0) {
+        _templates.add(tpl);
+      } else {
+        _templates[idx] = tpl;
+      }
+    }
+
+    dailyEdits.forEach((day, count) {
+      final cur = _dailyEditCounts[day] ?? 0;
+      if (count > cur) _dailyEditCounts[day] = count;
+    });
+
+    _loaded = true;
+    notifyListeners();
+    await _persistIndex();
+  }
+
+  Future<void> _deletePagePayloadFile(String pageId) async {
+    await storage.delete('pages/$pageId.json');
   }
 
   Future<void> _persistIndex() {
     _indexQueue = _indexQueue.then((_) async {
-      final dir = await _resolveDir();
-      final indexFile = File(p.join(dir.path, 'workspace_index.json'));
       final payload = <String, Object?>{
         'version': 2,
         'notebooks': <Object?>[for (final nb in _notebooks) nb.toJson()],
         'sections': <Object?>[for (final sec in _sections) sec.toJson()],
         'pages': <Object?>[for (final pg in _pages) pg.toIndexJson()],
+        if (_templates.isNotEmpty) 'templates': _templates,
         'dailyEdits': _dailyEditCounts,
       };
-      await writeStringAtomic(indexFile, jsonEncode(payload));
+      await storage.writeString('workspace_index.json', jsonEncode(payload));
     }).catchError((_) {});
     return _indexQueue;
   }
@@ -654,6 +842,7 @@ class WorkspaceStore extends ChangeNotifier {
   void _recordEdit() {
     final key = _dayKey(DateTime.now());
     _dailyEditCounts[key] = (_dailyEditCounts[key] ?? 0) + 1;
+    onLocalMutation?.call('stats', key);
   }
 
   String _dayKey(DateTime dt) {

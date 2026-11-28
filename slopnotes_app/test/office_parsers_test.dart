@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -9,6 +8,7 @@ import 'package:slopnotes_spike/docs/xlsx_parser.dart';
 import 'package:slopnotes_spike/models/ink.dart';
 import 'package:slopnotes_spike/models/workspace.dart';
 import 'package:slopnotes_spike/services/pdf_exporter.dart';
+import 'package:slopnotes_spike/services/platform_storage_memory.dart';
 
 Uint8List _zipOf(Map<String, String> files) {
   final archive = Archive();
@@ -66,9 +66,7 @@ void main() {
   });
 
   test('PdfExporter produces valid PDF bytes with ink strokes', () async {
-    final tmp = await Directory.systemTemp.createTemp('slop_pdf_export_');
-    addTearDown(() => tmp.delete(recursive: true));
-
+    final storage = MemoryPlatformStorage();
     final page = const NotePage(
       id: 'pg1',
       notebookId: 'nb1',
@@ -86,16 +84,17 @@ void main() {
     ink.appendPoint(const InkPoint(x: 0.4, y: 0.4, pressure: 0.8, tilt: 0));
     ink.endStroke();
 
-    final out = await PdfExporter.exportPageToPdf(
+    final relPath = await PdfExporter.exportPageToPdf(
       page: page,
       inkDoc: ink,
       textBoxes: const <TextBoxItem>[],
       vectorShapes: const <VectorShapeItem>[],
       accountingShapes: const <AccountingShapeItem>[],
-      outputDirectory: tmp,
+      storage: storage,
       shareAfterExport: false,
     );
-    final bytes = await out.readAsBytes();
-    expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+    final bytes = await storage.readBytes(relPath);
+    expect(bytes, isNotNull);
+    expect(String.fromCharCodes(bytes!.take(5)), '%PDF-');
   });
 }

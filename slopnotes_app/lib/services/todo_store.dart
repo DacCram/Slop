@@ -1,25 +1,26 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../models/workspace.dart';
-import 'atomic_file.dart';
+import 'platform_storage.dart';
 
 /// Local-first Slopcards To-dos store with optional Slopcards API sync when a
 /// token and endpoint are configured.
 class TodoStore extends ChangeNotifier {
-  TodoStore({Directory? rootDirectory}) : _rootOverride = rootDirectory;
+  TodoStore({PlatformStorage? storage}) : _storageOverride = storage;
 
-  final Directory? _rootOverride;
+  final PlatformStorage? _storageOverride;
+  PlatformStorage? _cachedStorage;
   final List<SlopTodoItem> _items = <SlopTodoItem>[];
   bool _loaded = false;
   bool _syncing = false;
   String? _lastSyncError;
+
+  PlatformStorage get _storage =>
+      _cachedStorage ??= _storageOverride ?? createDefaultPlatformStorage();
 
   bool get loaded => _loaded;
   bool get syncing => _syncing;
@@ -44,17 +45,19 @@ class TodoStore extends ChangeNotifier {
   List<SlopTodoItem> get dueNotificationItems =>
       _items.where((t) => t.isDueOrOverdue).toList();
 
-  Future<Directory> _resolveDir() async {
-    if (_rootOverride != null) return _rootOverride;
-    return getApplicationDocumentsDirectory();
+  void seedInMemoryForTest([List<SlopTodoItem> initial = const <SlopTodoItem>[]]) {
+    if (initial.isNotEmpty) {
+      _items
+        ..clear()
+        ..addAll(initial);
+    }
+    _loaded = true;
   }
 
   Future<void> load() async {
-    final dir = await _resolveDir();
-    final file = File(p.join(dir.path, 'slopcards_todos.json'));
-    if (await file.exists()) {
+    final raw = await _storage.readString('slopcards_todos.json');
+    if (raw != null && raw.isNotEmpty) {
       try {
-        final raw = await file.readAsString();
         final decoded = jsonDecode(raw);
         if (decoded is List) {
           _items.clear();
@@ -93,6 +96,29 @@ class TodoStore extends ChangeNotifier {
     notifyListeners();
     await _persist();
     return item;
+  }
+
+  Future<void> replaceAll(List<SlopTodoItem> items) async {
+    _items
+      ..clear()
+      ..addAll(items);
+    _loaded = true;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> mergeItems(List<SlopTodoItem> incoming) async {
+    for (final item in incoming) {
+      final idx = _items.indexWhere((t) => t.id == item.id);
+      if (idx < 0) {
+        _items.add(item);
+      } else if (item.updatedAtMs > _items[idx].updatedAtMs) {
+        _items[idx] = item;
+      }
+    }
+    _loaded = true;
+    notifyListeners();
+    await _persist();
   }
 
   Future<void> updateTodo(
@@ -214,10 +240,8 @@ class TodoStore extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
-    final dir = await _resolveDir();
-    final file = File(p.join(dir.path, 'slopcards_todos.json'));
-    await writeStringAtomic(
-      file,
+    await _storage.writeString(
+      'slopcards_todos.json',
       jsonEncode(<Object?>[for (final t in _items) t.toJson()]),
     );
   }

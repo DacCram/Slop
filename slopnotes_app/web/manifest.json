@@ -1,0 +1,11 @@
+{
+  "name": "SlopNotes",
+  "short_name": "SlopNotes",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#1B0A18",
+  "theme_color": "#F43F5E",
+  "description": "SlopNotes continuous PDF & ink studio",
+  "orientation": "any",
+  "prefer_related_applications": false
+}

@@ -26,6 +26,8 @@ class SlopSettings {
     this.darkPaper = false,
     this.geminiModel = 'gemini-2.5-flash',
     this.slopcardsApiUrl = '',
+    this.syncApiUrl = 'https://slopnotes.recall-flashcards.workers.dev',
+    this.syncUserEmail = '',
     this.lastOpenPageId,
     this.lastOpenNotebookId,
   });
@@ -51,6 +53,8 @@ class SlopSettings {
 
   final String geminiModel;
   final String slopcardsApiUrl;
+  final String syncApiUrl;
+  final String syncUserEmail;
   final String? lastOpenPageId;
   final String? lastOpenNotebookId;
 
@@ -73,6 +77,8 @@ class SlopSettings {
     bool? darkPaper,
     String? geminiModel,
     String? slopcardsApiUrl,
+    String? syncApiUrl,
+    String? syncUserEmail,
     String? lastOpenPageId,
     bool clearLastOpenPageId = false,
     String? lastOpenNotebookId,
@@ -98,6 +104,8 @@ class SlopSettings {
       darkPaper: darkPaper ?? this.darkPaper,
       geminiModel: geminiModel ?? this.geminiModel,
       slopcardsApiUrl: slopcardsApiUrl ?? this.slopcardsApiUrl,
+      syncApiUrl: syncApiUrl ?? this.syncApiUrl,
+      syncUserEmail: syncUserEmail ?? this.syncUserEmail,
       lastOpenPageId:
           clearLastOpenPageId ? null : (lastOpenPageId ?? this.lastOpenPageId),
       lastOpenNotebookId: clearLastOpenNotebookId
@@ -125,6 +133,8 @@ class SlopSettings {
     'darkPaper': darkPaper,
     'geminiModel': geminiModel,
     'slopcardsApiUrl': slopcardsApiUrl,
+    'syncApiUrl': syncApiUrl,
+    'syncUserEmail': syncUserEmail,
     'lastOpenPageId': lastOpenPageId,
     'lastOpenNotebookId': lastOpenNotebookId,
   };
@@ -176,6 +186,9 @@ class SlopSettings {
       darkPaper: map['darkPaper'] as bool? ?? false,
       geminiModel: map['geminiModel']?.toString() ?? 'gemini-2.5-flash',
       slopcardsApiUrl: map['slopcardsApiUrl']?.toString() ?? '',
+      syncApiUrl: map['syncApiUrl']?.toString() ??
+          'https://slopnotes.recall-flashcards.workers.dev',
+      syncUserEmail: map['syncUserEmail']?.toString() ?? '',
       lastOpenPageId: map['lastOpenPageId']?.toString(),
       lastOpenNotebookId: map['lastOpenNotebookId']?.toString(),
     );

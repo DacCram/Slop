@@ -1,8 +1,16 @@
+import 'dart:convert';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../build_info.dart';
 import '../models/settings.dart';
+import '../services/preview_store.dart';
 import '../services/settings_store.dart';
+import '../services/todo_store.dart';
+import '../services/workspace_store.dart';
+import '../sync/migration_service.dart';
+import '../sync/sync_engine.dart';
 import '../theme/slop_theme.dart';
 import '../utils/os_shortcuts.dart';
 
@@ -10,20 +18,38 @@ Future<void> showSettingsStudioDialog({
   required BuildContext context,
   required SlopTokens tokens,
   required SettingsStore settingsStore,
+  WorkspaceStore? workspace,
+  PreviewStore? previewStore,
+  TodoStore? todoStore,
+  SyncEngine? syncEngine,
 }) {
   return showDialog<void>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.52),
     builder: (ctx) => _SettingsStudioDialog(
       settingsStore: settingsStore,
+      workspace: workspace,
+      previewStore: previewStore,
+      todoStore: todoStore,
+      syncEngine: syncEngine,
     ),
   );
 }
 
 class _SettingsStudioDialog extends StatefulWidget {
-  const _SettingsStudioDialog({required this.settingsStore});
+  const _SettingsStudioDialog({
+    required this.settingsStore,
+    this.workspace,
+    this.previewStore,
+    this.todoStore,
+    this.syncEngine,
+  });
 
   final SettingsStore settingsStore;
+  final WorkspaceStore? workspace;
+  final PreviewStore? previewStore;
+  final TodoStore? todoStore;
+  final SyncEngine? syncEngine;
 
   @override
   State<_SettingsStudioDialog> createState() => _SettingsStudioDialogState();
@@ -33,8 +59,12 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
   late TextEditingController _geminiKeyCtrl;
   late TextEditingController _slopcardsTokenCtrl;
   late TextEditingController _slopcardsUrlCtrl;
+  late TextEditingController _syncEmailCtrl;
+  late TextEditingController _syncTokenCtrl;
   late String _geminiModel;
   bool _savedToast = false;
+  String? _migrationSummary;
+  String? _syncNotice;
 
   @override
   void initState() {
@@ -46,6 +76,10 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
     _slopcardsUrlCtrl = TextEditingController(
       text: widget.settingsStore.settings.slopcardsApiUrl,
     );
+    _syncEmailCtrl = TextEditingController(
+      text: widget.settingsStore.settings.syncUserEmail,
+    );
+    _syncTokenCtrl = TextEditingController();
     _geminiModel = widget.settingsStore.settings.geminiModel;
   }
 
@@ -54,7 +88,41 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
     _geminiKeyCtrl.dispose();
     _slopcardsTokenCtrl.dispose();
     _slopcardsUrlCtrl.dispose();
+    _syncEmailCtrl.dispose();
+    _syncTokenCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _importBackupJson() async {
+    final ws = widget.workspace;
+    if (ws == null) return;
+    const jsonGroup = XTypeGroup(
+      label: 'SlopNotes Backup JSON',
+      extensions: <String>['json'],
+    );
+    final file = await openFile(acceptedTypeGroups: <XTypeGroup>[jsonGroup]);
+    if (file == null) return;
+    try {
+      final bytes = await file.readAsBytes();
+      final raw = utf8.decode(bytes);
+      final report = await MigrationService.importWebBackupJson(
+        rawJson: raw,
+        workspace: ws,
+        previewStore: widget.previewStore,
+        todoStore: widget.todoStore,
+        settingsStore: widget.settingsStore,
+        dirtyPageIds: widget.syncEngine?.dirtyPageIds ?? const <String>{},
+      );
+      if (!mounted) return;
+      final c = report.importedCounts;
+      setState(() {
+        _migrationSummary =
+            'Imported ${c.notebooks} notebooks · ${c.sections} sections · ${c.pages} pages · ${c.strokes} strokes · ${c.printouts} printouts (verified=${report.verified}, conflicts=${report.conflictsCreated})';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _migrationSummary = 'Import failed: $e');
+    }
   }
 
   @override
@@ -217,6 +285,97 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                   ),
                 ],
               ),
+              if (widget.syncEngine != null) ...<Widget>[
+                const SizedBox(height: 12),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextField(
+                        controller: _syncEmailCtrl,
+                        style: TextStyle(color: tokens.text, fontSize: 12.5),
+                        decoration: _inputDecoration(tokens, 'Sync Email'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _syncTokenCtrl,
+                        obscureText: true,
+                        style: TextStyle(color: tokens.text, fontSize: 12.5),
+                        decoration: _inputDecoration(tokens, 'Setup Token'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: tokens.accent,
+                        foregroundColor: tokens.accentFg,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      onPressed: () async {
+                        final res =
+                            await widget.syncEngine!.connectWithSetupToken(
+                          setupToken: _syncTokenCtrl.text,
+                          email: _syncEmailCtrl.text,
+                        );
+                        if (mounted) {
+                          setState(() {
+                            _syncNotice = res.success
+                                ? 'Connected · Syncing...'
+                                : (res.error ?? 'Connect failed');
+                          });
+                        }
+                        if (res.success) {
+                          await widget.syncEngine!.syncNow(forcePull: true);
+                        }
+                      },
+                      child: const Text('Connect & Sync'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final ok =
+                            await widget.syncEngine!.syncNow(forcePull: true);
+                        if (mounted) {
+                          setState(() {
+                            _syncNotice = ok
+                                ? 'Synced'
+                                : (widget.syncEngine!.status.lastError ??
+                                    'Sync failed');
+                          });
+                        }
+                      },
+                      child: const Text('Sync Now'),
+                    ),
+                    if (widget.workspace != null)
+                      OutlinedButton(
+                        onPressed: _importBackupJson,
+                        child: const Text('Import Web Backup'),
+                      ),
+                  ],
+                ),
+                if (_syncNotice != null) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    _syncNotice!,
+                    style: TextStyle(color: tokens.textMuted, fontSize: 11.5),
+                  ),
+                ],
+                if (_migrationSummary != null) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    _migrationSummary!,
+                    style: TextStyle(color: tokens.accent, fontSize: 11.5),
+                  ),
+                ],
+              ],
             ],
           ),
         ),

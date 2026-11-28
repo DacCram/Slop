@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../docs/document_importer.dart';
@@ -47,6 +49,7 @@ class EditorScreen extends StatefulWidget {
     required this.todoStore,
     required this.onSelectPage,
     required this.onBackDashboard,
+    this.onRequestMissingBlob,
   });
 
   final SlopTokens tokens;
@@ -57,6 +60,7 @@ class EditorScreen extends StatefulWidget {
   final TodoStore todoStore;
   final ValueChanged<NotePage> onSelectPage;
   final VoidCallback onBackDashboard;
+  final Future<Uint8List?> Function(PagePrintout printout)? onRequestMissingBlob;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -64,8 +68,11 @@ class EditorScreen extends StatefulWidget {
 
 class _EditorScreenState extends State<EditorScreen> {
   final ContinuousCanvasController _canvasCtrl = ContinuousCanvasController();
+  final FocusNode _shortcutFocus = FocusNode();
   PagePayload? _payload;
   bool _loading = true;
+  String? _loadError;
+  int _loadGeneration = 0;
 
   InkTool _activeTool = InkTool.pen;
   VectorShapeKind _activeShapeKind = VectorShapeKind.rect;
@@ -74,7 +81,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Rect _zoomTargetRect = const Rect.fromLTWH(0.24, 0.20, 0.28, 0.12);
   String? _activeTextBoxId;
 
-  bool _sidebarOpen = true;
+  bool _sidebarOpen = false;
   bool _sidebarPinned = false;
   bool _contentsOpen = false;
   bool _contentsPinned = false;
@@ -87,7 +94,11 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void initState() {
     super.initState();
-    _loadCurrentPage();
+    _payload = widget.workspace.peekCachedPayload(widget.pageId);
+    _loading = _payload == null;
+    if (_loading) {
+      unawaited(_loadCurrentPage(setLoadingState: false));
+    }
   }
 
   @override
@@ -95,7 +106,17 @@ class _EditorScreenState extends State<EditorScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.pageId != widget.pageId) {
       _captureAndSavePreview();
-      _loadCurrentPage();
+      final cached = widget.workspace.peekCachedPayload(widget.pageId);
+      if (cached != null) {
+        _loadGeneration++;
+        _payload = cached;
+        _loading = false;
+        _loadError = null;
+        _activeTextBoxId = null;
+        _openPopover = _EditorPopover.none;
+      } else {
+        unawaited(_loadCurrentPage(setLoadingState: true));
+      }
     }
   }
 
@@ -103,19 +124,42 @@ class _EditorScreenState extends State<EditorScreen> {
   void dispose() {
     _previewCaptureTimer?.cancel();
     _captureAndSavePreview();
+    _canvasCtrl.dispose();
+    _shortcutFocus.dispose();
     super.dispose();
   }
 
-  Future<void> _loadCurrentPage() async {
-    setState(() => _loading = true);
-    final payload = await widget.workspace.loadPagePayload(widget.pageId);
-    if (!mounted) return;
-    setState(() {
-      _payload = payload;
-      _loading = false;
-      _activeTextBoxId = null;
-      _openPopover = _EditorPopover.none;
-    });
+  Future<void> _loadCurrentPage({bool setLoadingState = true}) async {
+    final gen = ++_loadGeneration;
+    if (setLoadingState && mounted) {
+      setState(() {
+        _loading = true;
+        _loadError = null;
+      });
+    } else {
+      _loading = true;
+      _loadError = null;
+    }
+
+    try {
+      final payload = await widget.workspace
+          .loadPagePayload(widget.pageId)
+          .timeout(const Duration(seconds: 6));
+      if (!mounted || gen != _loadGeneration) return;
+      setState(() {
+        _payload = payload;
+        _loading = false;
+        _loadError = null;
+        _activeTextBoxId = null;
+        _openPopover = _EditorPopover.none;
+      });
+    } catch (err) {
+      if (!mounted || gen != _loadGeneration) return;
+      setState(() {
+        _loading = false;
+        _loadError = err.toString();
+      });
+    }
   }
 
   void _togglePopover(_EditorPopover target) {
@@ -168,7 +212,13 @@ class _EditorScreenState extends State<EditorScreen> {
     final file = await openFile(acceptedTypeGroups: <XTypeGroup>[typeGroup]);
     if (file == null) return;
 
-    final result = await DocumentImporter.importFile(file.path);
+    final bytes = await file.readAsBytes();
+    final result = await DocumentImporter.importBytes(
+      bytes: bytes,
+      fileName: file.name,
+      storage: widget.workspace.storage,
+      nativeSourcePath: kIsWeb ? null : file.path,
+    );
     final payload = _payload;
     if (payload == null) return;
 
@@ -199,11 +249,12 @@ class _EditorScreenState extends State<EditorScreen> {
       textBoxes: payload.textBoxes,
       vectorShapes: payload.vectorShapes,
       accountingShapes: payload.accountingShapes,
+      storage: widget.workspace.storage,
       shareAfterExport: true,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Exported PDF: ${out.path.split('/').last}')),
+      SnackBar(content: Text('Exported PDF: ${out.split('/').last}')),
     );
   }
 
@@ -224,6 +275,157 @@ class _EditorScreenState extends State<EditorScreen> {
     widget.workspace.savePagePayload(widget.pageId);
   }
 
+  Color _paperToneColor(NotePage? page, SlopSettings s) {
+    if (s.darkPaper || page?.paperTone == PaperTone.obsidian) {
+      return const Color(0xFF161518);
+    }
+    return switch (page?.paperTone ?? PaperTone.warmCream) {
+      PaperTone.ivory => const Color(0xFFFAF9F5),
+      PaperTone.warmCream => const Color(0xFFFBF6EA),
+      PaperTone.sage => const Color(0xFFF1F4EE),
+      PaperTone.obsidian => const Color(0xFF161518),
+    };
+  }
+
+  bool _isTextFieldFocused() {
+    final primary = FocusManager.instance.primaryFocus;
+    final ctx = primary?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  Map<ShortcutActivator, VoidCallback> _buildShortcuts(SlopTokens tokens) {
+    final isApple = defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS;
+    SingleActivator mod(LogicalKeyboardKey key, {bool shift = false}) =>
+        SingleActivator(key, meta: isApple, control: !isApple, shift: shift);
+
+    return <ShortcutActivator, VoidCallback>{
+      mod(LogicalKeyboardKey.keyK): () => showCommandPalette(
+            context: context,
+            tokens: tokens,
+            workspace: widget.workspace,
+            onOpenPage: widget.onSelectPage,
+          ),
+      mod(LogicalKeyboardKey.keyZ): () {
+        if (_isTextFieldFocused()) return;
+        if (_payload?.inkDoc.undo() ?? false) {
+          widget.workspace.savePagePayload(widget.pageId);
+          setState(() {});
+        }
+      },
+      mod(LogicalKeyboardKey.keyZ, shift: true): () {
+        if (_isTextFieldFocused()) return;
+        if (_payload?.inkDoc.redo() ?? false) {
+          widget.workspace.savePagePayload(widget.pageId);
+          setState(() {});
+        }
+      },
+      mod(LogicalKeyboardKey.digit0): _canvasCtrl.fitWidthPreservingContext,
+      mod(LogicalKeyboardKey.equal): _canvasCtrl.zoomIn,
+      mod(LogicalKeyboardKey.minus): _canvasCtrl.zoomOut,
+      mod(LogicalKeyboardKey.backslash): () =>
+          setState(() => _sidebarOpen = !_sidebarOpen),
+      const SingleActivator(LogicalKeyboardKey.escape): () {
+        if (_openPopover != _EditorPopover.none) {
+          setState(() => _openPopover = _EditorPopover.none);
+        } else if (_fullscreen) {
+          setState(() => _fullscreen = false);
+        }
+      },
+      const SingleActivator(LogicalKeyboardKey.keyP): () {
+        if (!_isTextFieldFocused()) setState(() => _activeTool = InkTool.pen);
+      },
+      const SingleActivator(LogicalKeyboardKey.keyH): () {
+        if (!_isTextFieldFocused()) {
+          setState(() => _activeTool = InkTool.highlighter);
+        }
+      },
+      const SingleActivator(LogicalKeyboardKey.keyE): () {
+        if (!_isTextFieldFocused()) setState(() => _activeTool = InkTool.eraser);
+      },
+      const SingleActivator(LogicalKeyboardKey.keyL): () {
+        if (!_isTextFieldFocused()) setState(() => _activeTool = InkTool.lasso);
+      },
+      const SingleActivator(LogicalKeyboardKey.keyT): () {
+        if (!_isTextFieldFocused()) setState(() => _activeTool = InkTool.text);
+      },
+    };
+  }
+
+  Widget _buildErrorRecoveryCard(SlopTokens tokens, String message) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SlopGlassCard(
+          tokens: tokens,
+          strong: true,
+          borderRadius: 24,
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.error_outline, size: 34, color: tokens.accent),
+              const SizedBox(height: 12),
+              Text(
+                'Could not load page',
+                style: TextStyle(
+                  color: tokens.text,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: tokens.textMuted,
+                  fontSize: 12.5,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  ElevatedButton.icon(
+                    onPressed: () => _loadCurrentPage(setLoadingState: true),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: tokens.accent,
+                      foregroundColor: tokens.accentFg,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Retry'),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton.icon(
+                    onPressed: widget.onBackDashboard,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: tokens.text,
+                      side: BorderSide(color: tokens.glassBorder),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    icon: const Icon(Icons.home_outlined, size: 16),
+                    label: const Text('Return Home'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = widget.tokens;
@@ -238,28 +440,38 @@ class _EditorScreenState extends State<EditorScreen> {
         final page = widget.workspace.pageById(widget.pageId);
         if (page == null) {
           return Scaffold(
-            backgroundColor: tokens.bg,
-            body: Center(
-              child: TextButton(
-                onPressed: widget.onBackDashboard,
-                child: const Text('Page not found · Return Home'),
-              ),
+            backgroundColor: _paperToneColor(null, s),
+            body: _buildErrorRecoveryCard(
+              tokens,
+              'This page is missing or was moved to Recycle Bin.',
             ),
           );
         }
         final nb = widget.workspace.notebookById(page.notebookId);
         final sec = widget.workspace.sectionById(page.sectionId);
         final openTodoCount = widget.todoStore.openItems.length;
+        final paperBg = _paperToneColor(page, s);
 
-        return Scaffold(
-          backgroundColor: tokens.bg,
-          body: Stack(
-            children: <Widget>[
-              // Continuous Page Canvas
-              Positioned.fill(
-                child: _loading || _payload == null
-                    ? const Center(child: CircularProgressIndicator())
-                    : ContinuousCanvas(
+        return CallbackShortcuts(
+          bindings: _buildShortcuts(tokens),
+          child: Focus(
+            focusNode: _shortcutFocus,
+            autofocus: true,
+            child: Scaffold(
+              backgroundColor: paperBg,
+              body: Stack(
+                children: <Widget>[
+                  // Always render paper surface immediately so editor is never blank
+                  Positioned.fill(child: ColoredBox(color: paperBg)),
+
+                  // Continuous Page Canvas (or immediate paper + non-blocking loading/error state)
+                  if (_loadError != null)
+                    Positioned.fill(
+                      child: _buildErrorRecoveryCard(tokens, _loadError!),
+                    )
+                  else if (_payload != null)
+                    Positioned.fill(
+                      child: ContinuousCanvas(
                         page: page,
                         inkDoc: _payload!.inkDoc,
                         textBoxes: _payload!.textBoxes,
@@ -271,12 +483,13 @@ class _EditorScreenState extends State<EditorScreen> {
                         ruler: _ruler,
                         controller: _canvasCtrl,
                         activeTextBoxId: _activeTextBoxId,
+                        storage: widget.workspace.storage,
+                        onRequestMissingBlob: widget.onRequestMissingBlob,
                         onCanvasPointerDown: _onCanvasPointerDown,
                         onRulerChange: (next) => setState(() => _ruler = next),
                         onViewportChanged: (vp) {
                           widget.workspace.saveViewport(page.id, vp);
                           _schedulePreviewCapture();
-                          if (mounted) setState(() {});
                         },
                         onInkCommitted: () {
                           widget.workspace.savePagePayload(page.id);
@@ -302,14 +515,58 @@ class _EditorScreenState extends State<EditorScreen> {
                           setState(() => _activeTextBoxId = id);
                         },
                       ),
-              ),
+                    )
+                  else if (_loading)
+                    Positioned(
+                      top: MediaQuery.of(context).padding.top + 68,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: SlopGlassCard(
+                          tokens: tokens,
+                          strong: true,
+                          borderRadius: 999,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: tokens.accent,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Loading ink & printouts...',
+                                style: TextStyle(
+                                  color: tokens.text,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
 
-              // Straightedge Ruler Overlay
-              CanvasRulerOverlay(
-                ruler: _ruler,
-                tokens: tokens,
-                onChange: (next) => setState(() => _ruler = next),
-              ),
+                  // Straightedge Ruler Overlay
+                  if (_ruler.visible)
+                    Positioned(
+                      left: _ruler.center.dx - _ruler.length / 2,
+                      top: _ruler.center.dy - 26,
+                      child: CanvasRulerOverlay(
+                        ruler: _ruler,
+                        tokens: tokens,
+                        onChange: (next) => setState(() => _ruler = next),
+                      ),
+                    ),
 
               // Top-left Breadcrumb Pill + Top-right Circular Controls
               if (!_fullscreen)
@@ -501,7 +758,9 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
             ],
           ),
-        );
+        ),
+      ),
+    );
       },
     );
   }
@@ -1054,7 +1313,6 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Widget _buildZoomPill(SlopTokens tokens) {
-    final pct = (_canvasCtrl.currentScale * 100).round();
     return SlopGlassCard(
       tokens: tokens,
       strong: true,
@@ -1068,13 +1326,19 @@ class _EditorScreenState extends State<EditorScreen> {
             icon: Icon(Icons.remove, size: 16, color: tokens.text),
             onPressed: _canvasCtrl.zoomOut,
           ),
-          Text(
-            '$pct%',
-            style: TextStyle(
-              color: tokens.text,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
+          ValueListenableBuilder<double>(
+            valueListenable: _canvasCtrl.scaleNotifier,
+            builder: (context, scale, _) {
+              final pct = (scale * 100).round();
+              return Text(
+                '$pct%',
+                style: TextStyle(
+                  color: tokens.text,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              );
+            },
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
@@ -1627,22 +1891,60 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _promptRenamePage(NotePage page) async {
+    final tokens = widget.tokens;
     final ctrl = TextEditingController(text: page.title);
     final next = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename Page'),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('Save'),
-          ),
-        ],
+      barrierColor: tokens.backdrop,
+      builder: (ctx) => SlopGlassModal(
+        tokens: tokens,
+        maxWidth: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Rename Page',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SlopGlassTextField(
+              tokens: tokens,
+              controller: ctrl,
+              autofocus: true,
+              onSubmitted: (v) => Navigator.pop(ctx, v),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(
+                    'Cancel',
+                    style: TextStyle(color: tokens.textMuted),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, ctrl.text),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: tokens.accent,
+                    foregroundColor: tokens.accentFg,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  child: const Text('Save'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
     ctrl.dispose();

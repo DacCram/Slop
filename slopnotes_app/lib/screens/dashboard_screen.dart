@@ -9,9 +9,11 @@ import '../services/preview_store.dart';
 import '../services/settings_store.dart';
 import '../services/todo_store.dart';
 import '../services/workspace_store.dart';
+import '../sync/sync_engine.dart';
 import '../theme/slop_theme.dart';
 import '../utils/os_shortcuts.dart';
 import '../widgets/command_palette.dart';
+import '../widgets/new_notebook_modal.dart';
 import '../widgets/settings_studio_dialog.dart';
 import '../widgets/todo_overlay.dart';
 
@@ -27,6 +29,7 @@ class DashboardScreen extends StatefulWidget {
     required this.onOpenNotebook,
     required this.onOpenLibrary,
     required this.onImportDocument,
+    this.syncEngine,
   });
 
   final SlopTokens tokens;
@@ -38,6 +41,7 @@ class DashboardScreen extends StatefulWidget {
   final ValueChanged<NoteNotebook> onOpenNotebook;
   final ValueChanged<String> onOpenLibrary;
   final VoidCallback onImportDocument;
+  final SyncEngine? syncEngine;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -58,6 +62,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         widget.workspace,
         widget.previewStore,
         widget.todoStore,
+        if (widget.syncEngine != null) widget.syncEngine!,
       ]),
       builder: (context, _) {
         final allNotebooks = widget.workspace.activeNotebooks;
@@ -100,8 +105,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
           backgroundColor: tokens.bg,
           // Static top bar inside SingleChildScrollView so it stays at the top
           // and does NOT follow scrolling (per parity spec).
-          body: SafeArea(
-            child: SingleChildScrollView(
+          body: SlopDeskBackground(
+            tokens: tokens,
+            child: SafeArea(
+              child: SingleChildScrollView(
               padding: EdgeInsets.symmetric(
                 horizontal: isWide ? 36 : 16,
                 vertical: 14,
@@ -188,6 +195,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
               ),
+            ),
             ),
           ),
         );
@@ -338,6 +346,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               context: context,
               tokens: tokens,
               settingsStore: widget.settingsStore,
+              workspace: widget.workspace,
+              previewStore: widget.previewStore,
+              todoStore: widget.todoStore,
+              syncEngine: widget.syncEngine,
             ),
           ),
         ],
@@ -1089,31 +1101,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _promptNewNotebook() async {
-    final ctrl = TextEditingController();
-    final title = await showDialog<String>(
+    final usedColors = widget.workspace.activeNotebooks
+        .map((n) => n.colorHex.toLowerCase())
+        .toSet();
+    final initialColor = kNotebookColors
+        .firstWhere(
+          (c) => !usedColors.contains(c.hex.toLowerCase()),
+          orElse: () => kNotebookColors[
+              widget.workspace.activeNotebooks.length % kNotebookColors.length],
+        )
+        .hex;
+    final folders = widget.workspace.activeNotebooks
+        .map((n) => n.folder?.trim() ?? '')
+        .where((f) => f.isNotEmpty)
+        .toSet()
+        .toList();
+
+    final res = await showNewNotebookModal(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Notebook'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'e.g. AC116 Accounting'),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('Create'),
-          ),
-        ],
-      ),
+      tokens: tokensForModal,
+      initialColorHex: initialColor,
+      existingFolders: folders,
     );
-    ctrl.dispose();
-    if (title != null && title.trim().isNotEmpty) {
-      final nb = await widget.workspace.createNotebook(title.trim());
+    if (res != null) {
+      final nb = await widget.workspace.createNotebook(
+        res.title,
+        courseCode: res.courseCode,
+        folder: res.folder,
+        colorHex: res.colorHex,
+      );
       final pages = widget.workspace.pagesForNotebook(nb.id);
       if (pages.isNotEmpty) {
         widget.onOpenPage(pages.first);
@@ -1121,23 +1137,63 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  SlopTokens get tokensForModal => widget.tokens;
+
   Future<void> _promptRenameNotebook(NoteNotebook nb) async {
+    final tokens = widget.tokens;
     final ctrl = TextEditingController(text: nb.title);
     final next = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename Notebook'),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('Save'),
-          ),
-        ],
+      barrierColor: tokens.backdrop,
+      builder: (ctx) => SlopGlassModal(
+        tokens: tokens,
+        maxWidth: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Rename Notebook',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SlopGlassTextField(
+              tokens: tokens,
+              controller: ctrl,
+              autofocus: true,
+              onSubmitted: (v) => Navigator.pop(ctx, v),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(
+                    'Cancel',
+                    style: TextStyle(color: tokens.textMuted),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, ctrl.text),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: tokens.accent,
+                    foregroundColor: tokens.accentFg,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  child: const Text('Save'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
     ctrl.dispose();

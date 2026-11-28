@@ -45,6 +45,7 @@ dependencies:
   pdf: ^3.11.1
   http: ^1.2.2
   intl: ^0.20.2
+  web: ^1.1.0
 
 dev_dependencies:
   flutter_test:

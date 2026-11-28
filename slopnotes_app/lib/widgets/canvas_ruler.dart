@@ -48,9 +48,7 @@ class CanvasRulerOverlay extends StatelessWidget {
     if (!ruler.visible) return const SizedBox.shrink();
     final deg = ((ruler.angleRad * 180 / math.pi) % 360).round();
 
-    return Positioned(
-      left: ruler.center.dx - ruler.length / 2,
-      top: ruler.center.dy - 26,
+    return SizedBox(
       width: ruler.length,
       height: 52,
       child: Transform.rotate(

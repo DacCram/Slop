@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slopnotes_spike/models/ink.dart';
 import 'package:slopnotes_spike/models/workspace.dart';
+import 'package:slopnotes_spike/services/platform_storage_io.dart';
 import 'package:slopnotes_spike/services/todo_store.dart';
 import 'package:slopnotes_spike/services/workspace_store.dart';
 
@@ -11,7 +12,7 @@ void main() {
     final tmp = await Directory.systemTemp.createTemp('slop_ws_test_');
     addTearDown(() => tmp.delete(recursive: true));
 
-    final ws = WorkspaceStore(rootDirectory: tmp);
+    final ws = WorkspaceStore(storage: IoPlatformStorage(rootDirectory: tmp));
     await ws.load();
     expect(ws.activeNotebooks.length, 1);
 
@@ -61,7 +62,9 @@ void main() {
       ),
     );
 
-    final reopened = WorkspaceStore(rootDirectory: tmp);
+    final reopened = WorkspaceStore(
+      storage: IoPlatformStorage(rootDirectory: tmp),
+    );
     await reopened.load();
     final reloadedPage = reopened.pageById(parent.id);
     expect(reloadedPage?.lastViewport?.scale, 1.25);
@@ -74,7 +77,7 @@ void main() {
     final tmp = await Directory.systemTemp.createTemp('slop_todo_test_');
     addTearDown(() => tmp.delete(recursive: true));
 
-    final todos = TodoStore(rootDirectory: tmp);
+    final todos = TodoStore(storage: IoPlatformStorage(rootDirectory: tmp));
     await todos.load();
 
     await todos.addTodo('Undated urgent task', urgent: true);

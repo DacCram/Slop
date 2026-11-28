@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
+export '../widgets/liquid_glass.dart';
+
 enum SlopSurfaceMode {
   system,
   sepia,
@@ -396,10 +398,21 @@ class SlopTokens {
     required this.bgElevated,
     required this.surface,
     required this.surfaceRaised,
+    required this.surfaceSoft,
     required this.sidebar,
     required this.glass,
     required this.glassStrong,
     required this.glassBorder,
+    required this.glassBorderStrong,
+    required this.glassTopHighlight,
+    required this.glassSheenTop,
+    required this.glassSheenMid,
+    required this.glassShadowColor,
+    required this.glowPrimary,
+    required this.glowAccent,
+    required this.backdrop,
+    required this.blurSigma,
+    required this.blurSigmaStrong,
     required this.text,
     required this.textMuted,
     required this.textSubtle,
@@ -408,6 +421,12 @@ class SlopTokens {
     required this.accentFg,
     required this.fontFamily,
     required this.serifFamily,
+    this.fontFamilyFallback = const <String>[
+      'Plus Jakarta Sans',
+      '.SF UI Text',
+      'Inter',
+      'sans-serif',
+    ],
   });
 
   final bool isDark;
@@ -415,10 +434,21 @@ class SlopTokens {
   final Color bgElevated;
   final Color surface;
   final Color surfaceRaised;
+  final Color surfaceSoft;
   final Color sidebar;
   final Color glass;
   final Color glassStrong;
   final Color glassBorder;
+  final Color glassBorderStrong;
+  final Color glassTopHighlight;
+  final Color glassSheenTop;
+  final Color glassSheenMid;
+  final Color glassShadowColor;
+  final Color glowPrimary;
+  final Color glowAccent;
+  final Color backdrop;
+  final double blurSigma;
+  final double blurSigmaStrong;
   final Color text;
   final Color textMuted;
   final Color textSubtle;
@@ -427,6 +457,7 @@ class SlopTokens {
   final Color accentFg;
   final String? fontFamily;
   final String? serifFamily;
+  final List<String> fontFamilyFallback;
 
   static SlopTokens resolve({
     required SlopSurfaceMode surfaceMode,
@@ -463,16 +494,37 @@ class SlopTokens {
         ? Color.lerp(baseBg, Colors.black, 0.24)!.withValues(alpha: 0.92)
         : Color.lerp(baseBg, Colors.white, 0.45)!.withValues(alpha: 0.92);
 
-    // Menus/toolbars must stay crisp and legible, never overly transparent.
+    // Translucent liquid glass surfaces with top specular highlight & inner border
     final glass = isDark
-        ? Color.lerp(baseBg, Colors.white, 0.09)!.withValues(alpha: 0.88)
-        : Color.lerp(baseBg, Colors.white, 0.65)!.withValues(alpha: 0.90);
+        ? Color.lerp(baseBg, Colors.white, 0.08)!.withValues(alpha: 0.72)
+        : Color.lerp(baseBg, Colors.white, 0.65)!.withValues(alpha: 0.76);
     final glassStrong = isDark
-        ? Color.lerp(baseBg, Colors.white, 0.12)!.withValues(alpha: 0.94)
-        : Color.lerp(baseBg, Colors.white, 0.78)!.withValues(alpha: 0.95);
+        ? Color.lerp(baseBg, Colors.white, 0.11)!.withValues(alpha: 0.86)
+        : Color.lerp(baseBg, Colors.white, 0.78)!.withValues(alpha: 0.90);
     final glassBorder = isDark
-        ? Colors.white.withValues(alpha: 0.12)
+        ? Colors.white.withValues(alpha: 0.14)
         : Colors.black.withValues(alpha: 0.10);
+    final glassBorderStrong = isDark
+        ? Colors.white.withValues(alpha: 0.22)
+        : Colors.black.withValues(alpha: 0.16);
+    final glassTopHighlight = isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.white.withValues(alpha: 0.85);
+    final glassSheenTop = isDark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.white.withValues(alpha: 0.70);
+    final glassSheenMid = isDark
+        ? Colors.white.withValues(alpha: 0.02)
+        : Colors.white.withValues(alpha: 0.18);
+    final glassShadowColor = isDark
+        ? Colors.black.withValues(alpha: 0.44)
+        : const Color(0xFF141413).withValues(alpha: 0.10);
+    final surfaceSoft = isDark
+        ? Colors.white.withValues(alpha: 0.06)
+        : Colors.black.withValues(alpha: 0.045);
+    final backdrop = isDark
+        ? Colors.black.withValues(alpha: 0.58)
+        : const Color(0xFF141413).withValues(alpha: 0.28);
 
     final text = isDark ? const Color(0xFFF6F2F5) : const Color(0xFF1A1618);
     final textMuted = isDark
@@ -498,22 +550,26 @@ class SlopTokens {
         ? Colors.white
         : const Color(0xFF141113);
     final accentSoft = accent.withValues(alpha: isDark ? 0.20 : 0.14);
+    final glowPrimary = isDark
+        ? Color.lerp(baseBg, accent, 0.22)!.withValues(alpha: 0.34)
+        : Colors.white.withValues(alpha: 0.72);
+    final glowAccent = accent.withValues(alpha: isDark ? 0.16 : 0.12);
 
     String? fontFamily;
     String? serifFamily;
     switch (fontMode) {
       case SlopFontMode.defaultFont:
-        fontFamily = '.SF UI Text';
-        serifFamily = 'Georgia';
+        fontFamily = 'Plus Jakarta Sans';
+        serifFamily = 'Newsreader';
       case SlopFontMode.sans:
-        fontFamily = 'Georgia';
-        serifFamily = 'Georgia';
+        fontFamily = 'Newsreader';
+        serifFamily = 'Newsreader';
       case SlopFontMode.mono:
         fontFamily = '.SF Pro Rounded';
-        serifFamily = 'Georgia';
+        serifFamily = 'Newsreader';
       case SlopFontMode.brutalistMono:
-        fontFamily = 'Menlo';
-        serifFamily = 'Menlo';
+        fontFamily = 'JetBrains Mono';
+        serifFamily = 'JetBrains Mono';
     }
 
     return SlopTokens(
@@ -522,10 +578,21 @@ class SlopTokens {
       bgElevated: bgElevated,
       surface: surface,
       surfaceRaised: surfaceRaised,
+      surfaceSoft: surfaceSoft,
       sidebar: sidebar,
       glass: glass,
       glassStrong: glassStrong,
       glassBorder: glassBorder,
+      glassBorderStrong: glassBorderStrong,
+      glassTopHighlight: glassTopHighlight,
+      glassSheenTop: glassSheenTop,
+      glassSheenMid: glassSheenMid,
+      glassShadowColor: glassShadowColor,
+      glowPrimary: glowPrimary,
+      glowAccent: glowAccent,
+      backdrop: backdrop,
+      blurSigma: 16.0,
+      blurSigmaStrong: 22.0,
       text: text,
       textMuted: textMuted,
       textSubtle: textSubtle,
@@ -543,6 +610,16 @@ class SlopTokens {
       brightness: isDark ? Brightness.dark : Brightness.light,
       scaffoldBackgroundColor: bg,
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
+      dialogTheme: DialogThemeData(
+        backgroundColor: bgElevated,
+        titleTextStyle: TextStyle(
+          color: text,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+        ),
+        contentTextStyle: TextStyle(color: textMuted, fontSize: 14),
+      ),
       colorScheme: ColorScheme(
         brightness: isDark ? Brightness.dark : Brightness.light,
         primary: accent,
@@ -556,148 +633,5 @@ class SlopTokens {
       ),
       dividerColor: glassBorder,
     );
-  }
-}
-
-class SlopGlassCard extends StatelessWidget {
-  const SlopGlassCard({
-    super.key,
-    required this.tokens,
-    required this.child,
-    this.padding = const EdgeInsets.all(16),
-    this.borderRadius = 20,
-    this.strong = false,
-    this.borderColor,
-    this.color,
-  });
-
-  final SlopTokens tokens;
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final double borderRadius;
-  final bool strong;
-  final Color? borderColor;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color ?? (strong ? tokens.glassStrong : tokens.glass),
-        borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(
-          color: borderColor ?? tokens.glassBorder,
-          width: 1,
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: Colors.black.withValues(alpha: tokens.isDark ? 0.28 : 0.08),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
-}
-
-class SlopOrbButton extends StatelessWidget {
-  const SlopOrbButton({
-    super.key,
-    required this.tokens,
-    required this.icon,
-    required this.onTap,
-    this.tooltip,
-    this.size = 38,
-    this.active = false,
-    this.activeColor,
-    this.badgeCount = 0,
-  });
-
-  final SlopTokens tokens;
-  final IconData icon;
-  final VoidCallback? onTap;
-  final String? tooltip;
-  final double size;
-  final bool active;
-  final Color? activeColor;
-  final int badgeCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final bgColor = active
-        ? (activeColor ?? tokens.accent)
-        : tokens.glassStrong;
-    final fgColor = active
-        ? (activeColor != null
-            ? (contrastRatio(activeColor!, Colors.white) >= 3.2
-                ? Colors.white
-                : const Color(0xFF141113))
-            : tokens.accentFg)
-        : tokens.text;
-
-    Widget button = Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(size / 2),
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            color: bgColor,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: active ? Colors.transparent : tokens.glassBorder,
-              width: 1,
-            ),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: Colors.black.withValues(alpha: tokens.isDark ? 0.25 : 0.08),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          alignment: Alignment.center,
-          child: Icon(icon, size: size * 0.46, color: fgColor),
-        ),
-      ),
-    );
-
-    if (badgeCount > 0) {
-      button = Stack(
-        clipBehavior: Clip.none,
-        children: <Widget>[
-          button,
-          Positioned(
-            right: -3,
-            top: -3,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-              decoration: BoxDecoration(
-                color: tokens.accent,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                badgeCount > 99 ? '99+' : '$badgeCount',
-                style: TextStyle(
-                  color: tokens.accentFg,
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (tooltip != null && tooltip!.isNotEmpty) {
-      return Tooltip(message: tooltip!, child: button);
-    }
-    return button;
   }
 }

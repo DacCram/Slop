@@ -1,33 +1,29 @@
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdfx/pdfx.dart' as pdfx;
 
+import '../docs/office_renderer.dart';
 import '../models/ink.dart';
 import '../models/workspace.dart';
-import '../services/atomic_file.dart';
-import '../services/native_bridge.dart';
-import '../docs/office_renderer.dart';
+import '../services/file_reader.dart';
+import '../services/platform_storage.dart';
 
 class PdfExporter {
-  static Future<File> exportPageToPdf({
+  static Future<Uint8List> exportPageToPdfBytes({
     required NotePage page,
     required InkDocument inkDoc,
     required List<TextBoxItem> textBoxes,
     required List<VectorShapeItem> vectorShapes,
     required List<AccountingShapeItem> accountingShapes,
-    Directory? outputDirectory,
-    bool shareAfterExport = true,
+    PlatformStorage? storage,
   }) async {
     final doc = pw.Document();
+    final store = storage ?? createDefaultPlatformStorage();
 
     if (page.printouts.isEmpty) {
-      // Export single continuous canvas page with ink, text, shapes & accounting.
       const pageW = 1190.0;
       const pageH = 1684.0;
       final strokes = inkDoc.strokesForPage(0);
@@ -62,29 +58,69 @@ class PdfExporter {
           textBoxes: textBoxes,
           vectorShapes: vectorShapes,
           accountingShapes: accountingShapes,
+          storage: store,
         );
       }
     }
 
-    final bytes = await doc.save();
-    final dir = outputDirectory ?? await getApplicationDocumentsDirectory();
+    return doc.save();
+  }
+
+  static Future<String> exportPageToPdf({
+    required NotePage page,
+    required InkDocument inkDoc,
+    required List<TextBoxItem> textBoxes,
+    required List<VectorShapeItem> vectorShapes,
+    required List<AccountingShapeItem> accountingShapes,
+    PlatformStorage? storage,
+    bool shareAfterExport = true,
+  }) async {
+    final store = storage ?? createDefaultPlatformStorage();
+    final bytes = await exportPageToPdfBytes(
+      page: page,
+      inkDoc: inkDoc,
+      textBoxes: textBoxes,
+      vectorShapes: vectorShapes,
+      accountingShapes: accountingShapes,
+      storage: store,
+    );
+
     final safeTitle = page.title
         .replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_')
         .replaceAll(RegExp(r'^_+|_+$'), '');
     final name = safeTitle.isEmpty ? 'SlopNotes_Export' : safeTitle;
-    final outFile = File(
-      p.join(
-        dir.path,
-        'exports',
-        '${name}_${DateTime.now().millisecondsSinceEpoch}.pdf',
-      ),
-    );
-    await writeBytesAtomic(outFile, bytes);
+    final fileName = '${name}_${DateTime.now().millisecondsSinceEpoch}.pdf';
 
     if (shareAfterExport) {
-      await NativeBridge.shareFile(outFile.path, subject: page.title);
+      final exported = await store.exportBytes(
+        bytes: bytes,
+        fileName: fileName,
+        mimeType: 'application/pdf',
+        subject: page.title,
+      );
+      return exported ?? fileName;
     }
-    return outFile;
+
+    final relPath = 'exports/$fileName';
+    await store.writeBytes(relPath, bytes);
+    return relPath;
+  }
+
+  static Future<Uint8List?> _readPrintoutBytes(
+    PagePrintout pr,
+    PlatformStorage store,
+  ) async {
+    if (pr.storageKey != null) {
+      final fromKey = await store.readBytes(pr.storageKey!);
+      if (fromKey != null) return fromKey;
+    }
+    if (pr.storedPath.isNotEmpty) {
+      final fromRel = await store.readBytes(pr.storedPath);
+      if (fromRel != null) return fromRel;
+      final fromLocal = await readLocalFileBytes(pr.storedPath);
+      if (fromLocal != null) return fromLocal;
+    }
+    return null;
   }
 
   static Future<void> _appendPrintoutPages({
@@ -94,11 +130,12 @@ class PdfExporter {
     required List<TextBoxItem> textBoxes,
     required List<VectorShapeItem> vectorShapes,
     required List<AccountingShapeItem> accountingShapes,
+    required PlatformStorage storage,
   }) async {
+    final bytes = await _readPrintoutBytes(printout, storage);
     pdfx.PdfDocument? pdfDoc;
-    if (printout.kind == PrintoutKind.pdf &&
-        await File(printout.storedPath).exists()) {
-      pdfDoc = await pdfx.PdfDocument.openFile(printout.storedPath);
+    if (printout.kind == PrintoutKind.pdf && bytes != null && bytes.isNotEmpty) {
+      pdfDoc = await pdfx.PdfDocument.openData(bytes);
     }
 
     final count = math.max(1, printout.pageCount);
@@ -119,9 +156,8 @@ class PdfExporter {
         );
         bgPng = rendered?.bytes;
         await pdfPage.close();
-      } else if (printout.kind == PrintoutKind.pptx &&
-          await File(printout.storedPath).exists()) {
-        final pptx = await OfficeDocumentCache.loadPptx(printout.storedPath);
+      } else if (printout.kind == PrintoutKind.pptx && bytes != null) {
+        final pptx = await OfficeDocumentCache.loadPptxBytes(printout.id, bytes);
         if (i < pptx.slides.length) {
           final slide = pptx.slides[i];
           final imgs = await OfficeRenderer.decodeSlideImages(slide);
@@ -139,9 +175,8 @@ class PdfExporter {
             img.dispose();
           }
         }
-      } else if (printout.kind == PrintoutKind.docx &&
-          await File(printout.storedPath).exists()) {
-        final docx = await OfficeDocumentCache.loadDocx(printout.storedPath);
+      } else if (printout.kind == PrintoutKind.docx && bytes != null) {
+        final docx = await OfficeDocumentCache.loadDocxBytes(printout.id, bytes);
         if (i < docx.pages.length) {
           bgPng = await OfficeRenderer.renderToPng(
             width: w,
@@ -150,9 +185,8 @@ class PdfExporter {
                 OfficeRenderer.paintDocxPage(canvas, size, docx.pages[i]),
           );
         }
-      } else if (printout.kind == PrintoutKind.xlsx &&
-          await File(printout.storedPath).exists()) {
-        final xlsx = await OfficeDocumentCache.loadXlsx(printout.storedPath);
+      } else if (printout.kind == PrintoutKind.xlsx && bytes != null) {
+        final xlsx = await OfficeDocumentCache.loadXlsxBytes(printout.id, bytes);
         if (i < xlsx.pages.length) {
           bgPng = await OfficeRenderer.renderToPng(
             width: w,
@@ -161,15 +195,13 @@ class PdfExporter {
                 OfficeRenderer.paintXlsxPage(canvas, size, xlsx.pages[i]),
           );
         }
-      } else if (printout.kind == PrintoutKind.image &&
-          await File(printout.storedPath).exists()) {
-        bgPng = await File(printout.storedPath).readAsBytes();
+      } else if (printout.kind == PrintoutKind.image && bytes != null) {
+        bgPng = bytes;
       }
 
       final strokes = inkDoc.strokesForPage(i);
-      final bgImage = bgPng != null && bgPng.isNotEmpty
-          ? pw.MemoryImage(bgPng)
-          : null;
+      final bgImage =
+          bgPng != null && bgPng.isNotEmpty ? pw.MemoryImage(bgPng) : null;
 
       doc.addPage(
         pw.Page(

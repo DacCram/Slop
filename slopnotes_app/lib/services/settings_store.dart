@@ -1,40 +1,41 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../models/settings.dart';
-import 'atomic_file.dart';
+import 'platform_storage.dart';
 
-/// Persists UI, theme, and per-tool settings atomically, keeping sensitive API
-/// keys and tokens in a separate local file that is never logged or exported.
+/// Persists UI, theme, and per-tool settings atomically via [PlatformStorage],
+/// keeping sensitive API keys and tokens in a separate local file.
 class SettingsStore extends ChangeNotifier {
-  SettingsStore({Directory? rootDirectory}) : _rootOverride = rootDirectory;
+  SettingsStore({PlatformStorage? storage}) : _storageOverride = storage;
 
-  final Directory? _rootOverride;
+  final PlatformStorage? _storageOverride;
+  PlatformStorage? _cachedStorage;
   SlopSettings _settings = const SlopSettings();
   String _geminiApiKey = '';
   String _slopcardsToken = '';
+  String _notesAuthToken = '';
   bool _loaded = false;
+
+  PlatformStorage get _storage =>
+      _cachedStorage ??= _storageOverride ?? createDefaultPlatformStorage();
 
   SlopSettings get settings => _settings;
   bool get loaded => _loaded;
   String get geminiApiKey => _geminiApiKey;
   String get slopcardsToken => _slopcardsToken;
+  String get notesAuthToken => _notesAuthToken;
 
-  Future<Directory> _resolveDir() async {
-    if (_rootOverride != null) return _rootOverride;
-    return getApplicationDocumentsDirectory();
+  void seedInMemoryForTest([SlopSettings? initial]) {
+    if (initial != null) _settings = initial;
+    _loaded = true;
   }
 
   Future<void> load() async {
-    final dir = await _resolveDir();
-    final settingsFile = File(p.join(dir.path, 'slopnotes_settings.json'));
-    if (await settingsFile.exists()) {
+    final raw = await _storage.readString('slopnotes_settings.json');
+    if (raw != null && raw.isNotEmpty) {
       try {
-        final raw = await settingsFile.readAsString();
         final decoded = jsonDecode(raw);
         if (decoded is Map<String, Object?>) {
           _settings = SlopSettings.fromJson(decoded);
@@ -46,14 +47,14 @@ class SettingsStore extends ChangeNotifier {
       }
     }
 
-    final secureFile = File(p.join(dir.path, 'slopnotes_secure.json'));
-    if (await secureFile.exists()) {
+    final secRaw = await _storage.readString('slopnotes_secure.json');
+    if (secRaw != null && secRaw.isNotEmpty) {
       try {
-        final raw = await secureFile.readAsString();
-        final decoded = jsonDecode(raw);
+        final decoded = jsonDecode(secRaw);
         if (decoded is Map) {
           _geminiApiKey = decoded['geminiApiKey']?.toString() ?? '';
           _slopcardsToken = decoded['slopcardsToken']?.toString() ?? '';
+          _notesAuthToken = decoded['notesAuthToken']?.toString() ?? '';
         }
       } catch (_) {
         // Ignore corrupt secure file.
@@ -67,25 +68,27 @@ class SettingsStore extends ChangeNotifier {
   Future<void> update(SlopSettings next) async {
     _settings = next;
     notifyListeners();
-    final dir = await _resolveDir();
-    final settingsFile = File(p.join(dir.path, 'slopnotes_settings.json'));
-    await writeStringAtomic(settingsFile, jsonEncode(_settings.toJson()));
+    await _storage.writeString(
+      'slopnotes_settings.json',
+      jsonEncode(_settings.toJson()),
+    );
   }
 
   Future<void> updateSecrets({
     String? geminiApiKey,
     String? slopcardsToken,
+    String? notesAuthToken,
   }) async {
     if (geminiApiKey != null) _geminiApiKey = geminiApiKey.trim();
     if (slopcardsToken != null) _slopcardsToken = slopcardsToken.trim();
+    if (notesAuthToken != null) _notesAuthToken = notesAuthToken.trim();
     notifyListeners();
-    final dir = await _resolveDir();
-    final secureFile = File(p.join(dir.path, 'slopnotes_secure.json'));
-    await writeStringAtomic(
-      secureFile,
+    await _storage.writeString(
+      'slopnotes_secure.json',
       jsonEncode(<String, String>{
         'geminiApiKey': _geminiApiKey,
         'slopcardsToken': _slopcardsToken,
+        'notesAuthToken': _notesAuthToken,
       }),
     );
   }

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slopnotes_spike/services/platform_storage_io.dart';
 import 'package:slopnotes_spike/services/settings_store.dart';
 import 'package:slopnotes_spike/theme/slop_theme.dart';
 import 'package:slopnotes_spike/utils/os_shortcuts.dart';
@@ -39,7 +40,7 @@ void main() {
     final tmp = await Directory.systemTemp.createTemp('slop_settings_test_');
     addTearDown(() => tmp.delete(recursive: true));
 
-    final store = SettingsStore(rootDirectory: tmp);
+    final store = SettingsStore(storage: IoPlatformStorage(rootDirectory: tmp));
     await store.load();
     await store.update(
       store.settings.copyWith(
@@ -55,7 +56,7 @@ void main() {
       slopcardsToken: 'test-todo-token',
     );
 
-    final reopened = SettingsStore(rootDirectory: tmp);
+    final reopened = SettingsStore(storage: IoPlatformStorage(rootDirectory: tmp));
     await reopened.load();
     expect(reopened.settings.penThickness, 6.5);
     expect(reopened.settings.highlighterThickness, 24.0);

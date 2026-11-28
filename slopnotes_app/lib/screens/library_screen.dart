@@ -53,8 +53,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
         return Scaffold(
           backgroundColor: tokens.bg,
-          body: SafeArea(
-            child: Padding(
+          body: SlopDeskBackground(
+            tokens: tokens,
+            child: SafeArea(
+              child: Padding(
               padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -143,6 +145,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                 ],
               ),
+            ),
             ),
           ),
         );

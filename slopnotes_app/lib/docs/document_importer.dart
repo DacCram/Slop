@@ -1,15 +1,15 @@
-import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:pdfx/pdfx.dart' as pdfx;
 
 import '../models/workspace.dart';
-import '../services/atomic_file.dart';
+import '../services/file_reader.dart';
 import '../services/native_bridge.dart';
+import '../services/platform_storage.dart';
 import 'docx_parser.dart';
 import 'outline_extractor.dart';
 import 'pptx_parser.dart';
@@ -28,24 +28,39 @@ class ImportedPrintoutResult {
 class DocumentImporter {
   static Future<ImportedPrintoutResult> importFile(
     String sourcePath, {
-    Directory? rootDirectory,
+    PlatformStorage? storage,
   }) async {
-    final sourceFile = File(sourcePath);
-    final bytes = await sourceFile.readAsBytes();
-    final digest = sha256.convert(bytes).toString();
-    final ext = p.extension(sourcePath).toLowerCase();
-    final fileName = p.basename(sourcePath);
+    final bytes = await readLocalFileBytes(sourcePath);
+    if (bytes == null) {
+      throw StateError('Unable to read file at $sourcePath');
+    }
+    return importBytes(
+      bytes: bytes,
+      fileName: p.basename(sourcePath),
+      storage: storage,
+      nativeSourcePath: sourcePath,
+    );
+  }
 
-    final root = rootDirectory ?? await getApplicationDocumentsDirectory();
-    final destFile = File(p.join(root.path, 'documents', '$digest$ext'));
-    if (!await destFile.exists()) {
-      await writeBytesAtomic(destFile, bytes);
+  static Future<ImportedPrintoutResult> importBytes({
+    required Uint8List bytes,
+    required String fileName,
+    PlatformStorage? storage,
+    String? nativeSourcePath,
+  }) async {
+    final digest = sha256.convert(bytes).toString();
+    final ext = p.extension(fileName).toLowerCase();
+    final store = storage ?? createDefaultPlatformStorage();
+    final relPath = 'documents/$digest$ext';
+
+    if (!await store.exists(relPath)) {
+      await store.writeBytes(relPath, bytes);
     }
 
     final printoutId = 'pr_${DateTime.now().microsecondsSinceEpoch}';
 
     if (ext == '.pdf') {
-      final doc = await pdfx.PdfDocument.openFile(destFile.path);
+      final doc = await pdfx.PdfDocument.openData(bytes);
       final count = math.max(1, doc.pagesCount);
       final sizes = <PageSizeEntry>[];
       final sampleLimit = math.min(count, 200);
@@ -61,19 +76,21 @@ class DocumentImporter {
 
       var outline = <OutlineEntry>[];
       var extractedText = '';
-      final nativeExtract = await NativeBridge.extractPdfOutlineAndText(
-        destFile.path,
-        maxPages: math.min(count, 250),
-      );
-      if (nativeExtract != null) {
-        outline = OutlineExtractor.extractFromNativeResult(nativeExtract);
-        final buf = StringBuffer();
-        for (final pg in nativeExtract.pages.take(20)) {
-          for (final line in pg.lines) {
-            buf.write('${line.text} ');
+      if (nativeSourcePath != null) {
+        final nativeExtract = await NativeBridge.extractPdfOutlineAndText(
+          nativeSourcePath,
+          maxPages: math.min(count, 250),
+        );
+        if (nativeExtract != null) {
+          outline = OutlineExtractor.extractFromNativeResult(nativeExtract);
+          final buf = StringBuffer();
+          for (final pg in nativeExtract.pages.take(20)) {
+            for (final line in pg.lines) {
+              buf.write('${line.text} ');
+            }
           }
+          extractedText = buf.toString().trim();
         }
-        extractedText = buf.toString().trim();
       }
 
       return ImportedPrintoutResult(
@@ -81,7 +98,9 @@ class DocumentImporter {
           id: printoutId,
           kind: PrintoutKind.pdf,
           fileName: fileName,
-          storedPath: destFile.path,
+          storedPath: relPath,
+          storageKey: relPath,
+          blobId: digest,
           sha256: digest,
           pageCount: count,
           pageSizes: sizes,
@@ -103,7 +122,9 @@ class DocumentImporter {
           id: printoutId,
           kind: PrintoutKind.pptx,
           fileName: fileName,
-          storedPath: destFile.path,
+          storedPath: relPath,
+          storageKey: relPath,
+          blobId: digest,
           sha256: digest,
           pageCount: math.max(1, parsed.slides.length),
           pageSizes: sizes.isEmpty
@@ -127,7 +148,9 @@ class DocumentImporter {
           id: printoutId,
           kind: PrintoutKind.docx,
           fileName: fileName,
-          storedPath: destFile.path,
+          storedPath: relPath,
+          storageKey: relPath,
+          blobId: digest,
           sha256: digest,
           pageCount: math.max(1, parsed.pages.length),
           pageSizes: sizes,
@@ -149,7 +172,9 @@ class DocumentImporter {
           id: printoutId,
           kind: PrintoutKind.xlsx,
           fileName: fileName,
-          storedPath: destFile.path,
+          storedPath: relPath,
+          storageKey: relPath,
+          blobId: digest,
           sha256: digest,
           pageCount: math.max(1, parsed.pages.length),
           pageSizes: sizes,
@@ -177,7 +202,9 @@ class DocumentImporter {
         id: printoutId,
         kind: PrintoutKind.image,
         fileName: fileName,
-        storedPath: destFile.path,
+        storedPath: relPath,
+        storageKey: relPath,
+        blobId: digest,
         sha256: digest,
         pageCount: 1,
         pageSizes: <PageSizeEntry>[PageSizeEntry(widthPt: imgW, heightPt: imgH)],

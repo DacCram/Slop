@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../services/file_reader.dart';
 import 'docx_parser.dart';
 import 'pptx_parser.dart';
 import 'xlsx_parser.dart';
@@ -261,30 +261,60 @@ class OfficeDocumentCache {
   static final Map<String, DocxDocumentData> _docx = <String, DocxDocumentData>{};
   static final Map<String, XlsxDocumentData> _xlsx = <String, XlsxDocumentData>{};
 
+  static Future<PptxDocumentData> loadPptxBytes(
+    String key,
+    Uint8List bytes,
+  ) async {
+    final cached = _pptx[key];
+    if (cached != null) return cached;
+    final parsed = PptxParser.parse(bytes);
+    _pptx[key] = parsed;
+    return parsed;
+  }
+
+  static Future<DocxDocumentData> loadDocxBytes(
+    String key,
+    Uint8List bytes,
+  ) async {
+    final cached = _docx[key];
+    if (cached != null) return cached;
+    final parsed = DocxParser.parse(bytes);
+    _docx[key] = parsed;
+    return parsed;
+  }
+
+  static Future<XlsxDocumentData> loadXlsxBytes(
+    String key,
+    Uint8List bytes,
+  ) async {
+    final cached = _xlsx[key];
+    if (cached != null) return cached;
+    final parsed = XlsxParser.parse(bytes);
+    _xlsx[key] = parsed;
+    return parsed;
+  }
+
   static Future<PptxDocumentData> loadPptx(String path) async {
     final cached = _pptx[path];
     if (cached != null) return cached;
-    final bytes = await File(path).readAsBytes();
-    final parsed = PptxParser.parse(bytes);
-    _pptx[path] = parsed;
-    return parsed;
+    final bytes = await readLocalFileBytes(path);
+    if (bytes == null) throw StateError('Missing PPTX file: $path');
+    return loadPptxBytes(path, bytes);
   }
 
   static Future<DocxDocumentData> loadDocx(String path) async {
     final cached = _docx[path];
     if (cached != null) return cached;
-    final bytes = await File(path).readAsBytes();
-    final parsed = DocxParser.parse(bytes);
-    _docx[path] = parsed;
-    return parsed;
+    final bytes = await readLocalFileBytes(path);
+    if (bytes == null) throw StateError('Missing DOCX file: $path');
+    return loadDocxBytes(path, bytes);
   }
 
   static Future<XlsxDocumentData> loadXlsx(String path) async {
     final cached = _xlsx[path];
     if (cached != null) return cached;
-    final bytes = await File(path).readAsBytes();
-    final parsed = XlsxParser.parse(bytes);
-    _xlsx[path] = parsed;
-    return parsed;
+    final bytes = await readLocalFileBytes(path);
+    if (bytes == null) throw StateError('Missing XLSX file: $path');
+    return loadXlsxBytes(path, bytes);
   }
 }
