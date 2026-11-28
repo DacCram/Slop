@@ -1,0 +1,102 @@
+name: Flutter iPad IPA
+
+on:
+  push:
+    branches:
+      - spike/flutter-ink-pdf
+    paths:
+      - 'slopnotes_app/**'
+      - '.github/workflows/flutter-spike-ipa.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: flutter-spike-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned iPad IPA
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: slopnotes_app
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Flutter doctor
+        run: flutter doctor -v
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+      - name: Build unsigned iOS app
+        run: |
+          flutter build ios --release --no-codesign \
+            --build-name 0.1.0 \
+            --build-number "${{ github.run_number }}" \
+            --dart-define=BUILD_NUMBER="${{ github.run_number }}" \
+            --dart-define=BUILD_SHA="${{ github.sha }}"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build/ios/iphoneos/Runner.app"
+          IPA_NAME="SlopNotesSpike-unsigned-${{ github.run_number }}.ipa"
+          test -d "$APP_PATH"
+          rm -rf build/ios/ipa
+          mkdir -p build/ios/ipa/Payload
+          cp -R "$APP_PATH" build/ios/ipa/Payload/Runner.app
+          (
+            cd build/ios/ipa
+            zip -qry "$IPA_NAME" Payload
+          )
+          {
+            echo "name=$IPA_NAME"
+            echo "commit=${{ github.sha }}"
+            echo "run=${{ github.run_number }}"
+            echo "flutter=3.50.1"
+            echo "signed=no"
+            echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > build/ios/ipa/build-info.txt
+          ls -lh build/ios/ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: slopnotes-spike-unsigned-ipa-${{ github.run_number }}
+          path: slopnotes_app/build/ios/ipa/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Write job summary
+        run: |
+          {
+            echo "### SlopNotes iPad spike"
+            echo ""
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Artifact: \`slopnotes-spike-unsigned-ipa-${{ github.run_number }}\`"
+            echo "- IPA: \`SlopNotesSpike-unsigned-${{ github.run_number }}.ipa\`"
+            echo "- Signing: none (SideStore signs on device)"
+            echo ""
+            echo "An IPA artifact is not a device pass. The real-iPad gate still"
+            echo "requires the checklist in \`slopnotes_app/README.md\`."
+          } >> "$GITHUB_STEP_SUMMARY"
