@@ -18,8 +18,10 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final tmp = await Directory.systemTemp.createTemp('slop_ui_test_');
-    addTearDown(() => tmp.delete(recursive: true));
+    final tmp = Directory.systemTemp.createTempSync('slop_ui_test_');
+    addTearDown(() {
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    });
 
     final settings = SettingsStore(rootDirectory: tmp);
     final ws = WorkspaceStore(rootDirectory: tmp);
@@ -40,9 +42,7 @@ void main() {
         todoStoreOverride: todos,
       ),
     );
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('SlopNotes'), findsOneWidget);
     expect(find.text('Notebooks'), findsOneWidget);
@@ -85,7 +85,6 @@ void main() {
     await tester.pump();
     expect(tapped, isFalse);
 
-    // Ensure SlopTokens compiles cleanly in widget tests
     final tokens = SlopTokens.resolve(
       surfaceMode: SlopSurfaceMode.fuchsia,
       shadeIndex: 0,
