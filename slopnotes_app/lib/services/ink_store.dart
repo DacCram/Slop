@@ -31,6 +31,10 @@ class InkStore {
   }
 
   Future<InkDocument> load(String documentId) async {
+    // A save may still be queued when a document is reopened quickly. Waiting
+    // for the queue means a reopen can never read a snapshot older than the
+    // last committed stroke.
+    await _tail;
     final file = inkFile(documentId);
     if (!await file.exists()) {
       return InkDocument();
