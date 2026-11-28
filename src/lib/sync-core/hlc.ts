@@ -103,11 +103,23 @@ export function tickHLC(local: HLC, wallTime: number = Date.now()): HLC {
     };
   }
 
-  return {
+  return normalizeCounter({
     millis: local.millis,
     counter: local.counter + 1,
     nodeId: local.nodeId,
-  };
+  });
+}
+
+/** Largest counter that still fits the fixed-width 4-hex-digit encoding. */
+const MAX_COUNTER = 0xffff;
+
+/**
+ * Keeps the counter inside its fixed-width encoding. If it would overflow, the
+ * clock borrows one millisecond instead, so string ordering stays correct.
+ */
+function normalizeCounter(clock: HLC): HLC {
+  if (clock.counter <= MAX_COUNTER) return clock;
+  return { millis: clock.millis + 1, counter: 0, nodeId: clock.nodeId };
 }
 
 /**
@@ -140,9 +152,24 @@ export function receiveHLC(
     nextCounter = 0;
   }
 
-  return {
+  return normalizeCounter({
     millis: nextMillis,
     counter: nextCounter,
     nodeId: local.nodeId,
-  };
+  });
+}
+
+/**
+ * Returns an HLC string that sorts before every timestamp issued within
+ * `windowMs` before `hlc`. The server uses it to give its pull queries a
+ * safety window: rows that commit slightly out of order still get picked up.
+ */
+export function rewindHLCString(hlc: HLCString, windowMs: number): HLCString {
+  try {
+    const parsed = parseHLC(hlc);
+    const millis = Math.max(0, parsed.millis - windowMs);
+    return `${millis.toString(16).padStart(HEX_MILLIS_LEN, '0')}:${'0'.repeat(HEX_COUNTER_LEN)}:`;
+  } catch {
+    return '';
+  }
 }

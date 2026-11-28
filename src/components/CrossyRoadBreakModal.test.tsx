@@ -75,7 +75,7 @@ describe('CrossyRoadBreakModal (15-Card Study Incentive)', () => {
 
     const modal = document.body.querySelector('[data-testid="crossy-road-break-modal"]');
     expect(modal).not.toBeNull();
-    expect(document.body.textContent).toContain('15 Cards Covered!');
+    expect(document.body.textContent).toContain('15 Cards Reviewed!');
     expect(document.body.textContent).toContain('1-Run Reward Break');
 
     const skipBtn = document.body.querySelector('[data-testid="skip-roadster-break"]') as HTMLButtonElement;

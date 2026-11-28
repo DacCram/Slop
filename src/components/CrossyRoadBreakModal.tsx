@@ -61,7 +61,7 @@ export function CrossyRoadBreakModal({
               </span>
               <div className="min-w-0">
                 <div className="text-xs sm:text-sm font-serif font-bold text-[var(--text-primary)] truncate flex items-center gap-1.5">
-                  <span>{cardsCoveredCount} {cardsCoveredCount === 1 ? 'Card' : 'Cards'} Covered!</span>
+                  <span>{cardsCoveredCount} {cardsCoveredCount === 1 ? 'Card' : 'Cards'} Reviewed!</span>
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded glass-inset text-[var(--text-secondary)] font-semibold uppercase tracking-wider">
                     1-Run Reward Break
                   </span>

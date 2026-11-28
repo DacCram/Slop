@@ -138,8 +138,22 @@ describe('BlocksMode', () => {
       correctOpt!.click();
     });
 
-    // +25 bonus points awarded -> score is 55, and 3 new pieces are dealt in the tray!
+    // +25 bonus points awarded -> score is 55
     expect(getByTestId('blocks-current-score')?.textContent).toBe('55');
+
+    // Retrieval feedback panel is shown before continuing to block placement
+    const feedbackPanel = getByTestId('blocks-question-feedback');
+    expect(feedbackPanel).not.toBeNull();
+    expect(feedbackPanel?.textContent).toContain('Correct!');
+    expect(feedbackPanel?.textContent).toContain('Key fact:');
+
+    // Clicking continue button transitions back to block placement
+    const continueBtn = getByTestId('blocks-continue-btn');
+    expect(continueBtn).not.toBeNull();
+    act(() => {
+      continueBtn!.click();
+    });
+
     expect(getByTestId('blocks-piece-tray')).not.toBeNull();
   });
 

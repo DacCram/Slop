@@ -1,5 +1,32 @@
 import type { Deck, SRSCard } from '../types';
-import { readSetting } from './repo';
+import { readSetting, writeSetting } from './repo';
+
+export const GEMINI_API_KEY_STORAGE = 'recall_gemini_api_key';
+export const GEMINI_MODEL_STORAGE = 'recall_gemini_model';
+export const GEMINI_PROMPT_TEMPLATE_STORAGE = 'recall_gemini_prompt_template';
+
+export const DEFAULT_GEMINI_PROMPT_TEMPLATE = [
+  'Provide a concise, technical explanation strictly for this flashcard concept using professional ICAEW / IASB terminology.',
+  '',
+  'Guidelines:',
+  '• Focus exclusively on explaining this specific concept and its direct accounting rationale.',
+  '• Use formal, precise ICAEW language (IASB Conceptual Framework / IFRS / UK GAAP standard).',
+  '• Keep it concise: 1 to 2 focused paragraphs or bullet points.',
+  '• Strictly omit all conversational filler, welcomes, exam/study tips, hypothetical scenarios, food/everyday analogies, and mnemonics.',
+].join('\n');
+
+export function getGeminiPromptTemplate(): string {
+  const saved = readSetting(GEMINI_PROMPT_TEMPLATE_STORAGE);
+  if (saved && saved.trim().length > 0) return saved;
+  return DEFAULT_GEMINI_PROMPT_TEMPLATE;
+}
+
+export function saveGeminiPromptTemplate(template: string): string {
+  const trimmed = template.trim();
+  const valueToSave = trimmed.length > 0 ? template : DEFAULT_GEMINI_PROMPT_TEMPLATE;
+  writeSetting(GEMINI_PROMPT_TEMPLATE_STORAGE, valueToSave);
+  return valueToSave;
+}
 
 /**
  * Builds a concise, professional ICAEW-aligned context prompt for the flashcard.
@@ -8,24 +35,31 @@ export function buildGeminiPrompt(
   card: SRSCard,
   deck?: Deck | { name: string },
   folderName?: string | null,
+  customTemplate?: string,
 ): string {
-  const parts: string[] = [
-    'Provide a concise, technical explanation strictly for this flashcard concept using professional ICAEW / IASB terminology.',
-    '',
-    'Guidelines:',
-    '• Focus exclusively on explaining this specific concept and its direct accounting rationale.',
-    '• Use formal, precise ICAEW language (IASB Conceptual Framework / IFRS / UK GAAP standard).',
-    '• Keep it concise: 1 to 2 focused paragraphs or bullet points.',
-    '• Strictly omit all conversational filler, welcomes, exam/study tips, hypothetical scenarios, food/everyday analogies, and mnemonics.',
-  ];
-
+  const template = (customTemplate !== undefined ? customTemplate : getGeminiPromptTemplate()).trim() || DEFAULT_GEMINI_PROMPT_TEMPLATE;
   const subject = [folderName, deck?.name].filter(Boolean).join(' - ');
+  const front = card.front.trim();
+  const back = card.back.trim();
+
+  const hasPlaceholders = /\{\{(question|answer|topic|deck|folder)\}\}/i.test(template);
+  if (hasPlaceholders) {
+    return template
+      .replace(/\{\{question\}\}/gi, front)
+      .replace(/\{\{answer\}\}/gi, back)
+      .replace(/\{\{topic\}\}/gi, subject || 'General')
+      .replace(/\{\{deck\}\}/gi, deck?.name || '')
+      .replace(/\{\{folder\}\}/gi, folderName || '');
+  }
+
+  const parts: string[] = [template];
+
   if (subject) {
     parts.push(`\nTopic / Subject: ${subject}`);
   }
 
-  parts.push(`\nQuestion / Concept:\n${card.front.trim()}`);
-  parts.push(`\nAnswer / Target Definition:\n${card.back.trim()}`);
+  parts.push(`\nQuestion / Concept:\n${front}`);
+  parts.push(`\nAnswer / Target Definition:\n${back}`);
 
   return parts.join('\n');
 }
@@ -60,23 +94,28 @@ export function openPerplexity(prompt: string): void {
   window.open(`https://www.perplexity.ai/search?q=${encoded}`, '_blank', 'noopener,noreferrer');
 }
 
-export const GEMINI_API_KEY_STORAGE = 'recall_gemini_api_key';
-export const GEMINI_MODEL_STORAGE = 'recall_gemini_model';
-
 export const GEMINI_MODELS = [
   { id: 'gemini-flash-lite-latest', label: 'Gemini Flash-Lite (Latest)', description: 'Fast & responsive' },
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', description: 'Advanced reasoning' },
-  { id: 'gemini-flash-latest', label: 'Gemini Flash (Latest)', description: 'Standard' },
+  { id: 'gemini-flash-latest', label: 'Gemini Flash (Latest)', description: 'Balanced & fast' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', description: 'Advanced reasoning' },
+  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', description: 'Deepest analysis' },
 ] as const;
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest';
 
+export function normalizeGeminiModelId(modelId?: string | null): string {
+  if (!modelId) return DEFAULT_GEMINI_MODEL;
+  if (modelId === 'gemini-3.8-flash') return 'gemini-2.5-flash';
+  return modelId;
+}
+
 export function formatModelLabel(modelId: string): string {
-  if (modelId === 'gemini-flash-lite-latest') return 'Gemini Flash-Lite';
-  if (modelId === 'gemini-3.8-flash') return 'Gemini 3.8 Flash';
-  if (modelId === 'gemini-flash-latest') return 'Gemini Flash';
-  if (modelId === 'gemini-2.5-flash') return 'Gemini 2.5 Flash';
-  return modelId.replace(/^models\//, '');
+  const normalized = normalizeGeminiModelId(modelId);
+  if (normalized === 'gemini-flash-lite-latest') return 'Gemini Flash-Lite';
+  if (normalized === 'gemini-flash-latest') return 'Gemini Flash';
+  if (normalized === 'gemini-2.5-flash') return 'Gemini 2.5 Flash';
+  if (normalized === 'gemini-2.5-pro') return 'Gemini 2.5 Pro';
+  return normalized.replace(/^models\//, '');
 }
 
 export interface GeminiExplanationResult {
@@ -98,17 +137,18 @@ export async function fetchGeminiExplanation(
     throw new Error('Please enter a valid Google Gemini API key.');
   }
 
-  const userModel =
+  const rawUserModel =
     preferredModel ||
     (typeof window !== 'undefined' ? readSetting(GEMINI_MODEL_STORAGE) : null) ||
     DEFAULT_GEMINI_MODEL;
+  const userModel = normalizeGeminiModelId(rawUserModel);
 
   const candidateModels = Array.from(
     new Set([
       userModel,
-      DEFAULT_GEMINI_MODEL,
-      'gemini-3.8-flash',
       'gemini-flash-latest',
+      DEFAULT_GEMINI_MODEL,
+      'gemini-2.5-flash',
     ]),
   );
 

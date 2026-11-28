@@ -1,5 +1,5 @@
 import type { SRSCard } from '../../types';
-import { schedule, STARTING_EASE } from '../sm2';
+import { MAX_INTERVAL, schedule, STARTING_EASE } from '../sm2';
 import { srsToday } from '../date';
 import { compareHLCString } from './hlc';
 import type { SyncCardRecord, SyncReviewLogRecord } from './types';
@@ -49,6 +49,8 @@ function cardToSrs(card: SyncCardRecord): SRSCard {
     starred: card.starred,
     hidden: card.hidden,
     tags: card.tags,
+    fsrs: card.fsrs,
+    sm2: card.sm2,
   };
 }
 
@@ -66,6 +68,8 @@ function applySrsToCard(card: SyncCardRecord, srs: SRSCard, lastLogId: string): 
     lapses: srs.lapses ?? 0,
     lastReviewed: srs.lastReviewed,
     lastReplayedReviewId: lastLogId,
+    fsrs: srs.fsrs ?? card.fsrs,
+    sm2: srs.sm2 ?? card.sm2,
   };
 }
 
@@ -77,7 +81,8 @@ export function projectCardScheduling(
   card: SyncCardRecord,
   logs: SyncReviewLogRecord[],
 ): SyncCardRecord {
-  const cardLogs = logs.filter((l) => l.cardId === card.id);
+  const resetAt = card.resetAt ?? 0;
+  const cardLogs = logs.filter((l) => l.cardId === card.id && l.reviewedAt > resetAt);
   if (cardLogs.length === 0) {
     return card;
   }
@@ -94,6 +99,13 @@ export function projectCardScheduling(
     return card;
   }
 
+  // Fast path 1b: The card's scheduling already reflects the latest review (e.g. the review
+  // was applied locally before its log was ingested). Re-applying it would double-count the
+  // review and inflate reps/interval on every sync, so only advance the replay marker.
+  if (card.lastReviewed !== undefined && card.lastReviewed >= latestLog.reviewedAt) {
+    return { ...card, lastReplayedReviewId: latestLog.id };
+  }
+
   // Fast path 2: Incremental single-step append
   if (
     card.lastReplayedReviewId &&
@@ -101,7 +113,9 @@ export function projectCardScheduling(
     sorted[sorted.length - 2].id === card.lastReplayedReviewId
   ) {
     const srs = cardToSrs(card);
-    const nextSrs = schedule(srs, latestLog.rating, latestLog.reviewedAt);
+    const nextSrs = schedule(srs, latestLog.rating, latestLog.reviewedAt, {
+      scheduler: latestLog.scheduler ?? 'sm2',
+    });
     return applySrsToCard(card, nextSrs, latestLog.id);
   }
 
@@ -120,11 +134,43 @@ export function projectCardScheduling(
     relearning: false,
     lapses: 0,
     history: [],
+    fsrs: card.fsrs,
+    sm2: card.sm2,
   };
 
   for (const log of sorted) {
-    currentSrs = schedule(currentSrs, log.rating, log.reviewedAt);
+    currentSrs = schedule(currentSrs, log.rating, log.reviewedAt, {
+      scheduler: log.scheduler ?? 'sm2',
+    });
   }
 
   return applySrsToCard(card, currentSrs, latestLog.id);
+}
+
+/** Reps beyond the number of logged reviews that we still treat as plausible. */
+const REPS_SLACK = 3;
+
+/**
+ * Detects scheduling state that cannot have come from real reviews: produced by an earlier
+ * sync bug that re-applied the latest review on every sync (reps in the thousands, interval
+ * pinned at the 100-year cap, ease factors in the hundreds).
+ */
+export function isSchedulingCorrupt(card: SyncCardRecord, logCount: number): boolean {
+  if (logCount <= 0) return false;
+  return (
+    card.reps > logCount + REPS_SLACK ||
+    card.interval >= MAX_INTERVAL ||
+    card.easeFactor > 10
+  );
+}
+
+/**
+ * Rebuilds a corrupted card's scheduling deterministically from its review log.
+ * Every replica computes the same result, so devices and the server converge.
+ */
+export function rebuildCardScheduling(
+  card: SyncCardRecord,
+  logs: SyncReviewLogRecord[],
+): SyncCardRecord {
+  return projectCardScheduling({ ...card, lastReplayedReviewId: undefined, lastReviewed: undefined }, logs);
 }

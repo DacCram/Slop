@@ -108,4 +108,29 @@ describe('ReviewMode - SRS Card Options (Reverse Mode & Type-In Answer)', () => 
     const input = container.querySelector('input[placeholder="Type answer to check..."]') as HTMLInputElement;
     expect(input).not.toBeNull();
   });
+
+  it('hides promptContext on the flipped side in reverse mode', () => {
+    setSrsReverseEnabled(true);
+    act(() => {
+      root.render(renderWithProviders(sampleDeck));
+    });
+
+    // Flip the card
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
+    });
+
+    // Back face should NOT render the top promptContext in reverse mode
+    const topPrompt = container.querySelector('p[data-selectable-text="true"]');
+    expect(topPrompt).toBeNull();
+  });
+
+  it('displays filter description queue total = due + learning + new', () => {
+    act(() => {
+      root.render(renderWithProviders(sampleDeck));
+    });
+    const allFilterBtn = container.querySelector('[data-testid="review-filter-all"]') as HTMLButtonElement | null;
+    expect(allFilterBtn).not.toBeNull();
+    expect(allFilterBtn?.title).toBe('queue total = due + learning + new');
+  });
 });

@@ -3,6 +3,7 @@ import { useToast } from '../store/ToastContext';
 import { setupServiceWorkerRegistration } from '../lib/pwa/pwaManager';
 import { subscribeNetworkStatus } from '../lib/pwa/network';
 import { startReminderScheduler } from '../lib/pwa/reminders';
+import { startTaskReminderScheduler } from '../lib/tasks/notifications';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -71,10 +72,12 @@ export function usePwa() {
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     window.addEventListener('appinstalled', handleAppInstalled);
     const stopReminders = startReminderScheduler();
+    const stopTaskReminders = startTaskReminderScheduler();
 
     return () => {
       cleanup();
       stopReminders();
+      stopTaskReminders();
       unsubNetwork();
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
       window.removeEventListener('appinstalled', handleAppInstalled);

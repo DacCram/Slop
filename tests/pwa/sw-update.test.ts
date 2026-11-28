@@ -222,5 +222,42 @@ describe('Boundary Test: Service Worker Update & Cache Exclusion', () => {
 
       expect(mockRegister).not.toHaveBeenCalled();
     });
+
+    it('does NOT force-reload when controllerchange fires on initial SW claim (controller was null)', async () => {
+      const listeners: Record<string, () => void> = {};
+      const reloadSpy = vi.fn();
+      vi.stubGlobal('window', {
+        location: { reload: reloadSpy },
+      });
+
+      const mockNav = {
+        serviceWorker: {
+          controller: null,
+          addEventListener: vi.fn((event: string, handler: () => void) => {
+            listeners[event] = handler;
+          }),
+          removeEventListener: vi.fn(),
+          register: vi.fn().mockResolvedValue(mockRegistration),
+        },
+      };
+
+      try {
+        const { readyPromise } = setupServiceWorkerRegistration({
+          navigatorObj: mockNav as any,
+          isProduction: true,
+        });
+        await readyPromise;
+
+        // First claim: should mark controller active without reloading the fresh session
+        listeners.controllerchange?.();
+        expect(reloadSpy).not.toHaveBeenCalled();
+
+        // Subsequent controller replacement: should reload cleanly
+        listeners.controllerchange?.();
+        expect(reloadSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });

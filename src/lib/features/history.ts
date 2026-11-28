@@ -265,11 +265,14 @@ export interface ForecastAccuracyResult {
   overallPredicted: number;
   overallActual: number;
   calibrationGap: number;
+  period: string;
   buckets: ForecastAccuracyBucket[];
 }
 
 export function calculateForecastAccuracy(
   decks: ReadonlyArray<Deck>,
+  windowDays: number = 30,
+  nowMs: number = Date.now(),
 ): ForecastAccuracyResult {
   let totalReviews = 0;
   let sumPredicted = 0;
@@ -280,16 +283,35 @@ export function calculateForecastAccuracy(
     actual: number;
   }
   const points: DataPoint[] = [];
+  const cutoff = windowDays > 0 ? nowMs - windowDays * 86_400_000 : 0;
 
   for (const deck of decks) {
+    const targetRetention = deck.settings?.desiredRetention ?? 0.90;
+
     for (const card of deck.cards) {
       if (!card.history || card.history.length < 2) continue;
+
       for (let i = 1; i < card.history.length; i++) {
         const prev = card.history[i - 1];
         const curr = card.history[i];
-        const daysElapsed = Math.max(0.1, (curr.t - prev.t) / 86_400_000);
-        const scheduledIvl = Math.max(1, prev.ivl);
-        const predicted = Math.min(0.99, Math.max(0.1, Math.pow(0.9, daysElapsed / scheduledIvl)));
+        if (curr.t < cutoff) continue;
+
+        // Only count trials where card was due for recall after an interval
+        const isReviewTrial = (curr.lastIvl ?? 0) > 0 || curr.s === 'review' || prev.ivl > 0;
+        if (!isReviewTrial) continue;
+
+        let predicted: number;
+        if (typeof curr.stability === 'number' && typeof curr.elapsedDays === 'number' && curr.stability > 0) {
+          // FSRS power-law forgetting curve at review time
+          const factor = 19 / 81;
+          predicted = Math.pow(1 + factor * (curr.elapsedDays / curr.stability), -0.5);
+        } else {
+          const daysElapsed = Math.max(0.1, (curr.t - prev.t) / 86_400_000);
+          const scheduledIvl = Math.max(1, prev.ivl);
+          predicted = Math.pow(targetRetention, daysElapsed / scheduledIvl);
+        }
+        predicted = Math.min(0.99, Math.max(0.01, predicted));
+
         const actual = curr.r >= 3 ? 1 : 0;
         points.push({ predicted, actual });
         totalReviews++;
@@ -305,6 +327,7 @@ export function calculateForecastAccuracy(
       overallPredicted: 90,
       overallActual: 90,
       calibrationGap: 0,
+      period: windowDays > 0 ? `Last ${windowDays} Days` : 'All Time',
       buckets: [],
     };
   }
@@ -334,6 +357,7 @@ export function calculateForecastAccuracy(
     overallPredicted,
     overallActual,
     calibrationGap: overallActual - overallPredicted,
+    period: windowDays > 0 ? `Last ${windowDays} Days` : 'All Time',
     buckets,
   };
 }

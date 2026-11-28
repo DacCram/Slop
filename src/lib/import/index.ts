@@ -14,7 +14,7 @@ import { detectDuplicates } from './duplicates';
 export * from './types';
 export { ReconciliationTracker } from './reconciliation';
 export { extractTableAndFences } from './fences';
-export { parseTabularData } from './parser';
+export { parseTabularData, recoverTwoFields, unquoteField, findUnquotedDelimiters } from './parser';
 export { detectDuplicates } from './duplicates';
 export { exportToCsv, verifyRoundTrip } from './roundtrip';
 export * from './history';

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useMotionValue, useTransform, type MotionValue } from 'framer-motion';
 import { X } from 'lucide-react';
 import { FormattedCardText } from './FormattedCardText';
+import { haptic } from '../lib/haptics';
 import { cx } from '../lib/util';
 
 export interface FlipCardProps {
@@ -33,8 +34,13 @@ export function FlipCard({
 }: FlipCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
+  const maxMoveDistance = useRef<number>(0);
+  const lastDragAt = useRef<number>(0);
   const [selectedText, setSelectedText] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
+  const rotateY = useMotionValue(flipped ? 180 : 0);
+  const frontVisibility = useTransform(rotateY, (v) => (v < 90 ? 'visible' : 'hidden'));
+  const backVisibility = useTransform(rotateY, (v) => (v >= 90 ? 'visible' : 'hidden'));
 
   const highlightHandler = onHighlightSelection ?? onToggleHighlight;
 
@@ -59,15 +65,11 @@ export function FlipCard({
         const focusNode = sel.focusNode;
         const anchorEl = anchorNode instanceof HTMLElement ? anchorNode : anchorNode?.parentElement;
         const focusEl = focusNode instanceof HTMLElement ? focusNode : focusNode?.parentElement;
-        const isInsideCard =
-          (anchorEl && cardRef.current?.contains(anchorEl)) ||
-          (focusEl && cardRef.current?.contains(focusEl)) ||
-          Boolean(anchorEl?.closest('[data-selectable-text="true"]')) ||
-          Boolean(focusEl?.closest('[data-selectable-text="true"]')) ||
-          Boolean(anchorEl?.closest('.perspective')) ||
-          Boolean(focusEl?.closest('.perspective'));
+        const isSelectableText =
+          Boolean(anchorEl?.closest('[data-selectable-text="true"]')) &&
+          Boolean(focusEl?.closest('[data-selectable-text="true"]'));
 
-        if (isInsideCard) {
+        if (isSelectableText) {
           setSelectedText(text);
           return;
         }
@@ -97,18 +99,12 @@ export function FlipCard({
     <div
       ref={cardRef}
       className={cx(
-        'perspective relative mx-auto w-full max-w-[780px]',
+        'perspective relative mx-auto w-full max-w-[780px] overflow-visible',
         heightClass,
         className,
       )}
-      style={{ perspective: '1000px' }}
+      style={{ perspective: '1200px' }}
     >
-      {/* Soft ambient background glow */}
-      <div
-        className="pointer-events-none absolute -inset-2 rounded-2xl bg-[var(--accent-glow)]/15 blur-2xl opacity-70 transition-opacity duration-500 group-hover:opacity-100"
-        aria-hidden
-      />
-
       {/* Phase 2: Single Unified Floating Selection Pill Bar at bottom-center of card */}
       {selectedText && (
         <div
@@ -152,23 +148,52 @@ export function FlipCard({
         aria-label={ariaLabel ?? (flipped ? 'Showing answer. Click to flip.' : 'Showing question. Click to flip.')}
         aria-pressed={flipped}
         onPointerDown={(e) => {
+          if (e.isPrimary === false) return;
           pointerStart.current = { x: e.clientX, y: e.clientY };
+          maxMoveDistance.current = 0;
+        }}
+        onPointerMove={(e) => {
+          const el = cardRef.current;
+          if (el && e.isPrimary !== false) {
+            const rect = el.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+              const xPct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+              const yPct = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+              el.style.setProperty('--glare-x', `${xPct.toFixed(1)}%`);
+              el.style.setProperty('--glare-y', `${yPct.toFixed(1)}%`);
+              el.style.setProperty('--glare-opacity', '1');
+            }
+          }
+          if (!pointerStart.current || e.isPrimary === false) return;
+          const dist = Math.hypot(e.clientX - pointerStart.current.x, e.clientY - pointerStart.current.y);
+          if (dist > maxMoveDistance.current) {
+            maxMoveDistance.current = dist;
+          }
+        }}
+        onPointerUp={(e) => {
+          if (e.isPrimary === false) return;
+          if (maxMoveDistance.current > 18) {
+            lastDragAt.current = Date.now();
+          }
+          pointerStart.current = null;
+        }}
+        onPointerCancel={() => {
+          if (maxMoveDistance.current > 18) {
+            lastDragAt.current = Date.now();
+          }
+          pointerStart.current = null;
+          cardRef.current?.style.setProperty('--glare-opacity', '0');
+        }}
+        onPointerLeave={() => {
+          cardRef.current?.style.setProperty('--glare-opacity', '0');
         }}
         onMouseDown={(e) => {
           pointerStart.current = { x: e.clientX, y: e.clientY };
+          maxMoveDistance.current = 0;
           // Prevent browser word/paragraph auto-selection on rapid double/triple clicks
           if (e.detail > 1) {
             e.preventDefault();
           }
-        }}
-        onMouseUp={() => {
-          setTimeout(() => {
-            const sel = window.getSelection();
-            const str = sel ? sel.toString().trim() : '';
-            if (str.length > 0) {
-              setSelectedText(str);
-            }
-          }, 10);
         }}
         onClick={(e) => {
           // Prevent flipping if clicked on an interactive element
@@ -177,58 +202,110 @@ export function FlipCard({
             return;
           }
 
-          let dragDistance = 0;
+          let dragDistance = maxMoveDistance.current;
           if (pointerStart.current) {
-            dragDistance = Math.hypot(e.clientX - pointerStart.current.x, e.clientY - pointerStart.current.y);
-          }
-
-          if (dragDistance < 12) {
-            // A tap or rapid click: clear any stray selection and flip immediately every time!
-            window.getSelection()?.removeAllRanges();
-            setSelectedText('');
-            onFlip?.();
-          } else {
-            // User intentionally clicked and dragged across text
-            const sel = window.getSelection();
-            const str = sel ? sel.toString().trim() : '';
-            if (str.length > 0) {
-              setSelectedText(str);
+            const endDist = Math.hypot(e.clientX - pointerStart.current.x, e.clientY - pointerStart.current.y);
+            if (endDist > dragDistance) {
+              dragDistance = endDist;
             }
           }
+
+          const sel = window.getSelection();
+          const selStr = sel && !sel.isCollapsed ? sel.toString().trim() : '';
+
+          const didDrag = dragDistance >= 6;
+          const recentlyDragged = Date.now() - lastDragAt.current < 140;
+
+          maxMoveDistance.current = 0;
+          pointerStart.current = null;
+
+          if (didDrag || recentlyDragged) {
+            if (selStr.length > 0) {
+              setSelectedText(selStr);
+            }
+            return;
+          }
+
+          // Clean click/tap: clear any highlighted/selected text and flip immediately!
+          window.getSelection()?.removeAllRanges();
+          setSelectedText('');
+          haptic('light');
+          onFlip?.();
         }}
         onKeyDown={(e) => {
           if ((e.key === ' ' || e.code === 'Space') && e.currentTarget === e.target) {
             e.preventDefault();
+            window.getSelection()?.removeAllRanges();
+            setSelectedText('');
+            haptic('light');
+            onFlip?.();
           } else if (e.key === 'Enter' && e.currentTarget === e.target) {
             e.preventDefault();
+            window.getSelection()?.removeAllRanges();
+            setSelectedText('');
+            haptic('light');
             onFlip?.();
           }
         }}
-        className="preserve-3d group relative h-full w-full cursor-pointer rounded-2xl outline-none transition-[box-shadow,translate] duration-150 hover:-translate-y-0.5 hover:shadow-2xl will-change-transform transform-gpu"
+        className="preserve-3d group relative h-full w-full cursor-pointer rounded-2xl outline-none select-none"
+        style={{
+          rotateY,
+          transformStyle: 'preserve-3d',
+          WebkitTransformStyle: 'preserve-3d',
+        }}
         initial={false}
         animate={{ rotateY: flipped ? 180 : 0 }}
-        transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
       >
-        <Face>{front}</Face>
-        <Face back>{back}</Face>
+        <Face visibility={frontVisibility}>{front}</Face>
+        <Face back visibility={backVisibility}>{back}</Face>
       </motion.div>
     </div>
   );
 }
 
-function Face({ children, back = false }: { children: ReactNode; back?: boolean }) {
+function Face({
+  children,
+  back = false,
+  visibility,
+}: {
+  children: ReactNode;
+  back?: boolean;
+  visibility?: MotionValue<'visible' | 'hidden'>;
+}) {
   return (
-    <div
+    <motion.div
       className={cx(
-        'liquid-glass-card backface-hidden absolute inset-0 flex flex-col overflow-hidden rounded-2xl border transition-colors duration-200',
-        'border-[var(--border-subtle)] bg-[var(--surface-card)] max-md:backdrop-blur-none md:backdrop-blur-md shadow-card will-change-transform transform-gpu',
-        back && 'rotate-y-180',
+        'liquid-glass-card backface-hidden absolute inset-0 flex flex-col overflow-hidden rounded-2xl border outline-none select-none',
+        'border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-card',
       )}
+      style={{
+        backgroundColor: 'var(--surface-card)',
+        opacity: 1,
+        visibility,
+        backfaceVisibility: 'hidden',
+        WebkitBackfaceVisibility: 'hidden',
+        transform: back ? 'rotateY(180deg)' : 'rotateY(0deg)',
+      }}
     >
-      {/* Subtle liquid glass top light catch line */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/20 to-transparent" />
-      {children}
-    </div>
+      {/* Interactive liquid-glass cursor spotlight & top specular refraction */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-2xl transition-opacity duration-200 z-0"
+        style={{
+          opacity: 'var(--glare-opacity, 0)',
+          background:
+            'radial-gradient(480px circle at var(--glare-x, 50%) var(--glare-y, 20%), rgba(255, 255, 255, 0.065), rgba(56, 189, 248, 0.03) 40%, transparent 72%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-white/25 to-transparent opacity-55 group-hover:opacity-90 transition-opacity duration-200 z-0"
+      />
+      <div className="relative z-10 flex h-full w-full flex-col overflow-hidden">
+        {children}
+      </div>
+    </motion.div>
   );
 }
 
@@ -278,44 +355,36 @@ export function FaceContent({
   return (
     <div className="flex h-full max-h-full min-h-0 flex-col p-4 sm:p-7 md:p-8 justify-between overflow-hidden">
       {/* Header bar: Utility icons cleanly spaced in card corners */}
-      <div className="flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
           {label}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 max-w-full flex-wrap justify-end">
           {topRight}
         </div>
       </div>
 
       {top && <div className="shrink-0 mt-1 sm:mt-2">{top}</div>}
 
-      {/* Main card body: ALWAYS vertically and horizontally centered with internal overscroll-contain */}
+      {/* Main card body: vertically centered when fitting, scrollable when long without top-clipping */}
       <div
-        className="scrollbar-thin flex-1 min-h-0 overflow-y-auto overscroll-contain w-full px-2 sm:px-6 py-2 sm:py-4 flex flex-col"
+        className="scrollbar-thin flex-1 min-h-0 overflow-y-auto overscroll-contain w-full px-2 sm:px-6 py-2 sm:py-3 flex flex-col select-none cursor-pointer"
         style={{ touchAction: 'pan-y' }}
         onMouseDown={(e) => {
           if (e.detail > 1) e.preventDefault();
         }}
-        onPointerDown={(e) => {
-          // If using a mouse, allow text selection inside the content area
-          // instead of initiating parent card drag
-          if (e.pointerType === 'mouse') {
-            e.stopPropagation();
-          }
-        }}
       >
-        <div
-          data-selectable-text="true"
-          onMouseDown={(e) => {
-            if (e.detail > 1) e.preventDefault();
-          }}
-          className="my-auto w-full flex flex-col items-center justify-center text-center select-text cursor-text"
-          style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
-        >
-          <FormattedCardText text={text} isAnswer={Boolean(isAnswer)} />
+        <div className="w-full min-h-full flex flex-col items-center my-auto text-center select-none py-1">
+          <div
+            data-selectable-text="true"
+            className="inline-block w-fit max-w-full mx-auto select-text cursor-text text-center my-auto pt-1 pb-1.5"
+            style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
+          >
+            <FormattedCardText text={text} isAnswer={Boolean(isAnswer)} />
+          </div>
           {displayImageUrl && (
-            <div className="my-2 w-full flex justify-center">
+            <div className="my-2 w-full flex justify-center select-none">
               <img
                 src={displayImageUrl}
                 alt="Card visual reference"
@@ -333,12 +402,6 @@ export function FaceContent({
 
       {footer ? (
         <div className="mt-auto shrink-0 pt-2">{footer}</div>
-      ) : !isAnswer ? (
-        <div className="mt-auto shrink-0 pt-2 text-center sm:hidden">
-          <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)]">
-            Tap card to flip · Swipe left/right to rate
-          </span>
-        </div>
       ) : null}
 
       {/* Full-resolution Lightbox Modal */}
@@ -359,7 +422,7 @@ export function FaceContent({
               e.stopPropagation();
               setLightboxOpen(false);
             }}
-            className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer z-10"
+            className="absolute top-4 right-4 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2.5 sm:p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer z-10"
             aria-label="Close image preview"
           >
             <X className="h-5 w-5" />

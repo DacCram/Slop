@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="snObsidianBg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#242320"/>
+      <stop offset="100%" stop-color="#141413"/>
+    </linearGradient>
+    <linearGradient id="snNibGrad" x1="22" y1="16" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EB8A68"/>
+      <stop offset="55%" stop-color="#E07855"/>
+      <stop offset="100%" stop-color="#C45A38"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#snObsidianBg)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="#FAF9F5" stroke-opacity="0.22" stroke-width="1.5"/>
+  <circle cx="32" cy="32" r="22" fill="#1C1B19" stroke="#FAF9F5" stroke-opacity="0.08" stroke-width="1"/>
+  <path
+    d="M19.5 42.5C22.2 35.4 25.4 29.8 31.2 22.4C33.8 19.1 38.8 17.6 42.4 20.1C45.6 22.3 45.1 27.2 41.6 30.8C36.6 35.8 29.8 40.3 19.5 42.5Z"
+    fill="url(#snNibGrad)"
+  />
+  <path d="M20.2 41.8L32.8 29.2" stroke="#1C1B19" stroke-opacity="0.45" stroke-width="1.4" stroke-linecap="round"/>
+  <circle cx="34.8" cy="27.2" r="2.5" fill="#FAF9F5"/>
+  <path d="M19.5 47.2C25.5 46.2 33.8 46.7 44.5 44.4" stroke="#FAF9F5" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round"/>
+</svg>

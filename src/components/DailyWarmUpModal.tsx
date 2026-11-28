@@ -39,6 +39,7 @@ export function DailyWarmUpModal({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [timeRemainingSec, setTimeRemainingSec] = useState(120); // 2 minutes
 
   const timerRef = useRef<number | null>(null);
@@ -64,6 +65,7 @@ export function DailyWarmUpModal({
       setCurrentIndex(0);
       setIsFlipped(false);
       setIsComplete(false);
+      setConfirmDiscardOpen(false);
       setTimeRemainingSec(120);
     }
   }, [isOpen]);
@@ -71,15 +73,12 @@ export function DailyWarmUpModal({
   const currentItem: WarmUpCardItem | undefined = warmUpItems[currentIndex];
 
   const handleClose = useCallback(() => {
-    if (currentIndex > 0 && !isComplete) {
-      if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-        if (!window.confirm('Discard warm-up session progress?')) {
-          return;
-        }
-      }
+    if ((currentIndex > 0 || isFlipped) && !isComplete) {
+      setConfirmDiscardOpen(true);
+      return;
     }
     onClose();
-  }, [currentIndex, isComplete, onClose]);
+  }, [currentIndex, isFlipped, isComplete, onClose]);
 
   const handleNext = useCallback(() => {
     if (currentIndex + 1 < warmUpItems.length) {
@@ -147,7 +146,7 @@ export function DailyWarmUpModal({
             <div>
               <h2 className="text-base font-bold font-sans tracking-tight">Daily Warm-Up</h2>
               <p className="text-[11px] text-[var(--text-secondary)] font-mono">
-                2-minute mixed retrieval starter · Counts to daily habit
+                2-minute mixed retrieval primer · Rapid warmup (does not affect SRS intervals)
               </p>
             </div>
           </div>
@@ -171,7 +170,37 @@ export function DailyWarmUpModal({
         </div>
 
         {/* Modal Body */}
-        {isComplete ? (
+        {confirmDiscardOpen ? (
+          <div className="py-6 text-center space-y-4">
+            <AlertTriangle className="h-8 w-8 text-amber-400 mx-auto" />
+            <div className="space-y-1">
+              <h3 className="text-base font-bold font-sans">Discard warm-up?</h3>
+              <p className="text-xs text-[var(--text-secondary)] max-w-xs mx-auto">
+                You are currently in the middle of a warm-up sprint. Exiting now will discard this round.
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDiscardOpen(false)}
+                className="btn-secondary px-4 py-2 text-xs font-semibold rounded-xl"
+              >
+                Resume Warm-Up
+              </button>
+              <button
+                type="button"
+                data-testid="warmup-confirm-discard-btn"
+                onClick={() => {
+                  setConfirmDiscardOpen(false);
+                  onClose();
+                }}
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 hover:bg-rose-500/30 transition cursor-pointer"
+              >
+                Discard &amp; Exit
+              </button>
+            </div>
+          </div>
+        ) : isComplete ? (
           <div className="py-8 text-center space-y-5">
             <div className="inline-flex p-3 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400">
               <CheckCircle2 className="h-8 w-8" />
@@ -180,7 +209,7 @@ export function DailyWarmUpModal({
             <div className="space-y-1">
               <h3 className="text-xl font-bold font-sans">Warm-Up Completed!</h3>
               <p className="text-sm text-[var(--text-secondary)]">
-                {warmUpItems.length} cards retrieved · Added to today&apos;s goal progress
+                {warmUpItems.length} cards retrieved · Memory pathways primed for today&apos;s study
               </p>
             </div>
 
@@ -277,7 +306,7 @@ export function DailyWarmUpModal({
                   className="btn-secondary w-full py-3 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Reveal Answer (Space)</span>
+                  <span>Reveal Answer<span className="hidden sm:inline"> (Space)</span></span>
                 </button>
               ) : (
                 <div className="flex items-center gap-2 w-full">

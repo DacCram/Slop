@@ -133,12 +133,12 @@ describe('Desktop Regression Fix & Casual Wheel Layout Verification', () => {
     expect(modal.style.maxHeight).toContain('92dvh');
     expect(modal.style.maxHeight).not.toContain('520px');
 
-    // Mode descriptions must feature sm:line-clamp-none
+    // Mode descriptions must not clip on mobile and keep sm:line-clamp-none on desktop
     const paragraphs = Array.from(modal.querySelectorAll('p'));
     const reviewDesc = paragraphs.find((p) => p.textContent?.includes('Scheduled reviews with Again'));
     expect(reviewDesc).toBeTruthy();
     expect(reviewDesc?.className).toContain('sm:line-clamp-none');
-    expect(reviewDesc?.className).toContain('max-sm:line-clamp-1');
+    expect(reviewDesc?.className).not.toContain('line-clamp-1');
   });
 
   it('verifies MatchMode renders exit button and centered desktop grid', () => {

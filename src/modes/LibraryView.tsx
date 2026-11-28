@@ -1,41 +1,59 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
   Brain,
   Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   Edit3,
   ExternalLink,
   FileUp,
-  Flame,
-  Folder as FolderIcon,
   GraduationCap,
   Grid2X2,
+  GripVertical,
   Layers,
   LayoutGrid,
+  MoreHorizontal,
   Plus,
   Search,
   Settings2,
   Sparkles,
   Table2,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { AppData, Deck, Folder, SRSCard, StudyMode } from '../types';
 import { useStore } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
-import { getDeckCounts } from '../lib/counts';
+import { getDeckCounts, getFolderCounts } from '../lib/counts';
 import { getCourseColor } from '../lib/courseColors';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { EditCardModal } from '../components/EditCardModal';
 import { CombineDecksModal } from '../components/CombineDecksModal';
-import { findDuplicateDeckGroups, safeDeduplicateDecks } from '../lib/deckDeduplication';
+import { DuplicateCleanupModal } from '../components/DuplicateCleanupModal';
+import { RecycleBinModal } from '../components/RecycleBinModal';
+import { loadRecycleBin } from '../lib/backup/recycleBin';
+import { findDuplicateDeckGroups, isTemporarySetForDedupe, safeDeduplicateDecks } from '../lib/deckDeduplication';
 import {
   loadFolderExamConfig,
   calculateFolderExamMetrics,
 } from '../lib/examCountdown';
 import { ExamCountdownModal } from '../components/ExamCountdownModal';
+import { Modal } from '../components/Modal';
 import { cx } from '../lib/util';
+import { useScrollAffordance } from '../lib/useScrollAffordance';
+import { AnimatedMenuIcon, AnimatedFolderIcon, AnimatedCountBadge } from '../components/AnimatedMenuIcon';
+import { useWidgetDragReorder } from '../hooks/useWidgetDragReorder';
+import {
+  DECK_ORDER_CHANGED_EVENT,
+  getDeckOrderScopeKey,
+  resolveEffectiveDeckOrder,
+  saveDeckOrder,
+  sortDecksWithCustomOrder,
+} from '../lib/deckOrder';
 
 export interface LibraryViewProps {
   data: AppData;
@@ -48,6 +66,7 @@ export interface LibraryViewProps {
   onOpenStudyOptions?: (deck: Deck) => void;
   onOpenWeakSpots?: () => void;
   onCombineSets?: (folderId?: string | null) => void;
+  onStartExamSpeedrun?: (folderId: string) => void;
 }
 
 export function LibraryView({
@@ -61,6 +80,7 @@ export function LibraryView({
   onOpenStudyOptions,
   onOpenWeakSpots,
   onCombineSets,
+  onStartExamSpeedrun,
 }: LibraryViewProps) {
   const store = useStore();
   const toast = useToast();
@@ -68,13 +88,66 @@ export function LibraryView({
   const folders = data.folders ?? [];
   const allDecks = data.decks;
 
-  // Search, Sort, View Mode & Drag State
+  // Search, Filter, Sort, View Mode & Drag State
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'due' | 'mastery' | 'cards' | 'name'>('due');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'due' | 'new' | 'mastered'>('all');
+  const [sortBy, setSortBy] = useState<'custom' | 'oldest' | 'newest' | 'due' | 'mastery' | 'cards' | 'name'>('custom');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
-  const [draggingDeckId, setDraggingDeckId] = useState<string | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [deckOrderNonce, setDeckOrderNonce] = useState(0);
   const [combineModalOpen, setCombineModalOpen] = useState(false);
+  const [duplicateCleanupOpen, setDuplicateCleanupOpen] = useState(false);
+  const [recycleBinOpen, setRecycleBinOpen] = useState(false);
+  const [activeMenuDeckId, setActiveMenuDeckId] = useState<string | null>(null);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [collapsedCourses, setCollapsedCourses] = useState<Record<string, boolean>>({});
+  const mobileToolsRef = useRef<HTMLDivElement>(null);
+  const trashedCount = useMemo(() => loadRecycleBin().length, [data, recycleBinOpen]);
+  const {
+    containerRef: mobilePillsRef,
+    canScrollRight: mobilePillsCanScrollRight,
+  } = useScrollAffordance<HTMLDivElement>(activeFolderId);
+  const {
+    containerRef: tableScrollRef,
+    canScrollLeft: tableCanScrollLeft,
+    canScrollRight: tableCanScrollRight,
+  } = useScrollAffordance<HTMLDivElement>(viewMode);
+
+  useEffect(() => {
+    setActiveMenuDeckId(null);
+    setMobileToolsOpen(false);
+  }, [activeFolderId]);
+
+  useEffect(() => {
+    if (!mobileToolsOpen) return;
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (mobileToolsRef.current && !mobileToolsRef.current.contains(e.target as Node)) {
+        setMobileToolsOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileToolsOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileToolsOpen]);
+
+  useEffect(() => {
+    const handleClose = () => setActiveMenuDeckId(null);
+    const handleOrderChange = () => setDeckOrderNonce((n) => n + 1);
+    window.addEventListener('popstate', handleClose);
+    window.addEventListener(DECK_ORDER_CHANGED_EVENT, handleOrderChange);
+    return () => {
+      window.removeEventListener('popstate', handleClose);
+      window.removeEventListener(DECK_ORDER_CHANGED_EVENT, handleOrderChange);
+    };
+  }, []);
 
   // Edit Card Modal state for deep card search results
   const [editingCard, setEditingCard] = useState<{
@@ -85,12 +158,28 @@ export function LibraryView({
 
   // Deck deduplication state
   const [isDeduplicating, setIsDeduplicating] = useState(false);
+  const [dedupeConfirmOpen, setDedupeConfirmOpen] = useState(false);
   const duplicateGroups = useMemo(() => findDuplicateDeckGroups(allDecks, folders), [allDecks, folders]);
 
-  const handleDeduplicate = async () => {
+  const dedupePreview = useMemo(() => {
+    return duplicateGroups.map((group) => {
+      const sorted = [...group.decks].sort((a, b) => {
+        if (b.cards.length !== a.cards.length) return b.cards.length - a.cards.length;
+        return (a.createdAt ?? 0) - (b.createdAt ?? 0);
+      });
+      return {
+        group,
+        primary: sorted[0],
+        duplicatesToDelete: sorted.slice(1),
+      };
+    });
+  }, [duplicateGroups]);
+
+  const handleConfirmDeduplicate = async () => {
     setIsDeduplicating(true);
     try {
       const res = await safeDeduplicateDecks();
+      setDedupeConfirmOpen(false);
       if (res.success && res.summary.decksRemoved > 0) {
         toast.push(
           `Deduplicated sets: removed ${res.summary.decksRemoved} duplicate sets. Snapshot saved.`,
@@ -109,6 +198,12 @@ export function LibraryView({
   const activeFolder = useMemo(() => {
     return activeFolderId ? folders.find((f) => f.id === activeFolderId) : null;
   }, [folders, activeFolderId]);
+
+  const scopedDecks = useMemo(
+    () => (activeFolderId ? allDecks.filter((d) => d.folderId === activeFolderId) : allDecks),
+    [allDecks, activeFolderId],
+  );
+  const scopeTitle = activeFolder ? activeFolder.name : 'All Decks';
 
   const [examModalFolder, setExamModalFolder] = useState<Folder | null>(null);
   const [examNonce, setExamNonce] = useState(0);
@@ -142,29 +237,25 @@ export function LibraryView({
   const courseFolderMetrics = useMemo(() => {
     return folders.map((folder) => {
       const folderDecks = allDecks.filter((d) => d.folderId === folder.id);
-      const totalCards = folderDecks.reduce((sum, d) => sum + d.cards.length, 0);
-      let totalDue = 0;
-      let learnedOrMature = 0;
-      folderDecks.forEach((deck) => {
-        const counts = getDeckCounts(deck, { folder, allDecksInFolder: allDecks, now });
-        totalDue += counts.totalDue;
-        learnedOrMature += counts.mature + counts.learning;
-      });
-      const masteryPct = totalCards > 0 ? Math.round((learnedOrMature / totalCards) * 100) : 0;
+      const folderCounts = getFolderCounts(folder, folderDecks, now);
       const courseColor = getCourseColor(folder.color);
+      const dueCount = folderCounts.review;
+      const newCount = folderCounts.new;
       return {
         folder,
         decksCount: folderDecks.length,
-        totalCards,
-        totalDue,
-        masteryPct,
+        totalCards: folderCounts.total,
+        totalDue: folderCounts.totalDue,
+        dueCount,
+        newCount,
+        masteryPct: folderCounts.masteryPct,
         courseColor,
       };
     });
   }, [folders, allDecks, now]);
 
-  // Filter decks by active course & search query
-  const filteredRows = useMemo(() => {
+  // Filter decks by active course & search query (before status triage)
+  const baseFilteredRows = useMemo(() => {
     return deckRows.filter(({ deck }) => {
       if (activeFolderId && deck.folderId !== activeFolderId) return false;
       if (searchQuery.trim()) {
@@ -183,10 +274,59 @@ export function LibraryView({
     });
   }, [deckRows, activeFolderId, searchQuery]);
 
+  const triageCounts = useMemo(() => {
+    let due = 0;
+    let newDecks = 0;
+    let mastered = 0;
+    for (const { counts } of baseFilteredRows) {
+      if (counts.totalDue > 0) due++;
+      if (counts.new > 0 || (counts.started === 0 && counts.total > 0)) newDecks++;
+      if (counts.total > 0 && counts.masteryPct >= 80) mastered++;
+    }
+    return { all: baseFilteredRows.length, due, newDecks, mastered };
+  }, [baseFilteredRows]);
+
+  const filteredRows = useMemo(() => {
+    if (statusFilter === 'all') return baseFilteredRows;
+    return baseFilteredRows.filter(({ counts }) => {
+      if (statusFilter === 'due') return counts.totalDue > 0;
+      if (statusFilter === 'new') return counts.new > 0 || (counts.started === 0 && counts.total > 0);
+      if (statusFilter === 'mastered') return counts.total > 0 && counts.masteryPct >= 80;
+      return true;
+    });
+  }, [baseFilteredRows, statusFilter]);
+
   // Sort deck rows
   const sortedRows = useMemo(() => {
     const list = [...filteredRows];
+    if (statusFilter === 'due' && sortBy === 'custom') {
+      return list.sort((a, b) => b.counts.totalDue - a.counts.totalDue);
+    }
     switch (sortBy) {
+      case 'custom': {
+        const customOrder = resolveEffectiveDeckOrder(activeFolder);
+        const byId = new Map(list.map((r) => [r.deck.id, r]));
+        const orderedDecks = sortDecksWithCustomOrder(
+          list.map((r) => r.deck),
+          customOrder,
+          (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0),
+        );
+        return orderedDecks.map((d) => byId.get(d.id)!).filter(Boolean);
+      }
+      case 'oldest':
+        return list.sort((a, b) => {
+          const tA = a.deck.createdAt ?? 0;
+          const tB = b.deck.createdAt ?? 0;
+          if (tA !== tB) return tA - tB;
+          return 0;
+        });
+      case 'newest':
+        return list.sort((a, b) => {
+          const tA = a.deck.createdAt ?? 0;
+          const tB = b.deck.createdAt ?? 0;
+          if (tA !== tB) return tB - tA;
+          return 0;
+        });
       case 'due':
         return list.sort((a, b) => b.counts.totalDue - a.counts.totalDue);
       case 'mastery':
@@ -198,11 +338,12 @@ export function LibraryView({
       case 'cards':
         return list.sort((a, b) => b.counts.total - a.counts.total);
       case 'name':
-        return list.sort((a, b) => a.deck.name.localeCompare(b.deck.name));
+        return list.sort((a, b) => a.deck.name.localeCompare(b.deck.name, undefined, { numeric: true }));
       default:
         return list;
     }
-  }, [filteredRows, sortBy]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredRows, sortBy, activeFolder, deckOrderNonce, statusFilter]);
 
   // Deep Card Search Results (matches inside flashcards)
   const matchingCards = useMemo(() => {
@@ -238,21 +379,144 @@ export function LibraryView({
     return targetDecks.reduce((sum, d) => sum + d.cards.length, 0);
   }, [allDecks, activeFolderId]);
   const displayedDueCount = useMemo(() => {
-    return filteredRows.reduce((sum, r) => sum + r.counts.totalDue, 0);
+    return filteredRows.reduce((sum, r) => sum + r.counts.review, 0);
+  }, [filteredRows]);
+  const displayedNewCount = useMemo(() => {
+    return filteredRows.reduce((sum, r) => sum + r.counts.new, 0);
   }, [filteredRows]);
 
-  // Handle Drag & Drop of decks onto folder pills
-  const handleDropOnFolder = (folderId: string | null) => {
-    if (!draggingDeckId) return;
-    const targetDeck = allDecks.find((d) => d.id === draggingDeckId);
-    if (!targetDeck) return;
-
-    store.assignDeckToFolder(draggingDeckId, folderId ?? undefined);
-    const folderName = folderId ? folders.find((f) => f.id === folderId)?.name : 'Standalone';
-    toast.push(`Moved "${targetDeck.name}" to ${folderName}`, { kind: 'success' });
-    setDraggingDeckId(null);
-    setDragOverFolderId(null);
+  const findFolderDropTargetAtPoint = (clientX: number, clientY: number): string | null => {
+    if (typeof document.elementsFromPoint !== 'function') return null;
+    const els = document.elementsFromPoint(clientX, clientY);
+    for (const el of els) {
+      const folderAttr = (el as HTMLElement).getAttribute?.('data-folder-drop-id');
+      if (folderAttr) return folderAttr;
+    }
+    return null;
   };
+
+  const orderedGridIds = useMemo(() => sortedRows.map((r) => r.deck.id), [sortedRows]);
+  const canDragReorder = viewMode === 'grid' && !searchQuery.trim() && sortedRows.length > 1;
+
+  const deckReorder = useWidgetDragReorder({
+    orderedIds: orderedGridIds,
+    enabled: viewMode === 'grid' && !searchQuery.trim(),
+    onHoverOutside: (dragId, clientX, clientY) => {
+      if (!dragId) {
+        setDragOverFolderId(null);
+        return;
+      }
+      const targetFolder = findFolderDropTargetAtPoint(clientX, clientY);
+      setDragOverFolderId(targetFolder);
+    },
+    onDropOutside: (dragId, clientX, clientY) => {
+      const targetAttr = findFolderDropTargetAtPoint(clientX, clientY);
+      if (!targetAttr) return false;
+      const targetDeck = allDecks.find((d) => d.id === dragId);
+      if (!targetDeck) return false;
+      const folderId = targetAttr === 'all' ? undefined : targetAttr;
+      store.assignDeckToFolder(dragId, folderId);
+      const folderName = folderId ? folders.find((f) => f.id === folderId)?.name : 'Standalone';
+      toast.push(`Moved "${targetDeck.name}" to ${folderName}`, { kind: 'success' });
+      setDragOverFolderId(null);
+      return true;
+    },
+    onCommitOrder: (nextIds) => {
+      const scopeKey = getDeckOrderScopeKey(activeFolderId);
+      saveDeckOrder(scopeKey, nextIds);
+      if (activeFolderId && activeFolder) {
+        store.updateFolder(activeFolder.id, {
+          settings: { ...activeFolder.settings, deckOrder: nextIds },
+        });
+      }
+      if (sortBy !== 'custom') setSortBy('custom');
+      setDeckOrderNonce((n) => n + 1);
+    },
+  });
+
+  const {
+    arrangeMode,
+    enterArrangeMode,
+    exitArrangeMode,
+    getItemProps,
+    draggingId: draggingDeckId,
+    dragOverlay,
+    liveOrderIds,
+    registerCardRef,
+    handleCardPointerDown,
+    shouldSuppressClick,
+  } = deckReorder;
+
+  useEffect(() => {
+    exitArrangeMode();
+  }, [activeFolderId, exitArrangeMode]);
+
+  const renderedGridRows = useMemo(() => {
+    if (!liveOrderIds) return sortedRows;
+    const byId = new Map(sortedRows.map((r) => [r.deck.id, r]));
+    return liveOrderIds.map((id) => byId.get(id)).filter((r): r is (typeof sortedRows)[number] => Boolean(r));
+  }, [sortedRows, liveOrderIds]);
+
+  const isGroupedByCourse =
+    !activeFolderId &&
+    statusFilter === 'all' &&
+    sortBy === 'custom' &&
+    !searchQuery.trim() &&
+    !arrangeMode &&
+    folders.length > 0;
+
+  const groupedDeckSections = useMemo(() => {
+    if (!isGroupedByCourse) return null;
+    const sections: Array<{
+      id: string;
+      folder: Folder | null;
+      courseColor: ReturnType<typeof getCourseColor> | null;
+      rows: typeof renderedGridRows;
+      totalDue: number;
+      masteryPct: number;
+    }> = [];
+
+    for (const folder of folders) {
+      const rows = renderedGridRows.filter((r) => r.deck.folderId === folder.id);
+      if (rows.length === 0) continue;
+      const totalDue = rows.reduce((s, r) => s + r.counts.totalDue, 0);
+      const totalCards = rows.reduce((s, r) => s + r.counts.total, 0);
+      const totalLearned = rows.reduce((s, r) => s + r.counts.learned, 0);
+      const masteryPct = totalCards > 0 ? Math.round((totalLearned / totalCards) * 100) : 0;
+      sections.push({
+        id: folder.id,
+        folder,
+        courseColor: getCourseColor(folder.color),
+        rows,
+        totalDue,
+        masteryPct,
+      });
+    }
+
+    const standaloneRows = renderedGridRows.filter(
+      (r) => !r.deck.folderId || !folders.some((f) => f.id === r.deck.folderId),
+    );
+    if (standaloneRows.length > 0) {
+      const totalDue = standaloneRows.reduce((s, r) => s + r.counts.totalDue, 0);
+      const totalCards = standaloneRows.reduce((s, r) => s + r.counts.total, 0);
+      const totalLearned = standaloneRows.reduce((s, r) => s + r.counts.learned, 0);
+      const masteryPct = totalCards > 0 ? Math.round((totalLearned / totalCards) * 100) : 0;
+      sections.push({
+        id: '__standalone__',
+        folder: null,
+        courseColor: null,
+        rows: standaloneRows,
+        totalDue,
+        masteryPct,
+      });
+    }
+    return sections;
+  }, [isGroupedByCourse, folders, renderedGridRows]);
+
+  const draggedRow = useMemo(
+    () => (dragOverlay ? renderedGridRows.find((r) => r.deck.id === dragOverlay.id) ?? null : null),
+    [dragOverlay, renderedGridRows],
+  );
 
   // Card update handler for deep search modal
   const handleSaveCard = (patch: { front: string; back: string; tags: string[] }) => {
@@ -269,27 +533,463 @@ export function LibraryView({
     setEditingCard(null);
   };
 
+  const renderDeckCard = (
+    { deck, parentFolder, counts }: (typeof renderedGridRows)[number],
+    i: number,
+    inCourseGroup: boolean = false,
+  ) => {
+    const due = counts.totalDue;
+    const courseColor = parentFolder ? getCourseColor(parentFolder.color) : null;
+    const isDraggingThis = draggingDeckId === deck.id;
+    const isMenuOpen = activeMenuDeckId === deck.id;
+    const itemProps = getItemProps(deck.id);
+
+    const learnedBarPct = counts.total > 0 ? (counts.learned / counts.total) * 100 : 0;
+    const learningBarPct = counts.total > 0 ? (counts.learning / counts.total) * 100 : 0;
+
+    return (
+      <motion.div
+        key={deck.id}
+        ref={registerCardRef(deck.id)}
+        layout="position"
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: isDraggingThis ? 0.3 : 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] } }}
+        whileHover={arrangeMode || isDraggingThis ? undefined : { y: -2 }}
+        transition={{
+          opacity: { delay: Math.min(i * 0.025, 0.25), duration: 0.35, ease: [0.32, 0.72, 0, 1] },
+          layout: { type: 'spring', stiffness: 450, damping: 32, mass: 0.8 },
+          y: { type: 'spring', stiffness: 420, damping: 34, mass: 0.8 },
+        }}
+        data-deck-card-id={deck.id}
+        onPointerDown={(e) => handleCardPointerDown(deck.id, e)}
+        onClick={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (target?.closest('[data-stop-card-open="true"]')) return;
+          if (shouldSuppressClick() || arrangeMode) return;
+          if (deck.isTemporaryExamSet) {
+            onOpen(deck.id, 'flashcards');
+          } else if (onOpenStudyOptions) {
+            onOpenStudyOptions(deck);
+          } else {
+            onOpen(deck.id, 'review');
+          }
+        }}
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            if (deck.isTemporaryExamSet) {
+              onOpen(deck.id, 'flashcards');
+            } else if (onOpenStudyOptions) {
+              onOpenStudyOptions(deck);
+            } else {
+              onOpen(deck.id, 'review');
+            }
+          }
+        }}
+        style={itemProps.style}
+        className={cx(
+          'menu-item-interactive group relative flex flex-col justify-between overflow-hidden rounded-2xl sm:rounded-xl border bg-[var(--surface-card)] p-2.5 sm:p-4 transition-[border-color,box-shadow] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] select-none',
+          isDraggingThis
+            ? 'border-dashed border-[var(--accent)]/70 ring-2 ring-[var(--accent)]/60 cursor-grabbing'
+            : arrangeMode
+            ? 'widget-jiggle border-[var(--accent)]/40 cursor-grab hover:border-[var(--accent)]'
+            : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-grab active:cursor-grabbing',
+          isMenuOpen && 'border-[var(--border-strong)] z-10',
+        )}
+      >
+        {/* Floating control pill in Apple widget jiggle mode */}
+        {deckReorder.arrangeMode && (
+          <div
+            data-stop-card-open="true"
+            data-testid={`library-deck-jiggle-controls-${deck.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-0.5 rounded-md border border-stone-300 dark:border-stone-700 bg-[var(--surface-elevated)]/95 backdrop-blur-md px-1 py-0.5 shadow-sm"
+          >
+            <button
+              type="button"
+              data-stop-card-open="true"
+              data-testid={`library-deck-move-prev-${deck.id}`}
+              disabled={i === 0}
+              onClick={(e) => {
+                e.stopPropagation();
+                deckReorder.moveItemByOffset(deck.id, -1);
+              }}
+              className="inline-flex h-7 w-7 items-center justify-center rounded text-xs font-mono font-bold text-[var(--text-primary)] hover:bg-[var(--accent-subtle)] hover:text-[var(--accent)] disabled:opacity-35 disabled:pointer-events-none transition cursor-pointer"
+              title="Move set earlier"
+              aria-label={`Move ${deck.name} earlier`}
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              data-stop-card-open="true"
+              data-testid={`library-deck-move-next-${deck.id}`}
+              disabled={i === renderedGridRows.length - 1}
+              onClick={(e) => {
+                e.stopPropagation();
+                deckReorder.moveItemByOffset(deck.id, 1);
+              }}
+              className="inline-flex h-7 w-7 items-center justify-center rounded text-xs font-mono font-bold text-[var(--text-primary)] hover:bg-[var(--accent-subtle)] hover:text-[var(--accent)] disabled:opacity-35 disabled:pointer-events-none transition cursor-pointer"
+              title="Move set later"
+              aria-label={`Move ${deck.name} later`}
+            >
+              ↓
+            </button>
+            <span
+              data-stop-card-open="true"
+              style={{ touchAction: 'none' }}
+              className="widget-drag-handle inline-flex h-7 w-6 items-center justify-center rounded text-[var(--accent)] cursor-grab active:cursor-grabbing"
+              title="Drag to reorder set"
+              aria-label={`Drag ${deck.name} to reorder`}
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </span>
+          </div>
+        )}
+
+        {/* Desktop Top Meta Bar */}
+        <div className="hidden sm:flex items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {parentFolder && courseColor ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectFolder?.(parentFolder.id);
+                }}
+                className={cx(
+                  'menu-item-interactive inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider transition hover:opacity-85 border cursor-pointer leading-tight',
+                  courseColor.text,
+                  courseColor.border,
+                  courseColor.bgSubtle,
+                )}
+              >
+                <AnimatedFolderIcon className="h-2.5 w-2.5 shrink-0" />
+                <span>{parentFolder.name}</span>
+              </button>
+            ) : (
+              <span className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] border border-[var(--border-subtle)]">
+                Standalone
+              </span>
+            )}
+            {deck.isTemporaryExamSet && (
+              <span
+                data-testid="temp-exam-set-badge"
+                className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300 border border-amber-500/30"
+                title={deck.expiresAfterDate ? `Temporary exam set · Auto-deletes the day after ${deck.expiresAfterDate}` : 'Temporary exam set · Not tracked in review schedule'}
+              >
+                TEMP{deck.expiresAfterDate ? ` · Until ${deck.expiresAfterDate}` : ''}
+              </span>
+            )}
+          </div>
+
+          <div className={cx('flex items-center gap-1.5', deckReorder.arrangeMode && 'invisible')}>
+            <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
+              {counts.total} {counts.total === 1 ? 'card' : 'cards'} · {counts.masteryPct}%
+            </span>
+            {canDragReorder && (
+              <span
+                data-stop-card-open="true"
+                style={{ touchAction: 'none' }}
+                onClick={(e) => e.stopPropagation()}
+                className="widget-drag-handle min-h-[28px] min-w-[26px] inline-flex items-center justify-center p-1 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-grab active:cursor-grabbing"
+                title="Drag to reorder set"
+                aria-label={`Drag ${deck.name} to reorder`}
+              >
+                <GripVertical className="h-3.5 w-3.5" />
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSettings(deck.id);
+              }}
+              className="menu-item-interactive inline-flex items-center justify-center p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
+              title="Deck Settings"
+              aria-label="Deck settings"
+            >
+              <AnimatedMenuIcon icon={Settings2} type="settings" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Main Content + Mobile Inline Actions */}
+        <div className="flex items-center justify-between gap-2.5 sm:block">
+          <div className="flex items-stretch gap-2.5 min-w-0 flex-1 sm:block">
+            <span
+              className="sm:hidden w-1 rounded-full shrink-0 self-stretch"
+              style={{ backgroundColor: courseColor ? courseColor.accent : 'var(--border-strong)' }}
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1">
+              <h3 className="font-sans text-[14px] sm:text-base font-bold text-left line-clamp-1 sm:line-clamp-2 leading-snug group-hover:text-[var(--accent)] transition text-[var(--text-primary)] sm:min-h-[2.5rem]">
+                {deck.name}
+              </h3>
+
+              {/* Mobile compact 1-line metadata */}
+              <div className="sm:hidden mt-0.5 flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-secondary)] truncate tabular-nums">
+                {!inCourseGroup && parentFolder && (
+                  <span className={cx('font-semibold', courseColor?.text)}>{parentFolder.name} ·</span>
+                )}
+                <span>{counts.total}c · {counts.masteryPct}%</span>
+                {counts.review > 0 && (
+                  <span className="text-emerald-500 font-semibold">· {counts.review} due</span>
+                )}
+                {counts.new > 0 && (
+                  <span className="text-sky-400 font-semibold">· {counts.new} new</span>
+                )}
+              </div>
+
+              {/* Desktop 1-line subtitle */}
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[20px] hidden sm:block">
+                {deck.description?.trim()
+                  ? deck.description
+                  : `${parentFolder ? `${parentFolder.name} · ` : ''}${counts.total} ${counts.total === 1 ? 'Spaced Repetition Card' : 'Spaced Repetition Cards'}`}
+              </p>
+            </div>
+          </div>
+
+          {/* Desktop Progress Bar & Inset Glass Well (>= 640px) */}
+          <div className="hidden sm:block">
+            <div className="mt-2.5 space-y-1">
+              <div className="h-1.5 w-full rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)] overflow-hidden flex">
+                {learnedBarPct > 0 && (
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-300"
+                    style={{ width: `${learnedBarPct}%` }}
+                    title={`Learned: ${counts.learned}`}
+                  />
+                )}
+                {learningBarPct > 0 && (
+                  <div
+                    className="h-full bg-amber-500 transition-all duration-300"
+                    style={{ width: `${learningBarPct}%` }}
+                    title={`Learning: ${counts.learning}`}
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="mt-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2">
+              <div className="grid grid-cols-3 gap-1 text-center font-mono">
+                <div className="flex flex-col items-center" title={counts.newTotal > counts.new ? `${counts.new} ready today · ${counts.newTotal} total new in deck` : `${counts.new} new cards`}>
+                  <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
+                    NEW
+                  </span>
+                  <span className="text-sm font-bold tabular-nums text-sky-500 dark:text-sky-400 mt-0.5">
+                    {counts.newTotal > counts.new ? `${counts.new} / ${counts.newTotal}` : counts.new}
+                  </span>
+                </div>
+                <div className="flex flex-col items-center border-x border-[var(--border-subtle)]" title={counts.learningTotal > 0 ? `${counts.learning} due now · ${counts.learningTotal} total in learning` : 'No cards in learning'}>
+                  <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
+                    LEARN
+                  </span>
+                  <span className="text-sm font-bold tabular-nums text-amber-500 dark:text-amber-400 mt-0.5">
+                    {counts.learningTotal > counts.learning ? (counts.learning > 0 ? `${counts.learning} / ${counts.learningTotal}` : counts.learningTotal) : counts.learning}
+                  </span>
+                </div>
+                <div className="flex flex-col items-center" title={counts.reviewDueTotal > counts.review ? `${counts.review} due today under limit · ${counts.reviewDueTotal} total due in deck` : `${counts.review} due for review`}>
+                  <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
+                    DUE
+                  </span>
+                  <span className="text-sm font-bold tabular-nums text-emerald-500 dark:text-emerald-400 mt-0.5">
+                    {counts.reviewDueTotal > counts.review ? `${counts.review} / ${counts.reviewDueTotal}` : counts.review}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Primary Study + Modes Toggle */}
+          <div className="flex items-center gap-1.5 shrink-0 sm:mt-3 sm:pt-2.5 sm:border-t sm:border-[var(--border-subtle)]">
+            <button
+              type="button"
+              data-testid={`deck-study-btn-${deck.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onOpenStudyOptions) onOpenStudyOptions(deck);
+                else onOpen(deck.id, 'review');
+              }}
+              className="menu-item-interactive sm:flex-1 min-w-0 overflow-hidden h-8 sm:h-9 px-3 sm:px-2.5 rounded-full sm:rounded-lg text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer whitespace-nowrap"
+            >
+              <AnimatedMenuIcon icon={Brain} type="brain" className="h-3.5 w-3.5 shrink-0" />
+              <span className="inline-flex items-center gap-1 truncate">{due > 0 ? <>Study · <AnimatedCountBadge count={due} /></> : 'Study'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid={`deck-menu-btn-${deck.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveMenuDeckId((curr) => (curr === deck.id ? null : deck.id));
+              }}
+              className="menu-item-interactive h-8 w-8 sm:h-9 sm:w-auto sm:px-2.5 rounded-full sm:rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 text-xs font-semibold cursor-pointer"
+              title="More study modes and actions"
+              aria-label="More options"
+              aria-expanded={isMenuOpen}
+            >
+              <AnimatedMenuIcon
+                icon={MoreHorizontal}
+                type="dots"
+                className={cx('h-4 w-4 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]', isMenuOpen && 'rotate-90')}
+              />
+              <span className="hidden sm:inline">Modes</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible secondary actions */}
+        <div className="deck-modes-collapse" data-open={isMenuOpen ? 'true' : 'false'}>
+          <div
+            className="deck-modes-collapse-inner grid grid-cols-3 sm:grid-cols-6 gap-1 text-[11px]"
+            {...({ inert: isMenuOpen ? undefined : '' } as Record<string, string | undefined>)}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(deck.id, 'learn');
+              }}
+              className="menu-item-interactive h-9 sm:h-8 px-1 rounded-full sm:rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-indigo-500/30 text-[var(--text-secondary)] hover:text-indigo-400 transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+              title="Quizlet-style Learn Mode"
+              aria-label="Learn Mode"
+            >
+              <AnimatedMenuIcon icon={GraduationCap} type="learn" className="h-3 w-3 text-indigo-400 shrink-0" />
+              <span className="truncate">Learn</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(deck.id, 'test');
+              }}
+              className="menu-item-interactive h-9 sm:h-8 px-1 rounded-full sm:rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-emerald-500/30 text-[var(--text-secondary)] hover:text-emerald-400 transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+              title="Practice Test"
+              aria-label="Practice Test"
+            >
+              <AnimatedMenuIcon icon={ClipboardCheck} type="test" className="h-3 w-3 text-emerald-400 shrink-0" />
+              <span className="truncate">Test</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(deck.id, 'blocks');
+              }}
+              className="menu-item-interactive h-9 sm:h-8 px-1 rounded-full sm:rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-fuchsia-500/30 text-[var(--text-secondary)] hover:text-fuchsia-400 transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+              title="Blocks Puzzle Game"
+              aria-label="Blocks Game"
+            >
+              <AnimatedMenuIcon icon={Grid2X2} type="gamepad" className="h-3 w-3 text-fuchsia-400 shrink-0" />
+              <span className="truncate">Blocks</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(deck.id, 'flashcards');
+              }}
+              className="menu-item-interactive h-9 sm:h-8 px-1 rounded-full sm:rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+              title="Casual Flashcards (Space to flip)"
+              aria-label="Casual Flashcards"
+            >
+              <AnimatedMenuIcon icon={BookOpen} type="cards" className="h-3 w-3 shrink-0" />
+              <span className="truncate">Cards</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(deck.id, 'match');
+              }}
+              className="menu-item-interactive h-9 sm:h-8 px-1 rounded-full sm:rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+              title="Match Game"
+              aria-label="Match Game"
+            >
+              <AnimatedMenuIcon icon={LayoutGrid} type="gamepad" className="h-3 w-3 shrink-0" />
+              <span className="truncate">Match</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(deck.id, 'browse');
+              }}
+              className="menu-item-interactive h-9 sm:h-8 px-1 rounded-full sm:rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer font-medium"
+              title="Edit"
+              aria-label="Edit"
+            >
+              <AnimatedMenuIcon icon={Table2} type="edit" className="h-3 w-3 shrink-0" />
+              <span className="truncate">Edit</span>
+            </button>
+          </div>
+          <div className="sm:hidden mt-1.5 flex items-center justify-end">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSettings(deck.id);
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2 py-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)] cursor-pointer"
+            >
+              <Settings2 className="h-3 w-3" />
+              <span>Deck Settings</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile 2px hairline progress bar */}
+        <div className="sm:hidden mt-2 h-0.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden flex">
+          {learnedBarPct > 0 && (
+            <div className="h-full bg-emerald-500" style={{ width: `${learnedBarPct}%` }} />
+          )}
+          {learningBarPct > 0 && (
+            <div className="h-full bg-amber-500" style={{ width: `${learningBarPct}%` }} />
+          )}
+        </div>
+      </motion.div>
+    );
+  };
+
   return (
-    <div className="mx-auto w-full max-w-7xl 2xl:max-w-[1500px] space-y-4 pb-24 sm:pb-16">
+    <div className="w-full max-w-none space-y-4 pb-6 md:pb-10">
       {/* -------------------------------------------------------------------------------------- */}
       {/* 1. UNIFIED LIBRARY COMMAND HEADER                                                       */}
       {/* -------------------------------------------------------------------------------------- */}
-      <div className="space-y-3">
-        {/* Top line: title & right-aligned Import CSV on single row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 mb-2.5 sm:mb-6">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold hidden sm:inline">
-              Study Library /
-            </span>
-            <h1 className="font-sans text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
-              {activeFolder ? activeFolder.name : 'All Decks'}
-            </h1>
-            <span className="text-xs font-mono text-[var(--text-secondary)] shrink-0 tabular-nums">
-              ({displayedDecksCount})
-            </span>
+      <div className="space-y-2 sm:space-y-3">
+        {/* Top line: title & right-aligned tools */}
+        <div className="flex items-center justify-between gap-2 px-0.5 mb-1 sm:mb-4">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] font-semibold hidden sm:inline">
+                Study Library /
+              </span>
+              <h1 className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)] truncate">
+                {activeFolder ? activeFolder.name : 'All Decks'}
+              </h1>
+              <span className="text-xs font-mono text-[var(--text-secondary)] shrink-0 tabular-nums">
+                ({displayedDecksCount})
+              </span>
+            </div>
+            <div className="sm:hidden text-[11px] font-mono text-[var(--text-secondary)] mt-0.5 tabular-nums">
+              {displayedDueCount > 0 ? (
+                <span className="font-semibold text-[var(--state-review)]">{displayedDueCount} due</span>
+              ) : (
+                <span className="text-emerald-500 font-semibold">Caught up</span>
+              )}
+              {' · '}
+              {displayedCardsCount} {displayedCardsCount === 1 ? 'card' : 'cards'}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <span className="hidden md:inline text-xs font-mono text-[var(--text-secondary)]">
               <span className="tabular-nums font-semibold text-[var(--text-primary)]">
                 {displayedDecksCount}
@@ -299,23 +999,45 @@ export function LibraryView({
                 {displayedCardsCount}
               </span>{' '}
               {displayedCardsCount === 1 ? 'card' : 'cards'} ·{' '}
-              <span className="tabular-nums font-semibold text-[var(--state-review)]">
-                {displayedDueCount}
-              </span>{' '}
-              due
+              {displayedDueCount > 0 ? (
+                <>
+                  <span className="tabular-nums font-semibold text-[var(--state-review)]">
+                    {displayedDueCount}
+                  </span>{' '}
+                  due
+                  {displayedNewCount > 0 && (
+                    <>
+                      {' · '}
+                      <span className="tabular-nums font-semibold text-sky-400">
+                        {displayedNewCount}
+                      </span>{' '}
+                      new
+                    </>
+                  )}
+                </>
+              ) : displayedNewCount > 0 ? (
+                <>
+                  <span className="tabular-nums font-semibold text-sky-400">
+                    {displayedNewCount}
+                  </span>{' '}
+                  new
+                </>
+              ) : (
+                <span className="text-emerald-400 font-semibold">All caught up</span>
+              )}
             </span>
 
             {duplicateGroups.length > 0 && (
               <button
                 type="button"
-                onClick={handleDeduplicate}
+                onClick={() => setDedupeConfirmOpen(true)}
                 disabled={isDeduplicating}
                 data-testid="library-deduplicate-sets-btn"
-                className="inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 sm:px-3 text-xs font-bold text-amber-300 transition shrink-0 cursor-pointer disabled:opacity-50"
-                title={`Merge ${duplicateGroups.length} duplicate set groups into clean sets`}
+                className="menu-item-interactive hidden sm:inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-3.5 text-xs font-bold text-amber-300 transition shrink-0 cursor-pointer disabled:opacity-50"
+                title={`Review & merge ${duplicateGroups.length} duplicate set groups`}
                 aria-label="Clean and Merge Duplicate Sets"
               >
-                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                <AnimatedMenuIcon type="dedupe" className="h-3.5 w-3.5 text-amber-400 shrink-0" />
                 <span>{isDeduplicating ? 'Deduplicating...' : `Deduplicate Sets (${duplicateGroups.length})`}</span>
               </button>
             )}
@@ -327,23 +1049,152 @@ export function LibraryView({
                 else setCombineModalOpen(true);
               }}
               data-testid="library-combine-sets-btn"
-              className={cx(
-                activeFolder ? 'inline-flex' : 'hidden sm:inline-flex',
-                'h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] px-2.5 sm:px-3 text-xs font-semibold text-[var(--text-primary)] shadow-2xs transition shrink-0 cursor-pointer',
-              )}
+              className="hidden sm:inline-flex menu-item-interactive h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] text-[var(--text-primary)] shadow-2xs transition shrink-0 cursor-pointer"
               title="Combine multiple sets into a new study set"
+              aria-label="Combine Sets"
             >
-              <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
-              <span>Combine Sets</span>
+              <AnimatedMenuIcon icon={Layers} type="layers" className="h-4 w-4 text-[var(--accent)]" />
+              <span className="sr-only">Combine Sets</span>
             </button>
 
             <button
+              type="button"
+              onClick={() => setDuplicateCleanupOpen(true)}
+              data-testid="library-smart-duplicates-btn"
+              className="hidden sm:inline-flex menu-item-interactive h-9 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 shrink-0 cursor-pointer"
+              title="Find and clean duplicate or near-duplicate cards"
+              aria-label="Clean Duplicates"
+            >
+              <AnimatedMenuIcon type="dedupe" className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+              <span>Clean Duplicates</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setRecycleBinOpen(true)}
+              data-testid="library-recycle-bin-btn"
+              className="hidden sm:inline-flex menu-item-interactive h-9 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 shrink-0 cursor-pointer"
+              title="Open 30-day Recycle Bin"
+              aria-label="Recycle Bin"
+            >
+              <Trash2 className="h-3.5 w-3.5 shrink-0" />
+              <span>Trash</span>
+              {trashedCount > 0 && (
+                <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-stone-200 dark:bg-stone-800 px-1.5 font-mono text-[10px] leading-none tabular-nums text-[var(--text-primary)]">
+                  {trashedCount}
+                </span>
+              )}
+            </button>
+
+            {/* Mobile Tools Dropdown */}
+            <div ref={mobileToolsRef} className="relative sm:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileToolsOpen((open) => !open)}
+                aria-expanded={mobileToolsOpen}
+                aria-haspopup="menu"
+                aria-label="Library tools"
+                className={cx(
+                  'menu-item-interactive inline-flex h-9 w-9 items-center justify-center rounded-full border transition cursor-pointer',
+                  mobileToolsOpen
+                    ? 'border-[var(--border-strong)] bg-[var(--surface-elevated)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)]',
+                )}
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+
+              {mobileToolsOpen && (
+                <div
+                  role="menu"
+                  aria-label="Library tools menu"
+                  className="absolute right-0 top-full mt-1.5 w-52 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-elevated z-30 py-1.5 overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMobileToolsOpen(false);
+                      if (onCombineSets) onCombineSets(activeFolderId);
+                      else setCombineModalOpen(true);
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition cursor-pointer"
+                  >
+                    <Layers className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                    <span>Combine Sets</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMobileToolsOpen(false);
+                      setDuplicateCleanupOpen(true);
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition cursor-pointer"
+                  >
+                    <AnimatedMenuIcon type="dedupe" className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                    <span>Clean Duplicates</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMobileToolsOpen(false);
+                      setRecycleBinOpen(true);
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Trash2 className="h-3.5 w-3.5 text-[var(--text-secondary)] shrink-0" />
+                      <span>Recycle Bin</span>
+                    </span>
+                    {trashedCount > 0 && (
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
+                        {trashedCount}
+                      </span>
+                    )}
+                  </button>
+                  {canDragReorder && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMobileToolsOpen(false);
+                        if (arrangeMode) exitArrangeMode();
+                        else enterArrangeMode();
+                      }}
+                      className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition cursor-pointer"
+                    >
+                      <GripVertical className="h-3.5 w-3.5 text-[var(--text-secondary)] shrink-0" />
+                      <span>{arrangeMode ? 'Done Reordering' : 'Reorder Sets'}</span>
+                    </button>
+                  )}
+                  {onNewFolder && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMobileToolsOpen(false);
+                        onNewFolder();
+                      }}
+                      className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition cursor-pointer border-t border-[var(--border-subtle)]"
+                    >
+                      <Plus className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                      <span>New Course</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <button
               onClick={onImport}
-              className="inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/15 hover:bg-[var(--accent)]/25 px-2.5 sm:px-3 text-xs font-bold text-[var(--accent)] transition shrink-0 cursor-pointer"
+              className="menu-item-interactive inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/15 hover:bg-[var(--accent)]/25 px-3 sm:px-3.5 text-xs font-bold text-[var(--accent)] transition shrink-0 cursor-pointer"
               title="Import cards from CSV or NotebookLM"
             >
-              <FileUp className="h-3.5 w-3.5" />
-              <span>+ Import CSV</span>
+              <AnimatedMenuIcon icon={FileUp} type="upload" className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden">+ Import</span>
+              <span className="hidden sm:inline">+ Import CSV</span>
             </button>
           </div>
         </div>
@@ -352,34 +1203,34 @@ export function LibraryView({
         {duplicateGroups.length > 0 && (
           <div
             data-testid="duplicate-sets-banner"
-            className="p-3.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-200"
+            className="p-4 rounded-[24px] border border-amber-500/30 bg-amber-500/10 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-800 dark:text-amber-200"
           >
             <div className="flex items-center gap-3">
-              <div className="h-8 w-8 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-400">
-                <Sparkles className="h-4 w-4" />
+              <div className="h-9 w-9 rounded-full bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-700 dark:text-amber-400">
+                <AnimatedMenuIcon type="dedupe" className="h-4 w-4" />
               </div>
               <div>
-                <div className="text-xs font-bold tracking-tight text-white flex items-center gap-2">
+                <div className="text-xs font-bold tracking-tight text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
                   <span>Duplicate Study Sets Detected</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
-                    {duplicateGroups.reduce((acc, g) => acc + g.decks.length, 0)} sets across {duplicateGroups.length} courses
+                  <span className="inline-flex items-center rounded-full text-[10px] font-mono px-2.5 py-0.5 bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                    {duplicateGroups.reduce((acc, g) => acc + g.decks.length, 0)} sets across {duplicateGroups.length} {duplicateGroups.length === 1 ? 'group' : 'groups'}
                   </span>
                 </div>
-                <p className="text-[11px] text-amber-200/80">
-                  Merge duplicate sets into clean sets. All unique cards and study progress are preserved. Automatic backup taken first.
+                <p className="text-[11px] text-amber-800/90 dark:text-amber-200/80">
+                  Review which sets are duplicates and verify before merging or deleting. Automatic backup taken first.
                 </p>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={handleDeduplicate}
+              onClick={() => setDedupeConfirmOpen(true)}
               disabled={isDeduplicating}
-              className="h-8 sm:h-9 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+              className="menu-item-interactive min-h-[44px] h-11 sm:min-h-0 sm:h-9 px-4 rounded-full bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
               aria-label="Deduplicate Sets Now"
             >
-              <Sparkles className="h-3.5 w-3.5 text-black" />
-              <span>{isDeduplicating ? 'Deduplicating...' : 'Deduplicate Sets Now'}</span>
+              <AnimatedMenuIcon type="dedupe" className="h-3.5 w-3.5 text-black shrink-0" />
+              <span>{isDeduplicating ? 'Deduplicating...' : 'Review & Deduplicate'}</span>
             </button>
           </div>
         )}
@@ -390,24 +1241,10 @@ export function LibraryView({
             {/* All Courses / All Sets Bento Card */}
             <button
               type="button"
+              data-folder-drop-id="all"
               onClick={() => onSelectFolder?.(null)}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = 'move';
-              }}
-              onDragEnter={(e) => {
-                e.preventDefault();
-                setDragOverFolderId('all');
-              }}
-              onDragLeave={() => {
-                if (dragOverFolderId === 'all') setDragOverFolderId(null);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                handleDropOnFolder(null);
-              }}
               className={cx(
-                'group relative flex flex-col justify-between rounded-2xl border p-3.5 transition-all text-left cursor-pointer w-full',
+                'menu-item-interactive group relative flex flex-col justify-between rounded-2xl border p-3.5 transition-all text-left cursor-pointer w-full',
                 activeFolderId === null || activeFolderId === undefined
                   ? 'border-[var(--accent)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)] shadow-md'
                   : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]',
@@ -417,7 +1254,7 @@ export function LibraryView({
               {/* Top row: Colored dot + bold Course Name + mastery indicator */}
               <div className="flex items-center justify-between gap-2 w-full">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="h-2 w-2 rounded-full shrink-0 bg-[var(--accent)]" />
+                  <AnimatedFolderIcon className="h-4 w-4 shrink-0 text-[var(--accent)]" />
                   <span className="text-sm font-bold text-[var(--text-primary)] truncate font-sans">
                     All Courses
                   </span>
@@ -446,6 +1283,10 @@ export function LibraryView({
                   <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30 shrink-0 whitespace-nowrap">
                     {displayedDueCount} due
                   </span>
+                ) : displayedNewCount > 0 ? (
+                  <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-sky-500/15 text-sky-400 border border-sky-500/30 shrink-0 whitespace-nowrap">
+                    {displayedNewCount} new
+                  </span>
                 ) : (
                   <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--surface-subtle)] text-[var(--text-tertiary)] shrink-0 whitespace-nowrap">
                     0 due
@@ -455,7 +1296,7 @@ export function LibraryView({
             </button>
 
             {/* Individual Course Bento Cards */}
-            {courseFolderMetrics.map(({ folder, decksCount, totalCards, totalDue, masteryPct, courseColor }) => {
+            {courseFolderMetrics.map(({ folder, decksCount, totalCards, dueCount, newCount, masteryPct, courseColor }) => {
               const isSelected = activeFolderId === folder.id;
               const isDropTarget = dragOverFolderId === folder.id;
               const radius = 12;
@@ -466,24 +1307,10 @@ export function LibraryView({
                 <button
                   key={folder.id}
                   type="button"
+                  data-folder-drop-id={folder.id}
                   onClick={() => onSelectFolder?.(isSelected ? null : folder.id)}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                  }}
-                  onDragEnter={(e) => {
-                    e.preventDefault();
-                    setDragOverFolderId(folder.id);
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverFolderId === folder.id) setDragOverFolderId(null);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    handleDropOnFolder(folder.id);
-                  }}
                   className={cx(
-                    'group relative flex flex-col justify-between rounded-2xl border p-3.5 transition-all text-left cursor-pointer w-full',
+                    'menu-item-interactive group relative flex flex-col justify-between rounded-2xl border p-3.5 transition-all text-left cursor-pointer w-full',
                     isSelected
                       ? 'border-[var(--accent)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)] shadow-md'
                       : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)]',
@@ -493,9 +1320,9 @@ export function LibraryView({
                   {/* Top row: Colored dot + bold Course Name + circular SVG mastery % */}
                   <div className="flex items-center justify-between gap-2 w-full">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className="h-2 w-2 rounded-full shrink-0"
-                        style={{ backgroundColor: courseColor.accent }}
+                      <AnimatedFolderIcon
+                        className="h-4 w-4 shrink-0"
+                        style={{ color: courseColor.accent }}
                       />
                       <span
                         className="text-sm font-bold text-[var(--text-primary)] truncate font-sans"
@@ -506,34 +1333,45 @@ export function LibraryView({
                     </div>
 
                     <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)] shrink-0">
-                      {/* Circular SVG Mastery Progress Ring */}
-                      <div className="relative flex items-center justify-center">
-                        <svg className="w-5 h-5 -rotate-90 shrink-0" viewBox="0 0 32 32">
-                          <circle
-                            cx="16"
-                            cy="16"
-                            r={radius}
-                            className="stroke-[var(--surface-subtle)]"
-                            strokeWidth="3.5"
-                            fill="none"
-                          />
-                          <circle
-                            cx="16"
-                            cy="16"
-                            r={radius}
-                            className="transition-all duration-500"
-                            stroke={masteryPct > 0 ? courseColor.accent : 'transparent'}
-                            strokeWidth="3.5"
-                            strokeDasharray={circumference}
-                            strokeDashoffset={strokeDashoffset}
-                            strokeLinecap="round"
-                            fill="none"
-                          />
-                        </svg>
-                      </div>
-                      <span className="font-mono text-[10px] font-bold text-[var(--text-primary)] tabular-nums">
-                        {masteryPct}%
-                      </span>
+                      {totalCards === 0 ? (
+                        <span
+                          className="font-mono text-[10px] text-[var(--text-tertiary)]"
+                          title="Empty course · No cards added yet (0% mastery)"
+                        >
+                          0% (empty)
+                        </span>
+                      ) : (
+                        <>
+                          {/* Circular SVG Mastery Progress Ring */}
+                          <div className="relative flex items-center justify-center">
+                            <svg className="w-5 h-5 -rotate-90 shrink-0" viewBox="0 0 32 32">
+                              <circle
+                                cx="16"
+                                cy="16"
+                                r={radius}
+                                className="stroke-[var(--surface-subtle)]"
+                                strokeWidth="3.5"
+                                fill="none"
+                              />
+                              <circle
+                                cx="16"
+                                cy="16"
+                                r={radius}
+                                className="transition-all duration-500"
+                                stroke={masteryPct > 0 ? courseColor.accent : 'transparent'}
+                                strokeWidth="3.5"
+                                strokeDasharray={circumference}
+                                strokeDashoffset={strokeDashoffset}
+                                strokeLinecap="round"
+                                fill="none"
+                              />
+                            </svg>
+                          </div>
+                          <span className="font-mono text-[10px] font-bold text-[var(--text-primary)] tabular-nums">
+                            {masteryPct}%
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -547,14 +1385,18 @@ export function LibraryView({
                     </span>
                   </div>
 
-                  {/* Bottom row: X decks · Y cards and due pill */}
+                  {/* Bottom row: X decks · Y cards and due/new pill */}
                   <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-white/[0.06] whitespace-nowrap w-full">
                     <span className="text-[11px] font-mono text-[var(--text-secondary)] whitespace-nowrap tabular-nums">
                       {decksCount} {decksCount === 1 ? 'deck' : 'decks'} · {totalCards} {totalCards === 1 ? 'card' : 'cards'}
                     </span>
-                    {totalDue > 0 ? (
+                    {dueCount > 0 ? (
                       <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30 shrink-0 whitespace-nowrap">
-                        {totalDue} due
+                        {dueCount} due
+                      </span>
+                    ) : newCount > 0 ? (
+                      <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--state-new-subtle)] text-[var(--state-new)] border border-[var(--state-new)]/30 shrink-0 whitespace-nowrap">
+                        {newCount} new
                       </span>
                     ) : (
                       <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--surface-subtle)] text-[var(--text-tertiary)] shrink-0 whitespace-nowrap">
@@ -571,11 +1413,11 @@ export function LibraryView({
               <button
                 type="button"
                 onClick={onNewFolder}
-                className="group relative flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-[var(--accent)] p-3.5 transition-all text-center cursor-pointer min-h-[92px] w-full"
+                className="menu-item-interactive group relative flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-[var(--accent)] p-3.5 transition-all text-center cursor-pointer min-h-[92px] w-full"
                 title="Create a new course folder"
               >
                 <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[var(--surface-card)] text-[var(--text-secondary)] group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)] transition shadow-xs">
-                  <Plus className="h-4 w-4" />
+                  <AnimatedMenuIcon icon={Plus} type="plus" className="h-4 w-4" />
                 </div>
                 <span className="text-xs font-bold text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
                   New Course
@@ -585,120 +1427,186 @@ export function LibraryView({
           </div>
         )}
 
-        {/* Mobile Horizontal Folder Pill Selector (< 640px) */}
-        {folders.length > 0 && (
-          <div className="flex sm:hidden items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        {/* Mobile 2-Row Search + Quick Triage & Course Strip (< 640px) */}
+        <div className="flex sm:hidden flex-col gap-1.5">
+          {/* Row 1: Search bar + Weak Spots + Grid/Table toggle */}
+          <div className="flex items-center gap-1.5">
+            <div className="menu-item-interactive relative flex-1 min-w-0">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
+                <AnimatedMenuIcon icon={Search} type="search" className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+              </span>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search decks & cards..."
+                className="w-full h-9 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] pl-9 pr-8 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+                aria-label="Search study sets or cards"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 h-8 w-8 inline-flex items-center justify-center rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
+              <button
+                type="button"
+                data-testid="library-weak-spots-mobile-btn"
+                onClick={onOpenWeakSpots}
+                className="menu-item-interactive fire-button-lightup h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-full bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-amber-500 hover:border-amber-500/35 hover:bg-amber-500/10 transition cursor-pointer"
+                title="View memory leeches and hardest cards"
+                aria-label="Weak spots"
+              >
+                <AnimatedMenuIcon type="weakspot" className="h-4 w-4 text-amber-500 shrink-0" />
+                <span className="sr-only">Weak spots</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => onSelectFolder?.(null)}
-              className={cx(
-                'h-8 px-3 rounded-full text-xs shrink-0 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer',
-                activeFolderId === null || activeFolderId === undefined
-                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold shadow-xs'
-                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-medium hover:text-[var(--text-primary)]',
-              )}
+              onClick={() => setViewMode((v) => (v === 'grid' ? 'table' : 'grid'))}
+              className="menu-item-interactive h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+              title={viewMode === 'grid' ? 'Switch to table view' : 'Switch to grid view'}
+              aria-label={viewMode === 'grid' ? 'Compact Table View' : 'Grid View'}
             >
-              <span>All Decks</span>
-              <span className="text-[10px] font-mono opacity-80">({allDecks.length})</span>
+              {viewMode === 'grid' ? (
+                <AnimatedMenuIcon icon={Table2} type="document" className="h-3.5 w-3.5" />
+              ) : (
+                <AnimatedMenuIcon icon={LayoutGrid} type="gamepad" className="h-3.5 w-3.5" />
+              )}
             </button>
+          </div>
 
-            {courseFolderMetrics.map(({ folder, decksCount, totalDue, courseColor }) => {
-              const isSelected = activeFolderId === folder.id;
-              return (
+          {/* Row 2: Single horizontal triage + course pill rail */}
+          <div className="relative flex items-center gap-1">
+            <div
+              ref={mobilePillsRef}
+              style={{ WebkitOverflowScrolling: 'touch' }}
+              className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-pan-x overscroll-x-contain py-0.5 pr-1"
+            >
+              <button
+                type="button"
+                onClick={() => setStatusFilter((f) => (f === 'due' ? 'all' : 'due'))}
+                className={cx(
+                  'menu-item-interactive h-8 px-2.5 rounded-full text-xs shrink-0 flex items-center gap-1 transition whitespace-nowrap cursor-pointer border',
+                  statusFilter === 'due'
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] font-medium',
+                )}
+              >
+                <span className={cx('h-1.5 w-1.5 rounded-full', statusFilter === 'due' ? 'bg-current' : 'bg-emerald-500')} />
+                <span>Due Now</span>
+                <span className="text-[11px] font-mono opacity-80">({triageCounts.due})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatusFilter((f) => (f === 'new' ? 'all' : 'new'))}
+                className={cx(
+                  'menu-item-interactive h-8 px-2.5 rounded-full text-xs shrink-0 flex items-center gap-1 transition whitespace-nowrap cursor-pointer border',
+                  statusFilter === 'new'
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] font-medium',
+                )}
+              >
+                <span className={cx('h-1.5 w-1.5 rounded-full', statusFilter === 'new' ? 'bg-current' : 'bg-sky-400')} />
+                <span>New</span>
+                <span className="text-[11px] font-mono opacity-80">({triageCounts.newDecks})</span>
+              </button>
+
+              {folders.length > 0 && (
+                <div className="w-px h-4 bg-[var(--border-subtle)] shrink-0 mx-0.5" aria-hidden="true" />
+              )}
+
+              {folders.length > 0 && (
                 <button
-                  key={`mobile-pill-${folder.id}`}
                   type="button"
-                  onClick={() => onSelectFolder?.(isSelected ? null : folder.id)}
+                  data-active={activeFolderId === null || activeFolderId === undefined ? 'true' : undefined}
+                  onClick={() => onSelectFolder?.(null)}
                   className={cx(
-                    'h-8 px-3 rounded-full text-xs shrink-0 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer',
-                    isSelected
+                    'menu-item-interactive h-8 px-3 rounded-full text-xs shrink-0 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer',
+                    activeFolderId === null || activeFolderId === undefined
                       ? 'bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold shadow-xs'
                       : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-medium hover:text-[var(--text-primary)]',
                   )}
                 >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: isSelected ? 'currentColor' : courseColor.accent }}
-                  />
-                  <span>{folder.name}</span>
-                  <span className="text-[10px] font-mono opacity-80">({decksCount})</span>
-                  {totalDue > 0 && (
-                    <span className={cx("text-[9px] font-mono font-bold", isSelected ? "text-[var(--accent-foreground)]/90" : "text-amber-400")}>· {totalDue} due</span>
-                  )}
+                  <span>All Courses</span>
+                  <span className="text-[11px] font-mono opacity-80">({allDecks.length})</span>
                 </button>
-              );
-            })}
-          </div>
-        )}
+              )}
 
-        {/* Mobile Single-Row Search & Sort Bar (< 640px) */}
-        <div className="flex sm:hidden items-center gap-2">
-          <div className="relative flex-1 min-w-0">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search decks & cards..."
-              className="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
-              aria-label="Search study sets or cards"
-            />
-            {searchQuery && (
+              {courseFolderMetrics.map(({ folder, decksCount, dueCount, courseColor }) => {
+                const isSelected = activeFolderId === folder.id;
+                return (
+                  <button
+                    key={`mobile-pill-${folder.id}`}
+                    type="button"
+                    data-active={isSelected ? 'true' : undefined}
+                    onClick={() => onSelectFolder?.(isSelected ? null : folder.id)}
+                    className={cx(
+                      'menu-item-interactive h-8 px-3 rounded-full text-xs shrink-0 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer',
+                      isSelected
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold shadow-xs'
+                        : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-medium hover:text-[var(--text-primary)]',
+                    )}
+                  >
+                    <span
+                      className="h-1.5 w-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: isSelected ? 'currentColor' : courseColor.accent }}
+                    />
+                    <span>{folder.name}</span>
+                    <span className="text-[11px] font-mono opacity-80">({decksCount})</span>
+                    {dueCount > 0 && (
+                      <span className={cx('text-[11px] font-mono font-bold', isSelected ? 'text-[var(--accent-foreground)]/90' : 'text-amber-400')}>
+                        · {dueCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {mobilePillsCanScrollRight && (
               <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition cursor-pointer"
-                aria-label="Clear search"
+                type="button"
+                onClick={() => mobilePillsRef.current?.scrollBy({ left: 140, behavior: 'smooth' })}
+                aria-label="Scroll courses right"
+                className="shrink-0 h-8 w-8 flex items-center justify-center rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
-                <X className="h-3 w-3" />
+                <ChevronRight className="h-4 w-4" />
               </button>
             )}
           </div>
-
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer shrink-0"
-            aria-label="Sort study sets by"
-          >
-            <option value="due">Most Due</option>
-            <option value="mastery">Mastery %</option>
-            <option value="cards">Total Cards</option>
-            <option value="name">Alphabetical</option>
-          </select>
-
-          {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
-            <button
-              type="button"
-              onClick={onOpenWeakSpots}
-              className="h-9 w-9 shrink-0 flex items-center justify-center rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition cursor-pointer"
-              title="View memory leeches and hardest cards"
-              aria-label="View weak spots"
-            >
-              <Flame className="h-4 w-4" />
-            </button>
-          )}
         </div>
 
         {/* Desktop Unified Glass Control Bar (>= 640px) */}
-        <div className="hidden sm:flex relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2.5 sm:p-3 shadow-card items-center justify-between gap-3">
+        <div className="hidden sm:flex glass-panel relative overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 shadow-card items-center justify-between gap-3">
           {/* Liquid glass top specular line */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
 
           {/* Search Input */}
-          <div className="relative flex-1 w-full sm:max-w-xs lg:max-w-sm min-w-0">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+          <div className="menu-item-interactive relative flex-1 w-full sm:max-w-xs lg:max-w-sm min-w-0">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
+              <AnimatedMenuIcon icon={Search} type="search" className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+            </span>
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search decks & cards..."
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-1.5 pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] min-h-[34px]"
+              className="w-full h-9 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-1.5 pl-9 pr-8 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
               aria-label="Search study sets or cards"
             />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 h-6 w-6 inline-flex items-center justify-center rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                 aria-label="Clear search"
               >
                 <X className="h-3 w-3" />
@@ -706,16 +1614,19 @@ export function LibraryView({
             )}
           </div>
 
-          {/* Controls: Sort, View Toggle, Weak Spots, Import CSV */}
+          {/* Controls: Sort, View Toggle, Weak Spots, Exam Target */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-end shrink-0">
             {/* Sort Selector */}
             <div className="flex items-center gap-1 shrink-0">
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-1.5 px-2.5 text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none min-h-[34px] cursor-pointer"
+                className="h-9 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-1.5 px-3.5 text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer"
                 aria-label="Sort study sets by"
               >
+                <option value="custom">Custom Order (Drag)</option>
+                <option value="oldest">Date Created (Oldest to Newest)</option>
+                <option value="newest">Date Created (Newest to Oldest)</option>
                 <option value="due">Most Due</option>
                 <option value="mastery">Mastery %</option>
                 <option value="cards">Total Cards</option>
@@ -724,12 +1635,12 @@ export function LibraryView({
             </div>
 
             {/* View Mode Toggle: Grid vs Table */}
-            <div className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5 shrink-0">
+            <div className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
                 className={cx(
-                  'p-1.5 rounded-lg transition cursor-pointer',
+                  'menu-item-interactive h-8 w-8 inline-flex items-center justify-center rounded-full transition cursor-pointer',
                   viewMode === 'grid'
                     ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
                     : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]',
@@ -737,13 +1648,13 @@ export function LibraryView({
                 title="Grid View"
                 aria-label="Grid View"
               >
-                <LayoutGrid className="h-3.5 w-3.5" />
+                <AnimatedMenuIcon icon={LayoutGrid} type="gamepad" className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
                 className={cx(
-                  'p-1.5 rounded-lg transition cursor-pointer',
+                  'menu-item-interactive h-8 w-8 inline-flex items-center justify-center rounded-full transition cursor-pointer',
                   viewMode === 'table'
                     ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
                     : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]',
@@ -751,7 +1662,7 @@ export function LibraryView({
                 title="Compact Table View"
                 aria-label="Compact Table View"
               >
-                <Table2 className="h-3.5 w-3.5" />
+                <AnimatedMenuIcon icon={Table2} type="document" className="h-3.5 w-3.5" />
               </button>
             </div>
 
@@ -759,12 +1670,14 @@ export function LibraryView({
             {onOpenWeakSpots && isFeatureEnabled('weakSpots') && (
               <button
                 type="button"
+                data-testid="library-weak-spots-btn"
                 onClick={onOpenWeakSpots}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition shrink-0 cursor-pointer"
+                className="menu-item-interactive fire-button-lightup inline-flex h-9 w-9 items-center justify-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 transition shrink-0 cursor-pointer"
                 title="View memory leeches and hardest cards"
+                aria-label="Weak spots"
               >
-                <Flame className="h-3.5 w-3.5 text-amber-400" />
-                <span className="inline">Weak spots</span>
+                <AnimatedMenuIcon type="weakspot" className="h-4 w-4 text-amber-400" />
+                <span className="sr-only">Weak spots</span>
               </button>
             )}
 
@@ -773,14 +1686,45 @@ export function LibraryView({
               <button
                 type="button"
                 onClick={() => setExamModalFolder(activeFolder)}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition shrink-0 cursor-pointer"
+                className="menu-item-interactive inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition shrink-0 cursor-pointer"
                 title="Configure Course Exam Target"
               >
-                <Calendar className="h-3.5 w-3.5 text-amber-400" />
+                <AnimatedMenuIcon icon={Calendar} type="calendar" className="h-3.5 w-3.5 text-amber-400 shrink-0" />
                 <span>{selectedFolderExamMetrics ? `${selectedFolderExamMetrics.daysRemaining}d to Exam` : 'Set Exam'}</span>
               </button>
             )}
           </div>
+        </div>
+
+        {/* Desktop Quick Status Triage Pills (>= 640px) */}
+        <div className="hidden sm:flex items-center gap-1.5 flex-wrap">
+          {(
+            [
+              { id: 'all', label: 'All Sets', count: triageCounts.all },
+              { id: 'due', label: 'Due Now', count: triageCounts.due },
+              { id: 'new', label: 'New', count: triageCounts.newDecks },
+              { id: 'mastered', label: 'Mastered', count: triageCounts.mastered },
+            ] as const
+          ).map((pill) => {
+            const active = statusFilter === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                data-testid={`library-filter-${pill.id}`}
+                onClick={() => setStatusFilter(pill.id)}
+                className={cx(
+                  'menu-item-interactive inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition cursor-pointer',
+                  active
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]',
+                )}
+              >
+                <span>{pill.label}</span>
+                <span className="font-mono text-[10px] opacity-80 tabular-nums">{pill.count}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Selected Course Exam Countdown & Pacing Banner */}
@@ -815,7 +1759,7 @@ export function LibraryView({
                   <button
                     type="button"
                     onClick={() => onOpen(sortedRows[0].deck.id, 'review')}
-                    className="btn-primary min-h-[32px] h-8 px-3 text-xs font-bold text-[#0a0c10]"
+                    className="btn-primary min-h-[44px] h-11 sm:min-h-[32px] sm:h-8 px-3 text-xs font-bold"
                   >
                     Study for Exam
                   </button>
@@ -823,7 +1767,7 @@ export function LibraryView({
                 <button
                   type="button"
                   onClick={() => setExamModalFolder(activeFolder)}
-                  className="btn-secondary min-h-[32px] h-8 px-3 text-xs font-medium cursor-pointer"
+                  className="btn-secondary min-h-[44px] h-11 sm:min-h-[32px] sm:h-8 px-3 text-xs font-medium cursor-pointer"
                 >
                   Edit Target
                 </button>
@@ -850,14 +1794,14 @@ export function LibraryView({
           {searchQuery ? (
             <button
               onClick={() => setSearchQuery('')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition cursor-pointer"
+              className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition cursor-pointer"
             >
               Clear search
             </button>
           ) : (
             <button
               onClick={onImport}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-bold text-[var(--accent-foreground)] transition cursor-pointer"
+              className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1.5 rounded-xl border border-[var(--accent)] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-bold text-[var(--accent-foreground)] transition cursor-pointer"
             >
               <FileUp className="h-3.5 w-3.5" />
               <span>Import deck</span>
@@ -866,342 +1810,236 @@ export function LibraryView({
         </div>
       ) : viewMode === 'grid' ? (
         /* GRID VIEW */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          <AnimatePresence>
-            {sortedRows.map(({ deck, parentFolder, counts }, i) => {
-              const due = counts.totalDue;
-              const courseColor = parentFolder ? getCourseColor(parentFolder.color) : null;
-              const maturePct =
-                counts.total > 0 ? Math.round((counts.mature / counts.total) * 100) : 0;
-              const learnedPct =
-                counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0;
-              const hasProgress = counts.learned > 0 || counts.review > 0 || counts.learning > 0;
-              const isDraggingThis = draggingDeckId === deck.id;
+        <section className="space-y-2.5">
+          {canDragReorder && (
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <div className="flex items-center gap-2">
+                <h2 className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)] font-mono">
+                  {activeFolder ? `${activeFolder.name} Decks` : 'Decks'}
+                </h2>
+                <span className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
+                  ({renderedGridRows.length})
+                </span>
+                {deckReorder.arrangeMode && (
+                  <span className="hidden sm:inline text-[11px] font-mono text-[var(--accent)]">
+                    · Drag or tap ↑↓ to reorder
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="library-reorder-decks-btn"
+                onClick={() => (arrangeMode ? exitArrangeMode() : enterArrangeMode())}
+                aria-pressed={arrangeMode}
+                className={cx(
+                  'menu-item-interactive min-h-[36px] sm:min-h-0 px-3.5 py-1.5 inline-flex items-center justify-center gap-1.5 rounded-full border text-xs font-semibold transition duration-150 cursor-pointer',
+                  arrangeMode
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)] border-[var(--accent)] shadow-xs'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                )}
+                title={arrangeMode ? 'Finish reordering sets' : 'Reorder sets like widgets'}
+              >
+                {arrangeMode ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    <span>Done</span>
+                  </>
+                ) : (
+                  <>
+                    <GripVertical className="h-3.5 w-3.5" />
+                    <span>Reorder</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
 
-              // Proportions for multi-segment progress bar (Learned & Learning ONLY)
-              const learnedBarPct =
-                counts.total > 0 ? (counts.learned / counts.total) * 100 : 0;
-              const learningBarPct =
-                counts.total > 0 ? (counts.learning / counts.total) * 100 : 0;
-
-              return (
-                <motion.div
-                  key={deck.id}
-                  layout
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: isDraggingThis ? 0.4 : 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96 }}
-                  transition={{ delay: i * 0.02, duration: 0.18 }}
-                  draggable
-                  onDragStart={(e: any) => {
-                    if (e.dataTransfer) {
-                      e.dataTransfer.setData('text/plain', deck.id);
-                      e.dataTransfer.effectAllowed = 'move';
-                    }
-                    setDraggingDeckId(deck.id);
-                  }}
-                  onDragEnd={() => setDraggingDeckId(null)}
-                  onClick={() =>
-                    onOpenStudyOptions ? onOpenStudyOptions(deck) : onOpen(deck.id, 'review')
-                  }
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      if (onOpenStudyOptions) onOpenStudyOptions(deck);
-                      else onOpen(deck.id, 'review');
-                    }
-                  }}
-                  className={cx(
-                    'group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] backdrop-blur-xl p-3.5 sm:p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-elevated hover:border-[var(--border-strong)] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] select-none',
-                    isDraggingThis && 'ring-2 ring-[var(--accent)]',
-                  )}
-                >
-                  {/* Subtle liquid glass specular reflection */}
-                  <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 dark:via-white/10 to-transparent" />
-
-                  <div>
-                    {/* Top bar: Course badge on left, card count + mastery % on right */}
-                    <div className="flex items-center justify-between gap-2 mb-2.5">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {parentFolder && courseColor ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectFolder?.(parentFolder.id);
-                            }}
-                            className={cx(
-                              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider transition hover:opacity-85 border',
-                              courseColor.text,
-                              courseColor.border,
-                              courseColor.bgSubtle,
-                            )}
-                          >
-                            <FolderIcon className="h-2.5 w-2.5 fill-current/20" />
-                            <span>{parentFolder.name}</span>
-                          </button>
+          {isGroupedByCourse && groupedDeckSections ? (
+            <div className="space-y-5">
+              {groupedDeckSections.map((section) => {
+                const isCollapsed = Boolean(collapsedCourses[section.id]);
+                return (
+                  <div key={section.id} className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5 px-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedCourses((prev) => ({ ...prev, [section.id]: !prev[section.id] }))
+                        }
+                        aria-expanded={!isCollapsed}
+                        className="flex items-center gap-2 min-w-0 text-left cursor-pointer group"
+                      >
+                        <ChevronDown
+                          className={cx(
+                            'h-3.5 w-3.5 text-[var(--text-tertiary)] transition-transform duration-150 shrink-0',
+                            isCollapsed && '-rotate-90',
+                          )}
+                        />
+                        {section.courseColor ? (
+                          <span
+                            className="h-2 w-2 rounded-full shrink-0"
+                            style={{ backgroundColor: section.courseColor.accent }}
+                          />
                         ) : (
-                          <span className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] border border-[var(--border-subtle)]">
-                            Standalone
+                          <Layers className="h-3.5 w-3.5 text-[var(--text-tertiary)] shrink-0" />
+                        )}
+                        <span className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate group-hover:text-[var(--accent)] transition-colors">
+                          {section.folder ? section.folder.name : 'Standalone'}
+                        </span>
+                        <span className="text-[11px] font-mono text-[var(--text-tertiary)] tabular-nums shrink-0">
+                          {section.rows.length} {section.rows.length === 1 ? 'set' : 'sets'} · {section.masteryPct}%
+                        </span>
+                      </button>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {section.totalDue > 0 && (
+                          <span className="rounded-full px-2 py-0.5 text-[10px] font-bold font-mono bg-[var(--state-review)]/15 text-[var(--state-review)] border border-[var(--state-review)]/30 tabular-nums">
+                            {section.totalDue} due
                           </span>
                         )}
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
-                          {counts.total} {counts.total === 1 ? 'card' : 'cards'} · {hasProgress ? (maturePct > 0 ? maturePct : learnedPct) : 0}%
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSettings(deck.id);
-                          }}
-                          className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
-                          title="Deck Settings"
-                          aria-label="Deck settings"
-                        >
-                          <Settings2 className="h-3.5 w-3.5" />
-                        </button>
+                        {section.folder && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectFolder?.(section.folder!.id)}
+                            className="text-[11px] font-mono font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                          >
+                            Open
+                          </button>
+                        )}
                       </div>
                     </div>
 
-                    {/* Title + 1-line description (hidden on mobile to reclaim 40px) */}
-                    <div className="min-w-0 flex-1 my-1">
-                      <h3 className="font-sans text-base sm:text-lg font-bold text-left line-clamp-2 leading-snug group-hover:text-[var(--accent)] transition text-[var(--text-primary)] sm:min-h-[2.5rem]">
-                        {deck.name}
-                      </h3>
-                      <p className="mt-0.5 text-xs text-[var(--text-secondary)] line-clamp-1 truncate min-h-[20px] hidden sm:block">
-                        {deck.description?.trim()
-                          ? deck.description
-                          : `${parentFolder ? `${parentFolder.name} · ` : ''}${counts.total} ${counts.total === 1 ? 'Spaced Repetition Card' : 'Spaced Repetition Cards'}`}
-                      </p>
-                    </div>
-
-                    {/* Mobile Inline 32px Pill Bar (< 640px) */}
-                    <div className="sm:hidden mt-2.5 flex items-center justify-between rounded-xl bg-[var(--surface-inset)] border border-[var(--border-subtle)] px-2.5 py-1.5 min-h-[32px]">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium text-[var(--text-secondary)]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-                          {counts.new} New
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium text-[var(--text-secondary)]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                          {counts.learning} Learn
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium text-[var(--text-secondary)]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                          {counts.review} Due
-                        </span>
+                    {!isCollapsed && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-4 items-start">
+                        <AnimatePresence initial={false}>
+                          {section.rows.map((row, idx) => renderDeckCard(row, idx, true))}
+                        </AnimatePresence>
                       </div>
-                      <span className="text-[10px] font-mono font-semibold text-[var(--text-secondary)] tabular-nums">
-                        {hasProgress ? (maturePct > 0 ? maturePct : learnedPct) : 0}%
-                      </span>
-                    </div>
-
-                    {/* Desktop Progress Bar & Inset Glass Well (>= 640px) */}
-                    <div className="hidden sm:block">
-                      {/* Multi-segment progress bar: Learned & Learning ONLY (Unstarted is empty track) */}
-                      <div className="mt-3 space-y-1">
-                        <div className="h-1.5 w-full rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)] overflow-hidden flex">
-                          {learnedBarPct > 0 && (
-                            <div
-                              className="h-full bg-emerald-500 transition-all duration-300"
-                              style={{ width: `${learnedBarPct}%` }}
-                              title={`Learned: ${counts.learned}`}
-                            />
-                          )}
-                          {learningBarPct > 0 && (
-                            <div
-                              className="h-full bg-amber-500 transition-all duration-300"
-                              style={{ width: `${learningBarPct}%` }}
-                              title={`Learning: ${counts.learning}`}
-                            />
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Inset Glass Well: 3 micro-metric columns (NEW | LEARN | DUE) */}
-                      <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2.5">
-                        <div className="grid grid-cols-3 gap-1 text-center font-mono">
-                          <div className="flex flex-col items-center">
-                            <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
-                              NEW
-                            </span>
-                            <span className="text-sm font-bold tabular-nums text-sky-500 dark:text-sky-400 mt-0.5">
-                              {counts.new}
-                            </span>
-                          </div>
-                          <div className="flex flex-col items-center border-x border-[var(--border-subtle)]">
-                            <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
-                              LEARN
-                            </span>
-                            <span className="text-sm font-bold tabular-nums text-amber-500 dark:text-amber-400 mt-0.5">
-                              {counts.learning}
-                            </span>
-                          </div>
-                          <div className="flex flex-col items-center">
-                            <span className="text-[9px] uppercase tracking-wider text-[var(--text-tertiary)] font-bold">
-                              DUE
-                            </span>
-                            <span className="text-sm font-bold tabular-nums text-emerald-500 dark:text-emerald-400 mt-0.5">
-                              {counts.review}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
+                    )}
                   </div>
+                );
+              })}
 
-                  {/* Action row: primary Study button with dedicated mode launchers */}
-                  <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] space-y-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (onOpenStudyOptions) onOpenStudyOptions(deck);
-                          else onOpen(deck.id, 'review');
-                        }}
-                        className="flex-1 h-9 px-2.5 rounded-xl text-xs font-bold transition-all duration-150 btn-primary flex items-center justify-center gap-1.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer whitespace-nowrap"
-                      >
-                        <Brain className="h-3.5 w-3.5 shrink-0" />
-                        <span>{due > 0 ? `Study · ${due}` : 'Study'}</span>
-                      </button>
-
-                      {onOpenStudyOptions && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenStudyOptions(deck);
-                          }}
-                          className="h-9 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 text-xs font-semibold cursor-pointer"
-                          title="Choose study mode (Review, Learn, Test, Blocks, Flashcards, Match)"
-                          aria-label="Study modes"
-                        >
-                          <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
-                          <span className="hidden xs:inline">Modes</span>
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(deck.id, 'learn');
-                        }}
-                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-indigo-500/30 text-[var(--text-secondary)] hover:text-indigo-400 transition flex items-center justify-center gap-1 cursor-pointer font-medium"
-                        title="Quizlet-style Learn Mode"
-                        aria-label="Learn Mode"
-                      >
-                        <GraduationCap className="h-3 w-3 text-indigo-400 shrink-0" />
-                        <span className="truncate">Learn</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(deck.id, 'test');
-                        }}
-                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-emerald-500/30 text-[var(--text-secondary)] hover:text-emerald-400 transition flex items-center justify-center gap-1 cursor-pointer font-medium"
-                        title="Practice Exam and Test Mode"
-                        aria-label="Practice Exam"
-                      >
-                        <ClipboardCheck className="h-3 w-3 text-emerald-400 shrink-0" />
-                        <span className="truncate">Test</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(deck.id, 'blocks');
-                        }}
-                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] hover:border-fuchsia-500/30 text-[var(--text-secondary)] hover:text-fuchsia-400 transition flex items-center justify-center gap-1 cursor-pointer font-medium"
-                        title="Blocks Puzzle Game"
-                        aria-label="Blocks Game"
-                      >
-                        <Grid2X2 className="h-3 w-3 text-fuchsia-400 shrink-0" />
-                        <span className="truncate">Blocks</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(deck.id, 'flashcards');
-                        }}
-                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer font-medium"
-                        title="Casual Flashcards (Space to flip)"
-                        aria-label="Casual Flashcards"
-                      >
-                        <BookOpen className="h-3 w-3 shrink-0" />
-                        <span className="truncate">Cards</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(deck.id, 'match');
-                        }}
-                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer font-medium"
-                        title="Match Scatter Game"
-                        aria-label="Match Scatter Game"
-                      >
-                        <LayoutGrid className="h-3 w-3 shrink-0" />
-                        <span className="truncate">Match</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(deck.id, 'browse');
-                        }}
-                        className="h-8 px-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center justify-center gap-1 cursor-pointer font-medium"
-                        title="Browse and Edit Cards"
-                        aria-label="Browse & Edit Cards"
-                      >
-                        <Table2 className="h-3 w-3 shrink-0" />
-                        <span className="truncate">Edit</span>
-                      </button>
-                    </div>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
-
-          {/* "+ Drop CSV to Add Deck" Card */}
-          <button
-            onClick={onImport}
-            className="group flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-6 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
-          >
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface-card)] text-[var(--text-secondary)] transition group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)] shadow-xs">
-              <FileUp className="h-5 w-5" />
+              {/* "+ Drop CSV to Add Deck" Card */}
+              <button
+                onClick={onImport}
+                className="menu-item-interactive group w-full flex flex-row sm:flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-3 sm:p-6 sm:min-h-[160px] text-left sm:text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
+              >
+                <div className="flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-card)] text-[var(--text-secondary)] transition group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)] shadow-xs">
+                  <AnimatedMenuIcon icon={FileUp} type="upload" className="h-4 w-4 sm:h-5 sm:w-5" />
+                </div>
+                <div className="min-w-0 flex-1 sm:flex-initial">
+                  <p className="font-sans font-bold text-xs sm:text-sm text-[var(--text-primary)]">
+                    + Drop CSV to Add Deck
+                  </p>
+                  <p className="mt-0.5 sm:mt-1 text-[11px] sm:text-xs text-[var(--text-secondary)]">
+                    Gemini Notebook 2-column format
+                  </p>
+                </div>
+                <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[var(--accent-subtle)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
+                  <AnimatedMenuIcon icon={Sparkles} type="sparkles" className="h-3 w-3" /> One-drop import
+                </span>
+              </button>
             </div>
-            <div>
-              <p className="font-sans font-bold text-sm text-[var(--text-primary)]">
-                + Drop CSV to Add Deck
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Gemini Notebook 2-column format
-              </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-4 items-start">
+              <AnimatePresence initial={false}>
+                {renderedGridRows.map((row, i) => renderDeckCard(row, i, false))}
+              </AnimatePresence>
+
+              {/* "+ Drop CSV to Add Deck" Card */}
+              <button
+                onClick={onImport}
+                className="menu-item-interactive group flex flex-row sm:flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-3 sm:p-6 sm:min-h-[180px] text-left sm:text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
+              >
+                <div className="flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-card)] text-[var(--text-secondary)] transition group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-foreground)] shadow-xs">
+                  <AnimatedMenuIcon icon={FileUp} type="upload" className="h-4 w-4 sm:h-5 sm:w-5" />
+                </div>
+                <div className="min-w-0 flex-1 sm:flex-initial">
+                  <p className="font-sans font-bold text-xs sm:text-sm text-[var(--text-primary)]">
+                    + Drop CSV to Add Deck
+                  </p>
+                  <p className="mt-0.5 sm:mt-1 text-[11px] sm:text-xs text-[var(--text-secondary)]">
+                    Gemini Notebook 2-column format
+                  </p>
+                </div>
+                <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[var(--accent-subtle)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
+                  <AnimatedMenuIcon icon={Sparkles} type="sparkles" className="h-3 w-3" /> One-drop import
+                </span>
+              </button>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-subtle)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
-              <Sparkles className="h-3 w-3" /> One-drop import
-            </span>
-          </button>
-        </div>
+          )}
+
+          {dragOverlay && draggedRow && (
+            <div
+              data-testid="library-widget-drag-overlay"
+              style={{
+                position: 'fixed',
+                left: dragOverlay.x - dragOverlay.offsetX,
+                top: dragOverlay.y - dragOverlay.offsetY,
+                width: dragOverlay.width,
+                height: dragOverlay.height,
+                zIndex: 60,
+                pointerEvents: 'none',
+                transform: 'scale(1.03) rotate(0.75deg)',
+              }}
+              className="liquid-glass-deck-card rounded-2xl border border-[var(--accent)] bg-[var(--surface-card)]/95 backdrop-blur-xl p-3 sm:p-5 shadow-2xl flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] border border-[var(--border-subtle)]">
+                    {draggedRow.parentFolder?.name ?? 'Standalone'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--accent)]">
+                    <GripVertical className="h-3.5 w-3.5" />
+                    Moving
+                  </span>
+                </div>
+                <h3 className="font-sans text-base sm:text-lg font-bold text-left line-clamp-2 leading-snug text-[var(--text-primary)]">
+                  {draggedRow.deck.name}
+                </h3>
+              </div>
+              <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                Drop onto any slot or course card
+              </div>
+            </div>
+          )}
+
+          {/* Floating Apple-widget "Done" Bar when in Arrange/Jiggle Mode */}
+          {deckReorder.arrangeMode && (
+            <div
+              data-testid="library-arrange-done-bar"
+              className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-md border border-stone-300 dark:border-stone-700 bg-[var(--surface-elevated)]/95 backdrop-blur-md px-3.5 py-2 shadow-lg"
+            >
+              <span className="text-xs font-mono text-[var(--text-primary)] whitespace-nowrap">
+                Reordering sets · Drag or tap ↑↓
+              </span>
+              <button
+                type="button"
+                data-testid="library-arrange-done-btn"
+                onClick={() => deckReorder.exitArrangeMode()}
+                className="inline-flex items-center gap-1 rounded-md bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--accent-foreground)] shadow-xs transition hover:opacity-90 cursor-pointer"
+              >
+                <Check className="h-3.5 w-3.5" />
+                <span>Done</span>
+              </button>
+            </div>
+          )}
+        </section>
       ) : (
         /* COMPACT TABLE VIEW */
-        <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-card">
-          <div className="overflow-x-auto">
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-card">
+          {(tableCanScrollLeft || tableCanScrollRight) && (
+            <div className="sm:hidden flex items-center justify-between px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[11px] font-mono text-[var(--text-secondary)]">
+              <span>Table columns scrollable</span>
+              {tableCanScrollRight && (
+                <span className="inline-flex items-center gap-1 text-[var(--accent)] font-semibold">
+                  Swipe <ChevronRight className="h-3 w-3" />
+                </span>
+              )}
+            </div>
+          )}
+          <div ref={tableScrollRef} className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)] select-none">
@@ -1218,8 +2056,7 @@ export function LibraryView({
                 {sortedRows.map(({ deck, parentFolder, counts }) => {
                   const due = counts.totalDue;
                   const courseColor = parentFolder ? getCourseColor(parentFolder.color) : null;
-                  const masteryPct =
-                    counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0;
+                  const masteryPct = counts.masteryPct;
 
                   return (
                     <tr
@@ -1305,10 +2142,10 @@ export function LibraryView({
                               if (onOpenStudyOptions) onOpenStudyOptions(deck);
                               else onOpen(deck.id, 'review');
                             }}
-                            className="btn-primary !min-h-[30px] !py-1 !px-2.5 text-xs font-semibold cursor-pointer"
+                            className="menu-item-interactive btn-primary min-h-[44px] h-11 sm:!min-h-[30px] sm:h-auto !py-1 !px-2.5 text-xs font-semibold cursor-pointer"
                           >
-                            <Brain className="h-3 w-3" />
-                            <span>{due > 0 ? `Study ${due}` : 'Study'}</span>
+                            <AnimatedMenuIcon icon={Brain} type="brain" className="h-3 w-3" />
+                            <span>{due > 0 ? <>Study <AnimatedCountBadge count={due} /></> : 'Study'}</span>
                           </button>
 
                           <button
@@ -1317,11 +2154,11 @@ export function LibraryView({
                               e.stopPropagation();
                               onOpen(deck.id, 'learn');
                             }}
-                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-indigo-400 hover:text-indigo-300 transition cursor-pointer"
+                            className="menu-item-interactive min-h-[44px] min-w-[44px] h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-auto sm:w-auto inline-flex items-center justify-center sm:p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-indigo-400 hover:text-indigo-300 transition cursor-pointer"
                             title="Learn Mode (Adaptive mastery)"
                             aria-label="Learn Mode"
                           >
-                            <GraduationCap className="h-3.5 w-3.5" />
+                            <AnimatedMenuIcon icon={GraduationCap} type="learn" className="h-3.5 w-3.5" />
                           </button>
 
                           <button
@@ -1330,11 +2167,11 @@ export function LibraryView({
                               e.stopPropagation();
                               onOpen(deck.id, 'test');
                             }}
-                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-emerald-400 hover:text-emerald-300 transition cursor-pointer"
-                            title="Practice Exam and Test Mode"
-                            aria-label="Practice Exam"
+                            className="menu-item-interactive min-h-[44px] min-w-[44px] h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-auto sm:w-auto inline-flex items-center justify-center sm:p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-emerald-400 hover:text-emerald-300 transition cursor-pointer"
+                            title="Practice Test"
+                            aria-label="Practice Test"
                           >
-                            <ClipboardCheck className="h-3.5 w-3.5" />
+                            <AnimatedMenuIcon icon={ClipboardCheck} type="test" className="h-3.5 w-3.5" />
                           </button>
 
                           <button
@@ -1343,11 +2180,11 @@ export function LibraryView({
                               e.stopPropagation();
                               onOpen(deck.id, 'blocks');
                             }}
-                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-fuchsia-400 hover:text-fuchsia-300 transition cursor-pointer"
+                            className="menu-item-interactive min-h-[44px] min-w-[44px] h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-auto sm:w-auto inline-flex items-center justify-center sm:p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-fuchsia-400 hover:text-fuchsia-300 transition cursor-pointer"
                             title="Blocks Puzzle Game"
                             aria-label="Blocks Game"
                           >
-                            <Grid2X2 className="h-3.5 w-3.5" />
+                            <AnimatedMenuIcon icon={Grid2X2} type="gamepad" className="h-3.5 w-3.5" />
                           </button>
 
                           <button
@@ -1356,11 +2193,11 @@ export function LibraryView({
                               e.stopPropagation();
                               onOpen(deck.id, 'flashcards');
                             }}
-                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                            className="menu-item-interactive min-h-[44px] min-w-[44px] h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-auto sm:w-auto inline-flex items-center justify-center sm:p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                             title="Casual Flashcards"
                             aria-label="Casual Flashcards"
                           >
-                            <BookOpen className="h-3 w-3" />
+                            <AnimatedMenuIcon icon={BookOpen} type="cards" className="h-3 w-3" />
                           </button>
 
                           <button
@@ -1369,11 +2206,11 @@ export function LibraryView({
                               e.stopPropagation();
                               onOpen(deck.id, 'match');
                             }}
-                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                            className="menu-item-interactive min-h-[44px] min-w-[44px] h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-auto sm:w-auto inline-flex items-center justify-center sm:p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                             title="Match Game"
                             aria-label="Match Game"
                           >
-                            <LayoutGrid className="h-3 w-3" />
+                            <AnimatedMenuIcon icon={LayoutGrid} type="gamepad" className="h-3 w-3" />
                           </button>
 
                           <button
@@ -1382,11 +2219,13 @@ export function LibraryView({
                               e.stopPropagation();
                               onOpen(deck.id, 'browse');
                             }}
-                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
-                            title="Browse & Edit Cards"
-                            aria-label="Browse & Edit Cards"
+                            className="menu-item-interactive min-h-[44px] min-w-[44px] h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-auto sm:w-auto inline-flex items-center justify-center sm:p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                            title="Cards"
+                            aria-label="Cards"
                           >
-                            <Table2 className="h-3 w-3" />
+                            <AnimatedMenuIcon icon={Table2} type="document" className="h-3 w-3" />
+                            <span className="sr-only">Cards</span>
+                            <span className="sr-only">Edit</span>
                           </button>
 
                           <button
@@ -1395,11 +2234,11 @@ export function LibraryView({
                               e.stopPropagation();
                               onSettings(deck.id);
                             }}
-                            className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
+                            className="menu-item-interactive min-h-[44px] min-w-[44px] h-11 w-11 sm:min-h-0 sm:min-w-0 sm:h-auto sm:w-auto inline-flex items-center justify-center sm:p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
                             title="Deck Settings"
                             aria-label="Deck Settings"
                           >
-                            <Settings2 className="h-3 w-3" />
+                            <AnimatedMenuIcon icon={Settings2} type="settings" className="h-3 w-3" />
                           </button>
                         </div>
                       </td>
@@ -1494,21 +2333,22 @@ export function LibraryView({
                           deckName: deck.name,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                      className="menu-item-interactive min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                       title="Edit this card directly"
                     >
-                      <Edit3 className="h-3 w-3" />
+                      <AnimatedMenuIcon icon={Edit3} type="document" className="h-3 w-3" />
                       <span>Edit card</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onOpen(deck.id, 'browse', card.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                      className="menu-item-interactive min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                       title="Open in deck card browser"
                     >
-                      <ExternalLink className="h-3 w-3" />
-                      <span>Open in Browse</span>
+                      <AnimatedMenuIcon icon={ExternalLink} type="default" className="h-3 w-3" />
+                      <span>Open in Cards</span>
+                      <span className="sr-only">Open in Browse</span>
                     </button>
                   </div>
                 </div>
@@ -1557,8 +2397,93 @@ export function LibraryView({
           onSaved={() => {
             setExamNonce((n) => n + 1);
           }}
+          onLaunchSpeedrun={onStartExamSpeedrun}
         />
       )}
+      <RecycleBinModal
+        open={recycleBinOpen}
+        onClose={() => setRecycleBinOpen(false)}
+      />
+      <DuplicateCleanupModal
+        open={duplicateCleanupOpen}
+        onClose={() => setDuplicateCleanupOpen(false)}
+        decks={scopedDecks.filter((d) => !isTemporarySetForDedupe(d))}
+        scopeTitle={scopeTitle}
+        allowCrossDeck
+      />
+
+      {/* Deduplicate Sets Verification Modal */}
+      <Modal
+        open={dedupeConfirmOpen}
+        onClose={() => !isDeduplicating && setDedupeConfirmOpen(false)}
+        size="lg"
+        icon={<AnimatedMenuIcon type="dedupe" className="h-5 w-5 text-amber-400" />}
+        title="Verify Duplicate Study Sets"
+        subtitle="Review which sets are duplicates before merging and deleting"
+        footer={
+          <div className="flex w-full items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDedupeConfirmOpen(false)}
+              disabled={isDeduplicating}
+              className="menu-item-interactive rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              data-testid="dedupe-verify-confirm-btn"
+              onClick={handleConfirmDeduplicate}
+              disabled={isDeduplicating || dedupePreview.length === 0}
+              className="menu-item-interactive rounded-full bg-amber-500 hover:bg-amber-400 px-4 py-2 text-xs font-bold text-black shadow-sm transition cursor-pointer disabled:opacity-50"
+            >
+              {isDeduplicating ? 'Merging...' : 'Verify & Merge Duplicates'}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4" data-testid="deduplicate-confirm-modal">
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            The following duplicate study sets were detected. Merging keeps the primary set with all unique cards and highest SRS progress, saves an automatic backup snapshot, and deletes the listed duplicate set(s).
+          </p>
+          <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
+            {dedupePreview.map(({ group, primary, duplicatesToDelete }) => (
+              <div
+                key={group.id}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-[var(--text-primary)]">
+                    {group.folderName ? `${group.folderName} · ` : ''}{group.canonicalName}
+                  </span>
+                  <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-mono font-semibold text-amber-300">
+                    {group.uniqueCardCount} unique cards after merge
+                  </span>
+                </div>
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5">
+                    <span className="font-semibold text-emerald-300">Keep (Primary): {primary.name}</span>
+                    <span className="font-mono text-[11px] text-emerald-200/80 tabular-nums">
+                      {primary.cards.length} {primary.cards.length === 1 ? 'card' : 'cards'}
+                    </span>
+                  </div>
+                  {duplicatesToDelete.map((dup) => (
+                    <div
+                      key={dup.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5"
+                    >
+                      <span className="font-semibold text-rose-300">Delete Duplicate: {dup.name}</span>
+                      <span className="font-mono text-[11px] text-rose-200/80 tabular-nums">
+                        {dup.cards.length} {dup.cards.length === 1 ? 'card' : 'cards'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

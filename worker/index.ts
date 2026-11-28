@@ -5,10 +5,18 @@ import {
   authenticateRequest,
   handleGoogleAuthCallback,
   handleGoogleAuthRedirect,
+  handleGoogleAuthStatus,
   handleMasterSetupToken,
 } from './auth';
-import { deleteUserSession, getUserMeta, setUserMeta, syncUserWithD1 } from './d1Store';
-import { getFreshDriveAccessToken, runScheduledGoogleDriveBackups } from './backupRunner';
+import { deleteUserSession, getInMemoryServerClock, syncUserWithD1 } from './d1Store';
+import { handleTasksImport, syncTasksAndShiftsWithD1 } from './tasksStore';
+import type { TaskLabel, TodoTask, WorkShift } from '../src/lib/tasks/types';
+import {
+  getFreshDriveAccessToken,
+  maybeRunDailyDriveBackupForUser,
+  runScheduledGoogleDriveBackups,
+} from './backupRunner';
+import { runScheduledNotesDriveBackupsWithTokenSource } from '../worker-notes/backupRunner';
 
 function jsonResponse(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -44,16 +52,36 @@ export async function handleWorkerRequest(
     return new Response(null, { status: 204, headers: cors });
   }
 
-  // 0. Static assets for PWA / Frontend (Laptop Off / 24/7 Cloud Hosting)
+  // 0. Redirect legacy recall.recall-flashcards.workers.dev frontend traffic to slopcards.pages.dev
   if (!path.startsWith('/api')) {
+    if (url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
+      const target = `https://slopcards.pages.dev${path}${url.search}`;
+      return Response.redirect(target, 301);
+    }
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }
   }
 
+  // Version endpoint
+  if (path === '/api/version') {
+    return jsonResponse(
+      {
+        version: env.CF_VERSION_METADATA?.id || 'live',
+        tag: env.CF_VERSION_METADATA?.tag,
+      },
+      200,
+      cors,
+    );
+  }
+
   // 1. Auth endpoints
   if (path === '/api/auth/google' || path === '/api/auth/google/start') {
     return handleGoogleAuthRedirect(request, env);
+  }
+
+  if (path === '/api/auth/google/status' && (request.method === 'GET' || request.method === 'HEAD')) {
+    return handleGoogleAuthStatus(request, env, corsHeaders);
   }
 
   if (path === '/api/auth/drive-token' && request.method === 'GET') {
@@ -91,6 +119,7 @@ export async function handleWorkerRequest(
     return jsonResponse(
       {
         authenticated: true,
+        token: session.token,
         user: {
           id: session.userId,
           email: session.email,
@@ -144,25 +173,95 @@ export async function handleWorkerRequest(
       );
     }
 
-    // Retrieve or initialize server logical clock for this user
-    let serverClockStr = await getUserMeta(env.DB, session.userId, 'server_clock_hlc');
-    if (!serverClockStr) {
-      const initClock = createHLC('server-1', Date.now(), 0);
-      serverClockStr = formatHLC(initClock);
-    }
+    // Retrieve or initialize server logical clock for this user (in-memory; fallback to user_meta inside syncUserWithD1)
+    const nowWall = Date.now();
+    const serverClockStr =
+      getInMemoryServerClock(session.userId) ?? formatHLC(createHLC('server-1', nowWall, 0));
 
-    const result = await syncUserWithD1(
+    try {
+      const result = await syncUserWithD1(
+        env.DB,
+        session.userId,
+        validation.data,
+        serverClockStr,
+        nowWall,
+      );
+
+      // Ensure at least one daily Google Drive backup is written when the user syncs (reusing preloaded user_meta)
+      await maybeRunDailyDriveBackupForUser(env, session.userId, fetchFn, result.userMetaMap);
+
+      const { userMetaMap: _metaMap, ...responsePayload } = result;
+      return jsonResponse(responsePayload, 200, cors);
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const isQuotaError = /limit|exceeded|quota|rows_read|rows_written|rate_limit|over_quota|D1_ERROR/i.test(errMsg);
+      if (isQuotaError) {
+        // Compute seconds until 00:00:00 UTC when Cloudflare daily D1 quotas reset
+        const now = new Date();
+        const midnightUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
+        const secondsUntilReset = Math.max(60, Math.floor((midnightUtc.getTime() - now.getTime()) / 1000));
+        const retryAfter = Math.min(secondsUntilReset, 3600); // Back off up to 1 hr or until reset
+
+        return jsonResponse(
+          {
+            error: 'Cloudflare D1 daily operation limit reached. All study data and progress are 100% safely preserved locally. Cloud sync will automatically resume when the daily limit resets at 00:00 UTC.',
+            code: 'RATE_LIMITED',
+            retryAfter,
+            resetAt: midnightUtc.toISOString(),
+          },
+          429,
+          cors,
+        );
+      }
+      return jsonResponse(
+        { error: 'Internal server error during sync', details: errMsg },
+        500,
+        cors,
+      );
+    }
+  }
+
+  // 3. Tasks Import (Wednesday Roundup) & Tasks Sync
+  if (path === '/api/tasks/import' && request.method === 'POST') {
+    return handleTasksImport(request, env, cors);
+  }
+
+  if (path === '/api/tasks/sync' && request.method === 'POST') {
+    const session = await authenticateRequest(request, env);
+    if (!session) {
+      return jsonResponse(
+        { error: 'Unauthorized: Session missing or expired', code: 'UNAUTHORIZED' },
+        401,
+        cors,
+      );
+    }
+    let body: {
+      tasks?: TodoTask[];
+      shifts?: WorkShift[];
+      labels?: TaskLabel[];
+      lastSyncedAt?: number;
+    };
+    try {
+      body = (await request.json()) as {
+        tasks?: TodoTask[];
+        shifts?: WorkShift[];
+        labels?: TaskLabel[];
+        lastSyncedAt?: number;
+      };
+    } catch {
+      return jsonResponse({ error: 'Malformed JSON payload' }, 400, cors);
+    }
+    const result = await syncTasksAndShiftsWithD1(
       env.DB,
       session.userId,
-      validation.data,
-      serverClockStr,
-      Date.now(),
+      Array.isArray(body?.tasks) ? body.tasks : [],
+      Array.isArray(body?.shifts) ? body.shifts : [],
+      Array.isArray(body?.labels) ? body.labels : [],
+      typeof body?.lastSyncedAt === 'number' && Number.isFinite(body.lastSyncedAt)
+        ? body.lastSyncedAt
+        : undefined,
     );
-
-    // Save advanced server clock
-    await setUserMeta(env.DB, session.userId, 'server_clock_hlc', result.serverCursor.hlc);
-
-    return jsonResponse(result, 200, cors);
+    return jsonResponse({ ok: true, ...result }, 200, cors);
   }
 
   return jsonResponse({ error: 'Not found' }, 404, cors);
@@ -178,7 +277,15 @@ export default {
     env: WorkerEnv,
     ctx?: { waitUntil: (p: Promise<unknown>) => void },
   ): Promise<void> {
-    const backupPromise = runScheduledGoogleDriveBackups(env);
+    const backupPromise = (async () => {
+      await runScheduledGoogleDriveBackups(env);
+      if (env.NOTES_DB) {
+        await runScheduledNotesDriveBackupsWithTokenSource(env.NOTES_DB, env.DB, {
+          clientId: env.GOOGLE_CLIENT_ID,
+          clientSecret: env.GOOGLE_CLIENT_SECRET,
+        }).catch(() => {});
+      }
+    })();
     if (ctx && typeof ctx.waitUntil === 'function') {
       ctx.waitUntil(backupPromise);
     } else {

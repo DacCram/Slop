@@ -9,7 +9,7 @@ import { BackupManager } from './manager';
 import { DriveBackupDestination } from './destinations/driveDestination';
 import { IdbBackupDestination } from './destinations/idbDestination';
 import { LocalFolderBackupDestination } from './destinations/localFolderDestination';
-import { getStoredDriveToken } from './googleDriveAuth';
+import { getDriveAuthMode, getStoredDriveToken, isDriveConnected, preloadGoogleIdentityServices } from './googleDriveAuth';
 
 export * from './types';
 export * from './snapshot';
@@ -21,6 +21,8 @@ export * from './sandbox';
 export * from './manager';
 export * from './destinations';
 export * from './googleDriveAuth';
+export * from './recycleBin';
+export * from './deckBackup';
 
 let currentManager: BackupManager | null = null;
 
@@ -37,32 +39,56 @@ export function getBackupManager(): BackupManager {
     const idbDest = new IdbBackupDestination();
 
     // 2. Google Drive primary off-site destination
+    let serverTokenCache: { token: string; expiresAt: number } | null = null;
+    const fetchServerToken = async (): Promise<string | null> => {
+      if (serverTokenCache && Date.now() < serverTokenCache.expiresAt - 120_000) {
+        return serverTokenCache.token;
+      }
+      const sessionToken = syncAdapter.getAuthToken();
+      if (!sessionToken) return null;
+      try {
+        const res = await fetch(getApiEndpoint('/api/auth/drive-token'), {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { accessToken?: string; expiresIn?: number };
+          if (data.accessToken) {
+            serverTokenCache = {
+              token: data.accessToken,
+              expiresAt: Date.now() + (data.expiresIn ?? 3600) * 1000,
+            };
+            return data.accessToken;
+          }
+        }
+      } catch {}
+      return null;
+    };
+
     const driveDest = new DriveBackupDestination({
       getAccessToken: async () => {
-        // 1. Direct client-side Google Drive token (if still valid; never open an OAuth popup in background)
+        // Persistent mode: the worker holds a refresh token and mints fresh
+        // access tokens with no popup - survives reboots indefinitely.
+        if (getDriveAuthMode() === 'server') {
+          const serverToken = await fetchServerToken();
+          if (serverToken) return serverToken;
+          return getStoredDriveToken();
+        }
+
+        // Browser mode: direct GIS token (if still valid; never open an OAuth popup in background)
         const directToken = getStoredDriveToken();
         if (directToken) return directToken;
 
-        // 2. Fallback to Cloudflare Worker backend token if authenticated via session
-        const sessionToken = syncAdapter.getAuthToken();
-        if (!sessionToken) return null;
-        try {
-          const res = await fetch(getApiEndpoint('/api/auth/drive-token'), {
-            headers: { Authorization: `Bearer ${sessionToken}` },
-          });
-          if (res.ok) {
-            const data = (await res.json()) as { accessToken?: string };
-            return data.accessToken ?? null;
-          }
-        } catch {}
-        return null;
+        // Fallback to the worker token if a cloud session exists
+        return fetchServerToken();
       },
       onReconnectNeeded: () => {
+        serverTokenCache = null;
         if (currentManager) {
           (currentManager as any).reconnectNeeded = true;
           (currentManager as any).emitStatus?.();
         }
       },
+      isConfigured: () => isDriveConnected() || !!getStoredDriveToken(),
     });
 
     // 3. Local folder sync (desktop Chromium)
@@ -86,14 +112,26 @@ export function getBackupManager(): BackupManager {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
           currentManager?.notifyVisibilityHidden().catch(() => {});
+        } else {
+          // Returning to the app: run a due daily Drive backup immediately
+          currentManager?.notifyVisible();
         }
       });
+      window.addEventListener('online', () => currentManager?.notifyVisible());
+      window.addEventListener('focus', () => currentManager?.notifyVisible());
       window.addEventListener('pagehide', () => {
         currentManager?.notifyVisibilityHidden().catch(() => {});
       });
       window.addEventListener('beforeunload', () => {
         currentManager?.notifyVisibilityHidden().catch(() => {});
       });
+
+      // Warm up Google Identity Services off the critical path so a one-tap
+      // Drive reconnect can open its popup synchronously inside the tap.
+      if (isDriveConnected() && getDriveAuthMode() !== 'server') {
+        const idle = (window as any).requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 3000));
+        idle(() => preloadGoogleIdentityServices());
+      }
     }
   }
 

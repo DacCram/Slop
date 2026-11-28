@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   EyeOff,
   Globe,
@@ -150,27 +151,28 @@ export function EditCardModal({
     }
   };
 
-  return (
+  const modalContent = (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="card-editor-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
       {/* Liquid Glass Backdrop Blur */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-md transition-opacity"
+        className="fixed inset-0 bg-black/60 dark:bg-black/80 backdrop-blur-md transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Attachment 5 macOS Window Container */}
+      {/* Editorial Window Container */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="card-editor-title"
         className={cx(
-          'relative w-full max-w-lg rounded-3xl border border-white/10 dark:border-white/10',
-          'bg-[#191c24]/95 dark:bg-[#14171f]/95 text-white',
-          'shadow-[0_24px_50px_-12px_rgba(0,0,0,0.7),inset_0_1px_1px_rgba(255,255,255,0.15)]',
-          'backdrop-blur-2xl overflow-hidden z-10 my-auto animate-in fade-in zoom-in-95 duration-150',
+          'relative w-full max-w-lg rounded-3xl border border-[var(--border-subtle)]',
+          'bg-[var(--surface-card)] text-[var(--text-primary)]',
+          'shadow-[0_24px_50px_-12px_rgba(0,0,0,0.5),inset_0_1px_1px_rgba(255,255,255,0.08)]',
+          'backdrop-blur-2xl overflow-hidden z-10 flex flex-col my-auto',
+          'max-h-[90dvh] sm:max-h-[85vh] animate-in fade-in zoom-in-95 duration-150',
         )}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
@@ -187,17 +189,17 @@ export function EditCardModal({
         onPaste={handleModalPaste}
       >
         {/* Specular top light catch */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[var(--border-subtle)] to-transparent" />
 
         {/* Window Titlebar */}
-        <div className="relative flex items-center justify-between px-5 pt-4 pb-3 border-b border-white/[0.08]">
+        <div className="relative flex items-center justify-between px-4 sm:px-5 pt-3.5 pb-2.5 sm:pt-4 sm:pb-3 border-b border-[var(--border-subtle)] shrink-0">
           {/* Left-aligned Title & Deck Subtitle */}
-          <div className="flex flex-col items-start text-left">
-            <h3 id="card-editor-title" className="text-xs font-bold tracking-tight text-neutral-100">
+          <div className="flex flex-col items-start text-left min-w-0 pr-2">
+            <h3 id="card-editor-title" className="text-xs sm:text-sm font-bold tracking-tight text-[var(--text-primary)]">
               {card ? 'Edit card' : 'New card'}
             </h3>
             {deckName && (
-              <span className="text-[11px] font-medium text-neutral-400 mt-0.5">
+              <span className="text-[11px] font-medium text-[var(--text-tertiary)] mt-0.5 truncate max-w-[240px] sm:max-w-[340px]">
                 {deckName}
               </span>
             )}
@@ -206,27 +208,27 @@ export function EditCardModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition flex items-center gap-1.5 text-[11px]"
+            className="p-1 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition flex items-center gap-1.5 text-[11px] cursor-pointer shrink-0"
             aria-label="Close"
           >
-            <span className="hidden sm:inline font-mono text-[10px] text-neutral-500">Esc</span>
+            <span className="hidden sm:inline font-mono text-[10px] text-[var(--text-muted)]">Esc</span>
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Modal Scrollable Form Body */}
-        <div className="p-5 sm:p-6 space-y-4 max-h-[calc(85vh-8rem)] overflow-y-auto scrollbar-thin">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 scrollbar-thin">
           {/* 1. Frontside Section */}
           <div className="space-y-2" data-side="front">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Frontside
               </span>
-              <span className="text-[11px] text-neutral-500 font-mono">Question / Term (Text only)</span>
+              <span className="text-[11px] text-[var(--text-tertiary)] font-mono">Question / Term (Text only)</span>
             </div>
 
             <AutoResizeTextarea
-              className="w-full rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm font-semibold text-white placeholder:text-neutral-500 focus:border-white/30 focus:bg-white/[0.08] focus:outline-none transition shadow-inner"
+              className="w-full rounded-xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3.5 py-2.5 sm:px-4 sm:py-3 text-sm font-semibold font-sans text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:bg-[var(--surface-card)] focus:outline-none transition shadow-inner"
               placeholder="Question or key term..."
               value={frontTerm}
               onChange={(e) => setFrontTerm(e.target.value)}
@@ -234,7 +236,7 @@ export function EditCardModal({
             />
 
             <AutoResizeTextarea
-              className="w-full rounded-xl border border-white/[0.06] bg-white/[0.03] px-3.5 py-2.5 text-xs text-neutral-300 placeholder:text-neutral-500 focus:border-white/20 focus:outline-none transition"
+              className="w-full rounded-lg sm:rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs font-sans text-[var(--text-secondary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none transition"
               placeholder="Context, example sentence or journal entry note..."
               value={frontContext}
               onChange={(e) => setFrontContext(e.target.value)}
@@ -244,21 +246,21 @@ export function EditCardModal({
           {/* 2. Backside Section */}
           <div className="space-y-2 pt-2" data-side="back">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Backside
               </span>
-              <span className="text-[11px] text-neutral-500 font-mono">Answer / Definition</span>
+              <span className="text-[11px] text-[var(--text-tertiary)] font-mono">Answer / Definition</span>
             </div>
 
             <AutoResizeTextarea
-              className="w-full rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm font-semibold text-white placeholder:text-neutral-500 focus:border-white/30 focus:bg-white/[0.08] focus:outline-none transition shadow-inner"
+              className="w-full rounded-xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3.5 py-2.5 sm:px-4 sm:py-3 text-sm font-semibold font-sans text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:bg-[var(--surface-card)] focus:outline-none transition shadow-inner"
               placeholder="Answer or definition..."
               value={backTerm}
               onChange={(e) => setBackTerm(e.target.value)}
             />
 
             <AutoResizeTextarea
-              className="w-full rounded-xl border border-white/[0.06] bg-white/[0.03] px-3.5 py-2.5 text-xs text-neutral-300 placeholder:text-neutral-500 focus:border-white/20 focus:outline-none transition"
+              className="w-full rounded-lg sm:rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs font-sans text-[var(--text-secondary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none transition"
               placeholder="Explanation, calculation details or accounting guidance..."
               value={backContext}
               onChange={(e) => setBackContext(e.target.value)}
@@ -268,10 +270,10 @@ export function EditCardModal({
           {/* 3. Answer / Definition Image Upload Section */}
           <div
             className={cx(
-              'space-y-2 pt-2 p-3 rounded-2xl border transition',
+              'space-y-2 pt-2 p-3 rounded-xl sm:rounded-2xl border transition',
               isDraggingOver
                 ? 'border-[var(--accent)] bg-[var(--accent)]/10 ring-2 ring-[var(--accent)]/20'
-                : 'border-white/[0.06] bg-white/[0.02]',
+                : 'border-[var(--border-subtle)] bg-[var(--surface-subtle)]/40',
             )}
             onDragOver={(e) => {
               e.preventDefault();
@@ -288,7 +290,7 @@ export function EditCardModal({
             }}
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Definition / Answer Image
               </span>
               {imageUrl && (
@@ -301,11 +303,11 @@ export function EditCardModal({
             )}
 
             {imageUrl ? (
-              <div className="relative group rounded-2xl border border-white/10 bg-black/40 overflow-hidden max-h-48 flex items-center justify-center p-1">
+              <div className="relative group rounded-xl sm:rounded-2xl border border-[var(--border-subtle)] bg-black/40 overflow-hidden max-h-48 flex items-center justify-center p-1">
                 <img
                   src={imageUrl}
                   alt="Card reference thumbnail"
-                  className="w-full max-h-44 object-contain rounded-xl"
+                  className="w-full max-h-44 object-contain rounded-lg sm:rounded-xl"
                 />
                 <button
                   type="button"
@@ -326,18 +328,18 @@ export function EditCardModal({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] py-2.5 px-3 text-xs font-medium text-neutral-200 transition cursor-pointer"
+                    className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] py-2 sm:py-2.5 px-3 text-xs font-medium text-[var(--text-primary)] transition cursor-pointer"
                   >
-                    <Upload className="h-3.5 w-3.5 text-neutral-400" />
+                    <Upload className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
                     <span>Upload image</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setShowUrlInput((v) => !v)}
-                    className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] py-2.5 px-3 text-xs font-medium text-neutral-200 transition cursor-pointer"
+                    className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] py-2 sm:py-2.5 px-3 text-xs font-medium text-[var(--text-primary)] transition cursor-pointer"
                   >
-                    <Globe className="h-3.5 w-3.5 text-neutral-400" />
+                    <Globe className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
                     <span>Add from URL</span>
                   </button>
                 </div>
@@ -349,7 +351,7 @@ export function EditCardModal({
                       placeholder="Paste image URL (https://...)"
                       value={urlInput}
                       onChange={(e) => setUrlInput(e.target.value)}
-                      className="flex-1 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs text-white placeholder:text-neutral-500 focus:outline-none"
+                      className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                     />
                     <button
                       type="button"
@@ -360,7 +362,7 @@ export function EditCardModal({
                           setImageError(null);
                         }
                       }}
-                      className="rounded-xl bg-white text-black font-semibold text-xs px-3 py-1.5 hover:bg-neutral-200 transition cursor-pointer"
+                      className="rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs px-3 py-1.5 hover:opacity-90 transition cursor-pointer"
                     >
                       Attach
                     </button>
@@ -381,25 +383,25 @@ export function EditCardModal({
           {/* 4. Tags & Privacy Controls */}
           <div className="pt-2 space-y-3">
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400 mb-1 block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-1 block">
                 Tags
               </span>
               <input
-                className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-white/20 focus:outline-none transition"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3.5 py-2 text-xs font-sans text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none transition"
                 placeholder="e.g. accounting balance-sheet ratios"
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
               />
             </div>
 
-            <label className="flex items-center justify-between p-3 rounded-2xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] cursor-pointer transition select-none">
+            <label className="flex items-center justify-between p-3 rounded-xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-elevated)] cursor-pointer transition select-none">
               <div className="flex items-center gap-2.5">
-                <EyeOff className={cx('h-4 w-4', hidden ? 'text-amber-400' : 'text-neutral-400')} />
+                <EyeOff className={cx('h-4 w-4', hidden ? 'text-amber-400' : 'text-[var(--text-muted)]')} />
                 <div>
-                  <p className="text-xs font-semibold text-neutral-200">
+                  <p className="text-xs font-semibold text-[var(--text-primary)]">
                     Hide from active study
                   </p>
-                  <p className="text-[11px] text-neutral-400">
+                  <p className="text-[11px] text-[var(--text-secondary)]">
                     Card remains searchable but stays out of review queues.
                   </p>
                 </div>
@@ -408,62 +410,62 @@ export function EditCardModal({
                 type="checkbox"
                 checked={hidden}
                 onChange={(e) => setHidden(e.target.checked)}
-                className="h-4 w-4 rounded border-white/20 text-white focus:ring-0 cursor-pointer"
+                className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)] cursor-pointer"
               />
             </label>
           </div>
         </div>
 
-        {/* Modal Footer (Attachment 5 Style) */}
-        <div className="flex items-center justify-between px-5 py-4 border-t border-white/[0.08] bg-black/20">
-          <div className="flex items-center gap-2">
+        {/* Modal Footer */}
+        <div className="flex items-center justify-between px-3 sm:px-5 py-2.5 sm:py-3.5 border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)]/60 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2">
             {onDelete && (
               <button
                 type="button"
-                className="text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 px-3 py-1.5 rounded-full transition flex items-center gap-1.5"
+                className="text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 px-2.5 sm:px-3 py-1.5 rounded-full transition flex items-center gap-1.5 cursor-pointer"
                 onClick={onDelete}
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Delete</span>
+                <span className="hidden xs:inline sm:inline">Delete</span>
               </button>
             )}
 
             {onOpenEditor && card && (
               <button
                 type="button"
-                className="text-xs font-medium text-neutral-300 hover:text-white hover:bg-white/10 px-3 py-1.5 rounded-full transition flex items-center gap-1.5"
+                className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] px-2.5 sm:px-3 py-1.5 rounded-full transition flex items-center gap-1.5 cursor-pointer"
                 onClick={handleOpenFullEditor}
                 title="Open card in full table editor"
               >
                 <Layers className="h-3.5 w-3.5" />
-                <span>Table Editor</span>
+                <span className="hidden xs:inline sm:inline">Table Editor</span>
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
             <button
               type="button"
-              className="text-xs font-medium text-neutral-400 hover:text-white px-3 py-1.5 rounded-full transition"
+              className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2.5 sm:px-3 py-1.5 rounded-full transition cursor-pointer"
               onClick={onClose}
             >
               Cancel
             </button>
 
-            {/* Crisp Pure White Pill Button */}
+            {/* Crisp Themed Pill Button */}
             <button
               type="button"
               disabled={!valid}
               onClick={save}
               className={cx(
-                'rounded-full px-5 py-2 text-xs font-bold transition shadow-lg flex items-center gap-1.5 cursor-pointer',
+                'rounded-full px-4 sm:px-5 py-1.5 sm:py-2 text-xs font-bold transition shadow-md flex items-center gap-1.5 cursor-pointer',
                 valid
-                  ? 'bg-white text-black hover:bg-neutral-200 active:scale-95'
-                  : 'bg-white/20 text-white/40 cursor-not-allowed',
+                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover,var(--accent))] active:scale-95'
+                  : 'opacity-40 bg-[var(--surface-subtle)] text-[var(--text-muted)] cursor-not-allowed',
               )}
             >
               <span>{card ? 'Save changes' : 'Create'}</span>
-              <kbd className="text-[10px] font-mono px-1 py-0.2 rounded bg-black/10 text-neutral-700">
+              <kbd className="hidden sm:inline-flex bg-current/15 text-current border border-current/25 rounded px-1.5 py-0.5 text-[10px] font-mono font-medium">
                 Ctrl + Enter
               </kbd>
             </button>
@@ -472,4 +474,6 @@ export function EditCardModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

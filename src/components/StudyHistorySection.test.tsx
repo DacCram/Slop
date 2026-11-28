@@ -239,22 +239,14 @@ describe('StudyHistorySection Component (Heatmap & Weekly Retention)', () => {
     expect(onStartSprint).toHaveBeenCalledWith(10);
   });
 
-  it('supports collapsing 12-week activity grid until meaningful data exists and toggling expansion (Item 19)', () => {
+  it('shows 12-week activity grid directly without nested collapse banner', () => {
     act(() => {
       root.render(createElement(StudyHistorySection, { cards: [] }));
     });
 
     const banner = container.querySelector('[data-testid="activity-grid-collapsed-banner"]');
-    expect(banner).not.toBeNull();
-    expect(banner?.textContent).toContain('12-Week Grid Collapsed');
-
-    const toggle = container.querySelector('[data-testid="activity-grid-collapse-toggle"]') as HTMLButtonElement;
-    expect(toggle).not.toBeNull();
-    act(() => {
-      toggle.click();
-    });
-
-    expect(container.querySelector('[data-testid="activity-grid-collapsed-banner"]')).toBeNull();
+    expect(banner).toBeNull();
+    expect(container.textContent).toContain('12-Week Summary');
   });
 
   it('renders per-deck retention and forecast accuracy panels in Intervals/Pace view (Item 20)', () => {

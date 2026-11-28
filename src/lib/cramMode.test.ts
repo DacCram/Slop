@@ -4,6 +4,7 @@ import {
   buildExamCramQueue,
   formatExamCramHeader,
 } from './cramMode';
+import { addDays, srsToday } from './date';
 
 function makeCard(id: string, opts: Partial<SRSCard> = {}): SRSCard {
   return {
@@ -15,7 +16,7 @@ function makeCard(id: string, opts: Partial<SRSCard> = {}): SRSCard {
     interval: 1,
     easeFactor: 2.5,
     state: 'review',
-    dueDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+    dueDate: addDays(srsToday(), 2),
     createdAt: Date.now(),
     ...opts,
   };
@@ -34,7 +35,7 @@ describe('Exam Cram Engine (cramMode.ts)', () => {
       makeCard('c-fresh', { lapses: 0, testMisses: 0 }),
       makeCard('c-test-miss', { testMisses: 3 }),
       makeCard('c-lapsed', { lapses: 2 }),
-      makeCard('c-overdue', { dueDate: new Date(Date.now() - 86400000).toISOString().slice(0, 10) }),
+      makeCard('c-overdue', { dueDate: addDays(srsToday(), -1) }),
     ];
 
     const queue = buildExamCramQueue(cards, 3);

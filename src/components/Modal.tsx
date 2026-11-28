@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
+import { haptic } from '../lib/haptics';
 import { cx } from '../lib/util';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
@@ -37,10 +38,10 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
     window.addEventListener('keydown', onKey);
     const t = setTimeout(() => {
       const panel = panelRef.current;
-      const el =
-        panel?.querySelector<HTMLElement>('[data-autofocus]') ??
-        panel?.querySelector<HTMLElement>('input:not([type=checkbox]):not([type=file]), textarea') ??
-        panel;
+      if (panel) {
+        panel.scrollTop = 0;
+      }
+      const el = panel?.querySelector<HTMLElement>('[data-autofocus]') ?? panel;
       el?.focus({ preventScroll: true });
     }, 50);
     return () => {
@@ -55,7 +56,7 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
       {open && (
         <motion.div
           data-modal
-          className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, pointerEvents: 'none' }}
@@ -71,39 +72,42 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
               maxHeight: 'min(92dvh, calc(var(--visual-viewport-height, 100dvh) - 1.5rem))',
             }}
             className={cx(
-              'relative flex w-full flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] dark:border-white/[0.08] bg-[var(--surface-card)]/95 dark:bg-[linear-gradient(180deg,rgba(30,34,43,0.85)_0%,rgba(19,22,28,0.92)_100%)] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl outline-none sm:rounded-2xl transition-colors pb-[env(safe-area-inset-bottom)] sm:max-h-[90vh]',
+              'relative flex w-full flex-col overflow-hidden rounded-3xl border border-[var(--border-subtle)] dark:border-white/[0.08] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl outline-none sm:rounded-2xl transition-colors sm:max-h-[90vh]',
               SIZES[size],
             )}
-            initial={{ y: 40, opacity: 0, scale: 0.97 }}
+            initial={{ y: 36, opacity: 0, scale: 0.965 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 20, opacity: 0, scale: 0.97, transition: { duration: 0.15 } }}
-            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+            exit={{ y: 18, opacity: 0, scale: 0.975, transition: { duration: 0.14 } }}
+            transition={{ type: 'spring', stiffness: 420, damping: 36, mass: 0.85 }}
           >
             {/* Liquid Glass Specular Highlight Line */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/15 to-transparent z-20" />
             {(title || icon) && (
-              <div className="flex items-start gap-3 border-b border-[var(--border-subtle)] px-6 py-5">
+              <div className="flex items-start gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-4 sm:px-6 sm:py-5">
                 {icon && (
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black/[0.04] dark:bg-[rgba(255,255,255,0.07)] border border-black/10 dark:border-[rgba(255,255,255,0.14)] text-[var(--accent)] dark:text-white shadow-xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-md">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-subtle)] dark:bg-[rgba(255,255,255,0.07)] border border-[var(--border-subtle)] dark:border-[rgba(255,255,255,0.14)] text-[var(--accent)] dark:text-white shadow-xs dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-md">
                     {icon}
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">{title}</h2>
-                  {subtitle && <p className="mt-0.5 text-sm text-[var(--text-muted)]">{subtitle}</p>}
+                  <h2 className="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)] sm:truncate">{title}</h2>
+                  {subtitle && <p className="mt-0.5 text-xs sm:text-sm text-[var(--text-secondary)] line-clamp-2">{subtitle}</p>}
                 </div>
                 <button
-                  className="icon-btn -mr-2 -mt-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
-                  onClick={onClose}
+                  className="icon-btn -mr-1 -mt-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] shrink-0"
+                  onClick={() => {
+                    haptic('selection');
+                    onClose();
+                  }}
                   aria-label="Close"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
             )}
-            <div className="scrollbar-thin flex-1 overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
+            <div className="scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-4 sm:px-6 sm:py-5">{children}</div>
             {footer && (
-              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-hover)]/40 px-6 py-4">
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-hover)]/40 px-4 py-3.5 sm:px-6 sm:py-4">
                 {footer}
               </div>
             )}

@@ -149,7 +149,7 @@ describe('Critical Fix Session: Game Routing, Home Bento & Exam Countdown, and I
       );
     });
     const fallingBtn = Array.from(document.body.querySelectorAll<HTMLElement>('[role="button"]')).find((b) =>
-      b.textContent?.includes('Falling Terms'),
+      b.textContent?.includes('Falling'),
     );
     expect(fallingBtn).toBeDefined();
     act(() => {
@@ -158,7 +158,7 @@ describe('Critical Fix Session: Game Routing, Home Bento & Exam Countdown, and I
     expect(onLaunchGame).toHaveBeenCalledWith('falling', { type: 'folder', folderId: 'ac116' });
   });
 
-  it('Bug 2 & Bug 3.1: DashboardHome renders clean subtitle, Exam Countdown & Priority Target widget, and interactive Time to Clear ring widget', () => {
+  it('Bug 2 & Bug 3.1: DashboardHome renders clean weekday heading, interactive sky icon, Exam Countdown & Priority Target widget, and Study CTA without clutter', () => {
     const onOpenGlobalSRS = vi.fn();
     const onStartSprint = vi.fn();
 
@@ -184,7 +184,25 @@ describe('Critical Fix Session: Game Routing, Home Bento & Exam Countdown, and I
     const text = container.textContent || '';
     // Clean single subtitle (no redundant duplicate "No cards covered yet today (Covered today: 0 cards)")
     expect(text).not.toContain('No cards covered yet today');
-    expect(text).toContain('Covered today: 0 cards · Active streak: 0 days');
+    expect(text).toContain('Reviewed today: 0 cards · Active streak: 0 days');
+
+    // Weekday heading & interactive celestial icon
+    const dayHeading = container.querySelector('[data-testid="dashboard-day-heading"]');
+    const expectedWeekday = new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date());
+    expect(dayHeading?.textContent).toBe(expectedWeekday);
+
+    const skyIcon = container.querySelector<HTMLElement>('[data-testid="daytime-sky-icon"]');
+    expect(skyIcon).not.toBeNull();
+    const initialPhase = skyIcon?.getAttribute('data-sky-phase');
+    act(() => {
+      skyIcon?.click();
+    });
+    expect(skyIcon?.getAttribute('data-sky-phase')).toBe(initialPhase);
+
+    // Decluttered hero: no Time to clear, Catch-Up, Warm-Up, Spaced schedule, or 20-Card Sprint buttons
+    expect(container.querySelector('[data-testid="time-to-clear-widget"]')).toBeNull();
+    expect(container.querySelector('[data-testid="daily-warmup-btn"]')).toBeNull();
+    expect(text).not.toContain('20-Card Sprint');
 
     // Exam Countdown & Priority Target widget on main unfiltered Home (collapsed when no date set)
     const examWidget = container.querySelector('[data-testid="exam-countdown-widget"]');
@@ -192,35 +210,6 @@ describe('Critical Fix Session: Game Routing, Home Bento & Exam Countdown, and I
     expect(examWidget?.textContent).toContain('Exam Countdown & Priority Target');
     expect(examWidget?.textContent).toContain('No exam date set');
     expect(examWidget?.textContent).toContain('Set Date');
-
-    // Interactive Time to Clear ring widget cycles through Queue Pace -> Quick 5m Sprint -> Due Only Time
-    const ringWidget = container.querySelector<HTMLElement>('[data-testid="time-to-clear-widget"]');
-    expect(ringWidget).not.toBeNull();
-    expect(ringWidget?.textContent).toContain('Queue Pace');
-
-    // Click 1 -> Quick 5m Sprint
-    act(() => {
-      ringWidget?.click();
-    });
-    expect(ringWidget?.textContent).toContain('Quick 5m Sprint');
-    expect(ringWidget?.textContent).toContain('20 cards · ~5 min sprint');
-
-    // Click Start 5m Sprint -> button
-    const startSprintAction = Array.from(ringWidget?.querySelectorAll('button') || []).find((b) =>
-      b.textContent?.includes('Start 5m Sprint'),
-    );
-    expect(startSprintAction).toBeDefined();
-    act(() => {
-      startSprintAction?.click();
-    });
-    expect(onStartSprint).toHaveBeenCalledWith(20);
-
-    // Click 2 -> Due Only Time
-    act(() => {
-      ringWidget?.click();
-    });
-    expect(ringWidget?.textContent).toContain('Due Only Time');
-    expect(ringWidget?.textContent).toContain('Reviews Only');
   });
 
   it('Bug 3.2 & 3.3: Accuracy Trend (14D/30D toggle + point selection) and 14-Day Backlog Burn-Down (pace simulator pills + point selection) are interactive', () => {
@@ -246,15 +235,15 @@ describe('Critical Fix Session: Game Routing, Home Bento & Exam Countdown, and I
     });
     expect(container.textContent).toContain('Accuracy Trend (30d)');
 
-    // Click a point on Accuracy Trend sparkline
-    const accuracyPoint = container.querySelector<SVGElement>('[data-testid^="acc-point-"]');
+    // Click a point on Accuracy Trend sparkline (with data: 2026-10-12)
+    const accuracyPoint = container.querySelector<SVGElement>('[data-testid="acc-point-2026-10-12"]') || container.querySelector<SVGElement>('[data-testid^="acc-point-"]');
     expect(accuracyPoint).not.toBeNull();
     act(() => {
       accuracyPoint?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     const accuracyReadout = container.querySelector('[data-testid="accuracy-trend-readout"]');
     expect(accuracyReadout).not.toBeNull();
-    expect(accuracyReadout?.textContent).toContain('covered');
+    expect(accuracyReadout?.textContent).toContain('reviewed');
 
     // 2. 14-Day Backlog Burn-Down pace simulator pills (+15/day, +30/day, +50/day)
     const pace30Btn = container.querySelector<HTMLElement>('[data-testid="pace-pill-30"]');

@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Flame,
   RotateCcw,
   Sparkles,
   Target,
@@ -219,8 +218,8 @@ export function ExamCramModal({
                   </span>
                 )}
                 {currentItem.reason === 'due' && (
-                  <span className="text-[10px] font-bold text-sky-400 bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-md flex items-center gap-1">
-                    <Flame className="h-3 w-3" />
+                  <span className="text-[10px] font-bold text-sky-400 bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
                     <span>Due Review</span>
                   </span>
                 )}
@@ -256,7 +255,7 @@ export function ExamCramModal({
               <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[var(--text-secondary)]">
                 <span>{isFlipped ? 'Answer' : 'Exam Concept'}</span>
                 <span className="flex items-center gap-1 text-[10px] opacity-75">
-                  <RotateCcw className="h-3 w-3" /> Tap or Space to Flip
+                  <RotateCcw className="h-3 w-3" /> Tap<span className="hidden sm:inline"> or Space</span> to Flip
                 </span>
               </div>
 

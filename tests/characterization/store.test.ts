@@ -101,7 +101,12 @@ describe('decks', () => {
   it('addDeck creates cards in file order, default settings, and registers the deck in the folder', () => {
     const deck = h.run((s) => s.addDeck('  Ledgers ', parsed(3), 'file.csv', 'f2'));
     expect(deck).toMatchObject({ name: 'Ledgers', title: 'Ledgers', source: 'file.csv', folderId: 'f2' });
-    expect(deck.settings).toEqual({ newPerDay: 20, reviewsPerDay: 200 });
+    expect(deck.settings).toEqual({
+      newPerDay: 20,
+      reviewsPerDay: 200,
+      scheduler: 'fsrs',
+      desiredRetention: 0.9,
+    });
     expect(deck.cards.map((c) => c.front)).toEqual(['Q0', 'Q1', 'Q2']);
     expect(deck.cards.map((c) => c.createdAt)).toEqual([NOW, NOW + 1, NOW + 2]);
     expect(h.store.getFolder('f2')!.deckIds).toEqual([deck.id]);

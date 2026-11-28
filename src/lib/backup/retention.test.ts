@@ -208,73 +208,62 @@ describe('Retention Policy (retention.ts)', () => {
     });
   });
 
-  describe('Google Drive 7-Day Rolling Retention Loop (evaluateDriveRetention)', () => {
+  describe('Google Drive 10-Day Rolling Retention Loop (evaluateDriveRetention)', () => {
     const DAY_MS = 86_400_000;
     // Anchor to noon to avoid boundary ambiguity
     const baseNow = new Date('2026-10-22T12:00:00Z').getTime();
 
-    it('keeps all 7 snapshots when exactly 7 daily snapshots exist across 7 days', () => {
-      // Days 1 through 7 (now down to now - 6 days)
-      const snapshots: SnapshotMeta[] = Array.from({ length: 7 }, (_, i) => ({
-        id: `day-${7 - i}`,
+    it('keeps all 10 snapshots when exactly 10 daily snapshots exist across 10 days', () => {
+      // Days 1 through 10 (now down to now - 9 days)
+      const snapshots: SnapshotMeta[] = Array.from({ length: 10 }, (_, i) => ({
+        id: `day-${10 - i}`,
         createdAt: baseNow - i * DAY_MS,
       }));
 
       const plan = evaluateDriveRetention(snapshots, { now: baseNow });
-      expect(plan.keep).toHaveLength(7);
+      expect(plan.keep).toHaveLength(10);
       expect(plan.delete).toHaveLength(0);
       expect(plan.deleteIds).toEqual([]);
       expect(plan.keepIds).toEqual(expect.arrayContaining([
-        'day-1', 'day-2', 'day-3', 'day-4', 'day-5', 'day-6', 'day-7',
+        'day-1', 'day-2', 'day-3', 'day-4', 'day-5',
+        'day-6', 'day-7', 'day-8', 'day-9', 'day-10',
       ]));
     });
 
-    it('once day 8 backup is made, it replaces day 1 backup (FIFO rotation)', () => {
-      // Day 1 (7 days ago) through Day 8 (today)
-      const snapshots: SnapshotMeta[] = [
-        { id: 'day-1', createdAt: baseNow - 7 * DAY_MS },
-        { id: 'day-2', createdAt: baseNow - 6 * DAY_MS },
-        { id: 'day-3', createdAt: baseNow - 5 * DAY_MS },
-        { id: 'day-4', createdAt: baseNow - 4 * DAY_MS },
-        { id: 'day-5', createdAt: baseNow - 3 * DAY_MS },
-        { id: 'day-6', createdAt: baseNow - 2 * DAY_MS },
-        { id: 'day-7', createdAt: baseNow - 1 * DAY_MS },
-        { id: 'day-8', createdAt: baseNow }, // Newest backup
-      ];
+    it('once day 11 backup is made, it deletes day 1 backup (FIFO 10-day rotation)', () => {
+      // Day 1 (10 days ago) through Day 11 (today)
+      const snapshots: SnapshotMeta[] = Array.from({ length: 11 }, (_, i) => ({
+        id: `day-${i + 1}`,
+        createdAt: baseNow - (10 - i) * DAY_MS,
+      }));
 
       const plan = evaluateDriveRetention(snapshots, { now: baseNow });
 
-      // Max 7 days are kept: Day 2 to Day 8
-      expect(plan.keep).toHaveLength(7);
+      // Max 10 days are kept: Day 2 to Day 11
+      expect(plan.keep).toHaveLength(10);
       expect(plan.keepIds).toEqual(expect.arrayContaining([
-        'day-2', 'day-3', 'day-4', 'day-5', 'day-6', 'day-7', 'day-8',
+        'day-2', 'day-3', 'day-4', 'day-5', 'day-6',
+        'day-7', 'day-8', 'day-9', 'day-10', 'day-11',
       ]));
       // Day 1 backup is replaced/deleted
       expect(plan.delete).toHaveLength(1);
       expect(plan.deleteIds).toEqual(['day-1']);
     });
 
-    it('continues the loop when day 9 backup is made, replacing day 2 backup', () => {
-      const day9Now = baseNow + DAY_MS;
-      // Day 1, Day 2 through Day 9
-      const snapshots: SnapshotMeta[] = [
-        { id: 'day-1', createdAt: baseNow - 7 * DAY_MS },
-        { id: 'day-2', createdAt: baseNow - 6 * DAY_MS },
-        { id: 'day-3', createdAt: baseNow - 5 * DAY_MS },
-        { id: 'day-4', createdAt: baseNow - 4 * DAY_MS },
-        { id: 'day-5', createdAt: baseNow - 3 * DAY_MS },
-        { id: 'day-6', createdAt: baseNow - 2 * DAY_MS },
-        { id: 'day-7', createdAt: baseNow - 1 * DAY_MS },
-        { id: 'day-8', createdAt: baseNow },
-        { id: 'day-9', createdAt: day9Now },
-      ];
+    it('continues the loop when day 12 backup is made, deleting day 1 and day 2 backups', () => {
+      const day12Now = baseNow + DAY_MS;
+      const snapshots: SnapshotMeta[] = Array.from({ length: 12 }, (_, i) => ({
+        id: `day-${i + 1}`,
+        createdAt: baseNow - (10 - i) * DAY_MS,
+      }));
 
-      const plan = evaluateDriveRetention(snapshots, { now: day9Now });
+      const plan = evaluateDriveRetention(snapshots, { now: day12Now });
 
-      // Keeps Days 3 to 9 (7 days)
-      expect(plan.keep).toHaveLength(7);
+      // Keeps Days 3 to 12 (10 days)
+      expect(plan.keep).toHaveLength(10);
       expect(plan.keepIds).toEqual(expect.arrayContaining([
-        'day-3', 'day-4', 'day-5', 'day-6', 'day-7', 'day-8', 'day-9',
+        'day-3', 'day-4', 'day-5', 'day-6', 'day-7',
+        'day-8', 'day-9', 'day-10', 'day-11', 'day-12',
       ]));
       // Both Day 1 and Day 2 are pruned
       expect(plan.deleteIds).toEqual(expect.arrayContaining(['day-1', 'day-2']));
@@ -282,54 +271,51 @@ describe('Retention Policy (retention.ts)', () => {
     });
 
     it('replaces earlier same-day backup when another backup is made today, maintaining 1 daily representative', () => {
-      // Day 8 has morning (9am) and afternoon (4pm) backups
-      const snap8Morning: SnapshotMeta = {
-        id: 'day-8-morning',
+      // Day 11 has morning (9am) and afternoon (4pm) backups
+      const snap11Morning: SnapshotMeta = {
+        id: 'day-11-morning',
         createdAt: new Date('2026-10-22T09:00:00Z').getTime(),
       };
-      const snap8Afternoon: SnapshotMeta = {
-        id: 'day-8-afternoon',
+      const snap11Afternoon: SnapshotMeta = {
+        id: 'day-11-afternoon',
         createdAt: new Date('2026-10-22T16:00:00Z').getTime(),
       };
 
       const snapshots: SnapshotMeta[] = [
-        { id: 'day-1', createdAt: baseNow - 7 * DAY_MS },
-        { id: 'day-2', createdAt: baseNow - 6 * DAY_MS },
-        { id: 'day-3', createdAt: baseNow - 5 * DAY_MS },
-        { id: 'day-4', createdAt: baseNow - 4 * DAY_MS },
-        { id: 'day-5', createdAt: baseNow - 3 * DAY_MS },
-        { id: 'day-6', createdAt: baseNow - 2 * DAY_MS },
-        { id: 'day-7', createdAt: baseNow - 1 * DAY_MS },
-        snap8Morning,
-        snap8Afternoon,
+        ...Array.from({ length: 10 }, (_, i) => ({
+          id: `day-${i + 1}`,
+          createdAt: baseNow - (10 - i) * DAY_MS,
+        })),
+        snap11Morning,
+        snap11Afternoon,
       ];
 
-      const plan = evaluateDriveRetention(snapshots, { now: snap8Afternoon.createdAt });
+      const plan = evaluateDriveRetention(snapshots, { now: snap11Afternoon.createdAt });
 
-      // Keeps Day 2 to Day 7 plus Day 8 afternoon (7 backups total)
-      expect(plan.keep).toHaveLength(7);
-      expect(plan.keepIds).toContain('day-8-afternoon');
-      expect(plan.keepIds).not.toContain('day-8-morning');
+      // Keeps Day 2 to Day 10 plus Day 11 afternoon (10 backups total)
+      expect(plan.keep).toHaveLength(10);
+      expect(plan.keepIds).toContain('day-11-afternoon');
+      expect(plan.keepIds).not.toContain('day-11-morning');
       expect(plan.keepIds).not.toContain('day-1');
 
-      // Deletes day-1 (older than 7 days) and day-8-morning (superseded intra-day)
-      expect(plan.deleteIds).toEqual(expect.arrayContaining(['day-1', 'day-8-morning']));
+      // Deletes day-1 (oldest beyond 10 days) and day-11-morning (superseded intra-day)
+      expect(plan.deleteIds).toEqual(expect.arrayContaining(['day-1', 'day-11-morning']));
       expect(plan.delete).toHaveLength(2);
     });
 
-    it('prunes snapshots older than 7 days when user only backs up intermittently', () => {
-      const snapshots: SnapshotMeta[] = [
-        { id: 'snap-14d-ago', createdAt: baseNow - 14 * DAY_MS },
-        { id: 'snap-10d-ago', createdAt: baseNow - 10 * DAY_MS },
-        { id: 'snap-3d-ago', createdAt: baseNow - 3 * DAY_MS },
-        { id: 'snap-today', createdAt: baseNow },
-      ];
+    it('preserves up to 10 backup days even when user backs up intermittently across a break', () => {
+      // 11 distinct backup days spread over 30 calendar days: oldest 1 deleted, newest 10 kept
+      const snapshots: SnapshotMeta[] = Array.from({ length: 11 }, (_, i) => ({
+        id: `snap-bday-${i + 1}`,
+        createdAt: baseNow - (10 - i) * 3 * DAY_MS,
+      }));
 
       const plan = evaluateDriveRetention(snapshots, { now: baseNow });
 
-      expect(plan.keepIds).toEqual(expect.arrayContaining(['snap-today', 'snap-3d-ago']));
-      expect(plan.keep).toHaveLength(2);
-      expect(plan.deleteIds).toEqual(expect.arrayContaining(['snap-14d-ago', 'snap-10d-ago']));
+      expect(plan.keep).toHaveLength(10);
+      expect(plan.deleteIds).toEqual(['snap-bday-1']);
+      expect(plan.keepIds).not.toContain('snap-bday-1');
+      expect(plan.keepIds).toContain('snap-bday-11');
     });
 
     it('respects 4 AM study day rollover', () => {

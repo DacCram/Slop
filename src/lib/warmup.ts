@@ -14,8 +14,7 @@ export const WARM_UP_CARD_COUNT = 8;
 
 export function isWarmUpCandidateDue(card: SRSCard, now = Date.now()): boolean {
   if (card.dueDate) {
-    const t = new Date(card.dueDate).getTime();
-    if (!isNaN(t)) return t <= now;
+    return card.dueDate <= srsToday(now);
   }
   if (card.dueAt) {
     return card.dueAt <= now;

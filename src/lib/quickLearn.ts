@@ -30,6 +30,7 @@ export interface QuickLearnSessionStats {
  */
 export function getUnseenCards(cards: SRSCard[]): SRSCard[] {
   return cards.filter((card) => {
+    if (card.hidden) return false;
     const reps = card.reps ?? 0;
     const lapses = card.lapses ?? 0;
     const interval = card.interval ?? 0;

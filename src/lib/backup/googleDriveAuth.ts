@@ -81,6 +81,39 @@ export function getDriveUserEmail(): string | null {
   return readSetting(SETTING_DRIVE_USER_EMAIL);
 }
 
+/** 'server' = refresh token held by the Cloudflare Worker (never expires on reboot). */
+export const SETTING_DRIVE_AUTH_MODE = 'recall.backup.drive_auth_mode';
+
+export function getDriveAuthMode(): 'server' | 'browser' | null {
+  const v = readSetting(SETTING_DRIVE_AUTH_MODE);
+  return v === 'server' || v === 'browser' ? v : null;
+}
+
+/**
+ * Marks Drive as connected through the worker's offline OAuth flow. The
+ * worker stores a long-lived refresh token, runs a daily cron backup even when
+ * this device is off, and hands the app fresh access tokens without popups.
+ */
+export function markDriveConnectedViaServer(email: string | null): void {
+  writeSetting(SETTING_DRIVE_CONNECTED, 'true');
+  writeSetting(SETTING_DRIVE_AUTH_MODE, 'server');
+  if (email) writeSetting(SETTING_DRIVE_USER_EMAIL, email);
+  try {
+    getBackupManager().markReconnected();
+  } catch {}
+}
+
+/**
+ * Starts the persistent Google Drive connection (authorization-code + offline
+ * access via the Cloudflare Worker). Full-page redirect; returns to this
+ * origin with `?auth_success=1&drive=1`.
+ */
+export function startServerDriveConnect(apiEndpoint: (path: string) => string): void {
+  if (typeof window === 'undefined') return;
+  const returnTo = encodeURIComponent(window.location.origin);
+  window.location.assign(apiEndpoint(`/api/auth/google/start?return_to=${returnTo}`));
+}
+
 /**
  * Checks if Google Drive account is connected.
  * Preserves connection state independently of 1-hour access_token expiry.
@@ -96,6 +129,9 @@ export function isDriveConnected(): boolean {
  */
 export function isDriveTokenRenewalNeeded(): boolean {
   if (!isDriveConnected()) return false;
+  if (getDriveAuthMode() === 'server') {
+    return false;
+  }
   const token = readSetting(SETTING_DRIVE_ACCESS_TOKEN);
   if (!token) return true;
   const expiresAt = Number(readSetting(SETTING_DRIVE_EXPIRES_AT) || 0);
@@ -107,9 +143,13 @@ export function isDriveTokenRenewalNeeded(): boolean {
  */
 export function disconnectGoogleDrive(): void {
   writeSetting(SETTING_DRIVE_CONNECTED, 'false');
+  writeSetting(SETTING_DRIVE_AUTH_MODE, null);
   writeSetting(SETTING_DRIVE_ACCESS_TOKEN, null);
   writeSetting(SETTING_DRIVE_EXPIRES_AT, null);
   writeSetting(SETTING_DRIVE_USER_EMAIL, null);
+  try {
+    getBackupManager().markReconnected();
+  } catch {}
 }
 
 /**
@@ -217,14 +257,18 @@ export async function connectGoogleDrive(clientIdOverride?: string): Promise<Goo
 
           // Persist credentials
           writeSetting(SETTING_DRIVE_CONNECTED, 'true');
+          if (getDriveAuthMode() !== 'server') writeSetting(SETTING_DRIVE_AUTH_MODE, 'browser');
           writeSetting(SETTING_DRIVE_ACCESS_TOKEN, accessToken);
           writeSetting(SETTING_DRIVE_EXPIRES_AT, String(expiresAt));
           writeSetting(SETTING_DRIVE_USER_EMAIL, email);
+          try {
+            getBackupManager().markReconnected();
+          } catch {}
 
           // Trigger immediate backup snapshot to Google Drive
           try {
             const manager = getBackupManager();
-            await manager.runBackup();
+            await manager.runBackup({ force: true });
           } catch {}
 
           resolve({
@@ -293,6 +337,64 @@ export async function renewDriveTokenSilently(): Promise<boolean> {
       resolve(false);
     }
   });
+}
+
+/**
+ * Loads the GIS script in the background (no popup, no prompt).
+ */
+export function preloadGoogleIdentityServices(): void {
+  ensureGisScriptLoaded().catch(() => {});
+}
+
+/**
+ * One-tap "Back up to Drive now". Must be called directly from a user gesture
+ * (click/tap): if the 1-hour access token lapsed it renews it via GIS with the
+ * saved account hint (no account chooser), then forces a Drive backup.
+ */
+export async function backUpToDriveNow(): Promise<{ success: boolean; error?: string }> {
+  // Server-held refresh token: the manager fetches a fresh token from the
+  // worker, so never open a GIS popup in that mode.
+  if (getDriveAuthMode() !== 'server' && !getStoredDriveToken() && isDriveConnected()) {
+    await renewDriveTokenSilently();
+  }
+  const manager = getBackupManager();
+  const res = await manager.runBackup({ force: true });
+  const driveErr = res.destinationErrors?.drive;
+  if (res.written?.includes('drive')) {
+    try {
+      manager.markReconnected();
+    } catch {}
+    return { success: true };
+  }
+  return { success: false, error: driveErr ?? res.error ?? 'Google Drive is not connected' };
+}
+
+/**
+ * Initiates an interactive Google Drive reconnection.
+ * Uses persistent server flow if configured on the worker;
+ * otherwise uses the Google Identity Services browser popup.
+ */
+export async function reconnectGoogleDrive(
+  apiEndpoint: (path: string) => string = (p) => p,
+): Promise<{ success?: boolean; redirected?: boolean; error?: string }> {
+  try {
+    const res = await fetch(apiEndpoint('/api/auth/google/status'), {
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { configured?: boolean };
+      if (data && data.configured) {
+        startServerDriveConnect(apiEndpoint);
+        return { redirected: true };
+      }
+    }
+  } catch {}
+
+  const res = await connectGoogleDrive();
+  if (res.success) {
+    return { success: true };
+  }
+  return { success: false, error: res.error };
 }
 
 /**

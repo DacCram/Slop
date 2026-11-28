@@ -61,7 +61,7 @@ export function dayStartTimestamp(dateStr: string, cutoffHour: number = dayStart
 
 const trim1 = (n: number) => (Math.round(n * 10) / 10).toString();
 
-/** Compact interval label for rating buttons: "<1m", "10m", "1d", "6d", "1.2mo", "2.1y". */
+/** Compact interval label for rating buttons: "<1m", "10m", "1d", "6d", "45d", "2.1y". */
 export function formatMinutes(mins: number): string {
   if (mins < 1) return '<1m';
   if (mins < 60) return `${Math.round(mins)}m`;
@@ -71,8 +71,7 @@ export function formatMinutes(mins: number): string {
 
 export function formatDays(days: number): string {
   if (days < 1) return formatMinutes(days * 1440);
-  if (days < 30) return `${Math.round(days)}d`;
-  if (days < 365) return `${trim1(days / 30)}mo`;
+  if (days < 365) return `${Math.round(days)}d`;
   return `${trim1(days / 365)}y`;
 }
 
@@ -86,9 +85,7 @@ export function formatUntil(target: number, now: number = Date.now()): string {
   if (hours < 20) return `in ${hours} hour${hours === 1 ? '' : 's'}`;
   const days = diffDays(srsToday(now), srsToday(target));
   if (days <= 1) return 'tomorrow';
-  if (days < 30) return `in ${days} days`;
-  const months = Math.round(days / 30);
-  if (days < 365) return `in ${months} month${months === 1 ? '' : 's'}`;
+  if (days < 365) return `in ${days} day${days === 1 ? '' : 's'}`;
   return `in ${trim1(days / 365)} years`;
 }
 

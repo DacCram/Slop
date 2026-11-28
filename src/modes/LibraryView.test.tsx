@@ -189,7 +189,7 @@ describe('LibraryView - Redesigned Command Header, Table View, and Deep Search',
 
     // Grid View: check for Learn, Test, Blocks buttons
     const learnButtons = Array.from(container.querySelectorAll('button[aria-label="Learn Mode"]')) as HTMLButtonElement[];
-    const testButtons = Array.from(container.querySelectorAll('button[aria-label="Practice Exam"]')) as HTMLButtonElement[];
+    const testButtons = Array.from(container.querySelectorAll('button[aria-label="Practice Test"]')) as HTMLButtonElement[];
     const blocksButtons = Array.from(container.querySelectorAll('button[aria-label="Blocks Game"]')) as HTMLButtonElement[];
 
     expect(learnButtons.length).toBeGreaterThan(0);
@@ -262,6 +262,31 @@ describe('LibraryView - Redesigned Command Header, Table View, and Deep Search',
 
     expect(container.textContent).toContain('Course Exam Countdown');
     expect(container.textContent).toContain('AC116');
+  });
+
+  it('supports Due Now / Mastered triage filters and groups decks by course in All Decks view', () => {
+    renderLibrary();
+
+    expect(container.textContent).toContain('AC116');
+    expect(container.textContent).toContain('Standalone');
+    expect(container.textContent).toContain('Financial Accounting Concepts');
+    expect(container.textContent).toContain('Business Law Foundations');
+
+    const masteredFilterBtn = container.querySelector('[data-testid="library-filter-mastered"]') as HTMLButtonElement;
+    expect(masteredFilterBtn).toBeTruthy();
+    act(() => {
+      masteredFilterBtn.click();
+    });
+    expect(container.textContent).toContain('Financial Accounting Concepts');
+    expect(container.textContent).not.toContain('Business Law Foundations');
+
+    const dueFilterBtn = container.querySelector('[data-testid="library-filter-due"]') as HTMLButtonElement;
+    expect(dueFilterBtn).toBeTruthy();
+    act(() => {
+      dueFilterBtn.click();
+    });
+    expect(container.textContent).toContain('Financial Accounting Concepts');
+    expect(container.textContent).toContain('Business Law Foundations');
   });
 });
 

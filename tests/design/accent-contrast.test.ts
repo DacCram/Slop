@@ -46,6 +46,7 @@ describe('Design Tokens: Accent Contrast Ratios (WCAG AAA >= 7:1)', () => {
       indigo: { accent: '#4338ca', foreground: '#ffffff' },
       cyan: { accent: '#0ea5e9', foreground: '#0a0c10' },
       emerald: { accent: '#10b981', foreground: '#0a0c10' },
+      apricot: { accent: '#dec1b1', foreground: '#271e18' },
       amber: { accent: '#f59e0b', foreground: '#0a0c10' },
       rose: { accent: '#9f1239', foreground: '#ffffff' },
       monochrome: { accent: '#e4e4e7', foreground: '#0a0c10' },

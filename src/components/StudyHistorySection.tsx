@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Flame, TrendingUp, Activity, X, Zap } from 'lucide-react';
+import { X, Rocket } from 'lucide-react';
 import type { SRSCard, Rating, Deck } from '../types';
-import { getReviewsPerDay, getWeeklyRetentionSeries, hasMeaningfulActivityData, calculatePerDeckRetention, calculateForecastAccuracy } from '../lib/features/history';
+import { getReviewsPerDay, getWeeklyRetentionSeries, calculatePerDeckRetention, calculateForecastAccuracy } from '../lib/features/history';
 import { useOptionalStore } from '../store/StoreContext';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { computeBurnDownProjection } from '../lib/features/vacationBacklog';
 import { calculateStreak, distributePercentages100 } from '../lib/stats';
 import { srsToday, addDays } from '../lib/date';
+import { getDeckDesiredRetention, getGlobalDesiredRetention } from '../lib/fsrs';
 import { readSetting, writeSetting } from '../lib/repo';
+import { haptic } from '../lib/haptics';
 import { cx } from '../lib/util';
+import { AnimatedMenuIcon } from './AnimatedMenuIcon';
 
 interface StudyHistorySectionProps {
   cards: SRSCard[];
@@ -55,6 +58,7 @@ export function StudyHistorySection({
   });
 
   const handlePaceBoostChange = (boost: 0 | 15 | 30 | 50) => {
+    haptic('selection');
     setPaceBoost(boost);
     writeSetting('recall.burndown.pace', String(boost));
   };
@@ -81,19 +85,23 @@ export function StudyHistorySection({
     }));
   }, [cards, statsDays, now, hasReviewEntries]);
 
-  const hasData = useMemo(() => hasMeaningfulActivityData(dailyHistory), [dailyHistory]);
-  const [gridExpanded, setGridExpanded] = useState<boolean>(false);
-  const isGridVisible = hasData || gridExpanded;
-
   const deckRetention = useMemo(
     () => calculatePerDeckRetention(effectiveDecks, 30, now),
     [effectiveDecks, now],
   );
 
   const forecastAccuracy = useMemo(
-    () => calculateForecastAccuracy(effectiveDecks),
-    [effectiveDecks],
+    () => calculateForecastAccuracy(effectiveDecks, 30, now),
+    [effectiveDecks, now],
   );
+
+  const activeRetentionTarget = useMemo(() => {
+    const targetDeck = effectiveDecks.length === 1 ? effectiveDecks[0] : null;
+    if (targetDeck) {
+      return Math.round(getDeckDesiredRetention(targetDeck.id, targetDeck.settings) * 100);
+    }
+    return Math.round(getGlobalDesiredRetention() * 100);
+  }, [effectiveDecks]);
 
   // Compute 8-week retention trend series from pure core
   const retentionSeries = useMemo(() => {
@@ -163,12 +171,12 @@ export function StudyHistorySection({
   }, [dailyHistory]);
 
   const streakDays = useMemo(() => {
-    const mergedMap: Record<string, number> = { ...statsDays };
+    const reviewHistoryMap: Record<string, number> = {};
     for (const d of dailyHistory) {
-      if (d.count > 0) mergedMap[d.date] = Math.max(mergedMap[d.date] || 0, d.count);
+      if (d.count > 0) reviewHistoryMap[d.date] = d.count;
     }
-    return calculateStreak(mergedMap, srsToday(now));
-  }, [statsDays, dailyHistory, now]);
+    return calculateStreak(reviewHistoryMap, srsToday(now));
+  }, [dailyHistory, now]);
 
   const activeDays = useMemo(() => {
     return dailyHistory.filter((d) => d.count > 0).length;
@@ -202,7 +210,7 @@ export function StudyHistorySection({
           date: item.date,
           count: item.count,
           dayOfWeek: dIdx,
-          accuracy: dailyAccuracyMap[item.date] ?? (item.count > 0 ? 100 : null),
+          accuracy: dailyAccuracyMap[item.date] ?? null,
         })),
       });
     }
@@ -253,6 +261,47 @@ export function StudyHistorySection({
     };
   }, [cards, activeDays, totalReviews12w]);
 
+  // Multi-segment donut ring geometry for Rating Click Rate (inspired by Apple / liquid-glass analytics)
+  const donutSegments = useMemo(() => {
+    const r = 20;
+    const circumference = 2 * Math.PI * r;
+    const items: { rating: Rating; pct: number; color: string; label: string }[] = [
+      { rating: 4, pct: ratingBreakdown.percentages[4], color: '#68b392', label: 'Easy' },
+      { rating: 3, pct: ratingBreakdown.percentages[3], color: '#eab354', label: 'Good' },
+      { rating: 2, pct: ratingBreakdown.percentages[2], color: '#e07a5f', label: 'Hard' },
+      { rating: 1, pct: ratingBreakdown.percentages[1], color: '#f43f5e', label: 'Again' },
+    ];
+    let cumulativePct = 0;
+    const segments = items
+      .filter((it) => it.pct > 0)
+      .map((it) => {
+        const dashLength = (it.pct / 100) * circumference;
+        const dashOffset = -(cumulativePct / 100) * circumference;
+        cumulativePct += it.pct;
+        return {
+          ...it,
+          r,
+          circumference,
+          dashArray: `${Math.max(0.5, dashLength)} ${circumference}`,
+          dashOffset,
+        };
+      });
+    return { r, circumference, segments };
+  }, [ratingBreakdown.percentages]);
+
+  // 24-hour Study Time distribution (hours 1..24)
+  const studyTimeByHour = useMemo(() => {
+    const hours = new Array(24).fill(0) as number[];
+    for (const entry of allReviewEntries) {
+      if (typeof entry.t === 'number') {
+        const hr = new Date(entry.t).getHours();
+        if (hr >= 0 && hr < 24) hours[hr]++;
+      }
+    }
+    const maxHour = Math.max(...hours, 1);
+    return { hours, maxHour };
+  }, [allReviewEntries]);
+
   const todayKey = srsToday(now);
 
   const formatSelectedDate = (dateStr: string) => {
@@ -280,7 +329,7 @@ export function StudyHistorySection({
     for (let i = accWindow - 1; i >= 0; i--) {
       const dStr = addDays(todayKey, -i);
       const count = dailyHistory.find((h) => h.date === dStr)?.count || (statsDays[dStr] ?? 0);
-      const rawAcc = dailyAccuracyMap[dStr] ?? (count > 0 ? 100 : null);
+      const rawAcc = dailyAccuracyMap[dStr] ?? null;
       if (rawAcc !== null) {
         list.push({ date: dStr, label: dStr.slice(5), acc: rawAcc, displayAcc: rawAcc, total: count });
         sumAcc += rawAcc;
@@ -449,55 +498,72 @@ export function StudyHistorySection({
 
   if (!isEnabled) return null;
 
-  // Donut geometry for Button Click Rate
-  const totalClicks = ratingBreakdown.total;
-  const donutCirc = 213.63; // 2 * pi * 34
-  const easyLen = totalClicks > 0 ? (ratingBreakdown.counts[4] / totalClicks) * donutCirc : 0;
-  const goodLen = totalClicks > 0 ? (ratingBreakdown.counts[3] / totalClicks) * donutCirc : 0;
-  const hardLen = totalClicks > 0 ? (ratingBreakdown.counts[2] / totalClicks) * donutCirc : 0;
-  const againLen = totalClicks > 0 ? (ratingBreakdown.counts[1] / totalClicks) * donutCirc : 0;
-
   const activeCellDisplay = hoveredCell || selectedCell;
   const activeDayRatings = selectedCell ? (dailyRatingMap[selectedCell.date] || { 1: 0, 2: 0, 3: 0, 4: 0 }) : null;
 
   return (
     <section className={cx('space-y-2.5 sm:space-y-3', className)}>
       {/* Section Header */}
-      <div className="flex items-center justify-between">
+      <div className="widget-activity-trigger flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Activity className="h-4 w-4 text-[var(--accent)]" />
+          <AnimatedMenuIcon type="ecg" className="h-4 w-4 text-[var(--accent)]" />
           <h2 className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)] font-mono">
             Study History & Retention
           </h2>
         </div>
         <span className="text-xs font-mono text-[var(--text-secondary)]">
-          {totalReviews12w} reviews in 12 weeks · {streakDays}d streak
+          {totalReviews12w} {totalReviews12w === 1 ? 'review' : 'reviews'} in 12 weeks · {streakDays}d streak
         </span>
+      </div>
+
+      {/* LIQUID GLASS 3-COLUMN KPI STRIP (Combo · Total cards · Repetitions) */}
+      <div
+        data-testid="liquid-glass-kpi-strip"
+        className="liquid-glass-kpi-strip grid grid-cols-3 divide-x divide-[var(--border-subtle)] rounded-[28px] py-3 px-4"
+      >
+        <div className="flex flex-col items-center justify-center px-2 text-center">
+          <span className="text-sm sm:text-base font-extrabold font-sans tracking-tight text-[var(--text-primary)] tabular-nums">
+            {streakDays} {streakDays === 1 ? 'day' : 'days'}
+          </span>
+          <span className="text-[10px] font-mono text-[var(--text-secondary)]">Combo</span>
+        </div>
+        <div className="flex flex-col items-center justify-center px-2 text-center">
+          <span className="text-sm sm:text-base font-extrabold font-sans tracking-tight text-[var(--text-primary)] tabular-nums">
+            {cards.length}
+          </span>
+          <span className="text-[10px] font-mono text-[var(--text-secondary)]">Total cards</span>
+        </div>
+        <div className="flex flex-col items-center justify-center px-2 text-center">
+          <span className="text-sm sm:text-base font-extrabold font-sans tracking-tight text-[var(--text-primary)] tabular-nums">
+            {allReviewEntries.length || totalReviews12w}
+          </span>
+          <span className="text-[10px] font-mono text-[var(--text-secondary)]">Repetitions</span>
+        </div>
       </div>
 
       {/* UNIFIED 3-COLUMN ANALYTICS BENTO ROW ON DESKTOP (lg:grid-cols-12) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
         {/* CARD 1 (lg:col-span-4): 12-WEEK ACTIVITY + INTERACTIVE ACCURACY TREND */}
-        <div className="lg:col-span-4 glass-panel relative rounded-2xl p-3 sm:p-3.5 shadow-card flex flex-col justify-between gap-2.5">
+        <div className="menu-item-interactive widget-activity-trigger lg:col-span-4 glass-panel relative rounded-[28px] p-5 shadow-card flex flex-col justify-between gap-2.5">
           {/* Header & Metric Controls */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <Flame className="h-4 w-4 text-amber-500 shrink-0" />
-              <h3 className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+          <div className="flex items-center justify-between gap-1.5 flex-nowrap">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <AnimatedMenuIcon type="heatmap" className="h-4 w-4 text-emerald-400 shrink-0" />
+              <h3 className="font-sans text-sm font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
                 12-Week Activity
               </h3>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center justify-end gap-1.5 min-w-0 flex-1">
               {/* Dynamic Interactive Readout */}
-              <div className="text-[10px] font-mono text-[var(--text-secondary)] truncate max-w-[140px]">
+              <div className="text-[10px] font-mono text-[var(--text-secondary)] truncate max-w-[92px] sm:max-w-[140px]">
                 {activeCellDisplay ? (
                   <span className="text-[var(--text-primary)] font-semibold">
                     {activeCellDisplay.date}:{' '}
                     {heatmapMetric === 'accuracy'
                       ? activeCellDisplay.accuracy !== null
-                        ? `${activeCellDisplay.accuracy}% accuracy (${activeCellDisplay.count} reviews)`
-                        : `${activeCellDisplay.count} reviews`
+                        ? `${activeCellDisplay.accuracy}% accuracy (${activeCellDisplay.count} ${activeCellDisplay.count === 1 ? 'review' : 'reviews'})`
+                        : `${activeCellDisplay.count} ${activeCellDisplay.count === 1 ? 'review' : 'reviews'}`
                       : `${activeCellDisplay.count} ${activeCellDisplay.count === 1 ? 'review' : 'reviews'}`}
                   </span>
                 ) : (
@@ -506,12 +572,15 @@ export function StudyHistorySection({
               </div>
 
               {/* Metric Toggle Pill */}
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--surface-inset)] border border-[var(--border-subtle)]">
+              <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)] shrink-0">
                 <button
                   type="button"
-                  onClick={() => setHeatmapMetric('reviews')}
+                  onClick={() => {
+                    haptic('selection');
+                    setHeatmapMetric('reviews');
+                  }}
                   className={cx(
-                    'px-1.5 py-0.5 text-[10px] font-mono font-medium rounded-md transition cursor-pointer',
+                    'min-h-0 px-2 py-0.5 text-[10px] font-mono font-medium rounded-full transition cursor-pointer',
                     heatmapMetric === 'reviews'
                       ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs font-bold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -521,18 +590,12 @@ export function StudyHistorySection({
                 </button>
                 <button
                   type="button"
-                  data-testid="activity-grid-collapse-toggle"
-                  onClick={() => setGridExpanded((prev) => !prev)}
-                  className="px-1.5 py-0.5 text-[10px] font-mono font-medium rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
-                  title="Toggle 12-Week Grid Visibility"
-                >
-                  {isGridVisible ? 'Collapse' : 'Expand'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHeatmapMetric('accuracy')}
+                  onClick={() => {
+                    haptic('selection');
+                    setHeatmapMetric('accuracy');
+                  }}
                   className={cx(
-                    'px-1.5 py-0.5 text-[10px] font-mono font-medium rounded-md transition cursor-pointer',
+                    'min-h-0 px-2 py-0.5 text-[10px] font-mono font-medium rounded-full transition cursor-pointer',
                     heatmapMetric === 'accuracy'
                       ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs font-bold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -545,33 +608,12 @@ export function StudyHistorySection({
           </div>
 
           {/* Heatmap + Summary Well */}
-          <div className="flex flex-col xl:flex-row items-stretch gap-2.5">
-            {/* Left: 12-Week x 7-Day Matrix */}
-            {!isGridVisible ? (
-              <div
-                data-testid="activity-grid-collapsed-banner"
-                className="shrink-0 flex flex-col items-center justify-center p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-center gap-1.5 w-full xl:w-[280px] min-h-[120px]"
-              >
-                <span className="text-xs font-semibold text-[var(--text-primary)]">
-                  12-Week Grid Collapsed
-                </span>
-                <span className="text-[10px] text-[var(--text-secondary)]">
-                  Study consistently (5+ days or 25+ reviews) to expand automatically.
-                </span>
-                <button
-                  type="button"
-                  data-testid="activity-grid-collapse-toggle"
-                  onClick={() => setGridExpanded(true)}
-                  className="mt-1 px-2.5 py-1 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-card)] text-[10px] font-semibold text-[var(--text-primary)] transition cursor-pointer"
-                >
-                  Show 12-Week Grid
-                </button>
-              </div>
-            ) : (
+          <div className="flex flex-row lg:flex-col 2xl:flex-row items-stretch gap-2 sm:gap-2.5">
+            {/* Left: 12-Week x 7-Day Circular Dot Matrix (Combo Style) */}
             <div className="shrink-0 flex flex-col justify-between">
               <div className="flex items-stretch gap-1">
                 {/* Day Labels */}
-                <div className="flex flex-col justify-between text-[9px] font-mono text-[var(--text-secondary)] pr-0.5 select-none py-0.5 shrink-0 h-[116px]">
+                <div className="flex flex-col justify-between text-[8px] sm:text-[9px] font-mono text-[var(--text-secondary)] pr-0.5 select-none py-0.5 shrink-0 h-[88px] sm:h-[116px]">
                   <span>Mon</span>
                   <span>Wed</span>
                   <span>Fri</span>
@@ -579,7 +621,7 @@ export function StudyHistorySection({
                 </div>
 
                 {/* 12-Week Columns */}
-                <div className="grid grid-flow-col grid-cols-12 gap-1 h-[116px]">
+                <div className="grid grid-flow-col grid-cols-12 gap-[3px] sm:gap-1 h-[88px] sm:h-[116px]">
                   {heatmapWeeks.map((week) => (
                     <div key={week.weekIdx} className="flex flex-col justify-between h-full">
                       {week.days.map((day) => {
@@ -587,21 +629,21 @@ export function StudyHistorySection({
                         const accuracy = day.accuracy;
                         const isSelected = selectedCell?.date === day.date;
                         let bgClass =
-                          'bg-[var(--surface-inset)] border border-[var(--border-subtle)] hover:border-[var(--accent)]/40';
+                          'bg-slate-200/70 dark:bg-white/[0.08] border border-slate-300 dark:border-white/10 hover:border-slate-400 dark:hover:border-white/25';
 
                         if (heatmapMetric === 'reviews') {
                           if (count > 0 && count < 5) {
-                            bgClass = 'bg-emerald-500/40 border border-emerald-500/60 shadow-xs';
+                            bgClass = 'bg-emerald-500/50 border border-emerald-600/70 dark:bg-emerald-500/45 dark:border-emerald-400/60 shadow-xs';
                           } else if (count >= 5 && count < 12) {
-                            bgClass = 'bg-emerald-500/70 border border-emerald-500/80 shadow-xs';
+                            bgClass = 'bg-emerald-500/75 border border-emerald-500/80 shadow-xs';
                           } else if (count >= 12 && count < 25) {
                             bgClass = 'bg-emerald-500 border border-emerald-400 shadow-xs';
                           } else if (count >= 25) {
-                            bgClass = 'bg-emerald-400 border border-emerald-300 shadow-sm ring-1 ring-emerald-400/40';
+                            bgClass = 'bg-emerald-400 border border-emerald-300 shadow-[0_0_8px_rgba(52,211,153,0.45)] ring-1 ring-emerald-400/40';
                           }
                         } else {
                           if (count === 0) {
-                            bgClass = 'bg-[var(--surface-inset)] border border-[var(--border-subtle)]';
+                            bgClass = 'bg-slate-200/70 dark:bg-white/[0.08] border border-slate-300 dark:border-white/10';
                           } else if (accuracy !== null && accuracy >= 80) {
                             bgClass = 'bg-emerald-500 border border-emerald-400 shadow-xs';
                           } else if (accuracy !== null && accuracy >= 60) {
@@ -616,10 +658,11 @@ export function StudyHistorySection({
                             key={day.date}
                             tabIndex={0}
                             role="button"
-                            aria-label={`${day.date}: ${count} reviews${accuracy !== null ? `, ${accuracy}% accuracy` : ''}`}
+                            aria-label={`${day.date}: ${count} ${count === 1 ? 'review' : 'reviews'}${accuracy !== null ? `, ${accuracy}% accuracy` : ''}`}
                             onMouseEnter={() => setHoveredCell({ date: day.date, count, accuracy })}
                             onMouseLeave={() => setHoveredCell(null)}
                             onClick={() => {
+                              haptic('selection');
                               const next = isSelected ? null : { date: day.date, count, accuracy };
                               setSelectedCell(next);
                               setSelectedAccDate(next ? next.date : null);
@@ -627,16 +670,17 @@ export function StudyHistorySection({
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
+                                haptic('selection');
                                 const next = isSelected ? null : { date: day.date, count, accuracy };
                                 setSelectedCell(next);
                                 setSelectedAccDate(next ? next.date : null);
                               }
                             }}
                             className={cx(
-                              'w-[13px] h-[13px] sm:w-[14px] sm:h-[14px] rounded-[3px] shrink-0 transition-all duration-150 cursor-pointer outline-none',
+                              'w-[10px] h-[10px] sm:w-[14px] sm:h-[14px] rounded-full shrink-0 transition-all duration-150 cursor-pointer outline-none',
                               bgClass,
                               isSelected &&
-                                'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--surface-card)] scale-110 z-10',
+                                'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--surface-card)] scale-115 z-10',
                             )}
                           />
                         );
@@ -648,38 +692,37 @@ export function StudyHistorySection({
 
               {/* Legend */}
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)] mt-1">
-                <span className="font-mono text-[9px]">84-day history</span>
-                <div className="flex items-center gap-1">
-                  <span className="text-[9px]">{heatmapMetric === 'reviews' ? 'Less' : 'Lower'}</span>
+                <span className="font-mono text-[8px] sm:text-[9px]">84-day history</span>
+                <div className="flex items-center gap-0.5 sm:gap-1">
+                  <span className="text-[8px] sm:text-[9px]">{heatmapMetric === 'reviews' ? 'Less' : 'Lower'}</span>
                   {heatmapMetric === 'reviews' ? (
                     <>
-                      <div className="h-2 w-2 rounded-[2px] bg-[var(--surface-inset)] border border-[var(--border-subtle)]" />
-                      <div className="h-2 w-2 rounded-[2px] bg-emerald-500/40 border border-emerald-500/60" />
-                      <div className="h-2 w-2 rounded-[2px] bg-emerald-500/70 border border-emerald-500/80" />
-                      <div className="h-2 w-2 rounded-[2px] bg-emerald-500 border border-emerald-400" />
+                      <div className="h-2 w-2 rounded-full bg-slate-200/70 dark:bg-white/[0.08] border border-slate-300 dark:border-white/15" />
+                      <div className="h-2 w-2 rounded-full bg-emerald-500/50 border border-emerald-600/70 dark:bg-emerald-500/45 dark:border-emerald-500/60" />
+                      <div className="h-2 w-2 rounded-full bg-emerald-500/75 border border-emerald-500/80" />
+                      <div className="h-2 w-2 rounded-full bg-emerald-500 border border-emerald-400" />
                     </>
                   ) : (
                     <>
-                      <div className="h-2 w-2 rounded-[2px] bg-[var(--surface-inset)] border border-[var(--border-subtle)]" />
-                      <div className="h-2 w-2 rounded-[2px] bg-rose-500 border border-rose-400" />
-                      <div className="h-2 w-2 rounded-[2px] bg-amber-500 border border-amber-400" />
-                      <div className="h-2 w-2 rounded-[2px] bg-emerald-500 border border-emerald-400" />
+                      <div className="h-2 w-2 rounded-full bg-slate-200/70 dark:bg-white/[0.08] border border-slate-300 dark:border-white/15" />
+                      <div className="h-2 w-2 rounded-full bg-rose-500 border border-rose-400" />
+                      <div className="h-2 w-2 rounded-full bg-amber-500 border border-amber-400" />
+                      <div className="h-2 w-2 rounded-full bg-emerald-500 border border-emerald-400" />
                     </>
                   )}
-                  <span className="text-[9px]">{heatmapMetric === 'reviews' ? 'More' : 'Higher'}</span>
+                  <span className="text-[8px] sm:text-[9px]">{heatmapMetric === 'reviews' ? 'More' : 'Higher'}</span>
                 </div>
               </div>
             </div>
-            )}
 
             {/* Right: Interactive Overview Well */}
-            <div className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2 flex flex-col justify-between min-h-[120px]">
+            <div className="flex-1 min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-1.5 sm:p-2 flex flex-col justify-between min-h-0 sm:min-h-[120px]">
               {selectedCell ? (
                 /* Daily Breakdown */
                 <div className="space-y-1.5 flex flex-col justify-between h-full">
                   <div>
-                    <div className="flex items-center justify-between pb-1 border-b border-[var(--border-subtle)]">
-                      <span className="font-bold text-[11px] font-mono text-[var(--text-primary)]">
+                    <div className="flex items-center justify-between gap-1 pb-1 border-b border-[var(--border-subtle)]">
+                      <span className="font-bold text-[10px] sm:text-[11px] font-mono text-[var(--text-primary)] truncate">
                         {formatSelectedDate(selectedCell.date)}
                       </span>
                       <button
@@ -688,26 +731,26 @@ export function StudyHistorySection({
                           setSelectedCell(null);
                           setSelectedAccDate(null);
                         }}
-                        className="text-[9px] font-mono px-1.5 py-0.5 rounded-md bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)] transition cursor-pointer"
+                        className="min-h-0 inline-flex items-center text-[9px] font-mono px-2 py-0.5 rounded-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)] transition cursor-pointer shrink-0 whitespace-nowrap"
                       >
                         Reset to 12w
                       </button>
                     </div>
 
                     <div className="grid grid-cols-2 gap-1 text-xs font-mono mt-1">
-                      <div className="p-1 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)]">
-                        <span className="text-[9px] uppercase font-sans text-[var(--text-secondary)] block">
+                      <div className="p-1 sm:p-1.5 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-subtle)] min-w-0">
+                        <span className="text-[8px] sm:text-[9px] uppercase font-sans text-[var(--text-secondary)] block truncate">
                           Cards Reviewed
                         </span>
-                        <span className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] tabular-nums">
+                        <span className="text-[11px] sm:text-sm font-extrabold text-[var(--text-primary)] tabular-nums">
                           {selectedCell.count}
                         </span>
                       </div>
-                      <div className="p-1 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)]">
-                        <span className="text-[9px] uppercase font-sans text-[var(--text-secondary)] block">
+                      <div className="p-1 sm:p-1.5 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-subtle)] min-w-0">
+                        <span className="text-[8px] sm:text-[9px] uppercase font-sans text-[var(--text-secondary)] block truncate">
                           Accuracy
                         </span>
-                        <span className="text-xs sm:text-sm font-extrabold text-[var(--text-primary)] tabular-nums">
+                        <span className="text-[11px] sm:text-sm font-extrabold text-[var(--text-primary)] tabular-nums">
                           {selectedCell.accuracy !== null ? `${selectedCell.accuracy}%` : 'N/A'}
                         </span>
                       </div>
@@ -715,29 +758,29 @@ export function StudyHistorySection({
                   </div>
 
                   <div>
-                    <span className="text-[9px] uppercase font-sans font-semibold text-[var(--text-secondary)] block mb-0.5">
+                    <span className="text-[8px] sm:text-[9px] uppercase font-sans font-semibold text-[var(--text-secondary)] block mb-0.5">
                       Ratings Split
                     </span>
-                    <div className="grid grid-cols-4 gap-1 text-[10px] font-mono">
-                      <div className="p-0.5 rounded bg-[var(--surface-card)] border border-[var(--border-subtle)] text-center">
+                    <div className="grid grid-cols-4 gap-0.5 sm:gap-1 text-[9px] sm:text-[10px] font-mono">
+                      <div className="p-0.5 sm:p-1 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-subtle)] text-center">
                         <span className="text-[8px] text-[var(--text-secondary)] block">Easy</span>
                         <span className="font-bold text-[var(--state-review)] tabular-nums">
                           {activeDayRatings ? activeDayRatings[4] : 0}
                         </span>
                       </div>
-                      <div className="p-0.5 rounded bg-[var(--surface-card)] border border-[var(--border-subtle)] text-center">
+                      <div className="p-0.5 sm:p-1 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-subtle)] text-center">
                         <span className="text-[8px] text-[var(--text-secondary)] block">Good</span>
                         <span className="font-bold text-[var(--state-new)] tabular-nums">
                           {activeDayRatings ? activeDayRatings[3] : 0}
                         </span>
                       </div>
-                      <div className="p-0.5 rounded bg-[var(--surface-card)] border border-[var(--border-subtle)] text-center">
+                      <div className="p-0.5 sm:p-1 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-subtle)] text-center">
                         <span className="text-[8px] text-[var(--text-secondary)] block">Hard</span>
                         <span className="font-bold text-[var(--state-learning)] tabular-nums">
                           {activeDayRatings ? activeDayRatings[2] : 0}
                         </span>
                       </div>
-                      <div className="p-0.5 rounded bg-[var(--surface-card)] border border-[var(--border-subtle)] text-center">
+                      <div className="p-0.5 sm:p-1 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-subtle)] text-center">
                         <span className="text-[8px] text-[var(--text-secondary)] block">Again</span>
                         <span className="font-bold text-rose-500 tabular-nums">
                           {activeDayRatings ? activeDayRatings[1] : 0}
@@ -750,52 +793,53 @@ export function StudyHistorySection({
                 /* 12-Week High-Level Summary */
                 <div className="space-y-1.5 flex flex-col justify-between h-full">
                   <div>
-                    <div className="flex items-center justify-between pb-1 border-b border-[var(--border-subtle)] mb-1">
-                      <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                    <div className="flex items-center justify-between gap-1 pb-1 border-b border-[var(--border-subtle)] mb-1">
+                      <span className="text-[8px] sm:text-[9px] font-mono font-bold uppercase tracking-wider text-[var(--text-secondary)] truncate">
                         12-Week Summary
                       </span>
-                      <span className="text-[10px] font-mono font-semibold text-[var(--text-primary)] whitespace-nowrap">
-                        Total reviews: <strong className="font-bold">{totalReviews12w}</strong>
+                      <span className="text-[9px] sm:text-[10px] font-mono font-semibold text-[var(--text-primary)] whitespace-nowrap shrink-0">
+                        <span className="hidden sm:inline">Total reviews: </span>
+                        <strong className="font-bold">{totalReviews12w}</strong>
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1 text-xs font-mono">
-                      <div className="p-1 px-1.5 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)]">
-                        <span className="text-[9px] uppercase font-sans text-[var(--text-secondary)] block">Streak</span>
-                        <strong className="text-[var(--text-primary)] font-bold tabular-nums">{streakDays}d</strong>
+                    <div className="grid grid-cols-2 gap-1 text-[11px] sm:text-xs font-mono">
+                      <div className="p-1 px-1 sm:px-2 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-subtle)] min-w-0">
+                        <span className="text-[8px] sm:text-[9px] uppercase font-sans text-[var(--text-secondary)] block truncate">Streak</span>
+                        <strong className="text-[11px] sm:text-xs text-[var(--text-primary)] font-bold tabular-nums">{streakDays}d</strong>
                       </div>
-                      <div className="p-1 px-1.5 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)]">
-                        <span className="text-[9px] uppercase font-sans text-[var(--text-secondary)] block">
+                      <div className="p-1 px-1 sm:px-2 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-subtle)] min-w-0">
+                        <span className="text-[8px] sm:text-[9px] uppercase font-sans text-[var(--text-secondary)] block truncate">
                           Best streak
                         </span>
-                        <strong className="text-[var(--text-primary)] font-bold tabular-nums">{bestStreak}d</strong>
+                        <strong className="text-[11px] sm:text-xs text-[var(--text-primary)] font-bold tabular-nums">{bestStreak}d</strong>
                       </div>
-                      <div className="p-1 px-1.5 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)]">
-                        <span className="text-[9px] uppercase font-sans text-[var(--text-secondary)] block">
+                      <div className="p-1 px-1 sm:px-2 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-subtle)] min-w-0">
+                        <span className="text-[8px] sm:text-[9px] uppercase font-sans text-[var(--text-secondary)] block truncate">
                           Active days
                         </span>
-                        <strong className="text-[var(--text-primary)] font-bold tabular-nums">{activeDays}d</strong>
+                        <strong className="text-[11px] sm:text-xs text-[var(--text-primary)] font-bold tabular-nums">{activeDays}d</strong>
                       </div>
-                      <div className="p-1 px-1.5 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)]">
-                        <span className="text-[9px] uppercase font-sans text-[var(--text-secondary)] block">
+                      <div className="p-1 px-1 sm:px-2 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-subtle)] min-w-0">
+                        <span className="text-[8px] sm:text-[9px] uppercase font-sans text-[var(--text-secondary)] block truncate">
                           Peak day
                         </span>
-                        <strong className="text-[var(--text-primary)] font-bold tabular-nums">{highestDay}/day</strong>
+                        <strong className="text-[11px] sm:text-xs text-[var(--text-primary)] font-bold tabular-nums">{highestDay}/day</strong>
                       </div>
                     </div>
                   </div>
 
                   {/* Sparkline track */}
-                  <div className="pt-1 border-t border-[var(--border-subtle)] flex items-center justify-between text-[9px] font-mono text-[var(--text-secondary)]">
+                  <div className="pt-1 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[8px] sm:text-[9px] font-mono text-[var(--text-secondary)]">
                     <span>Weekly activity:</span>
-                    <div className="flex items-end gap-0.5 h-3.5">
+                    <div className="flex items-end gap-0.5 h-3.5 shrink-0">
                       {weeklyTotals.map((tot, i) => (
                         <div
                           key={i}
                           style={{
                             height: `${maxWeeklyTotal > 0 ? Math.max(3, Math.round((tot / maxWeeklyTotal) * 14)) : 3}px`,
                           }}
-                          className="w-1.5 rounded-t-[1px] bg-[var(--accent)]/50 hover:bg-[var(--accent)] transition"
+                          className="w-1 sm:w-1.5 rounded-full bg-[var(--accent)]/50 hover:bg-[var(--accent)] transition"
                           title={`Week ${i + 1}: ${tot} reviews`}
                         />
                       ))}
@@ -809,25 +853,25 @@ export function StudyHistorySection({
           {/* Interactive Accuracy Trend (14D | 30D) Sparkline */}
           <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-              <span className="text-[var(--text-secondary)] font-bold uppercase tracking-wider flex items-center gap-1">
-                <Activity className="h-3 w-3 text-emerald-400" />
-                <span>Accuracy Trend ({accWindow}d)</span>
+              <span className="text-[var(--text-secondary)] font-bold uppercase tracking-wider flex items-center gap-1 min-w-0">
+                <AnimatedMenuIcon type="ecg" className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="truncate">Accuracy Trend ({accWindow}d)</span>
               </span>
 
-              <div className="flex items-center gap-2">
-                <span className="text-emerald-400 font-bold">
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-emerald-700 dark:text-emerald-400 font-bold whitespace-nowrap">
                   {accuracyTrend.avgAcc !== null ? `${accuracyTrend.avgAcc}% avg` : 'No logs yet'}
                 </span>
                 {/* 14D | 30D Range Toggle Pill */}
-                <div className="inline-flex items-center p-0.5 rounded-md bg-[var(--surface-inset)] border border-[var(--border-subtle)]">
+                <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)]">
                   <button
                     type="button"
                     data-testid="acc-window-14d"
                     onClick={() => setAccWindow(14)}
                     className={cx(
-                      'px-1.5 py-0.5 text-[9px] font-mono font-bold rounded transition cursor-pointer',
+                      'min-h-0 px-2 py-0.5 text-[9px] font-mono font-bold rounded-full transition cursor-pointer',
                       accWindow === 14
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        ? 'bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-600/35 dark:border-emerald-500/40'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                     )}
                   >
@@ -838,9 +882,9 @@ export function StudyHistorySection({
                     data-testid="acc-window-30d"
                     onClick={() => setAccWindow(30)}
                     className={cx(
-                      'px-1.5 py-0.5 text-[9px] font-mono font-bold rounded transition cursor-pointer',
+                      'min-h-0 px-2 py-0.5 text-[9px] font-mono font-bold rounded-full transition cursor-pointer',
                       accWindow === 30
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        ? 'bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-600/35 dark:border-emerald-500/40'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                     )}
                   >
@@ -853,19 +897,25 @@ export function StudyHistorySection({
             {/* Live Interactive Readout Pill above Sparkline */}
             <div
               data-testid="accuracy-trend-readout"
-              className="flex items-center justify-between rounded-md bg-[var(--surface-inset)] px-2 py-1 text-[10px] font-mono border border-[var(--border-subtle)]"
+              className="flex items-center justify-between rounded-2xl sm:rounded-full bg-[var(--surface-inset)] px-2.5 py-1 text-[10px] font-mono border border-[var(--border-subtle)] min-w-0"
             >
               {activeAccPoint ? (
-                <span className="text-[var(--text-primary)] font-semibold truncate">
-                  {formatSelectedDate(activeAccPoint.date)} ·{' '}
-                  <strong className="text-emerald-400">
-                    {activeAccPoint.acc !== null ? `${activeAccPoint.acc}% accuracy` : 'No accuracy log'}
-                  </strong>{' '}
-                  · {activeAccPoint.total} {activeAccPoint.total === 1 ? 'card' : 'cards'} covered
-                </span>
+                activeAccPoint.acc !== null || activeAccPoint.total > 0 ? (
+                  <span className="text-[var(--text-primary)] font-semibold leading-snug">
+                    {formatSelectedDate(activeAccPoint.date)} ·{' '}
+                    <strong className="text-emerald-700 dark:text-emerald-400">
+                      {activeAccPoint.acc !== null ? `${activeAccPoint.acc}% accuracy` : 'No accuracy log'}
+                    </strong>{' '}
+                    · {activeAccPoint.total} {activeAccPoint.total === 1 ? 'card' : 'cards'} reviewed
+                  </span>
+                ) : (
+                  <span className="text-[var(--text-secondary)] font-semibold leading-snug">
+                    {formatSelectedDate(activeAccPoint.date)}
+                  </span>
+                )
               ) : (
-                <span className="text-[var(--text-secondary)] truncate">
-                  Click or hover any day point for daily accuracy & cards covered
+                <span className="text-[var(--text-secondary)] leading-snug">
+                  Tap or hover a day point for daily accuracy
                 </span>
               )}
               {selectedAccDate && (
@@ -875,7 +925,7 @@ export function StudyHistorySection({
                     setSelectedAccDate(null);
                     setSelectedCell(null);
                   }}
-                  className="ml-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                  className="min-h-0 min-w-0 inline-flex items-center justify-center rounded-full p-0.5 ml-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
                   title="Clear day selection"
                 >
                   <X className="h-3 w-3" />
@@ -883,7 +933,7 @@ export function StudyHistorySection({
               )}
             </div>
 
-            <div className="h-10 w-full rounded-lg bg-[var(--surface-inset)]/70 px-1.5 py-1 flex items-center">
+            <div className="h-10 w-full rounded-2xl bg-[var(--surface-inset)]/70 px-1.5 py-1 flex items-center">
               <svg className="w-full h-full overflow-visible" viewBox="0 0 280 38" preserveAspectRatio="none">
                 <defs>
                   <linearGradient id="accSparkGrad" x1="0" y1="0" x2="0" y2="1">
@@ -906,13 +956,18 @@ export function StudyHistorySection({
                 )}
                 {accuracySparkGeometry.coords.map((pt) => {
                   const isActive = activeAccDate === pt.date;
+                  const hasData = pt.acc !== null || pt.total > 0;
                   return (
                     <g
                       key={pt.date}
                       role="button"
                       tabIndex={0}
                       data-testid={`acc-point-${pt.date}`}
-                      aria-label={`${formatSelectedDate(pt.date)}: ${pt.acc !== null ? `${pt.acc}% accuracy` : 'No accuracy log'}, ${pt.total} cards covered`}
+                      aria-label={
+                        hasData
+                          ? `${formatSelectedDate(pt.date)}: ${pt.acc !== null ? `${pt.acc}% accuracy` : 'No accuracy log'}, ${pt.total} ${pt.total === 1 ? 'card' : 'cards'} reviewed`
+                          : formatSelectedDate(pt.date)
+                      }
                       className="cursor-pointer outline-none"
                       onMouseEnter={() => setHoveredAccDate(pt.date)}
                       onMouseLeave={() => setHoveredAccDate(null)}
@@ -953,7 +1008,11 @@ export function StudyHistorySection({
                               : 'fill-emerald-500/40',
                         )}
                       >
-                        <title>{`${formatSelectedDate(pt.date)}: ${pt.acc !== null ? `${pt.acc}% accuracy` : 'No log'} · ${pt.total} cards covered`}</title>
+                        <title>
+                          {hasData
+                            ? `${formatSelectedDate(pt.date)}: ${pt.acc !== null ? `${pt.acc}% accuracy` : 'No log'} · ${pt.total} ${pt.total === 1 ? 'card' : 'cards'} reviewed`
+                            : formatSelectedDate(pt.date)}
+                        </title>
                       </circle>
                     </g>
                   );
@@ -964,23 +1023,26 @@ export function StudyHistorySection({
         </div>
 
         {/* CARD 2 (lg:col-span-4): WEEKLY RETENTION & RATING DISTRIBUTION */}
-        <div className="lg:col-span-4 glass-panel relative rounded-2xl p-3 sm:p-3.5 shadow-card space-y-2.5 flex flex-col justify-between">
+        <div className="widget-trend-trigger lg:col-span-4 glass-panel relative rounded-[28px] p-5 shadow-card space-y-2.5 flex flex-col justify-between">
           {/* Header & View Mode Switcher */}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <TrendingUp className="h-4 w-4 text-[var(--accent)]" />
-              <h3 className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+              <AnimatedMenuIcon type="stock" className="h-4 w-4 text-[var(--accent)]" />
+              <h3 className="font-sans text-sm font-bold tracking-tight text-[var(--text-primary)]">
                 {rightView === 'retention' ? 'Weekly Retention' : 'Intervals & Pace'}
               </h3>
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--surface-inset)] border border-[var(--border-subtle)]">
+              <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)]">
                 <button
                   type="button"
-                  onClick={() => setRightView('retention')}
+                  onClick={() => {
+                    haptic('selection');
+                    setRightView('retention');
+                  }}
                   className={cx(
-                    'px-2 py-0.5 text-[10px] font-mono font-medium rounded-md transition cursor-pointer',
+                    'min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-0.5 text-[10px] font-mono font-medium rounded-full transition cursor-pointer',
                     rightView === 'retention'
                       ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs font-bold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -990,9 +1052,12 @@ export function StudyHistorySection({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setRightView('intervals')}
+                  onClick={() => {
+                    haptic('selection');
+                    setRightView('intervals');
+                  }}
                   className={cx(
-                    'px-2 py-0.5 text-[10px] font-mono font-medium rounded-md transition cursor-pointer',
+                    'min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-0.5 text-[10px] font-mono font-medium rounded-full transition cursor-pointer',
                     rightView === 'intervals'
                       ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs font-bold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
@@ -1013,17 +1078,19 @@ export function StudyHistorySection({
                   <span className="font-bold text-[var(--state-review)]">
                     {overallRetention}% Retention Rate
                   </span>
+                ) : hasReviewEntries ? (
+                  <span>No reviews in past 8 weeks</span>
                 ) : (
                   <span>No review logs yet</span>
                 )}
               </div>
 
-              {/* Weekly Retention Bar Chart with 52px Compact Tracks */}
-              <div className="grid grid-cols-8 gap-1 sm:gap-1.5 items-end h-[52px] pt-0.5 pb-0.5 select-none">
+              {/* Weekly Retention Bar Chart */}
+              <div className="grid grid-cols-8 gap-1 sm:gap-1.5 items-end h-[80px] sm:h-[76px] pt-0.5 pb-0.5 select-none">
                 {retentionSeries.map((w, idx) => {
                   const rate = w.retentionPercentage;
                   const hasReviews = rate !== null;
-                  const heightPct = hasReviews ? Math.max(12, rate) : 0;
+                  const heightPct = hasReviews ? Math.max(22, rate) : 0;
                   const isSelected = selectedWeekIdx === idx;
 
                   return (
@@ -1044,7 +1111,7 @@ export function StudyHistorySection({
                         }
                       }}
                       className={cx(
-                        'flex flex-col items-center justify-end h-full gap-0.5 group/ret outline-none rounded-md p-0.5 transition cursor-pointer',
+                        'min-h-[44px] sm:min-h-0 flex flex-col items-center justify-end h-full gap-0.5 group/ret outline-none rounded-2xl p-0.5 transition cursor-pointer',
                         isSelected && 'bg-[var(--surface-elevated)] ring-1 ring-[var(--accent)]',
                       )}
                       title={`Week ${w.weekIndex + 1} (${w.startDate} to ${w.endDate}): ${
@@ -1058,13 +1125,13 @@ export function StudyHistorySection({
                         {hasReviews ? `${rate}%` : ''}
                       </span>
 
-                      {/* Bar Track */}
-                      <div className="relative w-full max-w-[24px] sm:max-w-[28px] h-7 rounded-[4px] overflow-hidden flex items-end justify-center bg-[var(--surface-inset)] border border-[var(--border-subtle)]">
+                      {/* Rounded Bar Track */}
+                      <div className="relative w-full max-w-[26px] sm:max-w-[32px] h-11 sm:h-12 rounded-xl overflow-hidden flex items-end justify-center bg-slate-200/50 dark:bg-white/[0.04] border border-slate-300/80 dark:border-white/10">
                         {hasReviews ? (
                           <div
                             style={{ height: `${heightPct}%` }}
                             className={cx(
-                              'relative w-full rounded-t-[3px] transition-all duration-300',
+                              'relative w-full rounded-xl transition-all duration-300',
                               isSelected
                                 ? 'bg-[var(--accent)] shadow-xs'
                                 : rate >= 85
@@ -1074,9 +1141,11 @@ export function StudyHistorySection({
                                     : 'bg-rose-500',
                             )}
                           >
-                            <div className="w-full h-[1px] bg-white/50 rounded-t-sm" />
+                            <div className="w-full h-[1px] bg-white/50 rounded-full" />
                           </div>
-                        ) : null}
+                        ) : (
+                          <div className="w-full h-1 bg-slate-300 dark:bg-white/20 rounded-full" />
+                        )}
                       </div>
 
                       {/* Week Label */}
@@ -1093,228 +1162,143 @@ export function StudyHistorySection({
                 })}
               </div>
 
-              {/* Bottom: Donut + 4 Rating Pills */}
-              <div className="pt-2 border-t border-[var(--border-subtle)]">
-                <div className="flex items-center gap-3">
-                  {/* SVG Donut */}
-                  <div className="relative w-14 h-14 sm:w-16 sm:h-16 shrink-0 flex items-center justify-center">
-                    <svg className="w-full h-full -rotate-90 transform" viewBox="0 0 88 88">
+              {/* Bottom: Multi-Segment Donut Ring + 4 Rating Pills (Button Click Rate) */}
+              <div className="dial-rev-trigger pt-2 border-t border-[var(--border-subtle)] flex items-center gap-2.5">
+                {/* Multi-Segment SVG Donut Ring */}
+                <div className="relative w-14 h-14 shrink-0 flex items-center justify-center text-[var(--accent)]">
+                  <svg className="dial-rev-ring w-14 h-14 -rotate-90" viewBox="0 0 52 52" aria-label="Button click rate donut ring">
+                    <circle
+                      cx="26"
+                      cy="26"
+                      r={donutSegments.r}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="5.5"
+                      className="text-slate-300/60 dark:text-white/10"
+                    />
+                    {donutSegments.segments.map((seg) => (
                       <circle
-                        cx="44"
-                        cy="44"
-                        r="34"
+                        key={seg.rating}
+                        cx="26"
+                        cy="26"
+                        r={seg.r}
                         fill="none"
-                        stroke="currentColor"
-                        strokeWidth="7"
-                        className="text-[var(--border-subtle)] opacity-40"
+                        stroke={seg.color}
+                        strokeWidth={selectedRating === seg.rating ? '6.5' : '5.5'}
+                        strokeDasharray={seg.dashArray}
+                        strokeDashoffset={seg.dashOffset}
+                        strokeLinecap="butt"
+                        className="transition-all duration-300"
                       />
-                      {easyLen > 0 && (
-                        <circle
-                          cx="44"
-                          cy="44"
-                          r="34"
-                          fill="none"
-                          stroke="var(--state-review)"
-                          strokeWidth="7"
-                          strokeDasharray={`${easyLen} ${donutCirc - easyLen}`}
-                          strokeDashoffset="0"
-                          className="transition-all duration-500"
-                        />
-                      )}
-                      {goodLen > 0 && (
-                        <circle
-                          cx="44"
-                          cy="44"
-                          r="34"
-                          fill="none"
-                          stroke="var(--state-new)"
-                          strokeWidth="7"
-                          strokeDasharray={`${goodLen} ${donutCirc - goodLen}`}
-                          strokeDashoffset={-easyLen}
-                          className="transition-all duration-500"
-                        />
-                      )}
-                      {hardLen > 0 && (
-                        <circle
-                          cx="44"
-                          cy="44"
-                          r="34"
-                          fill="none"
-                          stroke="var(--state-learning)"
-                          strokeWidth="7"
-                          strokeDasharray={`${hardLen} ${donutCirc - hardLen}`}
-                          strokeDashoffset={-(easyLen + goodLen)}
-                          className="transition-all duration-500"
-                        />
-                      )}
-                      {againLen > 0 && (
-                        <circle
-                          cx="44"
-                          cy="44"
-                          r="34"
-                          fill="none"
-                          stroke="#f43f5e"
-                          strokeWidth="7"
-                          strokeDasharray={`${againLen} ${donutCirc - againLen}`}
-                          strokeDashoffset={-(easyLen + goodLen + hardLen)}
-                          className="transition-all duration-500"
-                        />
-                      )}
-                    </svg>
-
-                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none">
-                      <span className="font-mono text-xs sm:text-sm font-extrabold text-[var(--text-primary)] tabular-nums leading-none">
-                        {totalClicks}
-                      </span>
-                      <span className="text-[8px] font-sans font-medium uppercase tracking-wider text-[var(--text-secondary)] mt-0.5 leading-none">
-                        clicks
-                      </span>
-                    </div>
+                    ))}
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                    <span className="text-[10px] font-mono font-extrabold text-[var(--text-primary)] tabular-nums leading-none">
+                      {ratingBreakdown.total}
+                    </span>
+                    <span className="text-[7px] font-mono uppercase tracking-tighter text-[var(--text-secondary)]">
+                      clicks
+                    </span>
                   </div>
+                </div>
 
-                  {/* 4 Rating Bento Metric Items */}
-                  <div className="grid grid-cols-2 gap-1.5 flex-1 w-full">
-                    {/* Easy (4) */}
+                {/* 4 Rating Bento Metric Items */}
+                <div className="grid grid-cols-2 gap-1.5 flex-1 min-w-0">
+                  {(
+                    [
+                      {
+                        rating: 4 as const,
+                        label: 'Easy (4)',
+                        title: 'Easy: Click to see breakdown',
+                        dotClass: 'bg-[var(--state-review)] shadow-[0_0_6px_var(--state-review)]',
+                        ringClass: 'ring-1 ring-[var(--state-review)] bg-[var(--surface-elevated)]',
+                      },
+                      {
+                        rating: 3 as const,
+                        label: 'Good (3)',
+                        title: 'Good: Click to see breakdown',
+                        dotClass: 'bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)]',
+                        ringClass: 'ring-1 ring-[var(--state-new)] bg-[var(--surface-elevated)]',
+                      },
+                      {
+                        rating: 2 as const,
+                        label: 'Hard (2)',
+                        title: 'Hard: Click to see breakdown',
+                        dotClass: 'bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)]',
+                        ringClass: 'ring-1 ring-[var(--state-learning)] bg-[var(--surface-elevated)]',
+                      },
+                      {
+                        rating: 1 as const,
+                        label: 'Again (1)',
+                        title: 'Again: Click to see breakdown',
+                        dotClass: 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.6)]',
+                        ringClass: 'ring-1 ring-rose-500 bg-[var(--surface-elevated)]',
+                      },
+                    ] as const
+                  ).map((item) => (
                     <button
+                      key={item.rating}
                       type="button"
                       onClick={() => {
-                        setSelectedRating(selectedRating === 4 ? null : 4);
+                        haptic('selection');
+                        setSelectedRating(selectedRating === item.rating ? null : item.rating);
                         setSelectedWeekIdx(null);
                       }}
                       className={cx(
-                        'p-1.5 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] flex items-center justify-between transition cursor-pointer text-left',
-                        selectedRating === 4 && 'ring-1 ring-[var(--state-review)] bg-[var(--surface-elevated)]',
+                        'min-h-[44px] sm:min-h-0 py-1 px-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] flex items-center justify-between gap-1 transition cursor-pointer text-left',
+                        selectedRating === item.rating && item.ringClass,
                       )}
-                      title="Easy: Click to see breakdown"
+                      title={item.title}
                     >
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-review)] shadow-[0_0_6px_var(--state-review)] shrink-0" />
-                        <span className="text-[10px] font-mono text-[var(--text-secondary)]">Easy (4)</span>
-                      </div>
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-xs font-bold font-mono text-[var(--text-primary)] tabular-nums">
-                          {ratingBreakdown.counts[4]}
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span className={cx('w-1.5 h-1.5 rounded-full shrink-0', item.dotClass)} />
+                        <span className="text-[9px] sm:text-[9.5px] font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                          {item.label}
                         </span>
-                        <span className="text-[10px] font-mono text-[var(--text-secondary)] tabular-nums">
-                          {ratingBreakdown.percentages[4]}%
+                      </div>
+                      <div className="flex items-baseline gap-0.5 shrink-0">
+                        <span className="text-[11px] font-bold font-mono text-[var(--text-primary)] tabular-nums">
+                          {ratingBreakdown.counts[item.rating]}
+                        </span>
+                        <span className="text-[9px] font-mono text-[var(--text-secondary)] tabular-nums">
+                          {ratingBreakdown.percentages[item.rating]}%
                         </span>
                       </div>
                     </button>
-
-                    {/* Good (3) */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedRating(selectedRating === 3 ? null : 3);
-                        setSelectedWeekIdx(null);
-                      }}
-                      className={cx(
-                        'p-1.5 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] flex items-center justify-between transition cursor-pointer text-left',
-                        selectedRating === 3 && 'ring-1 ring-[var(--state-new)] bg-[var(--surface-elevated)]',
-                      )}
-                      title="Good: Click to see breakdown"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-new)] shadow-[0_0_6px_var(--state-new)] shrink-0" />
-                        <span className="text-[10px] font-mono text-[var(--text-secondary)]">Good (3)</span>
-                      </div>
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-xs font-bold font-mono text-[var(--text-primary)] tabular-nums">
-                          {ratingBreakdown.counts[3]}
-                        </span>
-                        <span className="text-[10px] font-mono text-[var(--text-secondary)] tabular-nums">
-                          {ratingBreakdown.percentages[3]}%
-                        </span>
-                      </div>
-                    </button>
-
-                    {/* Hard (2) */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedRating(selectedRating === 2 ? null : 2);
-                        setSelectedWeekIdx(null);
-                      }}
-                      className={cx(
-                        'p-1.5 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] flex items-center justify-between transition cursor-pointer text-left',
-                        selectedRating === 2 && 'ring-1 ring-[var(--state-learning)] bg-[var(--surface-elevated)]',
-                      )}
-                      title="Hard: Click to see breakdown"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--state-learning)] shadow-[0_0_6px_var(--state-learning)] shrink-0" />
-                        <span className="text-[10px] font-mono text-[var(--text-secondary)]">Hard (2)</span>
-                      </div>
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-xs font-bold font-mono text-[var(--text-primary)] tabular-nums">
-                          {ratingBreakdown.counts[2]}
-                        </span>
-                        <span className="text-[10px] font-mono text-[var(--text-secondary)] tabular-nums">
-                          {ratingBreakdown.percentages[2]}%
-                        </span>
-                      </div>
-                    </button>
-
-                    {/* Again (1) */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedRating(selectedRating === 1 ? null : 1);
-                        setSelectedWeekIdx(null);
-                      }}
-                      className={cx(
-                        'p-1.5 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] flex items-center justify-between transition cursor-pointer text-left',
-                        selectedRating === 1 && 'ring-1 ring-rose-500 bg-[var(--surface-elevated)]',
-                      )}
-                      title="Again: Click to see breakdown"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.6)] shrink-0" />
-                        <span className="text-[10px] font-mono text-[var(--text-secondary)]">Again (1)</span>
-                      </div>
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-xs font-bold font-mono text-[var(--text-primary)] tabular-nums">
-                          {ratingBreakdown.counts[1]}
-                        </span>
-                        <span className="text-[10px] font-mono text-[var(--text-secondary)] tabular-nums">
-                          {ratingBreakdown.percentages[1]}%
-                        </span>
-                      </div>
-                    </button>
-                  </div>
+                  ))}
                 </div>
               </div>
 
               {/* High-Level Breakdown Strip */}
-              <div className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-xs font-mono flex items-center justify-between gap-2">
+              <div className="p-2 px-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-xs font-mono flex items-center justify-between gap-2">
                 {selectedRating ? (
                   <div className="flex items-center justify-between gap-2 w-full">
                     <span className="text-[11px] text-[var(--text-primary)]">
                       {selectedRating === 1 && (
                         <>
                           <strong className="text-rose-500 font-bold">Again (Lapsed):</strong>{' '}
-                          {ratingBreakdown.counts[1]} reviews ({ratingBreakdown.percentages[1]}% of clicks) · Indicates
+                          {ratingBreakdown.counts[1]} reviews ({ratingBreakdown.percentages[1]}% of reviews) · Indicates
                           cards needing shorter intervals
                         </>
                       )}
                       {selectedRating === 2 && (
                         <>
                           <strong className="text-[var(--state-learning)] font-bold">Hard:</strong>{' '}
-                          {ratingBreakdown.counts[2]} reviews ({ratingBreakdown.percentages[2]}% of clicks) · Recalled
+                          {ratingBreakdown.counts[2]} reviews ({ratingBreakdown.percentages[2]}% of reviews) · Recalled
                           with significant effort, intervals grow moderately
                         </>
                       )}
                       {selectedRating === 3 && (
                         <>
                           <strong className="text-[var(--state-new)] font-bold">Good:</strong>{' '}
-                          {ratingBreakdown.counts[3]} reviews ({ratingBreakdown.percentages[3]}% of clicks) · Recalled
+                          {ratingBreakdown.counts[3]} reviews ({ratingBreakdown.percentages[3]}% of reviews) · Recalled
                           with correct hesitation, standard SM-2 expansion
                         </>
                       )}
                       {selectedRating === 4 && (
                         <>
                           <strong className="text-[var(--state-review)] font-bold">Easy:</strong>{' '}
-                          {ratingBreakdown.counts[4]} reviews ({ratingBreakdown.percentages[4]}% of clicks) · Instant
+                          {ratingBreakdown.counts[4]} reviews ({ratingBreakdown.percentages[4]}% of reviews) · Instant
                           recall, accelerated ease factor and longer interval
                         </>
                       )}
@@ -1324,7 +1308,7 @@ export function StudyHistorySection({
                         <button
                           type="button"
                           onClick={onOpenWeakSpots}
-                          className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500 text-black hover:bg-amber-400 transition cursor-pointer"
+                          className="min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-black hover:bg-amber-400 transition cursor-pointer"
                         >
                           Drill Weak Spots
                         </button>
@@ -1332,7 +1316,7 @@ export function StudyHistorySection({
                       <button
                         type="button"
                         onClick={() => setSelectedRating(null)}
-                        className="p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         title="Clear selection"
                       >
                         <X className="h-3 w-3" />
@@ -1346,12 +1330,12 @@ export function StudyHistorySection({
                       {retentionSeries[selectedWeekIdx].retentionPercentage !== null
                         ? `${retentionSeries[selectedWeekIdx].retentionPercentage}% pass rate`
                         : 'No reviews'}{' '}
-                      · {retentionSeries[selectedWeekIdx].totalReviews} reviews total
+                      · {retentionSeries[selectedWeekIdx].totalReviews} {retentionSeries[selectedWeekIdx].totalReviews === 1 ? 'review' : 'reviews'} total
                     </span>
                     <button
                       type="button"
                       onClick={() => setSelectedWeekIdx(null)}
-                      className="p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       title="Clear selection"
                     >
                       <X className="h-3 w-3" />
@@ -1371,7 +1355,7 @@ export function StudyHistorySection({
             /* Intervals / Pace View */
             <div className="space-y-2 py-0.5 flex-1 flex flex-col justify-between">
               <div className="grid grid-cols-2 gap-2">
-                <div className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
+                <div className="p-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
                   <span className="text-[10px] uppercase font-mono tracking-wider text-[var(--text-secondary)] block">
                     Average Interval
                   </span>
@@ -1386,7 +1370,7 @@ export function StudyHistorySection({
                   </span>
                 </div>
 
-                <div className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
+                <div className="p-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)]">
                   <span className="text-[10px] uppercase font-mono tracking-wider text-[var(--text-secondary)] block">
                     Daily Study Pace
                   </span>
@@ -1403,7 +1387,7 @@ export function StudyHistorySection({
               </div>
 
               {/* Mature vs Learning Proportion Bar */}
-              <div className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] space-y-1.5">
+              <div className="p-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-mono">
                   <span className="text-[var(--text-primary)] font-semibold">
                     {intervalsAndPace.maturePct}% Mature Cards
@@ -1425,13 +1409,15 @@ export function StudyHistorySection({
               </div>
 
               {/* Item 20: Per-Deck Retention & Forecast Accuracy */}
-              <div data-testid="per-deck-retention-panel" className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] space-y-1.5">
+              <div data-testid="per-deck-retention-panel" className="p-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-mono">
                   <span className="text-[var(--text-primary)] font-semibold">Per-Deck Retention (30D)</span>
-                  <span className="text-[10px] text-[var(--text-secondary)]">Target: 85-90%</span>
+                  <span className="text-[10px] text-[var(--text-secondary)]">Target: {activeRetentionTarget}%</span>
                 </div>
                 {deckRetention.length === 0 || deckRetention.every((d) => d.totalReviews === 0) ? (
-                  <p className="text-[10px] font-mono text-[var(--text-secondary)]">No review logs recorded yet</p>
+                  <p className="text-[10px] font-mono text-[var(--text-secondary)]">
+                    {hasReviewEntries ? 'No reviews in past 30 days' : 'No review logs recorded yet'}
+                  </p>
                 ) : (
                   <div className="space-y-1 max-h-24 overflow-y-auto pr-1">
                     {deckRetention.map((d) => (
@@ -1446,9 +1432,9 @@ export function StudyHistorySection({
                 )}
               </div>
 
-              <div data-testid="forecast-accuracy-panel" className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] space-y-1.5">
+              <div data-testid="forecast-accuracy-panel" className="p-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-mono">
-                  <span className="text-[var(--text-primary)] font-semibold">Forecast Accuracy</span>
+                  <span className="text-[var(--text-primary)] font-semibold">Forecast Accuracy ({forecastAccuracy.period})</span>
                   <span className="text-[10px] text-[var(--text-secondary)] tabular-nums">
                     Predicted: {forecastAccuracy.overallPredicted}% · Actual: {forecastAccuracy.overallActual}%
                   </span>
@@ -1457,14 +1443,16 @@ export function StudyHistorySection({
                   <span>Calibration Gap</span>
                   <span className={cx(
                     'font-bold tabular-nums',
-                    Math.abs(forecastAccuracy.calibrationGap) <= 5 ? 'text-emerald-400' : 'text-amber-400'
+                    Math.abs(forecastAccuracy.calibrationGap) <= 5
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-amber-700 dark:text-amber-400'
                   )}>
                     {forecastAccuracy.calibrationGap >= 0 ? `+${forecastAccuracy.calibrationGap}%` : `${forecastAccuracy.calibrationGap}%`}
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-1 pt-0.5">
                   {forecastAccuracy.buckets.map((b) => (
-                    <div key={b.range} className="p-1 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-center">
+                    <div key={b.range} className="p-1 rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-center">
                       <span className="text-[9px] font-mono text-[var(--text-tertiary)] block">{b.range}</span>
                       <span className="text-[10px] font-mono font-bold text-[var(--text-primary)] tabular-nums block">
                         {b.count > 0 ? `${b.actualRate}%` : 'N/A'}
@@ -1473,29 +1461,66 @@ export function StudyHistorySection({
                   ))}
                 </div>
               </div>
+
+              {/* 24-Hour Study Time Distribution Bar Chart */}
+              <div data-testid="study-time-hourly-panel" className="p-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="text-[var(--text-primary)] font-semibold">Study time</span>
+                  <span className="text-[10px] text-[var(--text-secondary)] tabular-nums">
+                    Total: {allReviewEntries.length} clicks
+                  </span>
+                </div>
+                <div className="grid grid-cols-24 gap-0.5 items-end h-7 pt-0.5">
+                  {studyTimeByHour.hours.map((cnt, hr) => {
+                    const heightPct = cnt > 0 ? Math.max(15, Math.round((cnt / studyTimeByHour.maxHour) * 100)) : 8;
+                    return (
+                      <div
+                        key={hr}
+                        className="flex flex-col items-center justify-end h-full"
+                        title={`${String(hr).padStart(2, '0')}:00: ${cnt} ${cnt === 1 ? 'review' : 'reviews'}`}
+                      >
+                        <div
+                          style={{ height: `${heightPct}%` }}
+                          className={cx(
+                            'w-full rounded-full transition-all duration-300',
+                            cnt > 0
+                              ? 'bg-gradient-to-t from-white/35 to-white/75 dark:from-white/30 dark:to-white/80'
+                              : 'bg-slate-300/50 dark:bg-white/[0.08]',
+                          )}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-between text-[8px] font-mono text-[var(--text-tertiary)]">
+                  <span>01</span>
+                  <span>06</span>
+                  <span>12</span>
+                  <span>18</span>
+                  <span>24</span>
+                </div>
+              </div>
             </div>
           )}
         </div>
 
         {/* CARD 3 (lg:col-span-4): INTERACTIVE 14-DAY BACKLOG BURN-DOWN & PACE SIMULATOR */}
-        <div className="lg:col-span-4 glass-panel relative rounded-2xl p-3 sm:p-3.5 shadow-card flex flex-col justify-between gap-2.5">
+        <div className="menu-item-interactive lg:col-span-4 glass-panel relative rounded-[28px] p-5 shadow-card flex flex-col justify-between gap-2.5">
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
 
           {/* Header & Clear Badge */}
           <div className="space-y-2">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
-                <Flame className="h-4 w-4 text-amber-400 shrink-0" />
+                <AnimatedMenuIcon type="burndown" className="h-4 w-4 text-amber-500 dark:text-amber-400 shrink-0" />
                 <div className="min-w-0">
-                  <h3 className="font-sans text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                  <h3 className="font-sans text-sm font-bold tracking-tight text-[var(--text-primary)] leading-tight">
                     14-Day Backlog Burn-Down
                   </h3>
-                  <p className="text-[10px] text-[var(--text-secondary)] font-mono truncate">
+                  <p className="text-[10px] text-[var(--text-secondary)] font-mono leading-snug">
                     {currentDueCount > 0
-                      ? `${currentDueCount} ${currentDueCount === 1 ? 'card' : 'cards'} due · Pace projection ~${effectiveBurnPace} ${effectiveBurnPace === 1 ? 'card' : 'cards'}/day`
-                      : paceBoost > 0
-                        ? `Simulating +${paceBoost}/day (~${effectiveBurnPace} ${effectiveBurnPace === 1 ? 'card' : 'cards'}/day)`
-                        : 'All caught up · Zero backlog'}
+                      ? `${currentDueCount} ${currentDueCount === 1 ? 'card' : 'cards'} due · Pace projection ~${effectiveBurnPace}/day (${baseBurnPace} base${paceBoost > 0 ? ` + ${paceBoost}` : ''})`
+                      : 'All caught up · Zero backlog'}
                   </p>
                 </div>
               </div>
@@ -1504,75 +1529,76 @@ export function StudyHistorySection({
                 data-testid="burndown-clear-badge"
                 className={cx(
                   'shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold',
-                  burnDownData.daysToZero === 0
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                  currentDueCount === 0 || burnDownData.daysToZero === 0
+                    ? 'bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-600/35 dark:border-emerald-500/40'
                     : burnDownData.daysToZero <= 3
-                      ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
-                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
+                      ? 'bg-sky-500/15 dark:bg-sky-500/20 text-sky-800 dark:text-sky-300 border border-sky-600/35 dark:border-sky-500/40'
+                      : 'bg-amber-500/15 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-600/35 dark:border-amber-500/40',
                 )}
               >
-                {burnDownData.daysToZero === 0
-                  ? 'Caught Up'
+                {currentDueCount === 0 || burnDownData.daysToZero === 0
+                  ? 'Zero backlog'
                   : paceBoost > 0
                     ? `Clear in ~${burnDownData.daysToZero}d at +${paceBoost}/day`
                     : `Clear in ~${burnDownData.daysToZero}d`}
               </span>
             </div>
 
-            {/* Interactive Pace Simulator Pills */}
-            <div className="flex items-center justify-between gap-1.5 flex-wrap">
-              <div
-                role="group"
-                aria-label="Simulate daily study pace"
-                className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[var(--surface-inset)] border border-[var(--border-subtle)]"
-              >
-                {(
-                  [
-                    { boost: 0 as const, label: 'Current Pace', testId: 'pace-pill-current' },
-                    { boost: 15 as const, label: '+15/day', testId: 'pace-pill-15' },
-                    { boost: 30 as const, label: '+30/day', testId: 'pace-pill-30' },
-                    { boost: 50 as const, label: '+50/day', testId: 'pace-pill-50' },
-                  ] as const
-                ).map((item) => {
-                  const active = paceBoost === item.boost;
-                  return (
-                    <button
-                      key={item.boost}
-                      type="button"
-                      data-testid={item.testId}
-                      onClick={() => handlePaceBoostChange(item.boost)}
-                      className={cx(
-                        'px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold transition cursor-pointer',
-                        active
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-2xs font-bold'
-                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-                      )}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Interactive Pace Simulator Pills (shown only when there is a real backlog) */}
+            {currentDueCount > 0 && (
+              <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                <div
+                  role="group"
+                  aria-label="Simulate daily study pace"
+                  className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-full bg-[var(--surface-inset)] border border-[var(--border-subtle)]"
+                >
+                  {(
+                    [
+                      { boost: 0 as const, label: 'Current Pace', testId: 'pace-pill-current' },
+                      { boost: 15 as const, label: '+15/day', testId: 'pace-pill-15' },
+                      { boost: 30 as const, label: '+30/day', testId: 'pace-pill-30' },
+                      { boost: 50 as const, label: '+50/day', testId: 'pace-pill-50' },
+                    ] as const
+                  ).map((item) => {
+                    const active = paceBoost === item.boost;
+                    return (
+                      <button
+                        key={item.boost}
+                        type="button"
+                        data-testid={item.testId}
+                        onClick={() => handlePaceBoostChange(item.boost)}
+                        className={cx(
+                          'min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-1.5 sm:py-0.5 rounded-full text-[10px] font-mono font-semibold transition cursor-pointer whitespace-nowrap',
+                          active
+                            ? 'bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-600/40 dark:border-amber-500/40 shadow-2xs font-bold'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                        )}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
 
-              {(currentDueCount > 0 || paceBoost > 0) && (
                 <button
                   type="button"
                   onClick={() => {
+                    haptic('medium');
                     if (onStartSprint) onStartSprint(sprintCount);
                     else if (onOpenWeakSpots) onOpenWeakSpots();
                   }}
-                  className="btn-primary min-h-[26px] h-6.5 px-2.5 text-[10px] font-bold text-[#0a0c10] flex items-center gap-1 cursor-pointer shrink-0"
+                  className="menu-item-interactive btn-primary min-h-[44px] sm:min-h-[26px] h-11 sm:h-6.5 px-3 sm:px-2.5 text-[10px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
                 >
-                  <Zap className="h-3 w-3" />
+                  <AnimatedMenuIcon icon={Rocket} type="rocket" className="h-3 w-3" />
                   <span>Start {sprintCount}-Card Sprint</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Interactive Burn-Down SVG Chart with generous viewBox & X-axis labels */}
           <div className="space-y-1.5">
-            <div className="h-24 w-full rounded-xl bg-[var(--surface-inset)]/70 px-2 pt-2 pb-1 flex flex-col justify-between border border-[var(--border-subtle)]/60">
+            <div className="h-24 w-full rounded-2xl bg-[var(--surface-inset)]/70 px-2 pt-2 pb-1 flex flex-col justify-between border border-[var(--border-subtle)]/60">
               <svg className="w-full h-full overflow-visible" viewBox="0 0 320 68" preserveAspectRatio="none">
                 <defs>
                   <linearGradient id="burnDownGrad" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -1622,7 +1648,7 @@ export function StudyHistorySection({
                       aria-label={
                         pt.isProjected
                           ? `Projected +${pt.dayOffset}d (${pt.shortDate}): ${pt.backlog} due remaining at ${paceLabel} pace`
-                          : `Day ${pt.dayOffset} (${pt.shortDate}): ${pt.backlog} due backlog · ${pt.covered} covered`
+                          : `Day ${pt.dayOffset} (${pt.shortDate}): ${pt.backlog} due backlog · ${pt.covered} reviewed`
                       }
                       className="cursor-pointer outline-none"
                       onMouseEnter={() => setHoveredBurnIdx(pt.idx)}
@@ -1654,7 +1680,7 @@ export function StudyHistorySection({
                         <title>
                           {pt.isProjected
                             ? `Projected +${pt.dayOffset}d (${pt.shortDate}): ${pt.backlog} due remaining`
-                            : `Day ${pt.dayOffset} (${pt.shortDate}): ${pt.backlog} due backlog · ${pt.covered} covered`}
+                            : `Day ${pt.dayOffset} (${pt.shortDate}): ${pt.backlog} due backlog · ${pt.covered} reviewed`}
                         </title>
                       </circle>
                     </g>
@@ -1668,10 +1694,10 @@ export function StudyHistorySection({
                 <text x="78" y="64" className="fill-[var(--text-secondary)] text-[9px] font-mono">
                   -7d
                 </text>
-                <text x="148" y="64" className="fill-amber-400 text-[9px] font-mono font-bold">
+                <text x="148" y="64" className="fill-amber-700 dark:fill-amber-400 text-[9px] font-mono font-bold">
                   Today ({currentDueCount} due)
                 </text>
-                <text x="245" y="64" className="fill-emerald-400 text-[9px] font-mono">
+                <text x="245" y="64" className="fill-emerald-700 dark:fill-emerald-400 text-[9px] font-mono">
                   +7d (~{burnDownData.day7Remaining})
                 </text>
               </svg>
@@ -1680,21 +1706,21 @@ export function StudyHistorySection({
             {/* Live Interactive Readout Bar at the bottom of the Burn-Down card */}
             <div
               data-testid="burndown-readout"
-              className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1.5 text-[10px] font-mono"
+              className="flex items-center justify-between rounded-2xl sm:rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5 text-[10px] font-mono"
             >
               {activeBurnPoint ? (
                 activeBurnPoint.isProjected ? (
                   <span className="text-[var(--text-primary)] font-semibold truncate">
                     Projected +{activeBurnPoint.dayOffset}d ({activeBurnPoint.shortDate}):{' '}
-                    <strong className="text-emerald-400">{activeBurnPoint.backlog} due remaining</strong> at {paceLabel}{' '}
+                    <strong className="text-emerald-700 dark:text-emerald-400">{activeBurnPoint.backlog} due remaining</strong> at {paceLabel}{' '}
                     pace
                   </span>
                 ) : (
                   <span className="text-[var(--text-primary)] font-semibold truncate">
                     {activeBurnPoint.dayOffset === 0 ? 'Today' : `Day ${activeBurnPoint.dayOffset}`} (
                     {activeBurnPoint.shortDate}):{' '}
-                    <strong className="text-amber-400">{activeBurnPoint.backlog} due backlog</strong> ·{' '}
-                    {activeBurnPoint.covered} covered
+                    <strong className="text-amber-700 dark:text-amber-400">{activeBurnPoint.backlog} due backlog</strong> ·{' '}
+                    {activeBurnPoint.covered} reviewed
                   </span>
                 )
               ) : (
@@ -1708,7 +1734,7 @@ export function StudyHistorySection({
                 <button
                   type="button"
                   onClick={() => setSelectedBurnIdx(null)}
-                  className="ml-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                  className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-0 ml-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
                   title="Clear point selection"
                 >
                   <X className="h-3 w-3" />

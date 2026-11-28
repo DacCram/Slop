@@ -16,50 +16,59 @@ describe('Bug 2: iOS Standalone PWA Top Header & Status Bar Safe Clearance', () 
     expect(document.documentElement.dataset.standalone).toBe('true');
   });
 
-  it('defines --safe-top and --safe-bottom with standalone fallback rules in src/index.css', () => {
+  it('defines --safe-top and --safe-bottom with full-screen edge-to-edge rules in index.html and src/index.css', () => {
+    const htmlPath = path.resolve(__dirname, '../../index.html');
+    const htmlContent = fs.readFileSync(htmlPath, 'utf8');
+    expect(htmlContent).toContain('viewport-fit=cover');
+    expect(htmlContent).toContain('name="theme-color"');
+    expect(htmlContent).toContain('black-translucent');
+
     const cssPath = path.resolve(__dirname, '../../src/index.css');
     const cssContent = fs.readFileSync(cssPath, 'utf8');
 
     expect(cssContent).toContain('--safe-top: env(safe-area-inset-top, 0px);');
     expect(cssContent).toContain('--safe-bottom: env(safe-area-inset-bottom, 0px);');
-    expect(cssContent).toContain('@media (display-mode: standalone) and (max-width: 768px)');
-    expect(cssContent).toContain(':root[data-standalone="true"]');
-    expect(cssContent).toContain('max(env(safe-area-inset-top, 0px), 52px)');
-    expect(cssContent).toContain('max(env(safe-area-inset-bottom, 0px), 24px)');
+    expect(cssContent).not.toContain('--safe-bottom: 0px;');
+    expect(cssContent).not.toContain('-webkit-fill-available');
+    expect(cssContent).toContain('padding-bottom: max(0.25rem, env(safe-area-inset-bottom, 0px));');
   });
 
-  it('verifies index.html has inline script to set dataset.standalone before first paint', () => {
+  it('verifies index.html loads external CSP-safe pre-paint script to set dataset.standalone before first paint', () => {
     const htmlPath = path.resolve(__dirname, '../../index.html');
     const html = fs.readFileSync(htmlPath, 'utf8');
+    const initScriptPath = path.resolve(__dirname, '../../public/theme-init.js');
+    const initScript = fs.readFileSync(initScriptPath, 'utf8');
 
-    expect(html).toContain('document.documentElement.dataset.standalone = \'true\'');
-    expect(html).toContain('display-mode: standalone');
+    expect(html).toContain('<script src="/theme-init.js"></script>');
+    expect(initScript).toContain("dataset.standalone = 'true'");
+    expect(initScript).toContain('display-mode: standalone');
   });
 
   it('verifies GlobalReviewMode uses var(--safe-top) and var(--safe-bottom) and renders header & folder toggle bar', () => {
     const filePath = path.resolve(__dirname, '../../src/modes/GlobalReviewMode.tsx');
     const code = fs.readFileSync(filePath, 'utf8');
 
-    expect(code).toContain("style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)'");
-    expect(code).toContain("style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)'");
+    expect(code).toContain("style={{ paddingTop: 'var(--safe-top, env(safe-area-inset-top, 0px))'");
+    expect(code).toContain("style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 0.375rem)'");
     // Main header and folder toggle bar both present
     expect(code).toContain('{renderFolderToggleBar()}');
   });
 
-  it('verifies ReviewMode, FlashcardMode, MatchMode, and AppHeader use var(--safe-top)', () => {
+  it('verifies ReviewMode, FlashcardMode, MatchMode, and AppHeader use tight var(--safe-top) without top blur', () => {
     const appHeader = fs.readFileSync(path.resolve(__dirname, '../../src/components/AppHeader.tsx'), 'utf8');
-    expect(appHeader).toContain('calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)');
+    expect(appHeader).toContain('var(--safe-top, env(safe-area-inset-top, 0px))');
+    expect(appHeader).toContain('app-header-surface transition-colors duration-200');
 
     const reviewMode = fs.readFileSync(path.resolve(__dirname, '../../src/modes/ReviewMode.tsx'), 'utf8');
-    expect(reviewMode).toContain('calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)');
-    expect(reviewMode).toContain('calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)');
+    expect(reviewMode).toContain('var(--safe-top, env(safe-area-inset-top, 0px))');
+    expect(reviewMode).toContain('calc(var(--safe-bottom, 0px) + 0.375rem)');
 
     const flashcardMode = fs.readFileSync(path.resolve(__dirname, '../../src/modes/FlashcardMode.tsx'), 'utf8');
-    expect(flashcardMode).toContain('calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)');
-    expect(flashcardMode).toContain('calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)');
+    expect(flashcardMode).toContain('var(--safe-top, env(safe-area-inset-top, 0px))');
+    expect(flashcardMode).toContain('calc(var(--safe-bottom, 0px) + 0.375rem)');
 
     const matchMode = fs.readFileSync(path.resolve(__dirname, '../../src/modes/MatchMode.tsx'), 'utf8');
-    expect(matchMode).toContain('calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)');
-    expect(matchMode).toContain('calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)');
+    expect(matchMode).toContain('var(--safe-top, env(safe-area-inset-top, 0px))');
+    expect(matchMode).toContain('calc(var(--safe-bottom, 0px) + 0.375rem)');
   });
 });

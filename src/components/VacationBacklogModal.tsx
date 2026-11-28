@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { CalendarOff, CheckCircle2, Flame, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { CalendarOff, CheckCircle2, Play, RotateCcw } from 'lucide-react';
 import { Modal } from './Modal';
+import { AnimatedMenuIcon } from './AnimatedMenuIcon';
 import {
   CATCH_UP_SPREAD_PRESETS,
   VACATION_PRESET_DAYS,
@@ -35,6 +36,8 @@ export function VacationBacklogModal({
   const [vacationUntil, setVacationUntil] = useState<string | null>(() => readVacationUntil());
   const [customDays, setCustomDays] = useState<string>('5');
   const [spreadDays, setSpreadDays] = useState<number>(7);
+  const [pendingPauseDays, setPendingPauseDays] = useState<number | null>(null);
+  const [pendingCatchUpQuota, setPendingCatchUpQuota] = useState<number | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -66,7 +69,7 @@ export function VacationBacklogModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Vacation & Backlog Catch-Up"
+      title="Catch-Up"
       subtitle="Pause incoming new cards or spread your due review backlog across coming days"
       icon={<CalendarOff className="h-5 w-5 text-[var(--accent)]" />}
       size="lg"
@@ -123,7 +126,7 @@ export function VacationBacklogModal({
                 key={days}
                 type="button"
                 data-testid={`vacation-pause-${days}`}
-                onClick={() => handlePauseDays(days)}
+                onClick={() => setPendingPauseDays(days)}
                 className="min-h-[44px] px-3.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] hover:border-[var(--accent)]/40 text-xs font-mono font-semibold text-[var(--text-primary)] transition cursor-pointer tabular-nums"
               >
                 Pause {days} days
@@ -146,7 +149,7 @@ export function VacationBacklogModal({
                 onClick={() => {
                   const parsed = parseInt(customDays, 10);
                   if (Number.isFinite(parsed) && parsed > 0) {
-                    handlePauseDays(parsed);
+                    setPendingPauseDays(parsed);
                   }
                 }}
                 className="min-h-[44px] px-3 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] text-xs font-mono font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
@@ -167,6 +170,38 @@ export function VacationBacklogModal({
               </button>
             )}
           </div>
+
+          {/* Pause Confirmation Step */}
+          {pendingPauseDays !== null && (
+            <div
+              data-testid="vacation-pause-confirm-box"
+              className="p-3 rounded-xl border border-amber-500/35 bg-amber-500/10 space-y-2"
+            >
+              <p className="text-xs text-amber-200 font-medium">
+                Pause incoming new cards for {pendingPauseDays} days?
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="vacation-confirm-pause-btn"
+                  onClick={() => {
+                    handlePauseDays(pendingPauseDays);
+                    setPendingPauseDays(null);
+                  }}
+                  className="btn-primary min-h-[36px] px-3.5 text-xs font-bold rounded-lg cursor-pointer"
+                >
+                  Confirm Pause
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingPauseDays(null)}
+                  className="btn-secondary min-h-[36px] px-3 text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* SECTION 2: Backlog Catch-Up Planner (Burn-Down Simulator Math) */}
@@ -181,8 +216,8 @@ export function VacationBacklogModal({
               </p>
             </div>
 
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-subtle)] border border-[var(--accent)]/30 px-2.5 py-1 text-xs font-mono font-bold text-[var(--accent)] tabular-nums">
-              <Flame className="h-3.5 w-3.5 shrink-0" />
+            <div className="menu-item-interactive inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-subtle)] border border-[var(--accent)]/30 px-3 py-1 text-xs font-mono font-bold text-[var(--accent)] tabular-nums">
+              <AnimatedMenuIcon type="burndown" className="h-3.5 w-3.5 shrink-0" />
               <span>{catchUpPlan.dailyCatchUpQuota} cards/day target</span>
             </div>
           </div>
@@ -216,11 +251,8 @@ export function VacationBacklogModal({
               <button
                 type="button"
                 data-testid="start-catchup-session-btn"
-                onClick={() => {
-                  onStartCatchUpQuota(catchUpPlan.dailyCatchUpQuota);
-                  onClose();
-                }}
-                className="btn-primary min-h-[44px] px-4 text-xs font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer text-[#0a0c10]"
+                onClick={() => setPendingCatchUpQuota(catchUpPlan.dailyCatchUpQuota)}
+                className="btn-primary min-h-[44px] px-4 text-xs font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Play className="h-3.5 w-3.5 shrink-0" />
                 <span>Start Today&apos;s Catch-Up ({catchUpPlan.dailyCatchUpQuota} cards)</span>
@@ -228,11 +260,45 @@ export function VacationBacklogModal({
             )}
           </div>
 
+          {/* Catch-Up Confirmation Step */}
+          {pendingCatchUpQuota !== null && (
+            <div
+              data-testid="catchup-confirm-box"
+              className="p-3 rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-subtle)] space-y-2"
+            >
+              <p className="text-xs text-[var(--text-primary)] font-medium">
+                Start today&apos;s catch-up quota of {pendingCatchUpQuota} cards?
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="catchup-confirm-start-btn"
+                  onClick={() => {
+                    onStartCatchUpQuota?.(pendingCatchUpQuota);
+                    setPendingCatchUpQuota(null);
+                    onClose();
+                  }}
+                  className="btn-primary min-h-[36px] px-3.5 text-xs font-bold rounded-lg cursor-pointer"
+                >
+                  Confirm Catch-Up
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingCatchUpQuota(null)}
+                  className="btn-secondary min-h-[36px] px-3 text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Day-by-Day Catch-Up Schedule */}
           {dueBacklog === 0 ? (
-            <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs font-mono text-emerald-400 flex items-center gap-2">
-              <Sparkles className="h-4 w-4 shrink-0" />
-              <span>Zero due backlog right now. You are completely caught up on due reviews.</span>
+            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-center space-y-1">
+              <CheckCircle2 className="h-6 w-6 text-emerald-400 mx-auto" />
+              <h4 className="text-xs font-bold text-emerald-300">All caught up · Zero backlog</h4>
+              <p className="text-[11px] text-[var(--text-secondary)]">Zero due backlog right now. You are completely caught up on due reviews.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">

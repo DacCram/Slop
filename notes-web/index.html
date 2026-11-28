@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-appearance="light" data-mode="light" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta
+      name="description"
+      content="SlopNotes: Liquid Glass handwritten notes, continuous document printouts, and OneNote import."
+    />
+    <meta name="theme-color" content="#F3F1EB" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SlopNotes" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <title>SlopNotes</title>
+    <style>
+      html,
+      body,
+      #root {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 100dvh;
+        overscroll-behavior: none;
+        overscroll-behavior-x: none;
+        background-color: #f3f1eb;
+        color: #141413;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+      }
+      html[data-appearance='dark'],
+      html[data-appearance='dark'] body,
+      html[data-appearance='dark'] #root {
+        background-color: #111110;
+        color: #f5f3ee;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="../src/notes/main.tsx"></script>
+  </body>
+</html>

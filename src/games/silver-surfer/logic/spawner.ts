@@ -4,9 +4,12 @@ import { GROUND_TYPES, LANE_COUNT, CENTER_LANE, VEHICLE, type GroundType } from 
 
 export type Rng = () => number;
 
-/** mulberry32: small, fast, seedable. */
+/** mulberry32 with Murmur3 fmix32 seed avalanche so consecutive seeds never correlate. */
 export function makeRng(seed: number): Rng {
   let a = seed >>> 0;
+  a = Math.imul(a ^ (a >>> 16), 0x85ebca6b) >>> 0;
+  a = Math.imul(a ^ (a >>> 13), 0xc2b2ae35) >>> 0;
+  a = (a ^ (a >>> 16)) >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
     let t = a;
@@ -25,15 +28,15 @@ export function createSpawner(seed: number): Spawner {
   return { rng: makeRng(seed), safeLane: CENTER_LANE };
 }
 
-/** 0 at the start, 1 once the freeway is dense (about 450 m). */
+/** 0 below 120 m so early game stays open; ramps smoothly across 240-500 m, dense by 500 m. */
 export function density(dist: number): number {
-  return Math.max(0, Math.min(1, (dist - 60) / 390));
+  return Math.max(0, Math.min(1, (dist - 120) / 380));
 }
 
 /** Gap (moving traffic frame) from this row to the next one. */
 export function rowGap(sp: Spawner, dist: number): number {
   const t = density(dist);
-  return 62 - 38 * t + sp.rng() * (14 - 6 * t);
+  return 74 - 46 * t + sp.rng() * (16 - 9 * t);
 }
 
 export interface RowSlot {

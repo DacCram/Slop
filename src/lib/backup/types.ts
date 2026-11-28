@@ -37,6 +37,12 @@ export interface BackupWriteResult {
 export interface BackupDestination {
   readonly id: string;
   readonly name: string;
+  /**
+   * 'every' (default): written on every backup run (interval, hide, risky ops).
+   * 'daily': written at most once per study day automatically, and *always*
+   * once per day even if nothing changed. Manual "Back up now" forces a write.
+   */
+  readonly cadence?: 'every' | 'daily';
   isAvailable(): Promise<boolean> | boolean;
   writeBackup(data: BackupPayload): Promise<BackupWriteResult>;
   listBackups?(): Promise<BackupMeta[]>;
@@ -54,6 +60,12 @@ export interface BackupStatus {
   storagePersisted: boolean | null;
   storageUsedBytes?: number;
   storageTotalBytes?: number;
+  /** Last successful Google Drive write (ms), or null if never. */
+  driveLastBackupAt?: number | null;
+  /** True when today's daily Drive backup has not been written yet. */
+  driveBackupDue?: boolean;
+  /** Last Drive-specific error (not masked by on-device success). */
+  driveLastError?: string;
 }
 
 export interface TestRestoreResult {

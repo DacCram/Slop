@@ -54,6 +54,13 @@ describe('VacationBacklogModal Component (Item 9)', () => {
       pause7Btn?.click();
     });
 
+    const confirmBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="vacation-confirm-pause-btn"]');
+    if (confirmBtn) {
+      act(() => {
+        confirmBtn.click();
+      });
+    }
+
     expect(readSetting(VACATION_UNTIL_SETTING_KEY)).toBe(addDays(today, 7));
     expect(onVacationChange).toHaveBeenCalledWith(addDays(today, 7));
     expect(document.body.textContent).toContain('New cards paused until');
@@ -100,6 +107,12 @@ describe('VacationBacklogModal Component (Item 9)', () => {
     act(() => {
       startQuotaBtn?.click();
     });
+    const confirmCatchupBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="catchup-confirm-start-btn"]');
+    if (confirmCatchupBtn) {
+      act(() => {
+        confirmCatchupBtn.click();
+      });
+    }
     expect(onStartCatchUpQuota).toHaveBeenCalledWith(8);
   });
 
@@ -163,6 +176,12 @@ describe('VacationBacklogModal Component (Item 9)', () => {
     act(() => {
       pause3Btn?.click();
     });
+    const confirmBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="vacation-confirm-pause-btn"]');
+    if (confirmBtn) {
+      act(() => {
+        confirmBtn.click();
+      });
+    }
 
     expect(container.querySelector('[data-testid="home-vacation-banner"]')).not.toBeNull();
     expect(container.textContent).toContain('All caught up for today');

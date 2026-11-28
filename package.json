@@ -9,18 +9,34 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "deploy": "npm run build && npx wrangler deploy && npx wrangler pages deploy dist --project-name slopcards --branch main",
+    "deploy:worker": "npm run build && npx wrangler deploy",
+    "deploy:pages": "npm run build && npx wrangler pages deploy dist --project-name slopcards --branch main",
+    "dev:notes": "vite --config vite.notes.config.ts",
+    "build:notes": "tsc -p tsconfig.notes.json --noEmit && tsc -p tsconfig.notes-worker.json --noEmit && vite build --config vite.notes.config.ts",
+    "deploy:notes": "npm run build:notes && npx wrangler deploy -c wrangler.notes.toml && npx wrangler pages deploy dist-notes --project-name slopnotes --branch main",
+    "deploy:notes:worker": "npm run build:notes && npx wrangler deploy -c wrangler.notes.toml",
+    "deploy:notes:pages": "npm run build:notes && npx wrangler pages deploy dist-notes --project-name slopnotes --branch main",
+    "test:notes": "vitest run src/notes"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/newsreader": "^5.3.0",
     "@fontsource/plus-jakarta-sans": "^5.3.0",
     "@fontsource/space-mono": "^5.3.0",
+    "@open-spaced-repetition/binding-wasm32-wasip1": "0.6.0",
+    "@types/three": "^0.187.0",
     "framer-motion": "^11.11.17",
+    "jszip": "^3.10.2",
     "lucide-react": "^0.460.0",
     "papaparse": "^5.7.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "three": "^0.187.0",
+    "ts-fsrs": "5.4.2"
   },
   "devDependencies": {
     "@types/papaparse": "^5.5.2",

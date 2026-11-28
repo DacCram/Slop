@@ -76,7 +76,7 @@ describe('Streak Hygiene UI on DashboardHome and Sidebar (Item 8)', () => {
     container.remove();
   });
 
-  it('DashboardHome shows qualified streak, "Streak at risk" badge when today is unqualified, and weekly freeze indicator', () => {
+  it('DashboardHome shows calm streak without guilt badges or freeze indicators', () => {
     act(() => {
       root.render(
         createElement(DashboardHome, {
@@ -86,7 +86,7 @@ describe('Streak Hygiene UI on DashboardHome and Sidebar (Item 8)', () => {
           statsDays: {
             [twoDaysAgo]: 20,
             [yesterday]: 18,
-            [today]: 3, // Below 15 goal and due queue not cleared -> streak at risk!
+            [today]: 3,
           },
           onOpenDeck: vi.fn(),
           onOpenGlobalSRS: vi.fn(),
@@ -99,17 +99,15 @@ describe('Streak Hygiene UI on DashboardHome and Sidebar (Item 8)', () => {
       );
     });
 
-    expect(container.textContent).toContain('Active streak: 2 days');
+    // Zero guilt badges and zero freeze indicators per calm design North Star
     const riskBadge = container.querySelector('[data-testid="streak-at-risk-badge"]');
-    expect(riskBadge).not.toBeNull();
-    expect(riskBadge?.textContent).toContain('Streak at risk');
+    expect(riskBadge).toBeNull();
 
     const freezeBadge = container.querySelector('[data-testid="streak-freeze-indicator"]');
-    expect(freezeBadge).not.toBeNull();
-    expect(freezeBadge?.textContent).toContain('1/1 freeze');
+    expect(freezeBadge).toBeNull();
   });
 
-  it('Sidebar shows qualified streak, "Streak at risk" badge, and weekly freeze indicator', () => {
+  it('Sidebar shows calm streak without guilt badges or freeze indicators', () => {
     act(() => {
       root.render(
         createElement(
@@ -139,11 +137,9 @@ describe('Streak Hygiene UI on DashboardHome and Sidebar (Item 8)', () => {
     });
 
     const riskBadge = container.querySelector('[data-testid="sidebar-streak-at-risk-badge"]');
-    expect(riskBadge).not.toBeNull();
-    expect(riskBadge?.textContent).toContain('Streak at risk');
+    expect(riskBadge).toBeNull();
 
     const freezeIndicator = container.querySelector('[data-testid="sidebar-streak-freeze-indicator"]');
-    expect(freezeIndicator).not.toBeNull();
-    expect(freezeIndicator?.textContent).toContain('1/1 freeze');
+    expect(freezeIndicator).toBeNull();
   });
 });

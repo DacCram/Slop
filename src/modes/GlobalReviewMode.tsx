@@ -3,17 +3,19 @@ import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowLeftRight,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Eye,
   Folder as FolderIcon,
   Home,
   Keyboard,
   Layers,
-  Maximize2,
   Minimize2,
   Pencil,
   RotateCcw,
   Shuffle,
+  SkipForward,
   Sparkles,
   Star,
   Target,
@@ -29,9 +31,13 @@ import { toggleKeyTermHighlight } from '../components/FormattedCardText';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { previewLabels, RATING_LABELS } from '../lib/sm2';
+import { getDeckScheduler, sm2EaseToFsrsDifficulty } from '../lib/fsrs';
 import { getFolderCounts, getQueueCounts, findNextQueueItem } from '../lib/counts';
+import { haptic } from '../lib/haptics';
 import { speak, ttsSupported } from '../lib/tts';
-import { cx, shuffle } from '../lib/util';
+import { cx, shouldYieldWheelToScrollableAncestor, shuffle } from '../lib/util';
+import { AnimatedMenuIcon, AnimatedFolderIcon, AnimatedCountBadge } from '../components/AnimatedMenuIcon';
+import { StudyStopwatch } from '../components/StudyStopwatch';
 import { resolveSwipeRating } from '../lib/srsSwipe';
 import {
   formatReviewCheckpointBanner,
@@ -54,6 +60,7 @@ import {
 } from '../lib/features/srsOptions';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
 import { isClozeText, extractClozeDeletions } from '../lib/cloze';
+import { useScrollAffordance } from '../lib/useScrollAffordance';
 import { buildCrossDeckMixedQueue } from '../lib/crossDeckReview';
 
 export type CardStateFilter = 'all' | 'learned' | 'new' | 'mixed';
@@ -65,38 +72,47 @@ function findNextGlobalItem(
   now: number,
   avoidCardId?: string,
   filter: CardStateFilter = 'all',
+  shuffleQueue: boolean = false,
+  excludedCardIds?: string[],
 ): { card: SRSCard; deck: Deck } | null {
   if (filter === 'mixed') {
+    const excludedSet = excludedCardIds && excludedCardIds.length > 0 ? new Set(excludedCardIds) : null;
     const queue = buildCrossDeckMixedQueue(decks, now);
-    const candidate = queue.find((it) => it.card.id !== avoidCardId) ?? queue[0];
+    const pool = excludedSet
+      ? (() => {
+          const unskipped = queue.filter((it) => !excludedSet.has(it.card.id));
+          return unskipped.length > 0 ? unskipped : queue;
+        })()
+      : queue;
+    const candidate = pool.find((it) => it.card.id !== avoidCardId) ?? pool[0];
     if (candidate) {
       return { card: candidate.card, deck: candidate.deck };
     }
   }
-  return findNextQueueItem(decks, folders, now, avoidCardId, filter === 'mixed' ? 'all' : filter);
+  return findNextQueueItem(decks, folders, now, avoidCardId, filter === 'mixed' ? 'all' : filter, undefined, shuffleQueue, excludedCardIds);
 }
 
 const RATING_STYLES: Record<Rating, { btn: string; badge: string; hoverRing: string; isPrimary?: boolean }> = {
   1: {
-    btn: 'border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 active:bg-rose-500/25 hover:border-rose-500/40 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]',
-    badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30',
-    hoverRing: 'focus-visible:ring-rose-500/50',
+    btn: 'border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/18 active:bg-rose-500/22 hover:border-rose-500/35 shadow-2xs',
+    badge: 'backdrop-blur-md bg-white/20 dark:bg-white/15 text-[var(--text-primary)] border border-white/25 dark:border-white/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4),0_1px_3px_rgba(0,0,0,0.18)] rounded font-mono font-bold group-hover:bg-white/30 dark:group-hover:bg-white/25 group-hover:border-white/40 transition-all duration-150',
+    hoverRing: 'focus-visible:ring-rose-500/40',
   },
   2: {
-    btn: 'border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 active:bg-amber-500/25 hover:border-amber-500/40 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]',
-    badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30',
-    hoverRing: 'focus-visible:ring-amber-500/50',
+    btn: 'border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/18 active:bg-amber-500/22 hover:border-amber-500/35 shadow-2xs',
+    badge: 'backdrop-blur-md bg-white/20 dark:bg-white/15 text-[var(--text-primary)] border border-white/25 dark:border-white/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4),0_1px_3px_rgba(0,0,0,0.18)] rounded font-mono font-bold group-hover:bg-white/30 dark:group-hover:bg-white/25 group-hover:border-white/40 transition-all duration-150',
+    hoverRing: 'focus-visible:ring-amber-500/40',
   },
   3: {
-    btn: 'border border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 active:bg-sky-500/25 hover:border-sky-500/50 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.18)] ring-1 ring-sky-500/20 font-bold',
-    badge: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30',
-    hoverRing: 'focus-visible:ring-sky-500/50',
+    btn: 'border border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/18 active:bg-sky-500/22 hover:border-sky-500/40 shadow-2xs font-semibold',
+    badge: 'backdrop-blur-md bg-white/20 dark:bg-white/15 text-[var(--text-primary)] border border-white/25 dark:border-white/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4),0_1px_3px_rgba(0,0,0,0.18)] rounded font-mono font-bold group-hover:bg-white/30 dark:group-hover:bg-white/25 group-hover:border-white/40 transition-all duration-150',
+    hoverRing: 'focus-visible:ring-sky-500/40',
     isPrimary: true,
   },
   4: {
-    btn: 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 active:bg-emerald-500/25 hover:border-emerald-500/40 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]',
-    badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30',
-    hoverRing: 'focus-visible:ring-emerald-500/50',
+    btn: 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/18 active:bg-emerald-500/22 hover:border-emerald-500/35 shadow-2xs',
+    badge: 'backdrop-blur-md bg-white/20 dark:bg-white/15 text-[var(--text-primary)] border border-white/25 dark:border-white/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4),0_1px_3px_rgba(0,0,0,0.18)] rounded font-mono font-bold group-hover:bg-white/30 dark:group-hover:bg-white/25 group-hover:border-white/40 transition-all duration-150',
+    hoverRing: 'focus-visible:ring-emerald-500/40',
   },
 };
 
@@ -117,6 +133,8 @@ interface GlobalReviewModeProps {
   initialCardFilter?: CardStateFilter;
   endlessMode?: boolean;
   checkpointInterval?: number;
+  initialItemRef?: { cardId: string; deckId: string } | null;
+  onActiveItemChange?: (item: { cardId: string; deckId: string } | null) => void;
 }
 
 export function GlobalReviewMode({
@@ -127,6 +145,8 @@ export function GlobalReviewMode({
   initialCardFilter,
   endlessMode,
   checkpointInterval = REVIEW_CHECKPOINT_INTERVAL,
+  initialItemRef,
+  onActiveItemChange,
 }: GlobalReviewModeProps) {
   const store = useStore();
   const toast = useToast();
@@ -148,6 +168,13 @@ export function GlobalReviewMode({
   );
   const [checkpointDismissedAt, setCheckpointDismissedAt] = useState<number>(0);
   const [forceFinished, setForceFinished] = useState<boolean>(false);
+  const {
+    containerRef: secondaryBarRef,
+    canScrollRight: showSecondaryRightCue,
+  } = useScrollAffordance<HTMLDivElement>(`${folders.length}:${isEndless}`);
+  const scrollSecondaryBar = (delta: number) => {
+    secondaryBarRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     if (endlessMode !== undefined) {
@@ -231,6 +258,7 @@ export function GlobalReviewMode({
   const [cardFilter, setCardFilter] = useState<CardStateFilter>(initialCardFilter || 'all');
   const [isShuffled, setIsShuffled] = useState(false);
   const [shuffleNonce, setShuffleNonce] = useState(0);
+  const [skippedCardIds, setSkippedCardIds] = useState<string[]>([]);
 
   const toggleShuffle = useCallback(() => {
     setIsShuffled((prev) => {
@@ -253,11 +281,21 @@ export function GlobalReviewMode({
   const [activeItemRef, setActiveItemRef] = useState<{ cardId: string; deckId: string } | null>(() => {
     const list = decks && decks.length ? decks : store.decks;
     const filtered = activeFolderId ? list.filter((d) => d.folderId === activeFolderId) : list;
+    if (initialItemRef) {
+      const targetDeck = filtered.find((d) => d.id === initialItemRef.deckId);
+      if (targetDeck?.cards.some((c) => c.id === initialItemRef.cardId)) {
+        return initialItemRef;
+      }
+    }
     const initial =
       findNextGlobalItem(filtered, folders, Date.now(), undefined, initialCardFilter || 'all') ??
       (isEndless ? pickEndlessGlobalPracticeItem(filtered, undefined, (initialCardFilter === 'mixed' ? 'all' : initialCardFilter) || 'all') : null);
     return initial ? { cardId: initial.card.id, deckId: initial.deck.id } : null;
   });
+
+  useEffect(() => {
+    onActiveItemChange?.(activeItemRef);
+  }, [activeItemRef, onActiveItemChange]);
 
   // Look up current card strictly from activeDecks and matching the cardFilter
   const currentItem = useMemo<{ card: SRSCard; deck: Deck } | null>(() => {
@@ -304,7 +342,7 @@ export function GlobalReviewMode({
     }
     if (currentItem || editing) return;
     const next =
-      findNextGlobalItem(effectiveDecks, folders, now, undefined, cardFilter) ??
+      findNextGlobalItem(effectiveDecks, folders, now, undefined, cardFilter, isShuffled, skippedCardIds) ??
       (isEndless ? pickEndlessGlobalPracticeItem(effectiveDecks, undefined, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
     if (next) {
       setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
@@ -313,19 +351,19 @@ export function GlobalReviewMode({
     } else if (activeItemRef) {
       setActiveItemRef(null);
     }
-  }, [currentItem, activeItemRef, effectiveDecks, folders, now, editing, cardFilter, isEndless, forceFinished]);
+  }, [currentItem, activeItemRef, effectiveDecks, folders, now, editing, cardFilter, isEndless, forceFinished, isShuffled, skippedCardIds]);
 
   // When shuffle is explicitly toggled, pick a fresh card from the newly shuffled slice if unrevealed
   useEffect(() => {
     if (shuffleNonce === 0) return;
     if (editing || flipped) return;
-    const next = findNextGlobalItem(effectiveDecks, folders, now, activeItemRef?.cardId, cardFilter);
+    const next = findNextGlobalItem(effectiveDecks, folders, now, activeItemRef?.cardId, cardFilter, isShuffled, skippedCardIds);
     if (next) {
       setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
       setFlipped(false);
       setShownAt((n) => n + 1);
     }
-  }, [shuffleNonce]);
+  }, [shuffleNonce, isShuffled, skippedCardIds]);
 
   // Record session completion once when user finishes queue
   useEffect(() => {
@@ -347,10 +385,69 @@ export function GlobalReviewMode({
     };
   }, []);
 
+  const mountedRef = useRef(true);
   const isDragging = useRef(false);
+  const lastDragAt = useRef(0);
+  const dragOffsetRef = useRef({ x: 0, y: 0 });
+  const dragRafRef = useRef<number | null>(null);
+  const activePointerRef = useRef<{ id: number; startX: number; startY: number; lastX: number; lastY: number } | null>(null);
+  const snapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const swipeAnswerHandlerRef = useRef<(r: Rating) => void>(() => {});
+  const dragResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const dragControls = useDragControls();
   const cardContainerRef = useRef<HTMLDivElement>(null);
+
+  const cancelDragRaf = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+  }, []);
+
+  const resetCardPosition = useCallback(
+    (animateSnap = false) => {
+      cancelDragRaf();
+      activePointerRef.current = null;
+      dragOffsetRef.current = { x: 0, y: 0 };
+      setDragOffset({ x: 0, y: 0 });
+      const el = cardContainerRef.current;
+      if (el) {
+        if (snapResetTimerRef.current) {
+          clearTimeout(snapResetTimerRef.current);
+          snapResetTimerRef.current = null;
+        }
+        if (animateSnap) {
+          el.style.transition = 'transform 150ms cubic-bezier(0.22, 1, 0.36, 1)';
+          el.style.transform = '';
+          snapResetTimerRef.current = setTimeout(() => {
+            if (el) el.style.transition = '';
+            snapResetTimerRef.current = null;
+          }, 160);
+        } else {
+          el.style.transition = '';
+          el.style.transform = '';
+        }
+      }
+    },
+    [cancelDragRaf],
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelDragRaf();
+      if (dragResetTimerRef.current) {
+        clearTimeout(dragResetTimerRef.current);
+        dragResetTimerRef.current = null;
+      }
+      if (snapResetTimerRef.current) {
+        clearTimeout(snapResetTimerRef.current);
+        snapResetTimerRef.current = null;
+      }
+    };
+  }, [cancelDragRaf]);
 
   const handleToggleHighlight = useCallback(
     (textToToggle: string) => {
@@ -368,28 +465,93 @@ export function GlobalReviewMode({
 
   // Safety reset: whenever active card changes or card flips, reset drag state immediately
   useEffect(() => {
-    setDragOffset({ x: 0, y: 0 });
+    resetCardPosition(false);
     isDragging.current = false;
-  }, [currentItem?.card.id, flipped]);
+  }, [currentItem?.card.id, flipped, resetCardPosition]);
 
-  // Global window listeners: ensure drag state always resets cleanly on pointerup, pointercancel, mouseup, blur, etc.
+  // Global window listeners: bound once, drives smooth pointer drag and guarantees clean snap-back to (0, 0)
   useEffect(() => {
-    const handleGlobalRelease = () => {
-      if (isDragging.current || dragOffset.x !== 0 || dragOffset.y !== 0) {
-        setDragOffset({ x: 0, y: 0 });
-        isDragging.current = false;
+    const handleGlobalMove = (ev: PointerEvent) => {
+      const active = activePointerRef.current;
+      if (!active || ev.pointerId !== active.id) return;
+      active.lastX = ev.clientX;
+      active.lastY = ev.clientY;
+      const rawDx = ev.clientX - active.startX;
+      const rawDy = ev.clientY - active.startY;
+      if (Math.hypot(rawDx, rawDy) > 8) {
+        isDragging.current = true;
+        lastDragAt.current = Date.now();
+      }
+      if (!isDragging.current) return;
+
+      const clampedX = Math.min(Math.max(rawDx, -220), 220);
+      const clampedY = Math.min(Math.max(rawDy, -160), 160);
+      const rot = Math.min(Math.max(clampedX * 0.035, -12), 12);
+      const el = cardContainerRef.current;
+      if (el) {
+        el.style.transition = 'none';
+        el.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) rotate(${rot.toFixed(2)}deg)`;
+      }
+      dragOffsetRef.current = { x: clampedX, y: clampedY };
+      if (dragRafRef.current === null) {
+        dragRafRef.current = requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          if (!mountedRef.current) return;
+          const qx = Math.round(dragOffsetRef.current.x / 6) * 6;
+          const qy = Math.round(dragOffsetRef.current.y / 6) * 6;
+          setDragOffset((prev) => (prev.x === qx && prev.y === qy ? prev : { x: qx, y: qy }));
+        });
       }
     };
 
-    window.addEventListener('pointerup', handleGlobalRelease);
-    window.addEventListener('pointercancel', handleGlobalRelease);
-    window.addEventListener('mouseup', handleGlobalRelease);
-    window.addEventListener('touchend', handleGlobalRelease);
-    window.addEventListener('touchcancel', handleGlobalRelease);
+    const handleGlobalRelease = (ev?: Event) => {
+      const active = activePointerRef.current;
+      const wasDragging = isDragging.current;
+      if (!active && !wasDragging && dragOffsetRef.current.x === 0 && dragOffsetRef.current.y === 0) {
+        return;
+      }
+
+      let rawDx = dragOffsetRef.current.x;
+      let rawDy = dragOffsetRef.current.y;
+      if (active && ev instanceof PointerEvent && ev.type === 'pointerup') {
+        rawDx = ev.clientX - active.startX;
+        rawDy = ev.clientY - active.startY;
+      } else if (active) {
+        rawDx = active.lastX - active.startX;
+        rawDy = active.lastY - active.startY;
+      }
+
+      const isCancel = ev?.type === 'pointercancel' || ev?.type === 'touchcancel' || ev?.type === 'blur';
+      const rating = !isCancel && wasDragging ? resolveSwipeRating(rawDx, rawDy, 80) : null;
+
+      resetCardPosition(!rating && wasDragging);
+
+      if (wasDragging) {
+        lastDragAt.current = Date.now();
+        if (dragResetTimerRef.current) clearTimeout(dragResetTimerRef.current);
+        dragResetTimerRef.current = setTimeout(() => {
+          if (mountedRef.current) isDragging.current = false;
+        }, 80);
+      } else {
+        isDragging.current = false;
+      }
+
+      if (rating) {
+        swipeAnswerHandlerRef.current(rating);
+      }
+    };
+
+    window.addEventListener('pointermove', handleGlobalMove, { passive: true });
+    window.addEventListener('pointerup', handleGlobalRelease, { passive: true });
+    window.addEventListener('pointercancel', handleGlobalRelease, { passive: true });
+    window.addEventListener('mouseup', handleGlobalRelease, { passive: true });
+    window.addEventListener('touchend', handleGlobalRelease, { passive: true });
+    window.addEventListener('touchcancel', handleGlobalRelease, { passive: true });
     window.addEventListener('blur', handleGlobalRelease);
     window.addEventListener('selectstart', handleGlobalRelease);
 
     return () => {
+      window.removeEventListener('pointermove', handleGlobalMove);
       window.removeEventListener('pointerup', handleGlobalRelease);
       window.removeEventListener('pointercancel', handleGlobalRelease);
       window.removeEventListener('mouseup', handleGlobalRelease);
@@ -398,18 +560,20 @@ export function GlobalReviewMode({
       window.removeEventListener('blur', handleGlobalRelease);
       window.removeEventListener('selectstart', handleGlobalRelease);
     };
-  }, [dragOffset.x, dragOffset.y]);
+  }, [resetCardPosition]);
 
   // Flip card helper - preserves current active card
   const handleFlip = useCallback(() => {
-    if (isDragging.current) return;
+    if (isDragging.current || Date.now() - lastDragAt.current < 120) return;
+    haptic('light');
     setFlipped((f) => !f);
   }, []);
 
   // Answer card helper - ONLY switches to next card AFTER rating/categorizing
   const handleAnswer = useCallback(
-    (rating: Rating) => {
-      if (!currentItem || !flipped) return;
+    (rating: Rating, force = false) => {
+      if (!currentItem || (!flipped && !force)) return;
+      haptic(rating === 1 ? 'warning' : rating === 2 ? 'light' : rating === 4 ? 'success' : 'medium');
       const t = Date.now();
       const res = store.answerCard(currentItem.deck.id, currentItem.card.id, rating, t);
       if (res) {
@@ -426,7 +590,7 @@ export function GlobalReviewMode({
           ? updatedDecks.map((d) => ({ ...d, cards: shuffle(d.cards) }))
           : updatedDecks;
         const next =
-          findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter) ??
+          findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter, isShuffled, skippedCardIds) ??
           (isEndless ? pickEndlessGlobalPracticeItem(decksToQuery, currentItem.card.id, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
         if (next) {
           setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
@@ -436,12 +600,40 @@ export function GlobalReviewMode({
         }
       }
     },
-    [currentItem, flipped, store, activeDecks, folders, cardFilter, isShuffled, isEndless],
+    [currentItem, flipped, store, activeDecks, folders, cardFilter, isShuffled, isEndless, skippedCardIds],
   );
+
+  swipeAnswerHandlerRef.current = (r: Rating) => {
+    handleAnswer(r, true);
+  };
+
+  const handleSkip = useCallback(() => {
+    if (!currentItem) return;
+    haptic('light');
+    const nextSkipped = [...skippedCardIds, currentItem.card.id];
+    setSkippedCardIds(nextSkipped);
+    const t = Date.now();
+    const decksToQuery = isShuffled
+      ? activeDecks.map((d) => ({ ...d, cards: shuffle(d.cards) }))
+      : activeDecks;
+    const next =
+      findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter, isShuffled, nextSkipped) ??
+      (isEndless ? pickEndlessGlobalPracticeItem(decksToQuery, currentItem.card.id, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
+    if (next && next.card.id !== currentItem.card.id) {
+      setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
+      setFlipped(false);
+      setTypedAnswer('');
+      setShownAt((n) => n + 1);
+      toast.push('Card skipped to end of session', { kind: 'info' });
+    } else {
+      toast.push('No other cards in queue to skip to', { kind: 'info' });
+    }
+  }, [currentItem, skippedCardIds, isShuffled, activeDecks, folders, cardFilter, isEndless, toast]);
 
   const handleUndo = useCallback(() => {
     const [last, ...rest] = historyTokens;
     if (!last) return;
+    haptic('light');
     store.undoAnswer(last.token);
     setHistoryTokens(rest);
     setSessionReviewed((c) => Math.max(0, c - 1));
@@ -484,6 +676,12 @@ export function GlobalReviewMode({
       return;
     }
 
+    if ((k === 's' || k === 'S') && plain) {
+      e.preventDefault();
+      handleSkip();
+      return;
+    }
+
     if (((k === 'u' || k === 'U' || k === 'z' || k === 'Z') && plain) || ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z')) {
       e.preventDefault();
       return handleUndo();
@@ -503,13 +701,19 @@ export function GlobalReviewMode({
 
     if (k === ' ' || e.code === 'Space') {
       e.preventDefault();
-      handleFlip();
+      isDragging.current = false;
+      lastDragAt.current = 0;
+      haptic('light');
+      setFlipped((f) => !f);
       return;
     }
 
     if (k === 'ArrowUp' || k === 'ArrowDown') {
       e.preventDefault();
-      handleFlip();
+      isDragging.current = false;
+      lastDragAt.current = 0;
+      haptic('light');
+      setFlipped((f) => !f);
       return;
     }
 
@@ -542,9 +746,9 @@ export function GlobalReviewMode({
       k === '3' || e.code === 'Digit3' || e.code === 'Numpad3' ? 3 :
       k === '4' || e.code === 'Digit4' || e.code === 'Numpad4' ? 4 : null;
 
-    if (flipped && ratingKey !== null) {
+    if (ratingKey !== null) {
       e.preventDefault();
-      handleAnswer(ratingKey as Rating);
+      handleAnswer(ratingKey as Rating, true);
     } else if (k === 'e' || k === 'E' || e.code === 'KeyE') {
       e.preventDefault();
       setEditing(true);
@@ -577,213 +781,244 @@ export function GlobalReviewMode({
     return 'Dashboard';
   }, [activeFolder]);
 
+  const lastWheelTime = useRef(0);
+  const handleWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (shouldYieldWheelToScrollableAncestor(e.target, e.deltaX, e.deltaY, e.currentTarget)) return;
+      const nowTime = performance.now();
+      if (nowTime - lastWheelTime.current < 200) return;
+      const absX = Math.abs(e.deltaX);
+      const absY = Math.abs(e.deltaY);
+      if (absX > 16 || absY > 16) {
+        lastWheelTime.current = nowTime;
+        setFlipped((f) => {
+          if (!f) {
+            setShownAt(Date.now());
+            return true;
+          }
+          return false;
+        });
+      }
+    },
+    [],
+  );
+
   const renderFolderToggleBar = () => (
-    <div className="w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md px-4 sm:px-6 py-2 min-h-[48px] flex items-center justify-between gap-3 text-xs">
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 -my-1 w-full">
-        {/* Live Queue Counts Pill (Visible on mobile in pill strip) */}
-        <div className="sm:hidden flex items-center gap-1.5 h-8 px-3 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-mono font-medium shrink-0 leading-none">
-          <span className="inline-flex items-center gap-1 text-[var(--state-new)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
-            <span className="font-semibold">{aggregateCounts.new}</span>
-            <span className="text-[10px]">New</span>
-          </span>
-          <span className="text-[var(--text-tertiary)] opacity-60">·</span>
-          <span className="inline-flex items-center gap-1 text-[var(--state-learning)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-learning)]" />
-            <span className="font-semibold">{aggregateCounts.learning}</span>
-            <span className="text-[10px]">Learn</span>
-          </span>
-          <span className="text-[var(--text-tertiary)] opacity-60">·</span>
-          <span className="inline-flex items-center gap-1 text-[var(--state-review)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-review)]" />
-            <span className="font-semibold">{aggregateCounts.review}</span>
-            <span className="text-[10px]">Due</span>
-          </span>
-        </div>
+    <div
+      data-testid="global-review-secondary-bar"
+      className="relative w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md flex items-center"
+    >
+      <div
+        ref={secondaryBarRef}
+        className="flex-1 min-w-0 px-2 sm:px-6 py-1 sm:py-1.5 min-h-[38px] sm:min-h-[46px] flex items-center justify-between gap-1 sm:gap-4 text-xs overflow-x-auto no-scrollbar"
+      >
+        <div className="flex items-center justify-between w-full gap-1 sm:gap-3">
+          {/* 1. State Filter Pills (All / Due / New) */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="inline-flex items-center rounded-full bg-[var(--surface-card)] p-0.5 border border-[var(--border-subtle)] shadow-2xs shrink-0">
+              <button
+                type="button"
+                data-testid="review-filter-all"
+                onClick={() => setCardFilter('all')}
+                className={cx(
+                  'menu-item-interactive inline-flex h-7 sm:h-8 px-1.5 sm:px-3 rounded-full items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold leading-none transition cursor-pointer whitespace-nowrap',
+                  cardFilter === 'all'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                )}
+                title="Study all cards (learned reviews + new cards)"
+              >
+                <AnimatedMenuIcon type="layers" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                <span className="hidden sm:inline">All</span>
+                <span className="sm:hidden">All</span>
+                <AnimatedCountBadge
+                  count={aggregateCounts.allTotal}
+                  className={cx(
+                    'rounded-full px-1 sm:px-1.5 py-0.5 text-[10px] sm:text-xs font-mono font-bold leading-none',
+                    cardFilter === 'all'
+                      ? 'bg-current/15 text-current'
+                      : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+                  )}
+                />
+              </button>
+              <button
+                type="button"
+                data-testid="review-filter-due"
+                onClick={() => setCardFilter('learned')}
+                className={cx(
+                  'menu-item-interactive inline-flex h-7 sm:h-8 px-1.5 sm:px-3 rounded-full items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold leading-none transition cursor-pointer whitespace-nowrap',
+                  cardFilter === 'learned'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                )}
+                title="Only recap cards that have already been learned (learning + due reviews)"
+              >
+                <AnimatedMenuIcon type="watch" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Due</span>
+                <span className="sm:hidden">Due</span>
+                <AnimatedCountBadge
+                  count={aggregateCounts.learned}
+                  className={cx(
+                    'rounded-full px-1 sm:px-1.5 py-0.5 text-[10px] sm:text-xs font-mono font-bold leading-none',
+                    cardFilter === 'learned'
+                      ? 'bg-current/15 text-current'
+                      : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+                  )}
+                />
+              </button>
+              <button
+                type="button"
+                data-testid="review-filter-new"
+                onClick={() => setCardFilter('new')}
+                className={cx(
+                  'menu-item-interactive inline-flex h-7 sm:h-8 px-1.5 sm:px-3 rounded-full items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold leading-none transition cursor-pointer whitespace-nowrap',
+                  cardFilter === 'new'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                )}
+                title="Only study new unseen cards"
+              >
+                <AnimatedMenuIcon type="sparkles" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                <span className="hidden sm:inline">New</span>
+                <span className="sm:hidden">New</span>
+                <AnimatedCountBadge
+                  count={aggregateCounts.new}
+                  className={cx(
+                    'rounded-full px-1 sm:px-1.5 py-0.5 text-[10px] sm:text-xs font-mono font-bold leading-none',
+                    cardFilter === 'new'
+                      ? 'bg-current/15 text-current'
+                      : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+                  )}
+                />
+              </button>
+            </div>
+          </div>
 
-        {/* Folder Selection Pills */}
-        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] hidden min-[420px]:inline-flex items-center gap-1 shrink-0">
-          <FolderIcon className="h-3.5 w-3.5" />
-          <span>Recap:</span>
-        </span>
+        {/* 2. PC Original Horizontal Folder Selection Pills (hidden on mobile, spacious horizontal recap strip on PC) */}
+        {folders.length > 0 && (
+          <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5 flex-1 min-w-0 justify-center">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] inline-flex items-center gap-1 shrink-0">
+              <AnimatedFolderIcon className="h-3.5 w-3.5" />
+              <span>Recap:</span>
+            </span>
 
-        {/* "All Folders" Pill */}
-        <button
-          type="button"
-          onClick={handleSelectAllFolders}
-          className={cx(
-            'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border shrink-0 cursor-pointer',
-            isAllSelected
-              ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] border-transparent shadow-xs font-bold'
-              : 'bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-subtle)]',
-          )}
-          title="Recap all folders and study sets"
-        >
-          <span>All Folders</span>
-          <span
-            className={cx(
-              'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
-              isAllSelected
-                ? '!bg-current/15 !text-current'
-                : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
-            )}
-          >
-            {folderCounts['all'] ?? 0}
-          </span>
-        </button>
-
-        {/* Folder Pills */}
-        {folders.map((folder) => {
-          const isSelected = !isAllSelected && selectedFolderIds.includes(folder.id);
-          const dueCount = folderCounts[folder.id] ?? 0;
-          return (
+            {/* "All Folders" Pill */}
             <button
-              key={folder.id}
               type="button"
-              onClick={() => handleToggleFolder(folder.id)}
+              onClick={handleSelectAllFolders}
               className={cx(
-                'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border shrink-0 cursor-pointer',
-                isSelected
+                'menu-item-interactive inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border shrink-0 cursor-pointer',
+                isAllSelected
                   ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] border-transparent shadow-xs font-bold'
                   : 'bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
               )}
-              title={`Toggle ${folder.name} (${dueCount} due)`}
+              title="Recap all folders and study sets"
             >
-              <span className="truncate max-w-[140px]">{folder.name}</span>
-              <span
+              <AnimatedFolderIcon className="h-3.5 w-3.5 shrink-0" />
+              <span>All Folders</span>
+              <AnimatedCountBadge
+                count={folderCounts['all'] ?? 0}
                 className={cx(
                   'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
-                  isSelected
-                    ? '!bg-current/15 !text-current'
+                  isAllSelected
+                    ? 'bg-current/15 text-current'
                     : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
                 )}
-              >
-                {dueCount}
-              </span>
+              />
             </button>
-          );
-        })}
 
-        {/* Unassigned Decks Pill */}
-        {hasUnassignedDecks && (
-          <button
-            type="button"
-            onClick={() => handleToggleFolder('__unassigned__')}
-            className={cx(
-              'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border shrink-0 cursor-pointer',
-              !isAllSelected && selectedFolderIds.includes('__unassigned__')
-                ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] border-transparent shadow-xs font-bold'
-                : 'bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+            {/* Individual Folder Pills */}
+            {folders.map((folder) => {
+              const isSelected = !isAllSelected && selectedFolderIds.includes(folder.id);
+              const dueCount = folderCounts[folder.id] ?? 0;
+              return (
+                <button
+                  key={folder.id}
+                  type="button"
+                  onClick={() => handleToggleFolder(folder.id)}
+                  className={cx(
+                    'menu-item-interactive inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border shrink-0 cursor-pointer',
+                    isSelected
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] border-transparent shadow-xs font-bold'
+                      : 'bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                  )}
+                  title={`Toggle ${folder.name} (${dueCount} due)`}
+                >
+                  <AnimatedFolderIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate max-w-[120px]">{folder.name}</span>
+                  <AnimatedCountBadge
+                    count={dueCount}
+                    className={cx(
+                      'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
+                      isSelected
+                        ? 'bg-current/15 text-current'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+                    )}
+                  />
+                </button>
+              );
+            })}
+
+            {/* Unassigned Decks Pill */}
+            {hasUnassignedDecks && (
+              <button
+                type="button"
+                onClick={() => handleToggleFolder('__unassigned__')}
+                className={cx(
+                  'menu-item-interactive inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border shrink-0 cursor-pointer',
+                  !isAllSelected && selectedFolderIds.includes('__unassigned__')
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] border-transparent shadow-xs font-bold'
+                    : 'bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                )}
+                title="Decks not assigned to any folder"
+              >
+                <span>Other</span>
+                <AnimatedCountBadge
+                  count={folderCounts['__unassigned__'] ?? 0}
+                  className={cx(
+                    'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
+                    !isAllSelected && selectedFolderIds.includes('__unassigned__')
+                      ? 'bg-current/15 text-current'
+                      : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
+                  )}
+                />
+              </button>
             )}
-            title="Decks not assigned to any folder"
-          >
-            <span>Other</span>
-            <span
-              className={cx(
-                'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
-                !isAllSelected && selectedFolderIds.includes('__unassigned__')
-                  ? '!bg-current/15 !text-current'
-                  : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
-              )}
-            >
-              {folderCounts['__unassigned__'] ?? 0}
-            </span>
-          </button>
+
+            {/* Show All Reset */}
+            {!isAllSelected && (
+              <button
+                type="button"
+                onClick={handleSelectAllFolders}
+                className="inline-flex h-8 px-2.5 rounded-full items-center gap-1 text-xs font-semibold text-[var(--accent-primary)] hover:underline shrink-0 cursor-pointer"
+                title="Select all folders"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Show All</span>
+              </button>
+            )}
+          </div>
         )}
 
-        {/* Quick Reset action when filtered */}
-        {!isAllSelected && (
+        {/* 3. Review Quick Toggles */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={handleSelectAllFolders}
-            className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 shrink-0 transition ml-0.5 cursor-pointer"
-          >
-            <RotateCcw className="h-3 w-3" />
-            <span>Show All Folders</span>
-          </button>
-        )}
-
-        <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0 mx-1" aria-hidden="true" />
-
-        {/* State Filter Pills: All / Learned / New */}
-        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] flex items-center gap-1 shrink-0">
-          <Layers className="h-3.5 w-3.5" />
-          <span>Cards:</span>
-        </span>
-        <div className="inline-flex items-center rounded-full bg-[var(--surface-card)] p-0.5 border border-[var(--border-subtle)] shadow-2xs shrink-0">
-          <button
-            type="button"
-            onClick={() => setCardFilter('all')}
+            onClick={toggleShuffle}
+            data-testid="global-review-shuffle-button"
             className={cx(
-              'inline-flex h-7 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition cursor-pointer',
-              cardFilter === 'all'
-                ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              'menu-item-interactive inline-flex h-7 w-7 sm:h-8 sm:w-auto sm:px-3 rounded-full items-center justify-center gap-1.5 text-xs font-semibold leading-none transition border border-[var(--border-subtle)] cursor-pointer shrink-0',
+              isShuffled
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
             )}
-            title="Study all cards (learned reviews + new cards)"
+            title="Toggle shuffle (R)"
+            aria-label="Shuffle"
           >
-            <span>All</span>
-            <span
-              className={cx(
-                'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
-                cardFilter === 'all'
-                  ? 'bg-current/15 text-current'
-                  : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
-              )}
-            >
-              {aggregateCounts.allTotal}
-            </span>
+            <AnimatedMenuIcon icon={Shuffle} type="shuffle" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+            <span className="hidden sm:inline">Shuffle</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setCardFilter('learned')}
-            className={cx(
-              'inline-flex h-7 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition cursor-pointer',
-              cardFilter === 'learned'
-                ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-            )}
-            title="Only recap cards that have already been learned (learning + due reviews)"
-          >
-            <span>Learned</span>
-            <span
-              className={cx(
-                'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
-                cardFilter === 'learned'
-                  ? 'bg-current/15 text-current'
-                  : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
-              )}
-            >
-              {aggregateCounts.learned}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCardFilter('new')}
-            className={cx(
-              'inline-flex h-7 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition cursor-pointer',
-              cardFilter === 'new'
-                ? 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-            )}
-            title="Only study new unseen cards"
-          >
-            <span>New</span>
-            <span
-              className={cx(
-                'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
-                cardFilter === 'new'
-                  ? 'bg-current/15 text-current'
-                  : 'bg-[var(--surface-subtle)] text-[var(--text-tertiary)]',
-              )}
-            >
-              {aggregateCounts.new}
-            </span>
-          </button>
-        </div>
-
-        {/* Review Quick Toggles */}
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
           <button
             type="button"
             onClick={() => {
@@ -800,30 +1035,16 @@ export function GlobalReviewMode({
             }}
             data-testid="global-review-endless-toggle"
             className={cx(
-              'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+              'menu-item-interactive inline-flex h-7 w-7 sm:h-8 sm:w-auto sm:px-3 rounded-full items-center justify-center gap-1.5 text-xs font-semibold leading-none transition border border-[var(--border-subtle)] cursor-pointer shrink-0',
               isEndless
                 ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
                 : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
             )}
             title="Endless · Keep going until I stop"
+            aria-label="Endless Review"
           >
-            <Sparkles className="h-3 w-3" />
-            <span>Endless</span>
-          </button>
-          <button
-            type="button"
-            onClick={toggleShuffle}
-            data-testid="global-review-shuffle-button"
-            className={cx(
-              'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
-              isShuffled
-                ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
-            )}
-            title="Toggle shuffle (R)"
-          >
-            <Shuffle className="h-3 w-3" />
-            <span>Shuffle</span>
+            <AnimatedMenuIcon type="endless" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+            <span className="hidden sm:inline">Endless</span>
           </button>
           {isFeatureEnabled('srsOptions') && (
             <>
@@ -837,15 +1058,16 @@ export function GlobalReviewMode({
                   });
                 }}
                 className={cx(
-                  'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+                  'menu-item-interactive inline-flex h-7 w-7 sm:h-8 sm:w-auto sm:px-3 rounded-full items-center justify-center gap-1.5 text-xs font-semibold leading-none transition border border-[var(--border-subtle)] cursor-pointer shrink-0',
                   isReverse
                     ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
                     : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
                 )}
                 title="Reverse mode: Prompt with answer and recall question"
+                aria-label="Reverse Mode"
               >
-                <ArrowLeftRight className="h-3 w-3" />
-                <span>Reverse</span>
+                <AnimatedMenuIcon icon={ArrowLeftRight} type="reverse" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Reverse</span>
               </button>
               <button
                 type="button"
@@ -857,20 +1079,32 @@ export function GlobalReviewMode({
                   });
                 }}
                 className={cx(
-                  'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+                  'menu-item-interactive inline-flex h-7 w-7 sm:h-8 sm:w-auto sm:px-3 rounded-full items-center justify-center gap-1.5 text-xs font-semibold leading-none transition border border-[var(--border-subtle)] cursor-pointer shrink-0',
                   isTypeIn
                     ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
                     : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
                 )}
                 title="Type-in answer mode: type your answer before flipping"
+                aria-label="Type-in Mode"
               >
-                <Keyboard className="h-3 w-3" />
-                <span>Type-In</span>
+                <AnimatedMenuIcon icon={Keyboard} type="keyboard" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Type-In</span>
               </button>
             </>
           )}
         </div>
+        </div>
       </div>
+      {showSecondaryRightCue && (
+        <button
+          type="button"
+          onClick={() => scrollSecondaryBar(140)}
+          aria-label="More review options"
+          className="sm:hidden shrink-0 h-8 w-8 mr-1 flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition z-10 cursor-pointer"
+        >
+          <ChevronRight className="h-4 w-4 shrink-0" />
+        </button>
+      )}
     </div>
   );
 
@@ -884,14 +1118,14 @@ export function GlobalReviewMode({
       >
         {/* Header */}
         <header
-          className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-8 py-2 sm:py-3 flex items-center justify-between bg-[var(--surface-card)]/75 backdrop-blur-md z-10 h-11 sm:h-14 min-h-[44px]"
-          style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.25rem)', paddingBottom: '0.25rem' }}
+          className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-8 py-2 flex items-center justify-between app-header-surface bg-[var(--bg-base)] z-10 box-border min-h-[48px] md:h-[56px] md:min-h-[56px]"
+          style={{ paddingTop: 'var(--safe-top, env(safe-area-inset-top, 0px))', paddingBottom: '0.5rem' }}
         >
           <button
             onClick={onExit}
-            className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer"
+            className="menu-item-interactive group inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer"
           >
-            <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+            <AnimatedMenuIcon icon={ArrowLeft} type="chevron" className="h-3.5 w-3.5" />
             <span>Exit to {exitLabel}</span>
           </button>
           <div className="text-xs font-mono font-medium text-[var(--text-secondary)] px-2 py-1 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-subtle)]">
@@ -992,7 +1226,6 @@ export function GlobalReviewMode({
 
   const remaining = aggregateCounts.total;
   const totalCards = sessionReviewed + remaining;
-  const currentCardNum = totalCards === 0 ? 0 : Math.min(sessionReviewed + 1, totalCards);
   const progress = totalCards > 0 ? sessionReviewed / totalCards : 1;
 
   const kbdHintClass = cx(
@@ -1004,6 +1237,7 @@ export function GlobalReviewMode({
     <div
       className="relative w-full h-full max-h-dvh overflow-x-hidden overflow-y-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border"
       style={{ height: 'var(--visual-viewport-height, 100%)', overscrollBehavior: 'none', touchAction: 'pan-y' }}
+      onWheel={handleWheel}
     >
       {/* Sleek 2px Animated Progress Line spanning top of study stage (stays visible in focus mode) */}
       <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-slate-200 dark:bg-white/[0.08] z-30">
@@ -1037,17 +1271,17 @@ export function GlobalReviewMode({
       {!focusMode && (
         <>
           <header
-            className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-6 py-2 flex items-center justify-between gap-3 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 min-h-[48px]"
-            style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.5rem' }}
+            className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-4 sm:px-6 py-2 flex items-center justify-between gap-3 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 box-border min-h-[48px] md:h-[56px] md:min-h-[56px]"
+            style={{ paddingTop: 'var(--header-pad-top, var(--safe-top, env(safe-area-inset-top, 0px)))', paddingBottom: '0.5rem' }}
           >
             {/* Left: Clean Exit Link & Active Deck Title with room to breathe */}
             <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
               <button
                 onClick={onExit}
-                className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 shrink-0 cursor-pointer"
+                className="menu-item-interactive group inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 shrink-0 cursor-pointer"
                 title={`Exit to ${exitLabel}`}
               >
-                <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+                <AnimatedMenuIcon icon={ArrowLeft} type="exit" className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Exit to {exitLabel}</span>
                 <span className="sm:hidden">Exit</span>
               </button>
@@ -1056,54 +1290,84 @@ export function GlobalReviewMode({
 
               {cardFilter === 'mixed' && (
                 <span className="text-[10px] uppercase font-bold font-mono text-purple-400 bg-purple-500/10 border border-purple-500/25 px-2 py-0.5 rounded-full shrink-0">
-                  Mixed Review
+                  All Decks
                 </span>
               )}
 
               <span
-                className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate max-w-[150px] sm:max-w-xs md:max-w-md font-serif"
+                className="menu-item-interactive inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate min-w-0 sm:max-w-xs md:max-w-md font-serif"
                 title={currentItem.deck.name}
               >
-                {currentItem.deck.name}
+                <AnimatedFolderIcon className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                <span className="truncate">{currentItem.deck.name}</span>
               </span>
             </div>
 
-            {/* Right: Live Queue Counts (Desktop), Card Counter & Focus Mode */}
+            {/* Right: on mobile, compact folder selector dropdown [📁 All (69) v]; on desktop/PC, stopwatch, remaining counter & Focus */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              {/* Live Queue Counts Pill (Desktop) */}
-              <div className="hidden sm:inline-flex h-8 px-3 rounded-full items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-xs font-mono font-medium leading-none">
-                <span className="inline-flex items-center gap-1 text-[var(--state-new)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
-                  <span className="font-semibold">{aggregateCounts.new}</span>
-                  <span className="hidden sm:inline text-[11px]">New</span>
+              <StudyStopwatch paused={!currentItem} compact />
+              {/* Mobile Only: Compact proportional folder selector pill */}
+              {folders.length > 0 ? (
+                <div className="sm:hidden relative inline-flex items-center shrink-0">
+                  <div className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[11px] font-semibold text-[var(--text-primary)] shadow-2xs">
+                    <AnimatedFolderIcon className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" />
+                    <span className="font-semibold text-[var(--text-primary)] truncate max-w-[92px]">
+                      {isAllSelected
+                        ? `All (${folderCounts['all'] ?? 0})`
+                        : !selectedFolderIds[0] || selectedFolderIds[0] === 'all'
+                        ? `All (${folderCounts['all'] ?? 0})`
+                        : selectedFolderIds[0] === '__unassigned__'
+                        ? `Other (${folderCounts['__unassigned__'] ?? 0})`
+                        : `${folders.find((f) => f.id === selectedFolderIds[0])?.name ?? 'Folder'} (${folderCounts[selectedFolderIds[0]] ?? 0})`}
+                    </span>
+                    <ChevronDown className="h-3 w-3 text-[var(--text-tertiary)] shrink-0" />
+                  </div>
+                  <select
+                    data-testid="global-mobile-folder-select"
+                    value={isAllSelected ? 'all' : selectedFolderIds[0] || 'all'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === 'all') handleSelectAllFolders();
+                      else handleToggleFolder(val);
+                    }}
+                    className="absolute -inset-y-1 inset-x-0 opacity-0 cursor-pointer w-full min-h-[38px]"
+                    aria-label="Filter by folder"
+                  >
+                    <option value="all">All ({folderCounts['all'] ?? 0})</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name} ({folderCounts[f.id] ?? 0})
+                      </option>
+                    ))}
+                    {hasUnassignedDecks && (
+                      <option value="__unassigned__">Other ({folderCounts['__unassigned__'] ?? 0})</option>
+                    )}
+                  </select>
+                </div>
+              ) : (
+                <span className="sm:hidden menu-item-interactive inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-mono font-medium text-[var(--text-secondary)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap leading-none">
+                  <AnimatedMenuIcon type="clock" className="h-3 w-3 shrink-0" />
+                  <span>{remaining} remaining</span>
                 </span>
-                <span className="text-[var(--text-tertiary)] opacity-60">·</span>
-                <span className="inline-flex items-center gap-1 text-[var(--state-learning)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-learning)]" />
-                  <span className="font-semibold">{aggregateCounts.learning}</span>
-                  <span className="hidden sm:inline text-[11px]">Learn</span>
-                </span>
-                <span className="text-[var(--text-tertiary)] opacity-60">·</span>
-                <span className="inline-flex items-center gap-1 text-[var(--state-review)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-review)]" />
-                  <span className="font-semibold">{aggregateCounts.review}</span>
-                  <span className="hidden sm:inline text-[11px]">Due</span>
-                </span>
-              </div>
+              )}
 
-              {/* Card X of Y Counter */}
-              <span className="inline-flex h-8 px-3 rounded-full items-center text-xs font-mono font-medium text-[var(--text-secondary)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap leading-none">
-                <span className="sm:hidden">{currentCardNum} / {totalCards}</span>
-                <span className="hidden sm:inline">Card {currentCardNum} of {totalCards}</span>
+              {/* Desktop / PC Only: Remaining Counter */}
+              <span className="hidden sm:inline-flex menu-item-interactive h-8 px-3 rounded-full items-center gap-1.5 text-xs font-mono font-medium text-[var(--text-secondary)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap leading-none">
+                <AnimatedMenuIcon type="clock" className="h-3 w-3 shrink-0" />
+                <span>
+                  {sessionReviewed > 0
+                    ? `${remaining} remaining of ${totalCards} attempted`
+                    : `${remaining} remaining`}
+                </span>
               </span>
 
               {/* Focus Mode Button */}
               <button
                 onClick={() => setFocusMode(true)}
-                className="hidden sm:inline-flex h-8 px-3 rounded-full group items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-medium text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)] transition cursor-pointer shrink-0 leading-none"
+                className="menu-item-interactive hidden sm:inline-flex h-8 px-3 rounded-full group items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-medium text-[var(--text-secondary)] shadow-2xs hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)] transition cursor-pointer shrink-0 leading-none"
                 title="Focus mode - hides chrome for distraction-free study (F)"
               >
-                <Maximize2 className="h-3.5 w-3.5 text-[var(--accent)] transition-transform group-hover:scale-110" />
+                <AnimatedMenuIcon type="focus" className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
                 <span className="hidden md:inline">Focus</span>
                 <span className={cx(kbdHintClass, 'text-[10px] !px-1')}>F</span>
               </button>
@@ -1116,7 +1380,7 @@ export function GlobalReviewMode({
       )}
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="study-stage-aurora flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-4 flex flex-col justify-between md:justify-center items-center md:gap-4 overflow-hidden box-border">
+      <div className="study-stage-aurora flex-1 min-h-0 w-full px-3 py-1 sm:px-6 sm:py-3 flex flex-col justify-between sm:justify-center items-center gap-2 sm:gap-6 overflow-visible box-border">
         {currentItem &&
           shouldShowReviewCheckpoint(sessionReviewed, checkpointDismissedAt, checkpointInterval) && (
             <div
@@ -1132,7 +1396,7 @@ export function GlobalReviewMode({
                   type="button"
                   data-testid="review-checkpoint-keep-going"
                   onClick={() => setCheckpointDismissedAt(sessionReviewed)}
-                  className="inline-flex h-8 items-center rounded-xl bg-[var(--accent)] px-3 text-xs font-bold text-[var(--accent-foreground)] transition hover:opacity-95 cursor-pointer"
+                  className="inline-flex h-11 sm:h-8 items-center rounded-xl bg-[var(--accent)] px-3 text-xs font-bold text-[var(--accent-foreground)] transition hover:opacity-95 cursor-pointer"
                 >
                   Keep Going
                 </button>
@@ -1144,20 +1408,20 @@ export function GlobalReviewMode({
                     setActiveItemRef(null);
                     setFlipped(false);
                   }}
-                  className="inline-flex h-8 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  className="inline-flex h-11 sm:h-8 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                 >
                   Finish Session
                 </button>
               </div>
             </div>
           )}
-        <div className="w-full max-w-[780px] sm:min-h-[420px] sm:h-[min(470px,56vh)] max-sm:w-full max-sm:flex-1 max-sm:h-full max-sm:min-h-0 max-sm:max-h-full max-sm:my-0.5 mx-auto flex flex-col items-center justify-center overflow-hidden box-border">
+        <div className="w-full max-w-[780px] sm:min-h-[440px] sm:h-[min(500px,62vh)] max-sm:w-full max-sm:flex-1 max-sm:h-full max-sm:min-h-0 max-sm:my-1 mx-auto flex flex-col items-center justify-center overflow-visible box-border">
           {/* Stage layout invariant: md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */}
           {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
-          <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none' }}>
+          <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-visible" style={{ touchAction: 'none' }}>
             {/* Stacked Deep Under-Card (Physical Foundation Layer 3) */}
             <div
-              className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)]/40 dark:bg-[rgba(20,24,34,0.45)] backdrop-blur-md shadow-2xl pointer-events-none transition-transform duration-200"
+              className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-0 z-0 rounded-2xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl pointer-events-none transition-transform duration-200"
               style={{
                 transform: `translateY(${Math.max(10, 18 - Math.abs(dragOffset.x) * 0.05)}px) scale(${Math.min(0.98, 0.92 + Math.abs(dragOffset.x) * 0.0003)})`,
                 opacity: Math.min(0.7, 0.35 + Math.abs(dragOffset.x) * 0.002),
@@ -1167,7 +1431,7 @@ export function GlobalReviewMode({
 
             {/* Stacked Under-Card (Physical Glass Layer 2) */}
             <div
-              className="absolute inset-x-2 sm:inset-x-4 top-1.5 bottom-0 rounded-2xl sm:rounded-3xl border border-white/15 dark:border-white/12 bg-[var(--surface-card)]/75 dark:bg-[rgba(32,38,52,0.68)] backdrop-blur-xl shadow-xl pointer-events-none transition-transform duration-200 overflow-hidden"
+              className="absolute inset-x-2 sm:inset-x-4 top-1.5 bottom-0 z-0 rounded-2xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-xl pointer-events-none transition-transform duration-200 overflow-hidden"
               style={{
                 transform: `translateY(${Math.max(5, 10 - Math.abs(dragOffset.x) * 0.03)}px) scale(${Math.min(1, 0.96 + Math.abs(dragOffset.x) * 0.0003)})`,
                 opacity: Math.min(0.95, 0.6 + Math.abs(dragOffset.x) * 0.0025),
@@ -1177,61 +1441,63 @@ export function GlobalReviewMode({
               <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/20 to-transparent" />
             </div>
 
-            <AnimatePresence mode="wait">
-              <motion.div
-                ref={cardContainerRef}
-                key={`${currentItem.card.id}-${shownAt}`}
-                className="relative w-full h-full max-h-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none z-10 will-change-transform transform-gpu"
-                data-swipeable-card="true"
-                style={{
-                  touchAction: 'none',
-                  rotate: Math.min(Math.max(dragOffset.x * 0.035, -15), 15),
-                  y: Math.abs(dragOffset.x) * 0.08,
-                }}
-                initial={{ opacity: 0, y: 16, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -12, scale: 0.98, transition: { duration: 0.12 } }}
-                transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                drag
-                dragListener={false}
-                dragControls={dragControls}
-                dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
-                dragElastic={0.65}
-                onPointerDown={(e) => {
-                  const target = e.target as HTMLElement;
-                  if (
-                    e.pointerType === 'mouse' &&
-                    target.closest(
-                      '[data-selectable-text="true"], .select-text, input, textarea, button, a, [role="button"]',
-                    )
-                  ) {
-                    return;
-                  }
-                  dragControls.start(e);
-                }}
-                onDragStart={() => {
-                  isDragging.current = true;
-                }}
-                onDrag={(_, info) => {
-                  const clampedX = Math.min(Math.max(info.offset.x, -220), 220);
-                  const clampedY = Math.min(Math.max(info.offset.y, -180), 180);
-                  setDragOffset({ x: clampedX, y: clampedY });
-                }}
-                onDragEnd={(_, info) => {
-                  setDragOffset({ x: 0, y: 0 });
-                  setTimeout(() => {
-                    isDragging.current = false;
-                  }, 100);
-
-                  const rating = resolveSwipeRating(info.offset.x, info.offset.y, 80, info.velocity?.x);
-                  if (rating) {
-                    if (!flipped) {
-                      setFlipped(true);
-                    }
-                    handleAnswer(rating);
-                  }
-                }}
-              >
+            <motion.div
+              ref={cardContainerRef}
+              key={`${currentItem.card.id}-${shownAt}`}
+              className="relative w-full h-full max-h-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none z-10"
+              data-swipeable-card="true"
+              style={{
+                touchAction: 'none',
+              }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.14 }}
+              drag={false}
+              dragSnapToOrigin
+              dragMomentum={false}
+              dragListener={false}
+              dragControls={dragControls}
+              dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+              dragElastic={0.65}
+              onKeyDownCapture={(e) => {
+                if (e.key === ' ' || e.code === 'Space' || e.key === 'Enter') {
+                  isDragging.current = false;
+                  lastDragAt.current = 0;
+                }
+              }}
+              onPointerDown={(e) => {
+                const target = e.target as HTMLElement | null;
+                const blockedInteractive = target?.closest(
+                  'input, textarea, select, button, a, [role="button"]:not([class*="preserve-3d"])',
+                );
+                const blockedMouseText =
+                  e.pointerType === 'mouse' && target?.closest('[data-selectable-text="true"], .select-text');
+                if (blockedInteractive || blockedMouseText) {
+                  return;
+                }
+                if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
+                if (snapResetTimerRef.current) {
+                  clearTimeout(snapResetTimerRef.current);
+                  snapResetTimerRef.current = null;
+                }
+                if (cardContainerRef.current) {
+                  cardContainerRef.current.style.transition = 'none';
+                  cardContainerRef.current.style.transform = '';
+                }
+                activePointerRef.current = {
+                  id: e.pointerId,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  lastX: e.clientX,
+                  lastY: e.clientY,
+                };
+              }}
+              onPointerCancel={() => {
+                resetCardPosition(false);
+                isDragging.current = false;
+                lastDragAt.current = 0;
+              }}
+            >
                 {/* Centralized selection toolbar in FlipCard: Copy text and Copied! bridge */}
 
                 {/* Floating luminous feedback badges while dragging */}
@@ -1255,7 +1521,7 @@ export function GlobalReviewMode({
                     )}
                   </>
                 )}
-                {flipped && Math.abs(dragOffset.x) <= 30 && (
+                {Math.abs(dragOffset.x) <= 30 && (
                   <>
                     {dragOffset.y < -40 && (
                       <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-review)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
@@ -1278,23 +1544,16 @@ export function GlobalReviewMode({
                     <FaceContent
                       label={
                         isReverse ? (
-                          <span className="rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider">
+                          <span className="inline-flex items-center justify-center h-6 rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-2.5 text-[11px] font-semibold uppercase tracking-wider leading-none">
                             Reverse Prompt
                           </span>
                         ) : (
-                          <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase', STATE_BADGE[currentItem.card.state])}>
+                          <span className={cx('inline-flex items-center justify-center h-6 rounded-full px-2.5 text-[11px] font-semibold tracking-wider uppercase leading-none', STATE_BADGE[currentItem.card.state])}>
                             {STATE_LABEL[currentItem.card.state]}
                           </span>
                         )
                       }
-                      topRight={
-                        <CardTools
-                          starred={!!currentItem.card.starred}
-                          onStar={toggleStar}
-                          onSpeak={readAloud}
-                          onEdit={() => setEditing(true)}
-                        />
-                      }
+                      topRight={undefined}
                       text={faceContent?.prompt ?? currentItem.card.front}
                       imageUrl={isReverse ? getCardDefinitionImage(currentItem.card) : undefined}
                       isAnswer={isReverse}
@@ -1340,11 +1599,11 @@ export function GlobalReviewMode({
                     <FaceContent
                       label={
                         isReverse ? (
-                          <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
+                          <span className="inline-flex items-center justify-center h-6 rounded-full bg-[var(--surface-subtle)] px-2.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider leading-none">
                             Original Question
                           </span>
                         ) : (
-                          <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
+                          <span className="inline-flex items-center justify-center h-6 rounded-full bg-[var(--surface-subtle)] px-2.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider leading-none">
                             Answer
                           </span>
                         )
@@ -1359,13 +1618,15 @@ export function GlobalReviewMode({
                         />
                       }
                       top={
-                        <p
-                          data-selectable-text="true"
-                          className="line-clamp-2 text-center text-xs font-medium text-[var(--text-secondary)] border-b border-[var(--border-subtle)] pb-2 px-6 select-text cursor-text"
-                          style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
-                        >
-                          {faceContent?.prompt ?? currentItem.card.front}
-                        </p>
+                        <div className="w-full border-b border-[var(--border-subtle)] pb-2.5 px-3 sm:px-6 mb-1">
+                          <p
+                            data-selectable-text="true"
+                            className="text-center text-xs font-medium text-[var(--text-secondary)] select-text cursor-text leading-relaxed break-words"
+                            style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
+                          >
+                            {faceContent?.prompt ?? currentItem.card.front}
+                          </p>
+                        </div>
                       }
                       text={faceContent?.answer ?? currentItem.card.back}
                       imageUrl={!isReverse ? getCardDefinitionImage(currentItem.card) : undefined}
@@ -1410,7 +1671,11 @@ export function GlobalReviewMode({
                             </div>
                           )}
                           <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
-                            <span>{`Ease: ${Math.round(currentItem.card.easeFactor * 100)}%`}</span>
+                            {getDeckScheduler(currentItem.deck.id, currentItem.deck.settings) === 'fsrs' ? (
+                              <span>{`Stability: ${currentItem.card.fsrs?.stability ? `${currentItem.card.fsrs.stability}d` : `${currentItem.card.interval}d`} · Difficulty: ${currentItem.card.fsrs?.difficulty ? currentItem.card.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(currentItem.card.easeFactor).toFixed(1)}`}</span>
+                            ) : (
+                              <span>{`Ease: ${Math.round(currentItem.card.easeFactor * 100)}%`}</span>
+                            )}
                             <span>{`Interval: ${currentItem.card.interval}d`}</span>
                             <span>{`Reps: ${currentItem.card.reps}`}</span>
                           </div>
@@ -1420,14 +1685,13 @@ export function GlobalReviewMode({
                   }
                 />
               </motion.div>
-            </AnimatePresence>
           </div>
         </div>
 
         {/* 3. Docked Action Bar: grouped directly below the card on desktop */}
         <div
-          className="shrink-0 w-full max-w-[620px] mx-auto px-4 pt-1 pb-3 sm:pb-2 md:pb-0 mt-0 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors flex flex-col items-center justify-center max-sm:w-full"
-          style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
+          className="relative z-20 shrink-0 w-full max-w-[620px] mx-auto px-4 pt-1 sm:pt-2 max-sm:mt-auto sm:mt-5 md:mt-6 max-sm:mb-2 sm:mb-2 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors flex flex-col items-center justify-center max-sm:w-full"
+          style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 0.375rem)' }}
         >
           <AnimatePresence mode="wait">
             {!flipped ? (
@@ -1437,28 +1701,40 @@ export function GlobalReviewMode({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.15 }}
-                className="flex items-center justify-center gap-3 w-full max-w-xl mx-auto"
+                className="flex items-center justify-center gap-2 sm:gap-3 w-full max-w-xl mx-auto"
               >
-                {historyTokens.length > 0 && (
-                  <button
-                    className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
-                    onClick={handleUndo}
-                    title="Undo last rating (U or Z)"
-                    aria-label="Undo last rating"
-                  >
-                    <Undo2 className="h-4 w-4" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={historyTokens.length === 0}
+                  onClick={handleUndo}
+                  className={cx(
+                    'menu-item-interactive btn-ghost !h-11 !w-11 sm:!h-12 sm:!w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] flex items-center justify-center transition-colors touch-manipulation shadow-md',
+                    historyTokens.length > 0
+                      ? 'hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer'
+                      : 'opacity-30 cursor-not-allowed pointer-events-none text-[var(--text-muted)]',
+                  )}
+                  title={historyTokens.length > 0 ? "Undo last rating (U or Z)" : "Nothing to undo"}
+                  aria-label="Undo last rating"
+                >
+                  <AnimatedMenuIcon icon={Undo2} type="undo" className="h-4 w-4" />
+                </button>
 
                 <button
-                  className="w-full max-w-[380px] min-h-[46px] h-12 text-sm sm:text-base font-bold shadow-md flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] border border-white/10 dark:border-white/10"
+                  className="menu-item-interactive w-full max-w-[380px] min-h-[46px] h-12 text-sm sm:text-base font-bold shadow-md flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] border border-white/10 dark:border-white/10"
                   onClick={handleFlip}
                 >
-                  <Eye className="h-4 w-4" />
+                  <AnimatedMenuIcon icon={Eye} type="eye" className="h-4 w-4" />
                   <span>Show Answer</span>
-                  <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-current/15 border border-current/25 text-current shadow-xs ml-2 hidden sm:inline-flex">
-                    Space
-                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSkip}
+                  className="menu-item-interactive btn-ghost !h-11 !w-11 sm:!h-12 sm:!w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
+                  title="Skip card to end of session (S)"
+                  aria-label="Skip card to end of session"
+                >
+                  <AnimatedMenuIcon icon={SkipForward} type="skip" className="h-4 w-4" />
                 </button>
               </motion.div>
             ) : (
@@ -1470,16 +1746,21 @@ export function GlobalReviewMode({
                 transition={{ duration: 0.15 }}
                 className="flex items-center gap-2 sm:gap-3 w-full max-w-xl mx-auto"
               >
-                {historyTokens.length > 0 && (
-                  <button
-                    className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
-                    onClick={handleUndo}
-                    title="Undo last rating (U or Z)"
-                    aria-label="Undo last rating"
-                  >
-                    <Undo2 className="h-4 w-4" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={historyTokens.length === 0}
+                  onClick={handleUndo}
+                  className={cx(
+                    'menu-item-interactive btn-ghost !h-11 !w-11 sm:!h-12 sm:!w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] flex items-center justify-center transition-colors touch-manipulation shadow-md',
+                    historyTokens.length > 0
+                      ? 'hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer'
+                      : 'opacity-30 cursor-not-allowed pointer-events-none text-[var(--text-muted)]',
+                  )}
+                  title={historyTokens.length > 0 ? "Undo last rating (U or Z)" : "Nothing to undo"}
+                  aria-label="Undo last rating"
+                >
+                  <AnimatedMenuIcon icon={Undo2} type="undo" className="h-4 w-4" />
+                </button>
 
                 <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
                   {([1, 2, 3, 4] as Rating[]).map((r) => (
@@ -1496,16 +1777,33 @@ export function GlobalReviewMode({
                         <span className="text-xs sm:text-sm font-bold font-mono tabular-nums tracking-tight">
                           {intervals?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
                         </span>
-                        <span className="text-[11px] sm:text-xs font-semibold mt-0.5 opacity-90">
+                        <span className="text-[11px] sm:text-xs font-bold mt-0.5 opacity-95">
                           {RATING_LABELS[r]}
                         </span>
                       </div>
-                      <span className={cx(kbdHintClass, 'absolute top-1.5 right-1.5 !border-current/25 !bg-current/10 !text-current !text-[9px] !px-1 !py-0 font-mono font-bold hidden sm:inline-flex')}>
+                      <span
+                        className={cx(
+                          'hidden sm:inline-flex absolute top-1.5 right-1.5 items-center justify-center text-[9px] sm:text-[10px] font-mono font-bold px-1.5 py-0.5 rounded leading-none select-none',
+                          RATING_STYLES[r].badge,
+                        )}
+                        title={`Rating key: ${r}`}
+                        aria-hidden="true"
+                      >
                         {r}
                       </span>
                     </button>
                   ))}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={handleSkip}
+                  className="menu-item-interactive btn-ghost !h-11 !w-11 sm:!h-12 sm:!w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
+                  title="Skip card to end of session (S)"
+                  aria-label="Skip card to end of session"
+                >
+                  <AnimatedMenuIcon icon={SkipForward} type="skip" className="h-4 w-4" />
+                </button>
               </motion.div>
             )}
           </AnimatePresence>
@@ -1519,6 +1817,9 @@ export function GlobalReviewMode({
         onClose={() => setEditing(false)}
         onSave={(patch) => {
           store.updateCard(currentItem.deck.id, currentItem.card.id, patch);
+          if (patch.hidden) {
+            setActiveItemRef(null);
+          }
           setEditing(false);
           toast.push('Card updated');
         }}
@@ -1562,15 +1863,15 @@ function CardTools({
     <>
       {onGemini && (
         <button
-          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all active:scale-95 shadow-xs text-sky-600 hover:text-sky-700 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 dark:text-sky-300 dark:hover:text-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-400/30"
+          className="btn-ai"
           onClick={stop(onGemini)}
           aria-label="Explain with Gemini (G)"
           title="Explain with Gemini (G)"
         >
-          <Sparkles className="h-3.5 w-3.5 text-sky-500 dark:text-sky-300" />
+          <Sparkles className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Explain with Gemini</span>
           <span className="sm:hidden">Explain</span>
-          <span className="kbd !border-current/30 !bg-current/10 !text-current !text-[10px] !px-1 !py-0 font-bold ml-0.5">
+          <span className="kbd hidden sm:inline-flex">
             G
           </span>
         </button>

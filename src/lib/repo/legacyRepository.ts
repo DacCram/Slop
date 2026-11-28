@@ -62,7 +62,18 @@ export function createLegacyRepository(): Repository {
   const onPageHide = () => {
     if (data !== null && dirty) persist();
   };
-  if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
+  const onStorage = (e: StorageEvent) => {
+    if (disposed) return;
+    if (e.key === 'recall.data.v1' && !dirty) {
+      loaded = loadDataResult();
+      data = loaded.data;
+      emit({ type: 'external-data' });
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('storage', onStorage);
+  }
 
   const readers = readersFor(ensure);
 
@@ -86,15 +97,44 @@ export function createLegacyRepository(): Repository {
     getData: ensure,
     ...readers,
     getSetting: readPref,
+    getAllSettings(): Record<string, string> {
+      const res: Record<string, string> = {};
+      if (typeof localStorage !== 'undefined') {
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k) {
+              const v = localStorage.getItem(k);
+              if (v !== null) res[k] = v;
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return res;
+    },
     commit(next) {
       ensure();
       if (isFailed()) return false; // never overwrite what we could not read
       if (next === data) return true;
       data = next;
       schedule();
+      emit({ type: 'change' });
       return true;
     },
-    setSetting: writePref,
+    setSetting(key: string, value: string | null) {
+      const prev = readPref(key);
+      if (prev === value) return;
+      writePref(key, value);
+      if (
+        key.startsWith('recall.global.') ||
+        key.startsWith('recall.fsrs.') ||
+        key.startsWith('recall.deck.')
+      ) {
+        emit({ type: 'change' });
+      }
+    },
     async flush() {
       if (timer) {
         clearTimeout(timer);
@@ -107,7 +147,10 @@ export function createLegacyRepository(): Repository {
       disposed = true;
       if (timer) clearTimeout(timer);
       timer = null;
-      if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', onPageHide);
+        window.removeEventListener('storage', onStorage);
+      }
       listeners.clear();
     },
   };

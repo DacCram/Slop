@@ -23,7 +23,7 @@ describe('StudyModeSwitcher', () => {
     container.remove();
   });
 
-  it('renders all 7 study mode tabs and marks active mode', () => {
+  it('renders all 11 study mode tabs and marks active mode', () => {
     const handleSelect = vi.fn();
     act(() => {
       root.render(
@@ -35,7 +35,7 @@ describe('StudyModeSwitcher', () => {
     });
 
     const tabs = container.querySelectorAll('[role="tab"]');
-    expect(tabs.length).toBe(7);
+    expect(tabs.length).toBe(11);
 
     const reviewTab = Array.from(tabs).find((t) => t.textContent?.includes('Review'));
     expect(reviewTab).toBeTruthy();
@@ -52,6 +52,10 @@ describe('StudyModeSwitcher', () => {
     const blocksTab = Array.from(tabs).find((t) => t.textContent?.includes('Blocks'));
     expect(blocksTab).toBeTruthy();
     expect(blocksTab?.getAttribute('aria-selected')).toBe('false');
+
+    const roadsterTab = Array.from(tabs).find((t) => t.textContent?.includes('Roadster'));
+    expect(roadsterTab).toBeTruthy();
+    expect(roadsterTab?.getAttribute('aria-selected')).toBe('false');
   });
 
   it('correctly maps "browse" to "edit" mode as active', () => {
@@ -115,5 +119,72 @@ describe('StudyModeSwitcher', () => {
     });
 
     expect(container.textContent).toContain('Edit');
+  });
+
+  it('renders pure icon buttons on hover with accessible sr-only label and tooltip', () => {
+    const handleSelect = vi.fn();
+    act(() => {
+      root.render(
+        createElement(StudyModeSwitcher, {
+          currentMode: 'flashcards',
+          onSelectMode: handleSelect,
+        })
+      );
+    });
+
+    const tabs = container.querySelectorAll('[role="tab"]');
+    expect(tabs.length).toBeGreaterThan(0);
+
+    for (const tab of tabs) {
+      expect(tab.className).toContain('group');
+      expect(tab.getAttribute('title')).toBeTruthy();
+      const labelSpan = tab.querySelector('span');
+      expect(labelSpan).toBeTruthy();
+      expect(labelSpan?.className).toContain('sr-only');
+    }
+  });
+
+  it('renders a mobile compact select with 44px min touch target and calls onSelectMode on change', () => {
+    const handleSelect = vi.fn();
+    act(() => {
+      root.render(
+        createElement(StudyModeSwitcher, {
+          currentMode: 'learn',
+          onSelectMode: handleSelect,
+        })
+      );
+    });
+
+    const mobileSelect = container.querySelector<HTMLSelectElement>('[data-testid="study-mode-mobile-select"]');
+    expect(mobileSelect).toBeTruthy();
+    expect(mobileSelect?.className).toContain('min-h-[44px]');
+    expect(mobileSelect?.value).toBe('learn');
+
+    act(() => {
+      if (mobileSelect) {
+        mobileSelect.value = 'test';
+        mobileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+
+    expect(handleSelect).toHaveBeenCalledWith('test');
+  });
+
+  it('guarantees tabs have minimum 44px touch targets', () => {
+    const handleSelect = vi.fn();
+    act(() => {
+      root.render(
+        createElement(StudyModeSwitcher, {
+          currentMode: 'review',
+          onSelectMode: handleSelect,
+        })
+      );
+    });
+
+    const tabs = container.querySelectorAll('[role="tab"]');
+    for (const tab of tabs) {
+      expect(tab.className).toContain('min-h-[44px]');
+      expect(tab.className).toContain('min-w-[44px]');
+    }
   });
 });

@@ -27,7 +27,7 @@ describe('DailyGoalWidget Component (Item 6)', () => {
     container.remove();
   });
 
-  it('renders current progress towards daily goal and supports preset selection and +/- stepper with 44px touch targets', () => {
+  it('renders current progress towards daily goal and supports click-to-edit input with 44px touch target', () => {
     const onGoalChange = vi.fn();
 
     act(() => {
@@ -40,36 +40,55 @@ describe('DailyGoalWidget Component (Item 6)', () => {
       );
     });
 
-    expect(container.textContent).toContain('Daily Goal');
+    expect(container.textContent).toMatch(/daily goal/i);
     expect(container.textContent).toContain('12 / 30');
     expect(container.textContent).toContain('18 left to reach goal');
 
-    // Preset buttons (15, 30, 50, 100) and +/- stepper buttons have min-h-[44px] touch targets
-    const preset50 = container.querySelector<HTMLButtonElement>('[data-testid="daily-goal-preset-50"]');
-    expect(preset50).not.toBeNull();
-    expect(preset50?.className).toContain('min-h-[44px]');
+    // Stepper +/- buttons removed in favor of click-to-edit pill with min-h-[44px]
+    expect(container.querySelector('[data-testid="daily-goal-step-up"]')).toBeNull();
+    expect(container.querySelector('[data-testid="daily-goal-step-down"]')).toBeNull();
+    expect(container.querySelector('select')).toBeNull();
+
+    const editBtn = container.querySelector<HTMLButtonElement>('[data-testid="daily-goal-edit-button"]');
+    expect(editBtn).not.toBeNull();
+    expect(editBtn?.className).toContain('min-h-[44px]');
 
     act(() => {
-      preset50?.click();
+      editBtn?.click();
     });
 
-    expect(readSetting(DAILY_GOAL_SETTING_KEY)).toBe('50');
-    expect(container.textContent).toContain('12 / 50');
-    expect(onGoalChange).toHaveBeenCalledWith(50);
-
-    // Stepper + button
-    const stepUp = container.querySelector<HTMLButtonElement>('[data-testid="daily-goal-step-up"]');
-    const stepDown = container.querySelector<HTMLButtonElement>('[data-testid="daily-goal-step-down"]');
-    expect(stepUp).not.toBeNull();
-    expect(stepDown).not.toBeNull();
-    expect(stepUp?.className).toContain('min-h-[44px]');
-    expect(stepDown?.className).toContain('min-h-[44px]');
+    const input = container.querySelector<HTMLInputElement>('[data-testid="daily-goal-input"]');
+    expect(input).not.toBeNull();
 
     act(() => {
-      stepUp?.click();
+      if (input) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(input, '45');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      }
     });
-    expect(readSetting(DAILY_GOAL_SETTING_KEY)).toBe('55');
-    expect(container.textContent).toContain('12 / 55');
+
+    expect(readSetting(DAILY_GOAL_SETTING_KEY)).toBe('45');
+    expect(container.textContent).toContain('12 / 45');
+    expect(onGoalChange).toHaveBeenCalledWith(45);
+
+    // Escape cancels editing without changing goal
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="daily-goal-edit-button"]')?.click();
+    });
+    const input2 = container.querySelector<HTMLInputElement>('[data-testid="daily-goal-input"]');
+    act(() => {
+      if (input2) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(input2, '90');
+        input2.dispatchEvent(new Event('input', { bubbles: true }));
+        input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      }
+    });
+    expect(readSetting(DAILY_GOAL_SETTING_KEY)).toBe('45');
+    expect(container.textContent).toContain('12 / 45');
   });
 
   it('displays clear "Caught up for today" state when cardsCoveredToday >= dailyGoal', () => {

@@ -6,6 +6,7 @@ import { bumpDaily, dailyFor, resetCard, schedule } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import { uid } from '../lib/util';
 import { getBackupManager } from '../lib/backup';
+import { moveDeckToRecycleBin, takeDeckFromRecycleBin } from '../lib/backup/recycleBin';
 
 export interface UndoToken {
   deckId: string;
@@ -33,6 +34,8 @@ interface StoreApi {
   appendCards: (deckId: string, parsed: ParsedCard[]) => void;
   updateDeckMeta: (deckId: string, patch: { name?: string; description?: string; folderId?: string; settings?: Partial<DeckSettings> }) => void;
   deleteDeck: (deckId: string) => void;
+  restoreTrashedDeck: (deckId: string) => Deck | null;
+  restoreSingleDeck: (deck: Deck) => void;
   addFolder: (name: string, color?: string, description?: string, settings?: FolderSettings) => Folder;
   updateFolder: (id: string, patch: Partial<Omit<Folder, 'id'>>) => void;
   deleteFolder: (id: string, deleteDecks?: boolean) => void;
@@ -47,6 +50,7 @@ interface StoreApi {
   answerCard: (deckId: string, cardId: string, rating: Rating, now?: number) => AnswerResult | null;
   recordCardMiss: (cardId: string, source?: 'test' | 'game' | 'review') => void;
   recordCardMisses: (cardIds: string[], source?: 'test' | 'game' | 'review') => void;
+  removeCardMisses: (cardIds: string[], source?: 'test' | 'game' | 'review') => void;
   recordCardsCovered: (count?: number, now?: number) => void;
   undoAnswer: (token: UndoToken) => void;
   extendLimits: (deckId: string, kind: 'new' | 'review', amount: number) => void;
@@ -72,6 +76,8 @@ function withSchedulingFrom(current: SRSCard, before: SRSCard): SRSCard {
     lapses: before.lapses,
     lastReviewed: before.lastReviewed,
     history: before.history,
+    fsrs: before.fsrs,
+    sm2: before.sm2,
   };
 }
 const StoreContext = createContext<StoreApi | null>(null);
@@ -204,11 +210,77 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
 
       deleteDeck: (deckId) => {
         getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
+        const current = repo.getData();
+        const target = current.decks.find((x) => x.id === deckId);
+        if (target) {
+          const folderName = target.folderId
+            ? (current.folders ?? []).find((f) => f.id === target.folderId)?.name
+            : undefined;
+          moveDeckToRecycleBin(target, folderName);
+        }
         commit((d) => ({
           ...d,
           decks: d.decks.filter((x) => x.id !== deckId),
           folders: (d.folders ?? []).map((f) => ({ ...f, deckIds: f.deckIds.filter((id) => id !== deckId) })),
         }));
+      },
+
+      restoreSingleDeck: (incomingDeck) => {
+        commit((d) => {
+          const folders = d.folders ?? [];
+          const hasFolder = Boolean(incomingDeck.folderId && folders.some((f) => f.id === incomingDeck.folderId));
+          const restored: Deck = {
+            ...JSON.parse(JSON.stringify(incomingDeck)) as Deck,
+            folderId: hasFolder ? incomingDeck.folderId : undefined,
+            updatedAt: Date.now(),
+          };
+          const exists = d.decks.some((x) => x.id === restored.id);
+          const nextDecks = exists
+            ? d.decks.map((x) => (x.id === restored.id ? restored : x))
+            : [...d.decks, restored];
+          const nextFolders = folders.map((f) => {
+            const shouldHave = hasFolder && f.id === restored.folderId;
+            if (shouldHave && !f.deckIds.includes(restored.id)) {
+              return { ...f, deckIds: [...f.deckIds, restored.id] };
+            }
+            if (!shouldHave && f.deckIds.includes(restored.id)) {
+              return { ...f, deckIds: f.deckIds.filter((id) => id !== restored.id) };
+            }
+            return f;
+          });
+          return { ...d, decks: nextDecks, folders: nextFolders };
+        });
+      },
+
+      restoreTrashedDeck: (deckId) => {
+        const entry = takeDeckFromRecycleBin(deckId);
+        if (!entry) return null;
+        commit((d) => {
+          const folders = d.folders ?? [];
+          const targetFolderId = entry.originalFolderId ?? entry.deck.folderId;
+          const hasFolder = Boolean(targetFolderId && folders.some((f) => f.id === targetFolderId));
+          const restored: Deck = {
+            ...entry.deck,
+            folderId: hasFolder ? targetFolderId : undefined,
+            updatedAt: Date.now(),
+          };
+          const exists = d.decks.some((x) => x.id === restored.id);
+          const nextDecks = exists
+            ? d.decks.map((x) => (x.id === restored.id ? restored : x))
+            : [...d.decks, restored];
+          const nextFolders = folders.map((f) => {
+            const shouldHave = hasFolder && f.id === restored.folderId;
+            if (shouldHave && !f.deckIds.includes(restored.id)) {
+              return { ...f, deckIds: [...f.deckIds, restored.id] };
+            }
+            if (!shouldHave && f.deckIds.includes(restored.id)) {
+              return { ...f, deckIds: f.deckIds.filter((id) => id !== restored.id) };
+            }
+            return f;
+          });
+          return { ...d, decks: nextDecks, folders: nextFolders };
+        });
+        return entry.deck;
       },
 
       addFolder: (name, color = 'indigo', description, settings) => {
@@ -228,6 +300,16 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
 
       deleteFolder: (id, deleteDecks = false) => {
         getBackupManager().notifyBeforeRiskyOperation().catch(() => {});
+        if (deleteDecks) {
+          const current = repo.getData();
+          const folderToDelete = (current.folders ?? []).find((f) => f.id === id);
+          const deckIdsInFolder = new Set(folderToDelete?.deckIds ?? []);
+          for (const deck of current.decks) {
+            if (deck.folderId === id || deckIdsInFolder.has(deck.id)) {
+              moveDeckToRecycleBin(deck, folderToDelete?.name);
+            }
+          }
+        }
         commit((d) => {
           const folderToDelete = (d.folders ?? []).find((f) => f.id === id);
           const deckIdsInFolder = new Set(folderToDelete?.deckIds ?? []);
@@ -262,8 +344,18 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
         return card;
       },
 
-      updateCard: (deckId, cardId, patch) =>
-        mapDeck(deckId, (deck) => ({ ...deck, cards: deck.cards.map((c) => (c.id === cardId ? { ...c, ...patch } : c)) })),
+      updateCard: (deckId, cardId, patch) => {
+        const isVirtual = deckId === 'all' || deckId.startsWith('folder:');
+        const cur = repo.getData();
+        const targetDeck = isVirtual
+          ? cur.decks.find((d) => d.cards.some((c) => c.id === cardId))
+          : cur.decks.find((d) => d.id === deckId);
+        if (!targetDeck) return;
+        mapDeck(targetDeck.id, (deck) => ({
+          ...deck,
+          cards: deck.cards.map((c) => (c.id === cardId ? { ...c, ...patch } : c)),
+        }));
+      },
 
       updateCards: (deckId, ids, patch) => {
         const set = new Set(ids);
@@ -309,6 +401,10 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
         if (!deck || !card) return null;
         const targetDeckId = deck.id;
         const today = srsToday(now);
+        const cardSnapshot: SRSCard = {
+          ...card,
+          history: card.history ? [...card.history] : [],
+        };
         const updated = schedule(card, rating, now, {
           deckId: targetDeckId,
           scheduler: deck.settings.scheduler,
@@ -320,7 +416,7 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
         const daily = bumpDaily(deck, card.state, now);
         const token: UndoToken = {
           deckId: targetDeckId,
-          card,
+          card: cardSnapshot,
           daily: dailyFor(deck, today),
           statsDay: today,
           statsPrev: cur.stats.days[today],
@@ -385,6 +481,31 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
         }));
       },
 
+      removeCardMisses: (cardIds, source = 'test') => {
+        if (!cardIds || cardIds.length === 0) return;
+        const set = new Set(cardIds);
+        const now = Date.now();
+        commit((d) => ({
+          ...d,
+          decks: d.decks.map((deck) => {
+            if (!deck.cards.some((c) => set.has(c.id))) return deck;
+            return {
+              ...deck,
+              updatedAt: now,
+              cards: deck.cards.map((c) => {
+                if (!set.has(c.id)) return c;
+                return {
+                  ...c,
+                  testMisses: source === 'test' ? Math.max(0, (c.testMisses ?? 0) - 1) : c.testMisses,
+                  gameMisses: source === 'game' ? Math.max(0, (c.gameMisses ?? 0) - 1) : c.gameMisses,
+                  lapses: source === 'review' ? Math.max(0, (c.lapses ?? 0) - 1) : c.lapses,
+                };
+              }),
+            };
+          }),
+        }));
+      },
+
       recordCardsCovered: (count = 1, now = Date.now()) => {
         const delta = Math.max(0, Math.floor(count));
         if (delta <= 0) return;
@@ -418,13 +539,60 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
           };
         }),
 
-      extendLimits: (deckId, kind, amount) =>
+      extendLimits: (deckId, kind, amount) => {
+        if (deckId.startsWith('folder:')) {
+          const fid = deckId.slice('folder:'.length);
+          commit((d) => {
+            const memberDecks = d.decks.filter((dk) => dk.folderId === fid);
+            if (memberDecks.length === 0) return d;
+            const targetDeck =
+              memberDecks.find((dk) =>
+                dk.cards.some((c) => !c.hidden && c.state === (kind === 'new' ? 'new' : 'review')),
+              ) ?? memberDecks[0];
+            return {
+              ...d,
+              decks: d.decks.map((dk) => {
+                if (dk.id === targetDeck.id) {
+                  const daily = { ...dailyFor(dk, srsToday()) };
+                  if (kind === 'new') daily.newBonus += amount;
+                  else daily.reviewBonus += amount;
+                  return { ...dk, daily, updatedAt: Date.now() };
+                }
+                return dk;
+              }),
+            };
+          });
+          return;
+        }
+        if (deckId === 'all') {
+          commit((d) => {
+            if (d.decks.length === 0) return d;
+            const targetDeck =
+              d.decks.find((dk) =>
+                dk.cards.some((c) => !c.hidden && c.state === (kind === 'new' ? 'new' : 'review')),
+              ) ?? d.decks[0];
+            return {
+              ...d,
+              decks: d.decks.map((dk) => {
+                if (dk.id === targetDeck.id) {
+                  const daily = { ...dailyFor(dk, srsToday()) };
+                  if (kind === 'new') daily.newBonus += amount;
+                  else daily.reviewBonus += amount;
+                  return { ...dk, daily, updatedAt: Date.now() };
+                }
+                return dk;
+              }),
+            };
+          });
+          return;
+        }
         mapDeck(deckId, (deck) => {
           const daily = { ...dailyFor(deck, srsToday()) };
           if (kind === 'new') daily.newBonus += amount;
           else daily.reviewBonus += amount;
           return { ...deck, daily };
-        }),
+        });
+      },
 
       addMatchScore: (deckId, score) => {
         const today = srsToday(score.at || Date.now());

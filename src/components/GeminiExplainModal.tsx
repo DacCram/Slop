@@ -13,15 +13,19 @@ import type { Deck, SRSCard } from '../types';
 import { Modal } from './Modal';
 import {
   buildGeminiPrompt,
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_PROMPT_TEMPLATE,
   fetchGeminiExplanation,
   formatModelLabel,
-  DEFAULT_GEMINI_MODEL,
   GEMINI_API_KEY_STORAGE,
   GEMINI_MODEL_STORAGE,
   GEMINI_MODELS,
+  getGeminiPromptTemplate,
+  normalizeGeminiModelId,
   openChatGPT,
   openGeminiWeb,
   openPerplexity,
+  saveGeminiPromptTemplate,
 } from '../lib/gemini';
 import { useToast } from '../store/ToastContext';
 import { readSetting, writeSetting } from '../lib/repo';
@@ -44,19 +48,23 @@ export function GeminiExplainModal({
   const toast = useToast();
   const [apiKey, setApiKey] = useState<string>(() => readSetting(GEMINI_API_KEY_STORAGE) || '');
   const [selectedModel, setSelectedModel] = useState<string>(
-    () => readSetting(GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL,
+    () => normalizeGeminiModelId(readSetting(GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL),
   );
   const [activeModelUsed, setActiveModelUsed] = useState<string>(
-    () => readSetting(GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL,
+    () => normalizeGeminiModelId(readSetting(GEMINI_MODEL_STORAGE) || DEFAULT_GEMINI_MODEL),
   );
   const [inputKey, setInputKey] = useState('');
   const [showSettings, setShowSettings] = useState(false);
+  const [showPromptEditor, setShowPromptEditor] = useState(false);
+  const [promptTemplate, setPromptTemplate] = useState<string>(() => getGeminiPromptTemplate());
+  const [draftPromptTemplate, setDraftPromptTemplate] = useState<string>(() => getGeminiPromptTemplate());
   const [loading, setLoading] = useState(false);
   const [explanation, setExplanation] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const prompt = card ? buildGeminiPrompt(card, deck, folderName) : '';
+  const prompt = card ? buildGeminiPrompt(card, deck, folderName, promptTemplate) : '';
+  const draftFullPrompt = card ? buildGeminiPrompt(card, deck, folderName, draftPromptTemplate) : '';
 
   // Automatically fetch explanation if API key is present and modal opened
   useEffect(() => {
@@ -71,6 +79,7 @@ export function GeminiExplainModal({
     let isMounted = true;
     setLoading(true);
     setError(null);
+    setActiveModelUsed(selectedModel);
 
     fetchGeminiExplanation(prompt, apiKey, selectedModel)
       .then((res) => {
@@ -158,6 +167,7 @@ export function GeminiExplainModal({
                   onClick={() => {
                     setLoading(true);
                     setError(null);
+                    setActiveModelUsed(selectedModel);
                     fetchGeminiExplanation(prompt, apiKey, selectedModel)
                       .then((res) => {
                         setExplanation(res.text);
@@ -172,6 +182,16 @@ export function GeminiExplainModal({
                 >
                   <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
                   <span>Regenerate</span>
+                </button>
+                <span>•</span>
+                <button
+                  onClick={() => {
+                    setDraftPromptTemplate(promptTemplate);
+                    setShowPromptEditor((v) => !v);
+                  }}
+                  className="hover:text-slate-900 dark:hover:text-zinc-200 transition"
+                >
+                  {showPromptEditor ? 'Hide Prompt' : 'Edit Prompt'}
                 </button>
                 <span>•</span>
                 <button
@@ -268,7 +288,7 @@ export function GeminiExplainModal({
                     Google's website (<code>gemini.google.com</code>) intentionally blocks external links from auto-typing into their chat box for security reasons.
                   </p>
                   <p className="text-slate-600 dark:text-zinc-400 leading-relaxed">
-                    Your flashcard context is <strong>already formatted and copied to your clipboard</strong>. Click below to open Gemini and simply press <kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">V</kbd> to paste!
+                    Your flashcard context is <strong>already formatted and copied to your clipboard</strong>. Click below to open Gemini and <span className="hidden sm:inline">simply press <kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">V</kbd> to paste</span><span className="sm:hidden">paste into the chat</span>!
                   </p>
                 </div>
               </div>
@@ -279,7 +299,7 @@ export function GeminiExplainModal({
                 className="w-full py-2.5 px-4 rounded-xl font-semibold text-xs transition-all bg-sky-500 hover:bg-sky-400 text-white shadow-md shadow-sky-500/20 flex items-center justify-center gap-2 active:scale-[0.99]"
               >
                 <ExternalLink className="h-4 w-4" />
-                <span>Open Gemini Web & Paste (Ctrl + V)</span>
+                <span>Open Gemini Web & Paste<span className="hidden sm:inline"> (Ctrl + V)</span></span>
               </button>
             </div>
 
@@ -340,6 +360,69 @@ export function GeminiExplainModal({
           </div>
         )}
 
+        {/* View & Edit Persistent Prompt Template */}
+        {showPromptEditor && (
+          <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-zinc-900/60 p-3.5 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                  Explanation Prompt Template
+                </span>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Saved for all future explanations. Placeholders:{' '}
+                  <code className="font-mono">{'{{question}}'}</code>,{' '}
+                  <code className="font-mono">{'{{answer}}'}</code>,{' '}
+                  <code className="font-mono">{'{{topic}}'}</code> (or card details are appended).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDraftPromptTemplate(DEFAULT_GEMINI_PROMPT_TEMPLATE)}
+                className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 underline shrink-0 cursor-pointer"
+              >
+                Reset Default
+              </button>
+            </div>
+            <textarea
+              value={draftPromptTemplate}
+              onChange={(e) => setDraftPromptTemplate(e.target.value)}
+              rows={5}
+              className="input w-full !text-xs font-mono leading-relaxed resize-y"
+              placeholder="Enter instructions for Gemini..."
+            />
+            <details className="rounded-lg border border-slate-200/70 dark:border-white/[0.06] bg-white/60 dark:bg-zinc-950/40 px-2.5 py-1.5">
+              <summary className="cursor-pointer text-[11px] font-medium text-slate-600 dark:text-zinc-400 select-none">
+                Preview full prompt for this card
+              </summary>
+              <pre className="mt-2 whitespace-pre-wrap break-words text-[11px] text-slate-600 dark:text-zinc-400 font-mono max-h-40 overflow-y-auto">
+                {draftFullPrompt}
+              </pre>
+            </details>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPromptEditor(false)}
+                className="btn-ghost !py-1.5 !px-3 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const saved = saveGeminiPromptTemplate(draftPromptTemplate);
+                  setPromptTemplate(saved);
+                  setDraftPromptTemplate(saved);
+                  setShowPromptEditor(false);
+                  toast.push('Prompt saved for all future explanations', { kind: 'success' });
+                }}
+                className="btn-primary !py-1.5 !px-3 text-xs"
+              >
+                {apiKey ? 'Save & Regenerate' : 'Save Prompt'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Prompt Preview & Alternative Web Launchers */}
         <div className="pt-2 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
@@ -349,6 +432,15 @@ export function GeminiExplainModal({
             >
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
               <span>{copied ? 'Copied' : 'Copy Prompt'}</span>
+            </button>
+            <button
+              onClick={() => {
+                setDraftPromptTemplate(promptTemplate);
+                setShowPromptEditor((v) => !v);
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition"
+            >
+              <span>{showPromptEditor ? 'Hide Prompt' : 'View / Edit Prompt'}</span>
             </button>
             <button
               onClick={handleOpenGemini}

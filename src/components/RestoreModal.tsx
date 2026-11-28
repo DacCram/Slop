@@ -316,7 +316,7 @@ export function RestoreModal({ open, onClose, initialSnapshotText }: RestoreModa
                 type="button"
                 onClick={loadSnapshots}
                 disabled={loading}
-                className="text-xs text-[var(--accent-primary)] hover:underline flex items-center gap-1 min-h-[36px] px-2"
+                className="text-xs text-[var(--accent-primary)] hover:underline flex items-center gap-1 min-h-[44px] sm:min-h-[36px] px-2"
               >
                 <RefreshCw className={cx('h-3.5 w-3.5', loading && 'animate-spin')} />
                 Refresh
@@ -384,8 +384,8 @@ export function RestoreModal({ open, onClose, initialSnapshotText }: RestoreModa
           <div className="space-y-4">
             {/* Meta summary card */}
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h4 className="text-xs font-bold text-[var(--text-primary)]">
                       Backup Snapshot from{' '}
@@ -400,11 +400,11 @@ export function RestoreModal({ open, onClose, initialSnapshotText }: RestoreModa
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)] font-mono">
+                  <p className="text-[11px] text-[var(--text-muted)] font-mono break-all">
                     Checksum: {selectedSnapshot.checksum}
                   </p>
                 </div>
-                <span className="rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2 py-1 text-xs font-semibold flex items-center gap-1">
+                <span className="rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2 py-1 text-xs font-semibold flex items-center gap-1 shrink-0">
                   <FileCheck2 className="h-3.5 w-3.5" />
                   Verified
                 </span>

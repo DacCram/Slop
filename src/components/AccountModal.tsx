@@ -9,6 +9,7 @@ import {
   Key,
   LogOut,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import { Modal } from './Modal';
@@ -18,21 +19,25 @@ import {
   disconnectAccount,
   getSyncAdapter,
   getSyncUserEmail,
+  getApiEndpoint,
   migrateToCloud,
   type MigrationResult,
   type SyncStatusInfo,
 } from '../lib/sync/index';
 import {
+  backUpToDriveNow,
   connectGoogleDrive,
   disconnectGoogleDrive,
+  getDriveAuthMode,
   getDriveUserEmail,
   getStoredDriveClientId,
-  getStoredDriveToken,
-  isDriveConnected,
-  renewDriveTokenSilently,
   setStoredDriveClientId,
+  isDriveConnected,
+  isDriveTokenRenewalNeeded,
+  startServerDriveConnect,
 } from '../lib/backup/googleDriveAuth';
-import { getBackupManager } from '../lib/backup';
+import { getBackupManager } from '../lib/backup/index';
+import { haptic } from '../lib/haptics';
 import { useToast } from '../store/ToastContext';
 import { cx } from '../lib/util';
 
@@ -44,12 +49,14 @@ interface AccountModalProps {
 export function AccountModal({ open, onClose }: AccountModalProps) {
   const toast = useToast();
   const adapter = getSyncAdapter();
+  const backupManager = getBackupManager();
 
   const [status, setStatus] = useState<SyncStatusInfo>(() => adapter.getStatus());
   const [email, setEmail] = useState<string | null>(() => getSyncUserEmail());
   const [isSyncing, setIsSyncing] = useState(false);
 
   // Google Drive client state
+  const [backupStatus, setBackupStatus] = useState(() => backupManager.getStatus());
   const [driveEmail, setDriveEmail] = useState<string | null>(() => getDriveUserEmail());
   const [isDriveAuth, setIsDriveAuth] = useState<boolean>(() => isDriveConnected());
   const [driveClientId, setDriveClientId] = useState<string>(() => getStoredDriveClientId());
@@ -72,6 +79,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
     if (!open) return;
     setStatus(adapter.getStatus());
     setEmail(getSyncUserEmail());
+    setBackupStatus(backupManager.getStatus());
     setDriveEmail(getDriveUserEmail());
     setIsDriveAuth(isDriveConnected());
     setDriveClientId(getStoredDriveClientId());
@@ -84,10 +92,17 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
       setEmail(getSyncUserEmail());
     });
 
+    const unsubBackup = backupManager.subscribe((newBackupStatus) => {
+      setBackupStatus(newBackupStatus);
+      setIsDriveAuth(isDriveConnected());
+      setDriveEmail(getDriveUserEmail());
+    });
+
     return () => {
       unsubscribe();
+      unsubBackup();
     };
-  }, [open, adapter]);
+  }, [open, adapter, backupManager]);
 
   const handleManualSync = async () => {
     setIsSyncing(true);
@@ -101,6 +116,33 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
       }
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  const handlePersistentDriveConnect = async () => {
+    setIsConnectingDrive(true);
+    setDriveError(null);
+    try {
+      const res = await fetch(getApiEndpoint('/api/auth/google/status'), {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { configured?: boolean };
+      if (!data || !data.configured) {
+        setDriveError(
+          "Google OAuth credentials are not configured on your Cloudflare Worker. Run 'npx wrangler secret put GOOGLE_CLIENT_ID' and 'npx wrangler secret put GOOGLE_CLIENT_SECRET' to enable 24/7 cloud backups. Your browser-only Drive backups continue to work while this tab is open.",
+        );
+        setIsConnectingDrive(false);
+        return;
+      }
+      startServerDriveConnect(getApiEndpoint);
+    } catch {
+      setDriveError(
+        "Google OAuth credentials are not configured on your Cloudflare Worker. Run 'npx wrangler secret put GOOGLE_CLIENT_ID' and 'npx wrangler secret put GOOGLE_CLIENT_SECRET' to enable 24/7 cloud backups. Your browser-only Drive backups continue to work while this tab is open.",
+      );
+      setIsConnectingDrive(false);
     }
   };
 
@@ -133,18 +175,59 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
     }
   };
 
+  const handleReconnectDrive = async () => {
+    setIsConnectingDrive(true);
+    setDriveError(null);
+    try {
+      let serverConfigured = false;
+      try {
+        const res = await fetch(getApiEndpoint('/api/auth/google/status'), {
+          headers: { Accept: 'application/json' },
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { configured?: boolean };
+          serverConfigured = Boolean(data?.configured);
+        }
+      } catch {}
+
+      if (serverConfigured) {
+        startServerDriveConnect(getApiEndpoint);
+        return;
+      }
+
+      const res = await connectGoogleDrive();
+      if (res.missingClientId) {
+        setShowClientIdInput(true);
+      } else if (res.success) {
+        setDriveEmail(res.email || 'Google User');
+        setIsDriveAuth(true);
+        setShowClientIdInput(false);
+        backupManager.markReconnected();
+        toast.push(`✓ Reconnected to Google Drive as ${res.email}!`);
+      } else if (res.error) {
+        setDriveError(res.error);
+      }
+    } finally {
+      setIsConnectingDrive(false);
+    }
+  };
+
   const handleDriveBackupNow = async () => {
     setIsBackingUpDrive(true);
+    setDriveError(null);
     try {
-      if (!getStoredDriveToken() && isDriveConnected()) {
-        await renewDriveTokenSilently();
-      }
-      const manager = getBackupManager();
-      const res = await manager.runBackup();
+      const res = await backUpToDriveNow();
       if (res.success) {
+        haptic('success');
         toast.push('✓ Backup successfully saved to Google Drive ("Flashcard Backups" folder)!');
       } else {
-        toast.push(`Backup failed: ${res.error || 'Unknown error'}`);
+        haptic('error');
+        const err = res.error || 'Unknown error';
+        if (/401|token expired|unauthorized/i.test(err)) {
+          setDriveError('Drive authorization expired. Tap Reconnect Google Drive above to re-authorize.');
+        } else {
+          toast.push(`Drive backup failed: ${err}`);
+        }
       }
     } finally {
       setIsBackingUpDrive(false);
@@ -203,6 +286,10 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
   };
 
   const isConnected = !!adapter.getAuthToken();
+  const needsReconnect =
+    isDriveAuth &&
+    (Boolean(backupStatus.reconnectNeeded) ||
+      (getDriveAuthMode() !== 'server' && isDriveTokenRenewalNeeded()));
 
   return (
     <Modal
@@ -228,48 +315,104 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
               <h3 className="font-bold text-[var(--text-primary)]">Google Drive Backups</h3>
             </div>
             {isDriveAuth && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                <CheckCircle2 className="h-3 w-3" />
-                Connected
-              </span>
+              needsReconnect ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                  <AlertCircle className="h-3 w-3" />
+                  Reconnect Needed
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Connected
+                </span>
+              )
             )}
           </div>
 
           <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-            Saves automatic timestamped JSON snapshots and per-deck CSV spreadsheets directly to your personal Google Drive in the{' '}
-            <strong className="text-[var(--text-primary)]">Flashcard Backups</strong> folder with a 7-day rolling retention loop (keeps a max of 7 days, replacing Day 1&apos;s backup as new backups are made). You can open and restore them anytime if anything goes wrong.
+            Saves automatic daily timestamped JSON snapshots and per-deck CSV spreadsheets directly to your personal Google Drive in the{' '}
+            <strong className="text-[var(--text-primary)]">Flashcard Backups</strong> folder with a 10-day rolling retention loop (keeps up to 10 days of backups, automatically deleting the oldest once 10 days have been made). You can open and restore them anytime if anything goes wrong.
           </p>
 
           {driveError && (
-            <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-1.5">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{driveError}</span>
+            <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-start gap-2 leading-relaxed">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span className="flex-1">{driveError}</span>
             </div>
           )}
 
           {isDriveAuth ? (
             /* --- CONNECTED TO DRIVE --- */
             <div className="space-y-3 pt-1">
-              <div className="flex items-center justify-between rounded-xl bg-[var(--surface-subtle)] p-3 border border-[var(--border-subtle)]">
-                <div>
-                  <p className="text-xs font-bold text-[var(--text-primary)]">{driveEmail}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-subtle)] p-3 border border-[var(--border-subtle)]">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[var(--text-primary)] truncate">{driveEmail}</p>
                   <p className="text-[11px] text-[var(--text-muted)]">Target: drive.google.com / Flashcard Backups</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleDisconnectGoogleDrive}
-                  className="text-xs text-rose-500 hover:text-rose-600 font-medium px-2 py-1 rounded-md hover:bg-rose-500/10 transition"
-                >
-                  Disconnect
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleReconnectDrive}
+                    disabled={isConnectingDrive}
+                    className="text-xs text-[var(--accent)] hover:underline font-medium min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-2 sm:py-1 rounded-md transition"
+                  >
+                    Reconnect
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDisconnectGoogleDrive}
+                    className="text-xs text-rose-500 hover:text-rose-600 font-medium min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-2 sm:py-1 rounded-md hover:bg-rose-500/10 transition"
+                  >
+                    Disconnect
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
+              {needsReconnect && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-2.5">
+                  <div className="flex items-start gap-2">
+                    <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="text-xs text-amber-800 dark:text-amber-200">
+                      <p className="font-semibold">Google Drive session expired</p>
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5 leading-relaxed">
+                        Access token expired. Re-authenticate with Google to restore automated daily backups.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleReconnectDrive}
+                    disabled={isConnectingDrive}
+                    className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs px-3 py-2 flex items-center justify-center gap-2 hover:opacity-90 transition disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw className={cx('h-3.5 w-3.5', isConnectingDrive && 'animate-spin')} />
+                    <span>{isConnectingDrive ? 'Connecting to Google…' : 'Reconnect Google Drive'}</span>
+                  </button>
+                </div>
+              )}
+
+              {!needsReconnect && getDriveAuthMode() !== 'server' && (
+                <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 space-y-2">
+                  <p className="text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
+                    This connection uses a browser-only token that expires after an hour, so Google asks you to sign in again after a restart. Switch to a persistent connection to back up automatically.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handlePersistentDriveConnect}
+                    disabled={isConnectingDrive}
+                    className="w-full min-h-[44px] sm:min-h-[36px] rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs px-3 py-1.5 hover:opacity-90 transition disabled:opacity-50"
+                  >
+                    {isConnectingDrive ? 'Redirecting to Google...' : 'Keep Drive connected'}
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={handleDriveBackupNow}
                   disabled={isBackingUpDrive}
-                  className="flex-1 min-h-[40px] h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs px-3 py-2 hover:opacity-90 transition disabled:opacity-50 whitespace-nowrap"
+                  className="flex-1 min-h-[44px] sm:min-h-[40px] h-11 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs px-3 py-2 hover:opacity-90 transition disabled:opacity-50 whitespace-nowrap"
                 >
                   <RefreshCw className={cx('h-3.5 w-3.5 text-[var(--accent-foreground)]', isBackingUpDrive && 'animate-spin')} />
                   <span>{isBackingUpDrive ? 'Backing up...' : 'Back up now'}</span>
@@ -279,7 +422,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                   href="https://drive.google.com"
                   target="_blank"
                   rel="noreferrer"
-                  className="min-h-[40px] h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)] font-semibold text-xs px-3.5 py-2 hover:bg-[var(--surface-subtle)] transition shrink-0 whitespace-nowrap"
+                  className="min-h-[44px] sm:min-h-[40px] h-11 sm:h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)] font-semibold text-xs px-3.5 py-2 hover:bg-[var(--surface-subtle)] transition shrink-0 whitespace-nowrap"
                 >
                   <ExternalLink className="h-3.5 w-3.5 opacity-70" />
                   <span>Open Drive</span>
@@ -291,7 +434,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
             <div className="space-y-3 pt-1">
               <button
                 type="button"
-                onClick={() => handleConnectGoogleDrive(driveClientId)}
+                onClick={handlePersistentDriveConnect}
                 disabled={isConnectingDrive}
                 className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-white text-slate-900 border border-slate-300 font-semibold px-4 py-2.5 shadow-xs hover:bg-slate-50 transition cursor-pointer disabled:opacity-50"
               >
@@ -313,8 +456,11 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                     d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                   />
                 </svg>
-                <span>{isConnectingDrive ? 'Connecting to Google...' : 'Sign in with Google (Connect Google Drive)'}</span>
+                <span>{isConnectingDrive ? 'Redirecting to Google…' : 'Connect Google Drive'}</span>
               </button>
+              <p className="text-[11px] text-center text-[var(--text-muted)]">
+                Stays connected across restarts. Daily backups also run in the cloud, even when this device is off.
+              </p>
 
               {/* Collapsible Client ID Config for custom Google Cloud projects */}
               {showClientIdInput ? (
@@ -324,7 +470,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                     <button
                       type="button"
                       onClick={() => setShowClientIdInput(false)}
-                      className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] min-h-[44px] sm:min-h-0 px-2 sm:px-0"
                     >
                       Hide
                     </button>
@@ -340,13 +486,13 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                       setStoredDriveClientId(e.target.value);
                     }}
                     placeholder="xxxx-xxxx.apps.googleusercontent.com"
-                    className="w-full min-h-[40px] rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-mono text-[var(--text-primary)] focus:outline-hidden focus:border-[var(--accent)]"
+                    className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-mono text-[var(--text-primary)] focus:outline-hidden focus:border-[var(--accent)]"
                   />
                   <button
                     type="button"
                     onClick={() => handleConnectGoogleDrive(driveClientId)}
                     disabled={!driveClientId.trim() || isConnectingDrive}
-                    className="w-full min-h-[40px] rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs py-1.5 hover:opacity-90 transition disabled:opacity-50"
+                    className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold text-xs py-1.5 hover:opacity-90 transition disabled:opacity-50"
                   >
                     Save & Authorize Google Drive
                   </button>
@@ -356,9 +502,9 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                   <button
                     type="button"
                     onClick={() => setShowClientIdInput(true)}
-                    className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent)] transition"
+                    className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent)] min-h-[44px] sm:min-h-0 px-2 sm:px-0 transition"
                   >
-                    Custom Google Cloud OAuth Client ID? Click to configure
+                    Custom Google Cloud OAuth Client ID (browser-only, expires hourly)? Configure
                   </button>
                 </div>
               )}
@@ -373,20 +519,20 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
           // --- CONNECTED TO CLOUD SYNC ---
           <div className="space-y-4">
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500 shrink-0">
                     <CheckCircle2 className="h-5 w-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="font-bold text-[var(--text-primary)]">Connected Account</h3>
-                    <p className="text-xs text-[var(--text-muted)]">{email || 'Authenticated User'}</p>
+                    <p className="text-xs text-[var(--text-muted)] truncate">{email || 'Authenticated User'}</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={handleDisconnect}
-                  className="flex items-center gap-1 text-xs text-rose-500 hover:text-rose-600 font-medium px-2 py-1 rounded-md hover:bg-rose-500/10 transition"
+                  className="flex items-center gap-1 text-xs text-rose-500 hover:text-rose-600 font-medium min-h-[44px] sm:min-h-0 px-3 sm:px-2 py-2 sm:py-1 rounded-md hover:bg-rose-500/10 transition shrink-0"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   <span>Disconnect</span>
@@ -432,6 +578,29 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
               >
                 <RefreshCw className={cx('h-4 w-4', isSyncing && 'animate-spin')} />
                 <span>{isSyncing ? 'Synchronizing...' : 'Sync Now'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const token = adapter.getAuthToken();
+                  if (!token) return;
+                  setIsSyncing(true);
+                  try {
+                    await adapter.syncNow().catch(() => {});
+                  } finally {
+                    setIsSyncing(false);
+                  }
+                  const currentEmail = getSyncUserEmail() || email || '';
+                  window.location.assign(
+                    `https://slopcards.pages.dev/?auth_success=1&token=${encodeURIComponent(token)}&email=${encodeURIComponent(currentEmail)}&drive=1`,
+                  );
+                }}
+                disabled={isSyncing}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-semibold text-xs py-2 hover:bg-[var(--surface-subtle)] transition disabled:opacity-50"
+              >
+                <ExternalLink className="h-4 w-4 text-[var(--accent-primary)]" />
+                <span>Open slopcards.pages.dev (With Progress Synced)</span>
               </button>
             </div>
 

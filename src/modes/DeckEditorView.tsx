@@ -7,16 +7,20 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   Eye,
   EyeOff,
   ImageIcon,
+  MoreHorizontal,
   Paperclip,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
+  Sparkles,
+  Star,
   Tag,
   Trash2,
   Undo2,
@@ -26,15 +30,19 @@ import {
 import type { Deck, Folder, ParsedCard, SRSCard } from '../types';
 import { useStore } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
+import { useScrollAffordance } from '../lib/useScrollAffordance';
 import { FormattedCardText } from '../components/FormattedCardText';
 import { AutoResizeTextarea } from '../components/AutoResizeTextarea';
+import { Modal } from '../components/Modal';
 import { BatchSyncModal, type SyncMode } from '../components/BatchSyncModal';
+import { DuplicateCleanupModal } from '../components/DuplicateCleanupModal';
 import { compressImageFile } from '../lib/imageUpload';
 import { applySmartMerge } from '../lib/sync';
 import { cardsToAnkiTSV } from '../lib/csv';
 import { exportDeckToCsv, getDeckCsvFilename } from '../lib/backup/export';
 import { downloadFile } from '../lib/storage';
 import { deckCounts, MATURE_INTERVAL } from '../lib/sm2';
+import { getDeckScheduler, sm2EaseToFsrsDifficulty } from '../lib/fsrs';
 import { srsToday } from '../lib/date';
 import { findDuplicateGroups, normalizeText, resolveDuplicates, type DuplicateGroup } from '../lib/duplicates';
 import { cx, uid } from '../lib/util';
@@ -69,10 +77,12 @@ export function DeckEditorView({
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [displayLimit, setDisplayLimit] = useState(50);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [smartCleanupOpen, setSmartCleanupOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [safeForSpreadsheets, setSafeForSpreadsheets] = useState(false);
   const [focusNewCardId, setFocusNewCardId] = useState<string | null>(initialFocusCardId ?? null);
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(initialFocusCardId ?? null);
+  const [cardIdToDelete, setCardIdToDelete] = useState<string | null>(null);
 
   const cardIndexMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -81,6 +91,15 @@ export function DeckEditorView({
   }, [deck.cards]);
 
   const frontRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
+  const {
+    containerRef: filterScrollRef,
+    canScrollRight: showFilterRightCue,
+  } = useScrollAffordance<HTMLDivElement>(`${filter}:${deck.cards.length}`);
+  const scrollFilterBar = (delta: number) => {
+    filterScrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+  const parentFolder = deck.folderId ? folders.find((f) => f.id === deck.folderId) : null;
+  const exitLabel = parentFolder ? parentFolder.name : 'Library';
 
   // Keep local deckName in sync with deck updates
   useEffect(() => {
@@ -212,8 +231,6 @@ export function DeckEditorView({
 
   // Deck counts & metrics
   const counts = useMemo(() => deckCounts(deck, Date.now()), [deck]);
-  const maturePct = counts.total ? Math.round((counts.mature / counts.total) * 100) : 0;
-  const dueTotal = counts.new + counts.learning + counts.review;
 
   // Session snapshot for reverting changes and undeleting cards
   const initialCardsSnapshot = useRef<SRSCard[]>(deck.cards.map((c) => ({ ...c })));
@@ -261,6 +278,16 @@ export function DeckEditorView({
       const nextHidden = !card.hidden;
       store.updateCard(deck.id, card.id, { hidden: nextHidden });
       toast.push(nextHidden ? 'Card hidden from study queue (still searchable)' : 'Card unhidden for study');
+    },
+    [deck.id, store, toast],
+  );
+
+  // Toggle card star status
+  const handleToggleStar = useCallback(
+    (card: SRSCard) => {
+      const nextStarred = !card.starred;
+      store.updateCard(deck.id, card.id, { starred: nextStarred });
+      toast.push(nextStarred ? 'Card starred' : 'Card unstarred', { kind: 'info' });
     },
     [deck.id, store, toast],
   );
@@ -476,21 +503,22 @@ export function DeckEditorView({
   }, [filteredCards, displayLimit]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 pb-24">
+    <div className="mx-auto w-full max-w-5xl space-y-6 pb-32 sm:pb-24">
       {/* ---------------------------------------------------------------------------------- */}
       {/* 1. Header & Controls */}
       {/* ---------------------------------------------------------------------------------- */}
-      <div className="panel p-5 sm:p-6 space-y-5">
+      <div className="panel p-4 sm:p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           {/* Left: Exit breadcrumb, session revert, undelete & inline editable title */}
           <div className="space-y-2 flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 onClick={onDone}
-                className="group inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition"
+                className="group inline-flex min-h-[44px] sm:min-h-0 items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition cursor-pointer"
+                title={`Exit to ${exitLabel}`}
               >
                 <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
-                <span>Return to Study</span>
+                <span>Exit to {exitLabel}</span>
               </button>
 
               {/* Session Revert / Undelete Controls */}
@@ -498,7 +526,7 @@ export function DeckEditorView({
                 <button
                   type="button"
                   onClick={handleRevertSession}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition shadow-2xs"
+                  className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition shadow-2xs"
                   title="Revert all changes and restore deleted cards from this session"
                 >
                   <RotateCcw className="h-3.5 w-3.5 text-amber-500" />
@@ -510,7 +538,7 @@ export function DeckEditorView({
                 <button
                   type="button"
                   onClick={() => handleUndelete()}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] text-[var(--text-primary)] transition shadow-2xs"
+                  className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] text-[var(--text-primary)] transition shadow-2xs"
                   title="Restore the most recently deleted card (Ctrl+Z)"
                 >
                   <Undo2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
@@ -530,7 +558,7 @@ export function DeckEditorView({
                     e.currentTarget.blur();
                   }
                 }}
-                className="min-w-[280px] sm:min-w-[360px] max-w-xl flex-1 font-sans text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] bg-transparent border-b border-transparent hover:border-[var(--border-subtle)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 focus:outline-none transition py-0.5 rounded-sm"
+                className="min-w-0 w-full sm:min-w-[280px] md:min-w-[360px] sm:min-w-[360px] max-w-xl flex-1 font-sans text-xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] bg-transparent border-b border-transparent hover:border-[var(--border-subtle)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 focus:outline-none transition min-h-[44px] sm:min-h-0 py-1.5 sm:py-0.5 rounded-sm"
                 placeholder="Deck Title..."
                 aria-label="Deck title"
               />
@@ -548,7 +576,7 @@ export function DeckEditorView({
                   store.assignDeckToFolder(deck.id, val);
                   toast.push('Course folder updated');
                 }}
-                className="input !h-9 !py-1 !pl-3 pr-7 text-xs font-semibold"
+                className="input !h-11 sm:!h-9 !py-1 !pl-3 pr-7 text-xs font-semibold"
                 aria-label="Assign to course folder"
               >
                 <option value="">No Course (Unassigned)</option>
@@ -563,18 +591,30 @@ export function DeckEditorView({
             {/* Batch Sync CSV Button */}
             <button
               onClick={() => setSyncModalOpen(true)}
-              className="btn-secondary !h-9 !py-1.5 text-xs font-semibold flex items-center gap-1.5"
+              className="btn-secondary !h-11 sm:!h-9 !py-1.5 text-xs font-semibold flex items-center gap-1.5"
               title="Import or Sync updated CSV"
             >
               <RefreshCw className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
               <span>Import / Sync CSV</span>
             </button>
 
+            {/* Smart Duplicate & Near-Duplicate Cleanup Button */}
+            <button
+              type="button"
+              data-testid="deck-editor-smart-duplicates-btn"
+              onClick={() => setSmartCleanupOpen(true)}
+              className="btn-secondary !h-11 sm:!h-9 !py-1.5 text-xs font-semibold flex items-center gap-1.5"
+              title="Scan and clean exact, conflicting, reversed, and near-duplicate cards"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+              <span>Smart Clean</span>
+            </button>
+
             {/* Export Dropdown */}
             <div className="relative">
               <button
                 onClick={() => setExportOpen((o) => !o)}
-                className="btn-secondary !h-9 !py-1.5 text-xs font-semibold flex items-center gap-1.5"
+                className="btn-secondary !h-11 sm:!h-9 !py-1.5 text-xs font-semibold flex items-center gap-1.5"
                 aria-expanded={exportOpen}
               >
                 <Download className="h-3.5 w-3.5" />
@@ -592,7 +632,7 @@ export function DeckEditorView({
                       exit={{ opacity: 0, y: -6, scale: 0.97 }}
                       className="absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
                     >
-                      <label className="flex items-center gap-2 px-3 py-2 text-[11px] font-medium text-slate-600 dark:text-zinc-400 border-b border-slate-100 dark:border-white/5 cursor-pointer select-none">
+                      <label className="flex min-h-[44px] sm:min-h-0 items-center gap-2 px-3 py-2 text-[11px] font-medium text-slate-600 dark:text-zinc-400 border-b border-slate-100 dark:border-white/5 cursor-pointer select-none">
                         <input
                           type="checkbox"
                           checked={safeForSpreadsheets}
@@ -603,19 +643,19 @@ export function DeckEditorView({
                       </label>
                       <button
                         onClick={() => handleExport('csv')}
-                        className="w-full text-left rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800 transition"
+                        className="w-full min-h-[44px] sm:min-h-0 text-left rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800 transition"
                       >
                         Export as CSV (Gemini format)
                       </button>
                       <button
                         onClick={() => handleExport('tsv')}
-                        className="w-full text-left rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800 transition"
+                        className="w-full min-h-[44px] sm:min-h-0 text-left rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800 transition"
                       >
                         Export as Anki TSV
                       </button>
                       <button
                         onClick={() => handleExport('json')}
-                        className="w-full text-left rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800 transition"
+                        className="w-full min-h-[44px] sm:min-h-0 text-left rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800 transition"
                       >
                         Export JSON (with SRS progress)
                       </button>
@@ -624,21 +664,12 @@ export function DeckEditorView({
                 )}
               </AnimatePresence>
             </div>
-
-            {/* Done / Save Button */}
-            <button
-              onClick={onDone}
-              className="btn-primary !h-9 !px-4 !py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm"
-            >
-              <Check className="h-3.5 w-3.5" />
-              <span>Done</span>
-            </button>
           </div>
         </div>
 
         {/* Card Stats Summary Pill */}
-        <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-white/[0.06] text-xs font-mono text-slate-500 dark:text-zinc-400">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-white/[0.06] text-xs font-mono text-slate-500 dark:text-zinc-400">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span>
               Total:{' '}
               <strong className="text-slate-800 dark:text-zinc-200">
@@ -648,9 +679,23 @@ export function DeckEditorView({
               </strong>
             </span>
             <span>·</span>
-            <span>Mature: <strong className="text-emerald-600 dark:text-emerald-400">{maturePct}%</strong></span>
+            <span>Mastery: <strong className="text-emerald-600 dark:text-emerald-400">{counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0}%</strong></span>
             <span>·</span>
-            <span>Due for Review: <strong className="text-sky-600 dark:text-sky-400">{dueTotal}</strong></span>
+            {counts.review > 0 && (
+              <span>Review Due: <strong className="text-emerald-600 dark:text-emerald-400">{counts.review}</strong></span>
+            )}
+            {counts.learning > 0 && (
+              <span>{counts.review > 0 ? ' · ' : ''}In Learning: <strong className="text-amber-600 dark:text-amber-400">{counts.learning}</strong></span>
+            )}
+            {counts.review === 0 && counts.learning === 0 && (
+              <span>Due for Review: <strong className="text-emerald-600 dark:text-emerald-400">0</strong></span>
+            )}
+            {counts.newTotal > 0 && (
+              <>
+                <span>·</span>
+                <span>Unseen: <strong className="text-sky-600 dark:text-sky-400">{counts.newTotal}</strong></span>
+              </>
+            )}
             {counts.newTotal > 0 && _onSwitchMode && (
               <>
                 <span>·</span>
@@ -658,7 +703,7 @@ export function DeckEditorView({
                   type="button"
                   data-testid="deck-quick-learn-btn"
                   onClick={() => _onSwitchMode('quick-learn' as any)}
-                  className="inline-flex items-center gap-1 font-sans text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-lg hover:bg-emerald-500/20 transition cursor-pointer"
+                  className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 font-sans text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-3 py-1.5 sm:px-2 sm:py-0.5 rounded-lg hover:bg-emerald-500/20 transition cursor-pointer"
                   title="Rapid 30s survey over unseen cards"
                 >
                   <Zap className="h-3 w-3 text-emerald-400" />
@@ -670,10 +715,10 @@ export function DeckEditorView({
 
           <button
             onClick={handleAddCard}
-            className="flex items-center gap-1 font-sans text-xs font-bold text-[var(--accent-primary)] hover:opacity-80 transition"
+            className="flex min-h-[44px] sm:min-h-0 items-center gap-1 px-2 sm:px-0 font-sans text-xs font-bold text-[var(--accent-primary)] hover:opacity-80 transition cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>+ Add Card</span>
+            <span><span className="hidden sm:inline">+ </span>Add Card</span>
           </button>
         </div>
       </div>
@@ -690,13 +735,13 @@ export function DeckEditorView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={`Search ${deck.cards.length} cards...`}
-            className="input !h-9 !pl-9 text-xs"
+            className="input !h-11 sm:!h-9 !pl-9 !pr-11 sm:!pr-8 text-xs"
             aria-label="Search cards in deck"
           />
           {search && (
             <button
               onClick={() => setSearch('')}
-              className="icon-btn absolute right-1.5 top-1/2 !h-6 !w-6 -translate-y-1/2"
+              className="icon-btn absolute right-0 sm:right-1.5 top-1/2 !min-h-[44px] !min-w-[44px] !h-11 !w-11 sm:!min-h-0 sm:!min-w-0 sm:!h-6 sm:!w-6 -translate-y-1/2"
               aria-label="Clear search"
             >
               <X className="h-3 w-3" />
@@ -705,39 +750,54 @@ export function DeckEditorView({
         </div>
 
         {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 self-start sm:self-auto overflow-x-auto max-w-full pb-1 sm:pb-0">
-          {(
-            [
-              ['all', `All (${deck.cards.length})`],
-              ['new', `New (${counts.newTotal})`],
-              ['learning', `Learning (${counts.learningTotal})`],
-              ['graduated', `Graduated (${counts.learned})`],
-              ['mature', `Mature (${counts.mature})`],
-              ...(hiddenCount > 0 ? ([['hidden', `Hidden (${hiddenCount})`]] as [FilterKey, string][]) : []),
-              ...(dupCardsTotal > 0 ? ([['duplicates', `Duplicates (${dupCardsTotal})`]] as [FilterKey, string][]) : []),
-            ] as [FilterKey, string][]
-          ).map(([key, label]) => (
+        <div className="relative flex items-center gap-1 self-start sm:self-auto w-full sm:w-auto max-w-full">
+          <div
+            ref={filterScrollRef}
+            className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-1 sm:pb-0 pr-2 sm:pr-0"
+          >
+            {(
+              [
+                ['all', `All (${deck.cards.length})`],
+                ['new', `New (${counts.newTotal})`],
+                ['learning', `Learning (${counts.learningTotal})`],
+                ['graduated', `Graduated (${counts.learned})`],
+                ['mature', `Mature (${counts.mature})`],
+                ...(hiddenCount > 0 ? ([['hidden', `Hidden (${hiddenCount})`]] as [FilterKey, string][]) : []),
+                ...(dupCardsTotal > 0 ? ([['duplicates', `Duplicates (${dupCardsTotal})`]] as [FilterKey, string][]) : []),
+              ] as [FilterKey, string][]
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setFilter(key)}
+                className={cx(
+                  'shrink-0 whitespace-nowrap rounded-lg min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 text-xs font-semibold transition cursor-pointer',
+                  filter === key
+                    ? key === 'duplicates'
+                      ? 'bg-amber-500 text-white shadow-xs'
+                      : key === 'hidden'
+                      ? 'bg-zinc-700 text-white shadow-xs'
+                      : 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs'
+                    : key === 'duplicates'
+                      ? 'border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                      : key === 'hidden'
+                      ? 'border border-zinc-500/30 bg-zinc-500/10 text-zinc-400 hover:bg-zinc-500/20'
+                      : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {showFilterRightCue && (
             <button
-              key={key}
-              onClick={() => setFilter(key)}
-              className={cx(
-                'rounded-lg px-2.5 py-1 text-xs font-semibold transition',
-                filter === key
-                  ? key === 'duplicates'
-                    ? 'bg-amber-500 text-white shadow-xs'
-                    : key === 'hidden'
-                    ? 'bg-zinc-700 text-white shadow-xs'
-                    : 'bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-xs'
-                  : key === 'duplicates'
-                    ? 'border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
-                    : key === 'hidden'
-                    ? 'border border-zinc-500/30 bg-zinc-500/10 text-zinc-400 hover:bg-zinc-500/20'
-                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800',
-              )}
+              type="button"
+              onClick={() => scrollFilterBar(140)}
+              aria-label="Scroll card filters right"
+              className="sm:hidden shrink-0 h-11 w-11 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition z-10 cursor-pointer"
             >
-              {label}
+              <ChevronRight className="h-4 w-4 shrink-0" />
             </button>
-          ))}
+          )}
         </div>
       </div>
 
@@ -751,7 +811,7 @@ export function DeckEditorView({
             <button
               type="button"
               onClick={() => setTagFilter(null)}
-              className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer"
+              className="rounded-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-0.5 text-[11px] font-semibold bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer"
             >
               All Tags
             </button>
@@ -764,7 +824,7 @@ export function DeckEditorView({
                 type="button"
                 onClick={() => setTagFilter(isSelected ? null : tag)}
                 className={cx(
-                  'rounded-full px-2.5 py-0.5 text-[11px] transition cursor-pointer flex items-center gap-1',
+                  'rounded-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-0.5 text-[11px] transition cursor-pointer flex items-center gap-1',
                   isSelected
                     ? 'bg-[var(--accent)] text-[var(--accent-foreground)] font-bold shadow-xs'
                     : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent)]/40',
@@ -791,14 +851,23 @@ export function DeckEditorView({
 
             <div className="flex items-center gap-2 flex-wrap">
               <button
+                type="button"
+                data-testid="deck-editor-banner-smart-duplicates-btn"
+                onClick={() => setSmartCleanupOpen(true)}
+                className="btn-secondary min-h-[44px] sm:min-h-0 !px-3 text-xs font-semibold bg-white/80 dark:bg-zinc-800/80 hover:bg-white dark:hover:bg-zinc-700 border-amber-500/30 text-amber-900 dark:text-amber-100 flex items-center gap-1.5"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                <span>Smart Clean</span>
+              </button>
+              <button
                 onClick={handleAutoDeduplicate}
-                className="btn-secondary !px-3 text-xs font-semibold bg-white/80 dark:bg-zinc-800/80 hover:bg-white dark:hover:bg-zinc-700 border-amber-500/30 text-amber-900 dark:text-amber-100"
+                className="btn-secondary min-h-[44px] sm:min-h-0 !px-3 text-xs font-semibold bg-white/80 dark:bg-zinc-800/80 hover:bg-white dark:hover:bg-zinc-700 border-amber-500/30 text-amber-900 dark:text-amber-100"
               >
                 Auto-Deduplicate (Keep First)
               </button>
               <button
                 onClick={handleMergeDuplicates}
-                className="btn-primary !px-3 text-xs font-semibold shadow-xs"
+                className="btn-primary min-h-[44px] sm:min-h-0 !px-3 text-xs font-semibold shadow-xs"
               >
                 Merge Answers
               </button>
@@ -816,7 +885,7 @@ export function DeckEditorView({
             {deck.cards.length === 0 ? (
               <div className="space-y-3">
                 <p>This deck has no cards yet.</p>
-                <button onClick={handleAddCard} className="btn-primary !px-4 !py-2 text-xs">
+                <button onClick={handleAddCard} className="btn-primary min-h-[44px] sm:min-h-0 !px-4 !py-2 text-xs">
                   <Plus className="h-4 w-4" /> Add your first card
                 </button>
               </div>
@@ -838,9 +907,11 @@ export function DeckEditorView({
                   index={actualIndex + 1}
                   isFirst={isFirst}
                   isLast={isLast}
+                  isFsrs={getDeckScheduler(deck.id, deck.settings) === 'fsrs'}
                   isHighlighted={highlightedCardId === card.id}
                   duplicateGroup={duplicateGroupMap.get(card.id)}
                   onKeepOnlyThis={() => handleKeepOnlyThisCard(card)}
+                  onToggleStar={() => handleToggleStar(card)}
                   frontRef={(el) => {
                     if (el) frontRefs.current.set(card.id, el);
                     else frontRefs.current.delete(card.id);
@@ -850,7 +921,7 @@ export function DeckEditorView({
                   }}
                   onToggleHidden={() => handleToggleHidden(card)}
                   onDuplicate={() => handleDuplicate(card)}
-                  onDelete={() => handleDelete(card.id)}
+                  onDelete={() => setCardIdToDelete(card.id)}
                   onMoveUp={() => handleMove(actualIndex, -1)}
                   onMoveDown={() => handleMove(actualIndex, 1)}
                   onEnterInBack={() => {
@@ -872,7 +943,7 @@ export function DeckEditorView({
                 <button
                   type="button"
                   onClick={() => setDisplayLimit((prev) => prev + 50)}
-                  className="btn-secondary !px-5 !py-2 text-xs font-semibold shadow-xs"
+                  className="btn-secondary min-h-[44px] sm:min-h-0 !px-5 !py-2 text-xs font-semibold shadow-xs"
                 >
                   Showing {visibleEditorCards.length} of {filteredCards.length} cards · Load 50 more
                 </button>
@@ -886,10 +957,10 @@ export function DeckEditorView({
       <div className="pt-2 flex justify-center">
         <button
           onClick={handleAddCard}
-          className="btn-secondary !px-6 !py-2.5 text-xs font-bold flex items-center gap-2 shadow-sm border-dashed"
+          className="btn-secondary min-h-[44px] sm:min-h-0 !px-6 !py-2.5 text-xs font-bold flex items-center gap-2 shadow-sm border-dashed"
         >
           <Plus className="h-4 w-4 text-[var(--accent-primary)]" />
-          <span>+ Add Another Card (or press Ctrl+Enter in editor)</span>
+          <span>+ Add Another Card<span className="hidden sm:inline"> (or press Ctrl+Enter in editor)</span></span>
         </button>
       </div>
 
@@ -900,6 +971,53 @@ export function DeckEditorView({
         onClose={() => setSyncModalOpen(false)}
         onApply={handleApplySync}
       />
+
+      {/* Smart Duplicate & Near-Duplicate Cleanup Modal */}
+      <DuplicateCleanupModal
+        open={smartCleanupOpen}
+        onClose={() => setSmartCleanupOpen(false)}
+        decks={[deck]}
+        scopeTitle={deck.name}
+      />
+
+      {/* Delete Card Confirmation Modal */}
+      {cardIdToDelete && (
+        <Modal
+          open={!!cardIdToDelete}
+          onClose={() => setCardIdToDelete(null)}
+          title="Delete Flashcard?"
+          size="sm"
+          footer={
+            <div className="flex items-center justify-end gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => setCardIdToDelete(null)}
+                className="btn-secondary px-3 py-1.5 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-card-delete-btn"
+                onClick={() => {
+                  const id = cardIdToDelete;
+                  setCardIdToDelete(null);
+                  handleDelete(id);
+                }}
+                className="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer"
+              >
+                Delete Card
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-2 py-1">
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              Are you sure you want to delete this card? You can undelete it at any point during this session from the top bar.
+            </p>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -909,6 +1027,7 @@ interface CardEditorRowProps {
   index: number;
   isFirst: boolean;
   isLast: boolean;
+  isFsrs?: boolean;
   isHighlighted?: boolean;
   duplicateGroup?: DuplicateGroup;
   onKeepOnlyThis?: () => void;
@@ -920,6 +1039,7 @@ interface CardEditorRowProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
   onEnterInBack: () => void;
+  onToggleStar?: () => void;
   onUpdateTags?: (tags: string[]) => void;
   onUpdateImageUrl?: (imageUrl: string | undefined) => void;
 }
@@ -929,6 +1049,7 @@ function CardEditorRow({
   index,
   isFirst,
   isLast,
+  isFsrs = false,
   isHighlighted = false,
   duplicateGroup,
   onKeepOnlyThis,
@@ -940,6 +1061,7 @@ function CardEditorRow({
   onMoveUp,
   onMoveDown,
   onEnterInBack,
+  onToggleStar,
   onUpdateTags,
   onUpdateImageUrl,
 }: CardEditorRowProps) {
@@ -950,6 +1072,7 @@ function CardEditorRow({
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [showTagInput, setShowTagInput] = useState(false);
   const [tagInput, setTagInput] = useState('');
+  const [rowMenuOpen, setRowMenuOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -1049,17 +1172,34 @@ function CardEditorRow({
       )}
     >
       <div className="flex items-start gap-3">
-        {/* Index Handle & Reorder */}
+        {/* Index Handle, Star Toggle & Reorder */}
         <div className="flex flex-col items-center gap-1 pt-1.5 shrink-0 select-none">
           <span className="font-mono text-xs font-bold text-slate-400 dark:text-zinc-500 w-6 text-center">
             #{index}
           </span>
+          {onToggleStar && (
+            <button
+              type="button"
+              data-testid={`card-star-btn-${card.id}`}
+              onClick={onToggleStar}
+              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-1 rounded-md transition cursor-pointer"
+              title={card.starred ? 'Unstar card' : 'Star card'}
+              aria-label={card.starred ? 'Unstar card' : 'Star card'}
+            >
+              <Star
+                className={cx(
+                  'h-3.5 w-3.5 transition-colors',
+                  card.starred ? 'text-amber-400 fill-amber-400' : 'text-slate-400 hover:text-amber-400',
+                )}
+              />
+            </button>
+          )}
 
-          <div className="flex flex-col gap-0.5 opacity-40 group-hover:opacity-100 transition">
+          <div className="flex flex-col gap-0.5 opacity-100 sm:opacity-40 sm:group-hover:opacity-100 transition">
             <button
               onClick={onMoveUp}
               disabled={isFirst}
-              className="p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 disabled:opacity-20"
+              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 disabled:opacity-20"
               title="Move card up"
               aria-label="Move card up"
             >
@@ -1068,7 +1208,7 @@ function CardEditorRow({
             <button
               onClick={onMoveDown}
               disabled={isLast}
-              className="p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 disabled:opacity-20"
+              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 disabled:opacity-20"
               title="Move card down"
               aria-label="Move card down"
             >
@@ -1081,7 +1221,7 @@ function CardEditorRow({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-w-0">
           {/* Question / Front */}
           <div>
-            <div className="flex items-center justify-between mb-1 gap-2">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between mb-1 gap-1.5 sm:gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                   Question / Front
@@ -1109,7 +1249,7 @@ function CardEditorRow({
                   <button
                     type="button"
                     onClick={onKeepOnlyThis}
-                    className="text-[10px] font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 hover:underline"
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center text-[10px] font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 hover:underline"
                     title="Keep only this card and remove other duplicates with this question"
                   >
                     Keep Only This
@@ -1130,21 +1270,27 @@ function CardEditorRow({
               onBlur={handleBlur}
               onKeyDown={(e) => handleKeyDownWithBold(e, false)}
               minRows={2}
-              placeholder="Question / Front... (Enter = newline, Ctrl+Enter = new card, Ctrl+B = bold)"
+              placeholder={typeof window !== 'undefined' && window.innerWidth < 640 ? 'Question / Front...' : 'Question / Front... (Enter = newline, Ctrl+Enter = new card, Ctrl+B = bold)'}
               className="w-full rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-base sm:text-sm text-slate-900 outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] caret-[var(--accent-primary)] dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-xs"
             />
           </div>
 
           {/* Answer / Back */}
           <div>
-            <div className="flex items-center justify-between mb-1 gap-2">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between mb-1 gap-1.5 sm:gap-2">
               <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 shrink-0">
                 Answer / Back
               </label>
-              <div className="flex items-center gap-1.5 shrink-0 flex-wrap sm:flex-nowrap justify-end">
-                <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
-                  {`Ease: ${Math.round(card.easeFactor * 100)}%`}
-                </span>
+              <div className="flex items-center gap-1.5 min-w-0 flex-wrap sm:flex-nowrap sm:shrink-0 justify-end">
+                {isFsrs ? (
+                  <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+                    {`S: ${card.fsrs?.stability ? `${card.fsrs.stability}d` : `${card.interval}d`} · D: ${card.fsrs?.difficulty ? card.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(card.easeFactor).toFixed(1)}`}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+                    {`Ease: ${Math.round(card.easeFactor * 100)}%`}
+                  </span>
+                )}
                 <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
                   {`Interval: ${card.interval}d`}
                 </span>
@@ -1152,62 +1298,95 @@ function CardEditorRow({
                   {`Reps: ${card.reps}`}
                 </span>
                 {srsBadge}
-                {/* Compact Horizontal Action Group */}
-                <div className="flex items-center gap-0.5 ml-1">
+                {/* Row Actions Overflow Menu */}
+                <div className="relative ml-1">
                   <button
                     type="button"
-                    onClick={() => setShowPreview(!showPreview)}
-                    className={cx(
-                      'p-1 rounded-md transition cursor-pointer',
-                      showPreview
-                        ? 'text-[var(--accent-primary)] bg-[var(--accent-subtle)] border border-[var(--border-subtle)]'
-                        : 'text-slate-400 hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]',
-                    )}
-                    title={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
-                    aria-label={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
+                    onClick={() => setRowMenuOpen((o) => !o)}
+                    className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-1 rounded-md text-slate-400 hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
+                    title="Card actions"
+                    aria-label="Card actions"
                   >
-                    <Eye className="h-3.5 w-3.5" />
+                    <MoreHorizontal className="h-3.5 w-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={onToggleHidden}
-                    className={cx(
-                      'p-1 rounded-md transition cursor-pointer',
-                      card.hidden
-                        ? 'text-amber-500 bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25'
-                        : 'text-slate-400 hover:text-amber-500 dark:hover:text-amber-400 hover:bg-[var(--surface-subtle)]',
-                    )}
-                    title={card.hidden ? 'Card is hidden from study (Click to unhide)' : 'Hide from study & learn (searchable)'}
-                    aria-label={card.hidden ? 'Unhide card from study' : 'Hide card from study'}
-                  >
-                    <EyeOff className="h-3.5 w-3.5" />
-                  </button>
-                  {duplicateGroup && onKeepOnlyThis && (
-                    <button
-                      onClick={onKeepOnlyThis}
-                      className="p-1 rounded-md text-amber-500 hover:text-amber-600 hover:bg-amber-500/10 transition cursor-pointer"
-                      title="Keep only this card (remove conflicting cards)"
-                      aria-label="Keep only this card"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                    </button>
+
+                  {rowMenuOpen && (
+                    <div className="absolute right-0 top-full mt-1 z-30 w-44 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-1 shadow-xl space-y-0.5 text-left">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPreview(!showPreview);
+                          setRowMenuOpen(false);
+                        }}
+                        className="w-full min-h-[44px] sm:min-h-0 flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-[var(--surface-inset)] transition cursor-pointer"
+                        title={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
+                        aria-label={showPreview ? 'Hide formatted preview' : 'Preview card layout & markdown'}
+                      >
+                        <Eye className="h-3.5 w-3.5 shrink-0" />
+                        <span>{showPreview ? 'Hide Preview' : 'Preview Card'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onToggleHidden();
+                          setRowMenuOpen(false);
+                        }}
+                        className="w-full min-h-[44px] sm:min-h-0 flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-[var(--surface-inset)] transition cursor-pointer"
+                        title={card.hidden ? 'Card is hidden from study (Click to unhide)' : 'Hide from study & learn (searchable)'}
+                        aria-label={card.hidden ? 'Unhide card from study' : 'Hide card from study'}
+                      >
+                        <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                        <span>{card.hidden ? 'Unhide Card' : 'Hide from Study'}</span>
+                      </button>
+
+                      {duplicateGroup && onKeepOnlyThis && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onKeepOnlyThis();
+                            setRowMenuOpen(false);
+                          }}
+                          className="w-full min-h-[44px] sm:min-h-0 flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium text-amber-600 dark:text-amber-400 hover:bg-[var(--surface-inset)] transition cursor-pointer"
+                          title="Keep only this card (remove conflicting cards)"
+                          aria-label="Keep only this card"
+                        >
+                          <Check className="h-3.5 w-3.5 shrink-0" />
+                          <span>Keep Only This</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDuplicate();
+                          setRowMenuOpen(false);
+                        }}
+                        className="w-full min-h-[44px] sm:min-h-0 flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-[var(--surface-inset)] transition cursor-pointer"
+                        title="Duplicate card"
+                        aria-label="Duplicate card"
+                      >
+                        <Copy className="h-3.5 w-3.5 shrink-0" />
+                        <span>Duplicate Card</span>
+                      </button>
+
+                      <div className="my-0.5 border-t border-[var(--border-subtle)]" />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDelete();
+                          setRowMenuOpen(false);
+                        }}
+                        className="w-full min-h-[44px] sm:min-h-0 flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                        title="Delete card"
+                        aria-label="Delete card"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Delete Card</span>
+                      </button>
+                    </div>
                   )}
-                  <button
-                    onClick={onDuplicate}
-                    className="p-1 rounded-md text-slate-400 hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
-                    title="Duplicate card"
-                    aria-label="Duplicate card"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    onClick={onDelete}
-                    className="p-1 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
-                    title="Delete card"
-                    aria-label="Delete card"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
                 </div>
               </div>
             </div>
@@ -1218,7 +1397,7 @@ function CardEditorRow({
               onKeyDown={(e) => handleKeyDownWithBold(e, true)}
               onPaste={handlePasteImage}
               minRows={2}
-              placeholder="Answer / Back... (Enter = newline, Ctrl+Enter = new card, Ctrl+B = bold)"
+              placeholder={typeof window !== 'undefined' && window.innerWidth < 640 ? 'Answer / Back...' : 'Answer / Back... (Enter = newline, Ctrl+Enter = new card, Ctrl+B = bold)'}
               className="w-full rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-base sm:text-sm text-slate-900 outline-none focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] caret-[var(--accent-primary)] dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-xs"
             />
           </div>
@@ -1261,7 +1440,7 @@ function CardEditorRow({
                       <button
                         type="button"
                         onClick={() => onUpdateTags(removeTagFromCard(card, t).tags ?? [])}
-                        className="hover:text-rose-500 transition cursor-pointer ml-0.5"
+                        className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center -my-2 -mr-2 sm:my-0 sm:mr-0 hover:text-rose-500 transition cursor-pointer ml-0.5"
                         title={`Remove #${t}`}
                         aria-label={`Remove #${t}`}
                       >
@@ -1324,7 +1503,7 @@ function CardEditorRow({
                         setShowTagInput(true);
                         setTagInput('');
                       }}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
+                      className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-md px-3 py-2 sm:px-1.5 sm:py-0.5 text-[11px] sm:text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
                       title="Add tag to card"
                     >
                       <Plus className="h-2.5 w-2.5" />
@@ -1397,7 +1576,7 @@ function CardEditorRow({
                   <button
                     type="button"
                     onClick={() => setShowImageInput(true)}
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
+                    className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-md px-3 py-2 sm:px-1.5 sm:py-0.5 text-[11px] sm:text-[10px] font-mono text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-dashed border-[var(--border-subtle)] transition cursor-pointer"
                     title="Add image to Definition / Answer"
                   >
                     <ImageIcon className="h-2.5 w-2.5" />

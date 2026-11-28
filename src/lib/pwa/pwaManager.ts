@@ -75,8 +75,29 @@ export function setupServiceWorkerRegistration(options: SetupPwaOptions): {
     };
   }
 
+  // Proactively purge older shell caches so stale navigation/app-shell text cannot paint on load
+  if (typeof window !== 'undefined' && 'caches' in window) {
+    void window.caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => /^(?:recall-shell-v[1-5]|recall-html-cache-v[1-5])/.test(key))
+            .map((key) => window.caches.delete(key))
+        )
+      )
+      .catch(() => {});
+  }
+
+  let hasController = Boolean(nav.serviceWorker.controller);
   let refreshing = false;
   const onControllerChange = () => {
+    // On first install, clientsClaim transitions controller from null -> active SW;
+    // do not interrupt the active session with a reload when the page just loaded fresh.
+    if (!hasController) {
+      hasController = true;
+      return;
+    }
     if (!refreshing) {
       refreshing = true;
       if (typeof window !== 'undefined') {
@@ -87,20 +108,35 @@ export function setupServiceWorkerRegistration(options: SetupPwaOptions): {
 
   nav.serviceWorker.addEventListener('controllerchange', onControllerChange);
 
+  const isStandalonePwa = (): boolean => {
+    const navStandalone = (nav as unknown as { standalone?: boolean }).standalone === true;
+    const mediaStandalone =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(display-mode: standalone)').matches;
+    return navStandalone || mediaStandalone;
+  };
+
+  const applyUpdate = (waitingWorker: ServiceWorker) => {
+    try {
+      waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    } catch (err) {
+      console.warn('Failed to message waiting ServiceWorker:', err);
+    }
+    if (typeof window !== 'undefined') {
+      window.location.reload();
+    }
+  };
+
   let hasNotified = false;
   const notifyUpdate = (waitingWorker: ServiceWorker) => {
     if (hasNotified) return;
     hasNotified = true;
-    callbacks.onNeedRefresh?.(() => {
-      try {
-        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-      } catch (err) {
-        console.warn('Failed to message waiting ServiceWorker:', err);
-      }
-      if (typeof window !== 'undefined') {
-        window.location.reload();
-      }
-    });
+    if (isStandalonePwa()) {
+      applyUpdate(waitingWorker);
+      return;
+    }
+    callbacks.onNeedRefresh?.(() => applyUpdate(waitingWorker));
   };
 
   function trackInstallingWorker(worker: ServiceWorker, reg: ServiceWorkerRegistration) {

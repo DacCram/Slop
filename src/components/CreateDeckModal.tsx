@@ -246,15 +246,18 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
             type="button"
             onClick={() => setActiveTab('paste')}
             className={cx(
-              'flex flex-1 items-center justify-center gap-2 rounded-lg py-1.5 text-xs font-bold transition-all',
+              'flex flex-[1.25] sm:flex-1 items-center justify-center gap-1 sm:gap-2 rounded-lg min-h-[44px] sm:min-h-0 px-1.5 sm:px-2 py-1.5 text-xs font-bold transition-all min-w-0',
               activeTab === 'paste'
                 ? 'bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-sm'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
             )}
           >
-            <ClipboardPaste className="h-3.5 w-3.5" />
-            <span>Paste Text / Quick Import</span>
-            <span className="rounded-full bg-[var(--accent-subtle)] px-1.5 py-0.2 text-xs font-mono text-[var(--accent-primary)]">
+            <ClipboardPaste className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              <span className="sm:hidden">Quick Import</span>
+              <span className="hidden sm:inline">Paste Text / Quick Import</span>
+            </span>
+            <span className="rounded-full bg-[var(--accent-subtle)] px-1.5 py-0.2 text-xs font-mono text-[var(--accent-primary)] shrink-0">
               Fast
             </span>
           </button>
@@ -263,14 +266,14 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
             type="button"
             onClick={() => setActiveTab('manual')}
             className={cx(
-              'flex flex-1 items-center justify-center gap-2 rounded-lg py-1.5 text-xs font-bold transition-all',
+              'flex flex-1 items-center justify-center gap-1 sm:gap-2 rounded-lg min-h-[44px] sm:min-h-0 px-1.5 sm:px-2 py-1.5 text-xs font-bold transition-all min-w-0',
               activeTab === 'manual'
                 ? 'bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-sm'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
             )}
           >
-            <FilePlus2 className="h-3.5 w-3.5" />
-            <span>Empty Deck</span>
+            <FilePlus2 className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Empty Deck</span>
           </button>
         </div>
 
@@ -323,7 +326,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
                   <select
                     value={delimiterMode}
                     onChange={(e) => setDelimiterMode(e.target.value)}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] outline-none cursor-pointer"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] min-h-[44px] sm:min-h-0 px-2 py-1 text-xs font-medium text-[var(--text-primary)] outline-none cursor-pointer"
                   >
                     <option value="auto">Auto-detect ({parseResult.detectedDelimiter === '\t' ? 'Tab' : parseResult.detectedDelimiter})</option>
                     <option value=",">Comma (,)</option>
@@ -339,7 +342,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
                       placeholder="-"
                       value={customDelimiter}
                       onChange={(e) => setCustomDelimiter(e.target.value)}
-                      className="w-12 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1 text-xs font-mono text-center outline-none"
+                      className="w-12 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] min-h-[44px] sm:min-h-0 px-2 py-1 text-xs font-mono text-center outline-none"
                     />
                   )}
                 </div>
@@ -350,7 +353,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
                   <select
                     value={headerOption}
                     onChange={(e) => setHeaderOption(e.target.value as 'auto' | 'yes' | 'no')}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] outline-none cursor-pointer"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] min-h-[44px] sm:min-h-0 px-2 py-1 text-xs font-medium text-[var(--text-primary)] outline-none cursor-pointer"
                   >
                     <option value="auto">Auto-detect</option>
                     <option value="yes">First row is Header</option>
@@ -364,7 +367,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
                 type="button"
                 onClick={() => setSwapFrontBack((prev) => !prev)}
                 className={cx(
-                  'flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition border',
+                  'flex items-center gap-1.5 rounded-lg min-h-[44px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold transition border',
                   swapFrontBack
                     ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-app)] text-[var(--text-muted)] hover:text-[var(--text-primary)]',
@@ -378,7 +381,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
 
             {/* Paste Textarea */}
             <div className="relative">
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 sm:mb-1">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -396,22 +399,22 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
                 <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Paste CSV / TSV / Flashcard Text
                 </label>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline flex items-center gap-1"
+                    className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline flex items-center gap-1 min-h-[44px] sm:min-h-0 px-1.5 sm:px-0"
                   >
-                    <FileUp className="h-3 w-3" />
+                    <FileUp className="h-3 w-3 shrink-0" />
                     <span>Upload .apkg / .csv / .tsv</span>
                   </button>
                   {!pastedText && !apkgBytes && (
                     <button
                       type="button"
                       onClick={handleLoadSample}
-                      className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline flex items-center gap-1"
+                      className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline flex items-center gap-1 min-h-[44px] sm:min-h-0 px-1.5 sm:px-0"
                     >
-                      <Sparkles className="h-3 w-3" />
+                      <Sparkles className="h-3 w-3 shrink-0" />
                       <span>Load Gemini Sample</span>
                     </button>
                   )}
@@ -676,7 +679,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
                   <p className="text-[11px] opacity-75 mt-0.5">Supports Gemini Notebook CSV exports, Quizlet exports, and TSV tables</p>
                 </div>
               ) : (
-                <div className="max-h-48 overflow-y-auto rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] scrollbar-thin text-xs">
+                <div className="max-h-64 sm:max-h-80 overflow-y-auto rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] scrollbar-thin text-xs">
                   {activeCards.map((card, i) => (
                     <div key={i} className="grid grid-cols-12 gap-3 p-2.5 hover:bg-[var(--bg-surface-hover)] transition">
                       <div className="col-span-1 text-[11px] font-mono text-[var(--text-muted)] shrink-0">
@@ -695,19 +698,19 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
             </div>
 
             {/* Actions Bar */}
-            <div className="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
               <span className="text-xs font-mono text-[var(--text-muted)]">
                 {cardsCount > 0 ? `${cardsCount} cards ready for study` : 'Awaiting input'}
               </span>
 
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={onClose} className="btn-secondary !py-2 !px-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={onClose} className="btn-secondary min-h-[44px] sm:min-h-0 !py-2 !px-3 text-xs">
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={cardsCount === 0}
-                  className="btn-primary !py-2 !px-5 text-xs font-bold shadow-md shadow-[var(--accent-glow)] flex items-center gap-1.5 disabled:opacity-40"
+                  className="btn-primary min-h-[44px] sm:min-h-0 !py-2 !px-5 text-xs font-bold shadow-md shadow-[var(--accent-glow)] flex items-center gap-1.5 disabled:opacity-40"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>Create Deck with {cardsCount} Card{cardsCount === 1 ? '' : 's'}</span>
@@ -742,7 +745,7 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
                 Course
               </label>
               <select
-                className="input cursor-pointer"
+                className="input cursor-pointer min-h-[44px] sm:min-h-0"
                 value={folderId}
                 onChange={(e) => setFolderId(e.target.value)}
               >
@@ -768,14 +771,14 @@ export function CreateDeckModal({ open, folders, defaultFolderId, onClose, onCre
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-4 border-t border-[var(--border-subtle)]">
-              <button type="button" onClick={onClose} className="btn-secondary !py-2 !px-3 text-xs">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-4 border-t border-[var(--border-subtle)]">
+              <button type="button" onClick={onClose} className="btn-secondary min-h-[44px] sm:min-h-0 !py-2 !px-3 text-xs">
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={!name.trim()}
-                className="btn-primary !py-2 !px-4 text-xs font-bold shadow-md shadow-[var(--accent-glow)] disabled:opacity-40"
+                className="btn-primary min-h-[44px] sm:min-h-0 !py-2 !px-4 text-xs font-bold shadow-md shadow-[var(--accent-glow)] disabled:opacity-40"
               >
                 Create Empty Deck
               </button>

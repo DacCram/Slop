@@ -5,6 +5,7 @@ import {
   interleaveByDeck,
   type MixedQueueItem,
 } from './crossDeckReview';
+import { addDays, srsToday } from './date';
 
 function makeCard(
   id: string,
@@ -59,7 +60,7 @@ describe('Cross-Deck Mixed Review Engine (crossDeckReview.ts)', () => {
   it('builds a mixed queue prioritizing overdue and weak cards across all decks', () => {
     const deck1 = makeDeck('d1', 'Taxation', [
       makeCard('tax-due', { dueDate: new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10) }),
-      makeCard('tax-fresh', { dueDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10) }),
+      makeCard('tax-fresh', { dueDate: addDays(srsToday(), 2) }),
     ]);
 
     const deck2 = makeDeck('d2', 'Audit', [
@@ -72,5 +73,15 @@ describe('Cross-Deck Mixed Review Engine (crossDeckReview.ts)', () => {
     expect(cardIds).toContain('tax-due');
     expect(cardIds).toContain('audit-weak');
     expect(cardIds).not.toContain('tax-fresh');
+  });
+
+  it('does not re-queue lapsed cards that are already scheduled for a future day', () => {
+    const futureDue = addDays(srsToday(), 3);
+    const deck = makeDeck('d1', 'Audit', [
+      makeCard('lapsed-but-scheduled', { lapses: 2, ease: 1.9, dueDate: futureDue, state: 'review' }),
+    ]);
+
+    const queue = buildCrossDeckMixedQueue([deck]);
+    expect(queue).toHaveLength(0);
   });
 });

@@ -1,7 +1,8 @@
 import type { D1Database, UserSession, WorkerEnv } from './types';
-import { deleteUserSession, getUserSession, saveUserSession, setUserMeta } from './d1Store';
+import { deleteUserSession, getUserMeta, getUserSession, saveUserSession, setUserMeta } from './d1Store';
 
-const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const SESSION_LIFETIME_MS = 90 * 24 * 60 * 60 * 1000; // 90 days (sliding)
+const SESSION_RENEW_THRESHOLD_MS = 60 * 24 * 60 * 60 * 1000; // renew when < 60 days left
 
 /** Simple fast cryptographically random token generator */
 export function generateToken(byteLength: number = 32): string {
@@ -50,7 +51,96 @@ export async function authenticateRequest(
   }
 
   if (!token) return null;
-  return getUserSession(env.DB, token);
+  const session = await getUserSession(env.DB, token);
+  if (!session) return null;
+
+  // Sliding renewal: an actively used session never lapses (so a reboot or a
+  // few weeks away never forces a fresh Google sign-in).
+  const now = Date.now();
+  if (session.expiresAt - now < SESSION_RENEW_THRESHOLD_MS) {
+    const newExpiry = now + SESSION_LIFETIME_MS;
+    try {
+      await env.DB.prepare('UPDATE user_sessions SET expires_at = ? WHERE token = ?')
+        .bind(newExpiry, token)
+        .run();
+      session.expiresAt = newExpiry;
+    } catch {
+      // Non-fatal: the session is still valid for now
+    }
+  }
+  return session;
+}
+
+const ALLOWED_RETURN_ORIGINS = new Set([
+  'https://slopcards.pages.dev',
+  'https://recall.recall-flashcards.workers.dev',
+  'https://slopcards.recall-flashcards.workers.dev',
+  'https://slopnotes.pages.dev',
+  'https://slopnotes.recall-flashcards.workers.dev',
+]);
+
+const SLOPCARDS_PREVIEW_HOST_RE = /^[a-z0-9-]+\.slopcards\.pages\.dev$/;
+const SLOPNOTES_PREVIEW_HOST_RE = /^[a-z0-9-]+\.slopnotes\.pages\.dev$/;
+
+/**
+ * Validates a post-login return origin. Only the worker's own origin,
+ * trusted Slopcards/Recall/Slopnotes deployment origins, and local development origins
+ * are allowed, so a session token is never handed to a third-party site.
+ */
+export function resolveReturnOrigin(candidate: string | null, selfOrigin: string): string {
+  if (!candidate) return selfOrigin;
+  try {
+    const u = new URL(candidate, selfOrigin);
+    if (u.origin === selfOrigin) return u.origin;
+    if (ALLOWED_RETURN_ORIGINS.has(u.origin)) return u.origin;
+    if (
+      u.protocol === 'https:' &&
+      !u.port &&
+      (SLOPCARDS_PREVIEW_HOST_RE.test(u.hostname) || SLOPNOTES_PREVIEW_HOST_RE.test(u.hostname))
+    ) {
+      return u.origin;
+    }
+    if (
+      (u.protocol === 'http:' || u.protocol === 'https:') &&
+      (u.hostname === 'localhost' || u.hostname === '127.0.0.1')
+    ) {
+      return u.origin;
+    }
+  } catch {
+    // fall through
+  }
+  return selfOrigin;
+}
+
+export function handleGoogleAuthStatus(
+  request: Request,
+  env: WorkerEnv,
+  corsHeadersFn?: (req: Request, env: WorkerEnv) => Record<string, string>,
+): Response {
+  const cors = corsHeadersFn
+    ? corsHeadersFn(request, env)
+    : {
+        'Access-Control-Allow-Origin': request.headers.get('Origin') ?? '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        'Access-Control-Allow-Credentials': 'true',
+      };
+  const clientIdConfigured = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_ID.trim().length > 0);
+  const clientSecretConfigured = Boolean(env.GOOGLE_CLIENT_SECRET && env.GOOGLE_CLIENT_SECRET.trim().length > 0);
+  return new Response(
+    JSON.stringify({
+      configured: clientIdConfigured && clientSecretConfigured,
+      clientIdConfigured,
+      clientSecretConfigured,
+    }),
+    {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        ...cors,
+      },
+    },
+  );
 }
 
 export async function handleMasterSetupToken(
@@ -112,14 +202,26 @@ export async function handleMasterSetupToken(
 }
 
 export function handleGoogleAuthRedirect(request: Request, env: WorkerEnv): Response {
+  const url = new URL(request.url);
+
   if (!env.GOOGLE_CLIENT_ID) {
+    const candidate = url.searchParams.get('return_to') || request.headers.get('Referer');
+    const accept = request.headers.get('Accept') || '';
+    const prefersJson = accept.includes('application/json') && !accept.includes('text/html');
+
+    if (candidate && !prefersJson) {
+      const returnOrigin = resolveReturnOrigin(candidate, url.origin);
+      const redirectUrl = new URL(returnOrigin);
+      redirectUrl.searchParams.set('auth_error', 'google_not_configured');
+      return Response.redirect(redirectUrl.toString(), 302);
+    }
+
     return new Response(JSON.stringify({ error: 'GOOGLE_CLIENT_ID not configured' }), {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
     });
   }
 
-  const url = new URL(request.url);
   const redirectUri = `${url.origin}/api/auth/google/callback`;
 
   const googleUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
@@ -131,7 +233,11 @@ export function handleGoogleAuthRedirect(request: Request, env: WorkerEnv): Resp
     'openid email profile https://www.googleapis.com/auth/drive.file',
   );
   googleUrl.searchParams.set('access_type', 'offline');
-  googleUrl.searchParams.set('prompt', 'consent');
+  googleUrl.searchParams.set('prompt', 'consent select_account');
+  googleUrl.searchParams.set(
+    'state',
+    resolveReturnOrigin(url.searchParams.get('return_to'), url.origin),
+  );
 
   return Response.redirect(googleUrl.toString(), 302);
 }
@@ -142,17 +248,18 @@ export async function handleGoogleAuthCallback(
   fetchFn: typeof fetch = fetch,
 ): Promise<Response> {
   const url = new URL(request.url);
+
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    const returnOrigin = resolveReturnOrigin(url.searchParams.get('state'), url.origin);
+    const redirectUrl = new URL(returnOrigin);
+    redirectUrl.searchParams.set('auth_error', 'google_credentials_missing');
+    return Response.redirect(redirectUrl.toString(), 302);
+  }
+
   const code = url.searchParams.get('code');
   if (!code) {
     return new Response(JSON.stringify({ error: 'Missing code parameter' }), {
       status: 400,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
-
-  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
-    return new Response(JSON.stringify({ error: 'Google OAuth credentials not configured' }), {
-      status: 500,
       headers: { 'Content-Type': 'application/json' },
     });
   }
@@ -229,9 +336,13 @@ export async function handleGoogleAuthCallback(
   if (tokenData.refresh_token) {
     await setUserMeta(env.DB, userId, 'google_refresh_token', tokenData.refresh_token);
   }
+  const existingRefreshToken = await getUserMeta(env.DB, userId, 'google_refresh_token');
+  const hasRefreshToken = Boolean(tokenData.refresh_token || existingRefreshToken);
 
-  // Set cookie and redirect back to app
-  const redirectTarget = `${url.origin}/?auth_success=1&token=${sessionToken}&email=${encodeURIComponent(userinfo.email)}`;
+  // Set cookie and redirect back to the app (validated origin from OAuth state)
+  const returnOrigin = resolveReturnOrigin(url.searchParams.get('state'), url.origin);
+  const driveFlag = hasRefreshToken ? '&drive=1' : '';
+  const redirectTarget = `${returnOrigin}/?auth_success=1&token=${sessionToken}&email=${encodeURIComponent(userinfo.email)}${driveFlag}`;
   return new Response(null, {
     status: 302,
     headers: {

@@ -159,7 +159,7 @@ describe('FSRS Engine & SM-2 Bridge (src/lib/fsrs.ts)', () => {
   });
 
   describe('FSRS Scheduling & Interval Previews', () => {
-    it('graduates new cards on Good/Easy and keeps Again/Hard in learning steps', () => {
+    it('handles new cards through reference learning steps and graduates on Easy or subsequent Good', () => {
       const fresh = makeCard();
       const again = scheduleFsrs(fresh, 1, NOW);
       const hard = scheduleFsrs(fresh, 2, NOW);
@@ -168,10 +168,14 @@ describe('FSRS Engine & SM-2 Bridge (src/lib/fsrs.ts)', () => {
 
       expect(again.state).toBe('learning');
       expect(hard.state).toBe('learning');
-      expect(good.state).toBe('review');
+      expect(good.state).toBe('learning');
       expect(easy.state).toBe('review');
-      expect(good.interval).toBeGreaterThanOrEqual(1);
-      expect(easy.interval).toBeGreaterThan(good.interval);
+      expect(easy.interval).toBeGreaterThanOrEqual(1);
+
+      // Subsequent review of learning card graduates it
+      const graduated = scheduleFsrs(good, 3, NOW + 10 * 60_000);
+      expect(graduated.state).toBe('review');
+      expect(graduated.interval).toBeGreaterThanOrEqual(1);
     });
 
     it('enforces strict monotonicity (1 <= hard < good < easy) for review intervals', () => {
@@ -205,7 +209,9 @@ describe('FSRS Engine & SM-2 Bridge (src/lib/fsrs.ts)', () => {
       expect(lapsed.state).toBe('learning');
       expect(lapsed.relearning).toBe(true);
       expect(lapsed.lapses).toBe(1);
-      expect(lapsed.easeFactor).toBeLessThan(reviewCard.easeFactor);
+      expect(lapsed.fsrs?.stability).toBeLessThan(25);
+      // SM-2 ease factor is preserved separately
+      expect(lapsed.easeFactor).toBe(reviewCard.easeFactor);
     });
 
     it('dispatches schedule, previewLabels, and reviewIntervals by deck scheduler setting', () => {

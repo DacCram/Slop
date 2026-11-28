@@ -95,4 +95,84 @@ describe('CommandPalette Component (Clean content jumper)', () => {
     expect(textContent).not.toContain('Switch Theme');
     expect(textContent).not.toContain('Study Weak Spots & Leeches');
   });
+
+  it('indexes and finds study modes when searching "Casual", "Mixed", "Games"', () => {
+    act(() => {
+      root.render(
+        createElement(CommandPalette, {
+          open: true,
+          onClose: vi.fn(),
+          decks: mockDecks,
+          courses: mockCourses,
+          onSelectDeck: vi.fn(),
+          onSelectCourse: vi.fn(),
+        })
+      );
+    });
+
+    const input = container.querySelector('input') as HTMLInputElement;
+    expect(input).not.toBeNull();
+
+    const setVal = (v: string) => {
+      const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      nativeSetter.call(input, v);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    // Search "Casual"
+    act(() => {
+      setVal('Casual');
+    });
+    expect(container.textContent).toContain('Casual Flashcards');
+
+    // Search "Mixed"
+    act(() => {
+      setVal('Mixed');
+    });
+    expect(container.textContent).toContain('Review');
+
+    // Search "Games"
+    act(() => {
+      setVal('Games');
+    });
+    expect(container.textContent).toContain('Games Hub');
+
+    // Search "Cards"
+    act(() => {
+      setVal('Cards');
+    });
+    expect(container.textContent).toContain('Cards');
+  });
+
+  it('navigates with arrow keys and updates selection and scroll', () => {
+    act(() => {
+      root.render(
+        createElement(CommandPalette, {
+          open: true,
+          onClose: vi.fn(),
+          decks: mockDecks,
+          courses: mockCourses,
+          onSelectDeck: vi.fn(),
+          onSelectCourse: vi.fn(),
+        })
+      );
+    });
+
+    const input = container.querySelector('input') as HTMLInputElement;
+    expect(input).not.toBeNull();
+
+    // First item should be selected by default (index 0)
+    const firstItem = container.querySelector('[data-index="0"]') as HTMLElement;
+    expect(firstItem).not.toBeNull();
+    expect(firstItem.getAttribute('data-selected')).toBe('true');
+
+    // Press ArrowDown
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+
+    const secondItem = container.querySelector('[data-index="1"]') as HTMLElement;
+    expect(secondItem).not.toBeNull();
+    expect(secondItem.getAttribute('data-selected')).toBe('true');
+  });
 });

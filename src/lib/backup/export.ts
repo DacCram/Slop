@@ -58,12 +58,15 @@ export function exportDeckToCsv(
 ): string {
   const cards = deck.cards || [];
   const rows = cards.map((card) => {
-    const row: { question: string; answer: string; tags?: string } = {
+    const row: { question: string; answer: string; tags?: string; hidden?: boolean } = {
       question: card.front,
       answer: card.back,
     };
     if (options?.includeTags && card.tags && card.tags.length > 0) {
       row.tags = card.tags.join(' ');
+    }
+    if (card.hidden) {
+      row.hidden = true;
     }
     return row;
   });

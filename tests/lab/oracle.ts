@@ -62,7 +62,7 @@ export function oracleSchedule(card: SRSCard, rating: Rating, now: number = Date
         step: 0,
         dueAt: now + 1 * 60_000,
         dueDate: today,
-        easeFactor: card.state === 'new' && !card.relearning
+        easeFactor: !card.relearning
           ? Math.round(Math.max(1.3, card.easeFactor - 0.2) * 100) / 100
           : card.easeFactor,
         lastReviewed: now,
@@ -79,6 +79,9 @@ export function oracleSchedule(card: SRSCard, rating: Rating, now: number = Date
         step: 0,
         dueAt: now + 5 * 60_000,
         dueDate: today,
+        easeFactor: !card.relearning
+          ? Math.round(Math.max(1.3, card.easeFactor - 0.14) * 100) / 100
+          : card.easeFactor,
         lastReviewed: now,
       };
       history.push({ t: now, r: rating, ivl: nextCard.interval, ef: nextCard.easeFactor, s: card.state });
@@ -193,12 +196,14 @@ export function oracleDeckCounts(
       : ORACLE_DEFAULT_FOLDER_CAP;
     const fDecks = allDecksInFolder ?? [deck];
     let done = 0;
+    let bonus = 0;
     for (const d of fDecks) {
       if (d.folderId === folder.id && d.daily && d.daily.date === today) {
         done += d.daily.newDone;
+        bonus += d.daily.newBonus || 0;
       }
     }
-    folderRemainingNew = Math.max(0, cap - done);
+    folderRemainingNew = Math.max(0, cap + bonus - done);
   }
 
   let newTotal = 0;
@@ -246,6 +251,7 @@ export function oracleDeckCounts(
     started,
     isStarted: started > 0,
     progressPct: totalActive > 0 ? Math.round((started / totalActive) * 100) : 0,
+    masteryPct: totalActive > 0 ? Math.round((learned / totalActive) * 100) : 0,
   };
 }
 
@@ -288,12 +294,14 @@ export function oracleQueueCounts(
       : ORACLE_DEFAULT_FOLDER_CAP;
 
     let folderNewDone = 0;
+    let folderNewBonus = 0;
     for (const d of fDecks) {
       if (d.daily?.date === today) {
         folderNewDone += d.daily.newDone;
+        folderNewBonus += d.daily.newBonus || 0;
       }
     }
-    const folderNewLimit = Math.max(0, cap - folderNewDone);
+    const folderNewLimit = Math.max(0, cap + folderNewBonus - folderNewDone);
 
     let folderNewTotal = 0;
     let folderLearningSoon = 0;
@@ -373,5 +381,6 @@ export function oracleQueueCounts(
     started,
     isStarted: started > 0,
     progressPct: totalCardsCount > 0 ? Math.round((started / totalCardsCount) * 100) : 0,
+    masteryPct: totalCardsCount > 0 ? Math.round((totalLearned / totalCardsCount) * 100) : 0,
   };
 }

@@ -254,4 +254,34 @@ describe('FallingMode (Falling Terms Arcade Game)', () => {
     const wave2Options = container.querySelectorAll('[data-testid^="falling-strike-option-"]');
     expect(wave2Options.length).toBe(5);
   });
+
+  it('displays combo formula, rules bar, and discoverable powerup tooltips', () => {
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(
+        createElement(FallingMode, {
+          deck,
+        }),
+      );
+    });
+
+    const formula = container.querySelector('[data-testid="falling-combo-formula"]');
+    expect(formula).not.toBeNull();
+    expect(formula?.textContent).toContain('12 base × combo');
+
+    const rulesBar = container.querySelector('[data-testid="falling-rules-bar"]');
+    expect(rulesBar).not.toBeNull();
+    expect(rulesBar?.textContent).toContain('Rules: 12 base × combo multiplier');
+    expect(rulesBar?.textContent).toContain('Freeze [F] halts 5s');
+
+    const freezeBtn = container.querySelector<HTMLButtonElement>('[data-testid="falling-powerup-freeze"]');
+    expect(freezeBtn?.getAttribute('title')).toContain('Freeze power-up: halts all falling capsules');
+
+    const zapBtn = container.querySelector<HTMLButtonElement>('[data-testid="falling-powerup-zap"]');
+    expect(zapBtn?.getAttribute('title')).toContain('Zap power-up: vaporizes lowest falling capsule');
+
+    const shieldsSpan = container.querySelector('[data-testid="falling-shields"]');
+    expect(shieldsSpan?.getAttribute('title')).toContain('Defense Shields: absorbs 1 capsule impact');
+  });
 });

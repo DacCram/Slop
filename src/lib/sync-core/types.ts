@@ -1,4 +1,4 @@
-import type { CardState, MatchScore, Rating } from '../../types';
+import type { CardFsrsData, CardSm2Data, CardState, MatchScore, Rating } from '../../types';
 
 /**
  * Hybrid Logical Clock representation.
@@ -69,9 +69,15 @@ export interface SyncCardRecord extends SyncRecordMeta {
   relearning?: boolean;
   lapses: number;
   lastReviewed?: number;
+  resetAt?: number;
 
   /** ID of the latest review log entry applied to this card's scheduling state */
   lastReplayedReviewId?: string;
+
+  /** Isolated FSRS memory state (stability, difficulty, lapses, due, etc.) */
+  fsrs?: CardFsrsData;
+  /** Isolated SM-2 state preserved across scheduler switches */
+  sm2?: CardSm2Data;
 }
 
 export interface SyncDeckSettingsRecord {
@@ -79,6 +85,12 @@ export interface SyncDeckSettingsRecord {
   newPerDayUpdatedAt: HLCString;
   reviewsPerDay: number;
   reviewsPerDayUpdatedAt: HLCString;
+  scheduler?: 'sm2' | 'fsrs';
+  schedulerUpdatedAt?: HLCString;
+  desiredRetention?: number;
+  desiredRetentionUpdatedAt?: HLCString;
+  overrideGlobal?: boolean;
+  overrideGlobalUpdatedAt?: HLCString;
 }
 
 export interface SyncDeckRecord extends SyncRecordMeta {
@@ -97,6 +109,8 @@ export interface SyncFolderSettingsRecord {
   newPerDayUpdatedAt?: HLCString;
   examDate?: string;
   examDateUpdatedAt?: HLCString;
+  deckOrder?: string[];
+  deckOrderUpdatedAt?: HLCString;
 }
 
 export interface SyncFolderRecord extends SyncRecordMeta {
@@ -122,6 +136,17 @@ export interface SyncReviewLogRecord {
   hlc: HLCString;
   /** Ingestion timestamp on this replica (prevents offline sync hole) */
   syncedAt?: HLCString;
+  stability?: number;
+  difficulty?: number;
+  scheduledDays?: number;
+  scheduler?: 'sm2' | 'fsrs';
+}
+
+export interface SyncPageCursors {
+  folders: HLCString;
+  decks: HLCString;
+  cards: HLCString;
+  reviewLogs: HLCString;
 }
 
 /**
@@ -131,10 +156,19 @@ export interface SyncChangeset {
   schemaVersion: 1;
   clientCursor: SyncCursor;
   serverCursor?: SyncCursor;
+  pageCursors?: SyncPageCursors;
+  hasMore?: boolean;
+  nextPageCursors?: SyncPageCursors;
   folders: SyncFolderRecord[];
   decks: SyncDeckRecord[];
   cards: SyncCardRecord[];
   reviewLogs: SyncReviewLogRecord[];
+  stats?: Record<string, number>;
+  /** Global and deck settings preferences synchronized across devices */
+  settings?: Record<string, string>;
+  /** Keys removed locally that must be explicitly deleted from server user_meta */
+  deletedSettings?: string[];
+  settingsUpdatedAt?: Record<string, HLCString>;
 }
 
 /**

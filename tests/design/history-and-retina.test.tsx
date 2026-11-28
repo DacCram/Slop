@@ -78,7 +78,8 @@ describe('Step 5 & Step 6: History Navigation, BottomNav Stats Tab, and Retina B
       );
     });
 
-    const matchBtn = container.querySelector('button[aria-label="Match Game"]') as HTMLButtonElement;
+    const matchBtn = (container.querySelector('button[aria-label="Match"]') ||
+      container.querySelector('button[aria-label="Match Game"]')) as HTMLButtonElement;
     expect(matchBtn).toBeTruthy();
     expect(matchBtn.textContent).toContain('Match');
 

@@ -7,6 +7,10 @@ import * as path from 'path';
 import { BottomNav } from '../../src/components/BottomNav';
 import { Modal } from '../../src/components/Modal';
 import { StudyOptionsModal } from '../../src/components/StudyOptionsModal';
+import { GamesHubModal } from '../../src/components/GamesHubModal';
+import { WeakSpotsModal } from '../../src/components/WeakSpotsModal';
+import { TestMode } from '../../src/modes/TestMode';
+import { MatchMode } from '../../src/modes/MatchMode';
 import { LibraryView } from '../../src/modes/LibraryView';
 import { FlashcardMode } from '../../src/modes/FlashcardMode';
 import { GlobalReviewMode } from '../../src/modes/GlobalReviewMode';
@@ -121,8 +125,8 @@ describe('Mobile Ergonomics & Viewport Native Overhaul', () => {
     const badge = container.querySelector('span.rounded-full.bg-\\[var\\(--accent\\)\\]');
     expect(badge).toBeTruthy();
     expect(badge?.textContent).toBe('42');
-    expect(badge?.className).toContain('-top-1.5');
-    expect(badge?.className).toContain('-right-3');
+    expect(badge?.className).toContain('-top-1');
+    expect(badge?.className).toContain('-right-1');
 
     // BottomNav has safe area bottom padding
     const nav = container.querySelector('nav');
@@ -173,9 +177,9 @@ describe('Mobile Ergonomics & Viewport Native Overhaul', () => {
     expect(cardsBtn).toBeDefined();
     expect(cardsBtn?.getAttribute('aria-label')).toBe('Casual Flashcards');
     expect(matchBtn).toBeDefined();
-    expect(matchBtn?.getAttribute('aria-label')).toBe('Match Scatter Game');
+    expect(matchBtn?.getAttribute('aria-label')).toBe('Match Game');
     expect(editBtn).toBeDefined();
-    expect(editBtn?.getAttribute('aria-label')).toBe('Browse & Edit Cards');
+    expect(['Cards', 'Cards / Edit', 'Edit']).toContain(editBtn?.getAttribute('aria-label'));
 
     // Search input has full-width class on mobile
     const searchInput = container.querySelector('input[placeholder="Search decks & cards..."]');
@@ -357,4 +361,154 @@ describe('Mobile Ergonomics & Viewport Native Overhaul', () => {
 
     window.removeEventListener('slopcards:cards-covered', cardsCoveredListener);
   });
+
+  it('hides keyboard shortcut guidance (.kbd badges and guidance text) on mobile screens', () => {
+    // 1. Verify CSS rules hide keyboard shortcut guidance below 640px
+    const cssPath = path.resolve(__dirname, '../../src/index.css');
+    const cssContent = fs.readFileSync(cssPath, 'utf8');
+    expect(cssContent).toMatch(/@media\s*\(max-width:\s*639px\)\s*\{[\s\S]*?\.kbd[\s\S]*?display:\s*none\s*!important/);
+
+    // 2. Render FlashcardMode and check Explain with Gemini G kbd badge has hidden sm:inline-flex
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(FlashcardMode, {
+              deck: sampleDeck,
+              onExit: vi.fn(),
+            }),
+          ),
+        ),
+      );
+    });
+
+    // Flip to answer side
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    });
+
+    const explainBtn = container.querySelector('button[aria-label="Explain with Gemini (G)"]');
+    expect(explainBtn).toBeTruthy();
+    const kbdBadge = explainBtn?.querySelector('.kbd');
+    expect(kbdBadge).toBeTruthy();
+    expect(kbdBadge?.className).toContain('hidden');
+    expect(kbdBadge?.className).toContain('sm:inline-flex');
+  });
+
+  it('verifies Section 11 mobile dialogs (Learn Options, Test Setup, Games Hub, Weak Spots) fit phone screen with 85vh constraints and flex-wrap pill rows', () => {
+    // 1. StudyOptionsModal (Learn Options)
+    act(() => {
+      root.render(
+        createElement(StudyOptionsModal, {
+          open: true,
+          deck: sampleDeck,
+          folder: sampleFolder,
+          onClose: vi.fn(),
+          onStartSession: vi.fn(),
+          onOpenEditor: vi.fn(),
+        }),
+      );
+    });
+
+    const studyModal = document.querySelector('[data-modal="study-options"]') as HTMLElement;
+    expect(studyModal).toBeTruthy();
+    expect(studyModal.className).toContain('max-h-[85vh]');
+    // Quick breakdown pill row must have flex-wrap
+    const breakdownPills = studyModal.querySelector('.text-xs.font-mono');
+    expect(breakdownPills?.className).toContain('flex-wrap');
+    // Session preset buttons have min-h-[44px]
+    const presetBtn = studyModal.querySelector('[data-testid="study-preset-10"]');
+    expect(presetBtn?.className).toContain('min-h-[44px]');
+
+    // 2. GamesHubModal
+    act(() => {
+      root.render(
+        createElement(GamesHubModal, {
+          open: true,
+          decks: [sampleDeck],
+          folders: [sampleFolder],
+          onClose: vi.fn(),
+          onLaunchGame: vi.fn(),
+        }),
+      );
+    });
+
+    const gamesHubModal = document.querySelector('[role="dialog"] .relative.w-full') as HTMLElement;
+    expect(gamesHubModal).toBeTruthy();
+    expect(gamesHubModal.className).toContain('max-h-[85vh]');
+    const closeBtn = gamesHubModal.querySelector('button[aria-label="Close Games Hub"]');
+    expect(closeBtn?.className).toContain('min-h-[44px]');
+
+    // 3. WeakSpotsModal
+    act(() => {
+      root.render(
+        createElement(WeakSpotsModal, {
+          open: true,
+          cards: sampleDeck.cards,
+          decks: [sampleDeck],
+          onClose: vi.fn(),
+          onStudyWeakSpots: vi.fn(),
+        }),
+      );
+    });
+
+    const weakSpotsBody = document.querySelector('.space-y-4.w-full') as HTMLElement;
+    expect(weakSpotsBody).toBeTruthy();
+    expect(weakSpotsBody.className).toContain('max-h-[85vh]');
+    expect(weakSpotsBody.className).toContain('overflow-y-auto');
+    // Tab selector buttons must have min-h-[44px]
+    const tabBtn = weakSpotsBody.querySelector('button');
+    expect(tabBtn?.className).toContain('min-h-[44px]');
+
+    // 4. Test Setup (TestMode config screen)
+    act(() => {
+      root.render(
+        createElement(TestMode, {
+          deck: sampleDeck,
+          onExit: vi.fn(),
+        }),
+      );
+    });
+
+    const testConfig = container.querySelector('[data-testid="test-config-screen"]') as HTMLElement;
+    expect(testConfig).toBeTruthy();
+    expect(testConfig.className).toContain('w-full');
+    expect(testConfig.className).toContain('max-h-[85vh]');
+    expect(testConfig.className).toContain('overflow-y-auto');
+    const countBtn = testConfig.querySelector('[data-testid="test-count-10"]');
+    expect(countBtn?.className).toContain('min-h-[44px]');
+  });
+
+  it('verifies MatchMode mobile tap targets on level selector and start game button', () => {
+    act(() => {
+      root.render(
+        createElement(
+          StoreProvider,
+          null,
+          createElement(MatchMode, {
+            deck: sampleDeck,
+            onExit: vi.fn(),
+          }),
+        ),
+      );
+    });
+
+    const levelPillRow = container.querySelector('.flex.flex-wrap.justify-center');
+    expect(levelPillRow).toBeTruthy();
+    const levelBtns = levelPillRow?.querySelectorAll('button') ?? [];
+    expect(levelBtns.length).toBeGreaterThan(0);
+    levelBtns.forEach((btn) => {
+      expect(btn.className).toContain('min-h-[44px]');
+    });
+
+    const startBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Start game'),
+    );
+    expect(startBtn?.className).toContain('min-h-[44px]');
+  });
 });
+

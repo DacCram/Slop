@@ -7,11 +7,13 @@ import {
   tickHLC,
 } from './hlc';
 import { projectCardScheduling, sortReviewLogs } from './replay';
+import { MAX_INTERVAL } from '../sm2';
 import type {
   SyncCardRecord,
   SyncChangeset,
   SyncCursor,
   SyncDeckRecord,
+  SyncDeckSettingsRecord,
   SyncFolderRecord,
   SyncMergeResult,
   SyncState,
@@ -39,6 +41,15 @@ export function createEmptyState(nodeId: string, wallTime: number = Date.now()):
  */
 export function maxHLC(a: string, b: string): string {
   return compareHLCString(a, b) >= 0 ? a : b;
+}
+
+/**
+ * Stateless check for scheduling that real reviews cannot produce (interval pinned at the
+ * 100-year cap or an absurd ease factor). Used where review logs are not available, e.g. on
+ * the server, so corrupted copies never win a merge against sane ones.
+ */
+export function hasInflatedScheduling(card: Pick<SyncCardRecord, 'interval' | 'easeFactor'>): boolean {
+  return card.interval >= MAX_INTERVAL || card.easeFactor > 10;
 }
 
 /**
@@ -108,25 +119,42 @@ export function mergeCard(local: SyncCardRecord, remote: SyncCardRecord): SyncCa
           ? local
           : remote;
 
-  // Scheduling state: keep higher lastReviewed / reps baseline (projectCardScheduling refines this)
+  // Scheduling state: keep higher milestone (lastReviewed or resetAt)
   let schedWinner = local;
-  const localLast = local.lastReviewed ?? 0;
-  const remoteLast = remote.lastReviewed ?? 0;
-  if (remoteLast > localLast) {
+  const localLast = Math.max(local.lastReviewed ?? 0, local.resetAt ?? 0);
+  const remoteLast = Math.max(remote.lastReviewed ?? 0, remote.resetAt ?? 0);
+  const mergedResetAt = Math.max(local.resetAt ?? 0, remote.resetAt ?? 0) || undefined;
+  const localInflated = hasInflatedScheduling(local);
+  const remoteInflated = hasInflatedScheduling(remote);
+  if (localInflated !== remoteInflated) {
+    // Never let state produced by the old double-replay bug overwrite a sane copy.
+    schedWinner = localInflated ? remote : local;
+  } else if (remoteLast > localLast) {
     schedWinner = remote;
+  } else if (localLast > remoteLast) {
+    schedWinner = local;
   } else if (remoteLast === localLast) {
-    if (remote.reps > local.reps) {
-      schedWinner = remote;
-    } else if (remote.reps === local.reps) {
-      if (remote.lapses > local.lapses) {
+    // Both copies have the same latest review milestone.
+    // If one copy has FSRS scheduling and the other is unported legacy, FSRS copy wins scheduling.
+    if (Boolean(remote.fsrs) !== Boolean(local.fsrs)) {
+      schedWinner = remote.fsrs ? remote : local;
+    } else {
+      // Compare updatedAt HLC: the copy edited/rescheduled/ported more recently wins.
+      const hlcCmp = compareHLCString(remote.updatedAt, local.updatedAt);
+      if (hlcCmp > 0) {
         schedWinner = remote;
-      } else if (remote.lapses === local.lapses) {
-        if (remote.interval > local.interval) {
-          schedWinner = remote;
-        } else if (remote.interval === local.interval) {
-          if (remote.state.localeCompare(local.state) > 0) {
-            schedWinner = remote;
-          }
+      } else if (hlcCmp < 0) {
+        schedWinner = local;
+      } else {
+        // HLC timestamps are identical: tie-break deterministically (strictly commutative)
+        if (remote.reps !== local.reps) {
+          schedWinner = remote.reps > local.reps ? remote : local;
+        } else if (remote.lapses !== local.lapses) {
+          schedWinner = remote.lapses > local.lapses ? remote : local;
+        } else if (remote.interval !== local.interval) {
+          schedWinner = remote.interval > local.interval ? remote : local;
+        } else if (remote.state.localeCompare(local.state) !== 0) {
+          schedWinner = remote.state.localeCompare(local.state) > 0 ? remote : local;
         }
       }
     }
@@ -151,6 +179,7 @@ export function mergeCard(local: SyncCardRecord, remote: SyncCardRecord): SyncCa
   );
 
   const overallUpdatedAt = maxHLC(local.updatedAt, remote.updatedAt);
+  const isResetState = schedWinner.resetAt !== undefined && schedWinner.lastReviewed === undefined;
 
   return {
     id: local.id,
@@ -171,8 +200,12 @@ export function mergeCard(local: SyncCardRecord, remote: SyncCardRecord): SyncCa
     hidden: flagsWinner.hidden,
     flagsUpdatedAt: flagsWinner.flagsUpdatedAt,
 
-    testMisses: Math.max(local.testMisses ?? 0, remote.testMisses ?? 0),
-    gameMisses: Math.max(local.gameMisses ?? 0, remote.gameMisses ?? 0),
+    testMisses: isResetState
+      ? (schedWinner.testMisses ?? 0)
+      : Math.max(local.testMisses ?? 0, remote.testMisses ?? 0),
+    gameMisses: isResetState
+      ? (schedWinner.gameMisses ?? 0)
+      : Math.max(local.gameMisses ?? 0, remote.gameMisses ?? 0),
 
     reps: schedWinner.reps,
     interval: schedWinner.interval,
@@ -181,10 +214,50 @@ export function mergeCard(local: SyncCardRecord, remote: SyncCardRecord): SyncCa
     state: schedWinner.state,
     step: schedWinner.step,
     dueAt: schedWinner.dueAt,
-    relearning: schedWinner.relearning,
+    relearning: Boolean(schedWinner.relearning),
     lapses: schedWinner.lapses,
     lastReviewed: schedWinner.lastReviewed,
+    resetAt: mergedResetAt,
     lastReplayedReviewId: schedWinner.lastReplayedReviewId,
+
+    fsrs: isResetState
+      ? undefined
+      : (() => {
+      let winner = schedWinner.fsrs ?? local.fsrs ?? remote.fsrs;
+      if (local.fsrs && remote.fsrs) {
+        const localFsrsTime = local.fsrs.lastReview ?? 0;
+        const remoteFsrsTime = remote.fsrs.lastReview ?? 0;
+        if (remoteFsrsTime > localFsrsTime) {
+          winner = remote.fsrs;
+        } else if (localFsrsTime > remoteFsrsTime) {
+          winner = local.fsrs;
+        } else if (remote.fsrs.reps !== local.fsrs.reps) {
+          winner = remote.fsrs.reps > local.fsrs.reps ? remote.fsrs : local.fsrs;
+        } else {
+          winner = compareHLCString(remote.updatedAt, local.updatedAt) > 0 ? remote.fsrs : local.fsrs;
+        }
+      }
+      return winner;
+    })(),
+    sm2: isResetState
+      ? undefined
+      : (() => {
+      let winner = schedWinner.sm2 ?? local.sm2 ?? remote.sm2;
+      if (local.sm2 && remote.sm2) {
+        const localSm2Time = local.sm2.lastReviewed ?? 0;
+        const remoteSm2Time = remote.sm2.lastReviewed ?? 0;
+        if (remoteSm2Time > localSm2Time) {
+          winner = remote.sm2;
+        } else if (localSm2Time > remoteSm2Time) {
+          winner = local.sm2;
+        } else if (remote.sm2.reps !== local.sm2.reps) {
+          winner = remote.sm2.reps > local.sm2.reps ? remote.sm2 : local.sm2;
+        } else {
+          winner = compareHLCString(remote.updatedAt, local.updatedAt) > 0 ? remote.sm2 : local.sm2;
+        }
+      }
+      return winner;
+    })(),
   };
 }
 
@@ -220,35 +293,124 @@ export function mergeDeck(local: SyncDeckRecord, remote: SyncDeckRecord): SyncDe
   const folderWinner =
     compareHLCString(local.folderIdUpdatedAt, remote.folderIdUpdatedAt) >= 0 ? local : remote;
 
+  // Normalize settings if missing on local or remote
+  const defaultLocalSettings: SyncDeckSettingsRecord = {
+    newPerDay: 20,
+    newPerDayUpdatedAt: local.updatedAt,
+    reviewsPerDay: 100,
+    reviewsPerDayUpdatedAt: local.updatedAt,
+  };
+  const defaultRemoteSettings: SyncDeckSettingsRecord = {
+    newPerDay: 20,
+    newPerDayUpdatedAt: remote.updatedAt,
+    reviewsPerDay: 100,
+    reviewsPerDayUpdatedAt: remote.updatedAt,
+  };
+  const localSettings = local.settings ?? defaultLocalSettings;
+  const remoteSettings = remote.settings ?? defaultRemoteSettings;
+
   // Settings per-key LWW
   const newPerDayWinner =
     compareHLCString(
-      local.settings.newPerDayUpdatedAt,
-      remote.settings.newPerDayUpdatedAt,
+      localSettings.newPerDayUpdatedAt,
+      remoteSettings.newPerDayUpdatedAt,
     ) >= 0
-      ? local
-      : remote;
+      ? localSettings
+      : remoteSettings;
 
   const reviewsPerDayWinner =
     compareHLCString(
-      local.settings.reviewsPerDayUpdatedAt,
-      remote.settings.reviewsPerDayUpdatedAt,
+      localSettings.reviewsPerDayUpdatedAt,
+      remoteSettings.reviewsPerDayUpdatedAt,
     ) >= 0
-      ? local
-      : remote;
+      ? localSettings
+      : remoteSettings;
+
+  // Scheduler per-key LWW
+  let schedulerWinner = localSettings.scheduler;
+  let schedulerUpdatedAt = localSettings.schedulerUpdatedAt ?? local.updatedAt;
+  if (remoteSettings.scheduler !== undefined) {
+    const remoteTime = remoteSettings.schedulerUpdatedAt ?? remote.updatedAt;
+    if (!localSettings.scheduler) {
+      schedulerWinner = remoteSettings.scheduler;
+      schedulerUpdatedAt = remoteTime;
+    } else if (localSettings.scheduler === remoteSettings.scheduler) {
+      schedulerWinner = localSettings.scheduler;
+      schedulerUpdatedAt = maxHLC(schedulerUpdatedAt, remoteTime);
+    } else if (Boolean(remoteSettings.scheduler === 'fsrs') !== Boolean(localSettings.scheduler === 'fsrs')) {
+      // If one deck has been migrated to FSRS and the other is unported SM-2 without an explicit override,
+      // the FSRS migration is authoritative.
+      if (remoteSettings.scheduler === 'fsrs' && localSettings.overrideGlobal !== true) {
+        schedulerWinner = remoteSettings.scheduler;
+        schedulerUpdatedAt = maxHLC(remoteTime, schedulerUpdatedAt);
+      } else if (localSettings.scheduler === 'fsrs' && remoteSettings.overrideGlobal !== true) {
+        schedulerWinner = localSettings.scheduler;
+        schedulerUpdatedAt = maxHLC(remoteTime, schedulerUpdatedAt);
+      } else {
+        const cmp = compareHLCString(remoteTime, schedulerUpdatedAt);
+        if (cmp > 0) {
+          schedulerWinner = remoteSettings.scheduler;
+          schedulerUpdatedAt = remoteTime;
+        } else if (cmp < 0) {
+          schedulerWinner = localSettings.scheduler;
+        } else {
+          schedulerWinner = remoteSettings.scheduler === 'fsrs' ? 'fsrs' : localSettings.scheduler;
+          schedulerUpdatedAt = maxHLC(remoteTime, schedulerUpdatedAt);
+        }
+      }
+    } else {
+      const cmp = compareHLCString(remoteTime, schedulerUpdatedAt);
+      if (cmp >= 0) {
+        schedulerWinner = remoteSettings.scheduler;
+        schedulerUpdatedAt = remoteTime;
+      }
+    }
+  }
+
+  let desiredRetentionWinner = localSettings.desiredRetention;
+  let desiredRetentionUpdatedAt = localSettings.desiredRetentionUpdatedAt ?? local.updatedAt;
+  if (remoteSettings.desiredRetention !== undefined) {
+    const remoteTime = remoteSettings.desiredRetentionUpdatedAt ?? remote.updatedAt;
+    if (localSettings.desiredRetention === undefined || compareHLCString(remoteTime, desiredRetentionUpdatedAt) >= 0) {
+      desiredRetentionWinner = remoteSettings.desiredRetention;
+      desiredRetentionUpdatedAt = remoteTime;
+    }
+  }
+
+  let overrideGlobalWinner = localSettings.overrideGlobal;
+  let overrideGlobalUpdatedAt = localSettings.overrideGlobalUpdatedAt ?? local.updatedAt;
+  if (remoteSettings.overrideGlobal !== undefined) {
+    const remoteTime = remoteSettings.overrideGlobalUpdatedAt ?? remote.updatedAt;
+    if (localSettings.overrideGlobal === undefined || compareHLCString(remoteTime, overrideGlobalUpdatedAt) >= 0) {
+      overrideGlobalWinner = remoteSettings.overrideGlobal;
+      overrideGlobalUpdatedAt = remoteTime;
+    }
+  }
 
   const localActiveTime = maxHLC(
     local.updatedAt,
     maxHLC(
       maxHLC(local.nameUpdatedAt, local.folderIdUpdatedAt),
-      maxHLC(local.settings.newPerDayUpdatedAt, local.settings.reviewsPerDayUpdatedAt),
+      maxHLC(
+        maxHLC(localSettings.newPerDayUpdatedAt, localSettings.reviewsPerDayUpdatedAt),
+        maxHLC(schedulerUpdatedAt, maxHLC(desiredRetentionUpdatedAt, overrideGlobalUpdatedAt)),
+      ),
     ),
   );
   const remoteActiveTime = maxHLC(
     remote.updatedAt,
     maxHLC(
       maxHLC(remote.nameUpdatedAt, remote.folderIdUpdatedAt),
-      maxHLC(remote.settings.newPerDayUpdatedAt, remote.settings.reviewsPerDayUpdatedAt),
+      maxHLC(
+        maxHLC(remoteSettings.newPerDayUpdatedAt, remoteSettings.reviewsPerDayUpdatedAt),
+        maxHLC(
+          remoteSettings.schedulerUpdatedAt ?? remote.updatedAt,
+          maxHLC(
+            remoteSettings.desiredRetentionUpdatedAt ?? remote.updatedAt,
+            remoteSettings.overrideGlobalUpdatedAt ?? remote.updatedAt,
+          ),
+        ),
+      ),
     ),
   );
 
@@ -275,10 +437,16 @@ export function mergeDeck(local: SyncDeckRecord, remote: SyncDeckRecord): SyncDe
     folderId: folderWinner.folderId,
     folderIdUpdatedAt: folderWinner.folderIdUpdatedAt,
     settings: {
-      newPerDay: newPerDayWinner.settings.newPerDay,
-      newPerDayUpdatedAt: newPerDayWinner.settings.newPerDayUpdatedAt,
-      reviewsPerDay: reviewsPerDayWinner.settings.reviewsPerDay,
-      reviewsPerDayUpdatedAt: reviewsPerDayWinner.settings.reviewsPerDayUpdatedAt,
+      newPerDay: newPerDayWinner.newPerDay,
+      newPerDayUpdatedAt: newPerDayWinner.newPerDayUpdatedAt,
+      reviewsPerDay: reviewsPerDayWinner.reviewsPerDay,
+      reviewsPerDayUpdatedAt: reviewsPerDayWinner.reviewsPerDayUpdatedAt,
+      scheduler: schedulerWinner,
+      schedulerUpdatedAt,
+      desiredRetention: desiredRetentionWinner,
+      desiredRetentionUpdatedAt,
+      overrideGlobal: overrideGlobalWinner,
+      overrideGlobalUpdatedAt,
     },
     matchScores: mergeMatchScores(local.matchScores, remote.matchScores),
   };
@@ -308,11 +476,21 @@ export function mergeFolder(local: SyncFolderRecord, remote: SyncFolderRecord): 
     const remoteExamTime = sRemote.examDateUpdatedAt ?? remote.updatedAt;
     const examWinner = compareHLCString(localExamTime, remoteExamTime) >= 0 ? sLocal : sRemote;
 
+    const localOrderTime = sLocal.deckOrderUpdatedAt ?? local.updatedAt;
+    const remoteOrderTime = sRemote.deckOrderUpdatedAt ?? remote.updatedAt;
+    const orderWinner = compareHLCString(localOrderTime, remoteOrderTime) >= 0 ? sLocal : sRemote;
+
     mergedSettings = {
       newPerDay: sWinner.newPerDay,
       newPerDayUpdatedAt: sWinner.newPerDayUpdatedAt,
       examDate: examWinner.examDate,
       examDateUpdatedAt: examWinner.examDateUpdatedAt,
+      ...(orderWinner.deckOrder !== undefined
+        ? {
+            deckOrder: orderWinner.deckOrder,
+            deckOrderUpdatedAt: orderWinner.deckOrderUpdatedAt,
+          }
+        : {}),
     };
   } else if (remote.settings) {
     mergedSettings = remote.settings;
@@ -344,15 +522,29 @@ export function mergeFolder(local: SyncFolderRecord, remote: SyncFolderRecord): 
   };
 }
 
+export interface ComputeChangesetOptions {
+  /**
+   * If true, delta extraction ignores `syncedAt` and strictly matches records whose
+   * local modification HLC (`updatedAt` or review log `hlc`) is after `sinceCursor`.
+   * Use for client uploads to prevent infinite echo loops of downloaded records.
+   */
+  ignoreSyncedAt?: boolean;
+}
+
 /**
  * Computes a delta changeset of changes that occurred strictly after `sinceCursor`.
  */
-export function computeChangeset(state: SyncState, sinceCursor?: SyncCursor): SyncChangeset {
+export function computeChangeset(
+  state: SyncState,
+  sinceCursor?: SyncCursor,
+  options?: ComputeChangesetOptions,
+): SyncChangeset {
   const cutoffHlc = sinceCursor?.hlc ?? '';
+  const ignoreSyncedAt = options?.ignoreSyncedAt ?? false;
 
   const isAfterCursor = (updatedAt: string, syncedAt?: string) => {
     if (cutoffHlc === '') return true;
-    const mark = maxHLC(updatedAt, syncedAt ?? '');
+    const mark = ignoreSyncedAt ? updatedAt : maxHLC(updatedAt, syncedAt ?? '');
     return compareHLCString(mark, cutoffHlc) > 0;
   };
 
@@ -512,8 +704,14 @@ export function applyChangeset(
         merged.deleted !== localDeck.deleted ||
         merged.nameUpdatedAt !== localDeck.nameUpdatedAt ||
         merged.folderIdUpdatedAt !== localDeck.folderIdUpdatedAt ||
-        merged.settings.newPerDayUpdatedAt !== localDeck.settings.newPerDayUpdatedAt ||
-        merged.settings.reviewsPerDayUpdatedAt !== localDeck.settings.reviewsPerDayUpdatedAt
+        merged.settings?.newPerDayUpdatedAt !== localDeck.settings?.newPerDayUpdatedAt ||
+        merged.settings?.reviewsPerDayUpdatedAt !== localDeck.settings?.reviewsPerDayUpdatedAt ||
+        merged.settings?.schedulerUpdatedAt !== localDeck.settings?.schedulerUpdatedAt ||
+        merged.settings?.desiredRetentionUpdatedAt !== localDeck.settings?.desiredRetentionUpdatedAt ||
+        merged.settings?.overrideGlobalUpdatedAt !== localDeck.settings?.overrideGlobalUpdatedAt ||
+        merged.settings?.scheduler !== localDeck.settings?.scheduler ||
+        merged.settings?.desiredRetention !== localDeck.settings?.desiredRetention ||
+        merged.settings?.overrideGlobal !== localDeck.settings?.overrideGlobal
       ) {
         decks.set(incomingDeck.id, { ...merged, syncedAt: ingestHlc });
         appliedDecks++;
@@ -546,13 +744,26 @@ export function applyChangeset(
       }
     } else {
       const merged = mergeCard(localCard, incomingCard);
-      if (
+      const isCardModified =
         merged.updatedAt !== localCard.updatedAt ||
         merged.contentUpdatedAt !== localCard.contentUpdatedAt ||
         merged.flagsUpdatedAt !== localCard.flagsUpdatedAt ||
         merged.deleted !== localCard.deleted ||
-        merged.lastReplayedReviewId !== localCard.lastReplayedReviewId
-      ) {
+        merged.lastReplayedReviewId !== localCard.lastReplayedReviewId ||
+        merged.reps !== localCard.reps ||
+        merged.interval !== localCard.interval ||
+        merged.dueDate !== localCard.dueDate ||
+        merged.dueAt !== localCard.dueAt ||
+        merged.state !== localCard.state ||
+        merged.step !== localCard.step ||
+        merged.easeFactor !== localCard.easeFactor ||
+        merged.lapses !== localCard.lapses ||
+        merged.relearning !== localCard.relearning ||
+        merged.lastReviewed !== localCard.lastReviewed ||
+        JSON.stringify(merged.fsrs) !== JSON.stringify(localCard.fsrs) ||
+        JSON.stringify(merged.sm2) !== JSON.stringify(localCard.sm2);
+
+      if (isCardModified) {
         cards.set(incomingCard.id, { ...merged, syncedAt: ingestHlc });
         appliedCards++;
       }

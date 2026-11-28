@@ -69,6 +69,15 @@ function calculateQuestionOverlap(deckA: Deck, deckB: Deck): number {
   return minSize > 0 ? intersection / minSize : 0;
 }
 
+export function isTemporarySetForDedupe(deck: Pick<Deck, 'name' | 'isTemporaryExamSet' | 'expiresAfterDate'>): boolean {
+  return Boolean(
+    deck.isTemporaryExamSet ||
+      deck.expiresAfterDate ||
+      /\[temp\]/i.test(deck.name) ||
+      /\bexam speedrun\b/i.test(deck.name),
+  );
+}
+
 /**
  * Finds all groups of duplicate decks.
  * Decks are grouped if:
@@ -77,6 +86,7 @@ function calculateQuestionOverlap(deckA: Deck, deckB: Deck): number {
  * 3. They have >= 70% card question overlap regardless of naming.
  */
 export function findDuplicateDeckGroups(decks: Deck[], folders: Folder[] = []): DuplicateDeckGroup[] {
+  const eligibleDecks = decks.filter((d) => !isTemporarySetForDedupe(d));
   const folderMap = new Map<string, Folder>();
   for (const f of folders) {
     folderMap.set(f.id, f);
@@ -85,15 +95,15 @@ export function findDuplicateDeckGroups(decks: Deck[], folders: Folder[] = []): 
   const assignedGroups = new Set<string>();
   const duplicateGroups: DuplicateDeckGroup[] = [];
 
-  for (let i = 0; i < decks.length; i++) {
-    const deckA = decks[i];
+  for (let i = 0; i < eligibleDecks.length; i++) {
+    const deckA = eligibleDecks[i];
     if (assignedGroups.has(deckA.id)) continue;
 
     const normTitleA = normalizeDeckTitle(deckA.name);
     const matchingDecks: Deck[] = [deckA];
 
-    for (let j = i + 1; j < decks.length; j++) {
-      const deckB = decks[j];
+    for (let j = i + 1; j < eligibleDecks.length; j++) {
+      const deckB = eligibleDecks[j];
       if (assignedGroups.has(deckB.id)) continue;
 
       const normTitleB = normalizeDeckTitle(deckB.name);

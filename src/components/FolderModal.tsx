@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Trash2 } from 'lucide-react';
 import type { Folder, FolderSettings } from '../types';
 import { Modal } from './Modal';
 import { cx } from '../lib/util';
@@ -25,9 +25,10 @@ interface FolderModalProps {
   onClose: () => void;
   onSave: (name: string, color: string, description?: string, settings?: FolderSettings) => void;
   onDelete?: (id: string) => void;
+  onOpenAiExport?: (folder: Folder) => void;
 }
 
-export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderModalProps) {
+export function FolderModal({ open, folder, onClose, onSave, onDelete, onOpenAiExport }: FolderModalProps) {
   const [name, setName] = useState('');
   const [color, setColor] = useState('indigo');
   const [description, setDescription] = useState('');
@@ -130,14 +131,14 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
             Badge Accent Color
           </label>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {FOLDER_COLORS.map((c) => (
               <button
                 key={c.key}
                 type="button"
                 onClick={() => setColor(c.key)}
                 className={cx(
-                  'h-7 w-7 rounded-full transition-transform',
+                  'h-11 w-11 sm:h-7 sm:w-7 rounded-full transition-transform',
                   c.bg,
                   color === c.key ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-[#121215]' : 'opacity-70 hover:opacity-100',
                 )}
@@ -147,26 +148,51 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
           </div>
         </div>
 
+        {folder && onOpenAiExport && (
+          <div className="pt-2 border-t border-stone-200/60 dark:border-stone-800/80">
+            <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-[var(--surface-base)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="space-y-0.5 text-xs">
+                <p className="font-semibold text-[var(--text-primary)]">AI Folder CSV Export &amp; Sync</p>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Export all cards (including hidden) to CSV for an AI assistant and re-import edits without altering SRS progress.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="folder-modal-export-csv-btn"
+                onClick={() => {
+                  onClose();
+                  onOpenAiExport(folder);
+                }}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-stone-300 dark:border-stone-700 bg-[var(--surface-card)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)] transition duration-150 cursor-pointer"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>Export CSV</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {confirmDelete && folder && onDelete ? (
           <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 space-y-2">
             <p className="text-xs text-rose-300 font-medium">
               Delete course &ldquo;{folder.name}&rdquo;? This will permanently delete this course and all associated decks and cards.
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
                   onDelete(folder.id);
                   onClose();
                 }}
-                className="btn-danger !py-1.5 !px-3 text-xs"
+                className="btn-danger min-h-[44px] sm:min-h-0 !py-1.5 !px-3 text-xs"
               >
                 Confirm Delete
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmDelete(false)}
-                className="btn-secondary !py-1.5 !px-3 text-xs"
+                className="btn-secondary min-h-[44px] sm:min-h-0 !py-1.5 !px-3 text-xs"
               >
                 Cancel
               </button>
@@ -174,12 +200,12 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
           </div>
         ) : null}
 
-        <div className="flex items-center justify-between pt-4 border-t border-slate-200/60 dark:border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-200/60 dark:border-white/10">
           {folder && onDelete && !confirmDelete ? (
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
-              className="btn-ghost !text-rose-400 hover:!bg-rose-500/10 text-xs flex items-center gap-1.5"
+              className="btn-ghost !text-rose-400 hover:!bg-rose-500/10 min-h-[44px] sm:min-h-0 text-xs flex items-center gap-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Delete Course
@@ -189,10 +215,10 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete }: FolderM
           )}
 
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} className="btn-secondary !py-2 !px-3 text-xs">
+            <button type="button" onClick={onClose} className="btn-secondary min-h-[44px] sm:min-h-0 !py-2 !px-3 text-xs">
               Cancel
             </button>
-            <button type="submit" disabled={!name.trim()} className="btn-primary !py-2 !px-4 text-xs">
+            <button type="submit" disabled={!name.trim()} className="btn-primary min-h-[44px] sm:min-h-0 !py-2 !px-4 text-xs">
               {folder ? 'Save Changes' : 'Create Course'}
             </button>
           </div>

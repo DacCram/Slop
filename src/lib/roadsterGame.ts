@@ -21,7 +21,14 @@ export const WORLD_WRAP_SPAN = WORLD_WRAP_MAX - WORLD_WRAP_MIN; // 22 columns
 
 export const DEFAULT_TILE_WIDTH = 68;
 export const DEFAULT_TILE_HEIGHT = 52;
-export const DEFAULT_HOP_ELEVATION = 26;
+export const DEFAULT_HOP_ELEVATION = 32;
+export const HOP_DURATION_SEC = 0.19; // Tuned 190ms hop duration (Expo-Crossy-Road ~0.2s two-phase animation)
+export const MAX_BUFFERED_HOPS = 4; // Multi-hop FIFO input buffer capacity for rapid tapping
+export const CAMERA_LOOKAHEAD_ROWS = 0.85; // Camera leads player slightly forward so upcoming traffic is easier to read
+export const HORIZON_WARNING_DISTANCE = 2.0; // Warn when renderRow < cameraRow - 2.0 (1.6 rows before -3.6 death threshold)
+export const HORIZON_DEATH_DISTANCE = 3.6; // Death when renderRow < cameraRow - 3.6
+export const OBSTACLE_FORGIVENESS_MARGIN = 0.12; // Expo-Crossy-Road Road.ts collisionBox -0.10..0.12 bumper forgiveness trim
+export const TRAIN_FORGIVENESS_MARGIN = 0.18; // RailRoad.ts nose/tail forgiveness margin
 export const CHECKPOINT_INTERVAL = 15;
 export const MAX_SHIELDS = 1;
 
@@ -205,7 +212,16 @@ export interface RoadsterEngineState {
   hopFromCol: number;
   hopToRow: number;
   hopToCol: number;
-  facingAngle: number; // 0 = forward, 0.38 = right, -0.38 = left, Math.PI = back
+  facingAngle: number; // 0 = forward, PI/2 = right, -PI/2 = left, PI = back
+  renderFacingAngle?: number; // Smoothed visual heading angle for fluid yaw interpolation
+  snapZCarry?: number; // Remaining Z height carry during fast snap-chaining
+  bumpTimer?: number; // Micro-bump feedback timer on edge/tree block
+  bumpDirRow?: number;
+  bumpDirCol?: number;
+  crashType?: 'impact' | 'water' | 'horizon';
+  crashTimer?: number;
+  lastCloseCallRow?: number;
+  lastCloseCallAt?: number;
   cameraRow: number;
   cameraCol: number;
   cameraOffset: IsoOffset;
@@ -334,8 +350,20 @@ function getAudioContext(): AudioContext | null {
   return sharedAudioCtx;
 }
 
+export type RoadsterSoundEffect =
+  | 'hop'
+  | 'land'
+  | 'chip'
+  | 'shield'
+  | 'crash'
+  | 'train'
+  | 'bell'
+  | 'whoosh'
+  | 'blocked'
+  | 'splash';
+
 export function playRoadsterSound(
-  effect: 'hop' | 'chip' | 'shield' | 'crash' | 'train' | 'blocked' | 'splash',
+  effect: RoadsterSoundEffect,
   muted = false,
 ): void {
   if (muted) return;
@@ -352,13 +380,22 @@ export function playRoadsterSound(
     gain.connect(ctx.destination);
 
     if (effect === 'hop') {
+      const pitchJitter = 0.94 + Math.random() * 0.12;
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(210, now);
-      osc.frequency.exponentialRampToValueAtTime(440, now + 0.065);
+      osc.frequency.setValueAtTime(210 * pitchJitter, now);
+      osc.frequency.exponentialRampToValueAtTime(440 * pitchJitter, now + 0.065);
       gain.gain.setValueAtTime(0.08, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
       osc.start(now);
       osc.stop(now + 0.08);
+    } else if (effect === 'land') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(125, now);
+      osc.frequency.exponentialRampToValueAtTime(58, now + 0.05);
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.start(now);
+      osc.stop(now + 0.06);
     } else if (effect === 'chip') {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(587.33, now);
@@ -376,6 +413,25 @@ export function playRoadsterSound(
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
       osc.start(now);
       osc.stop(now + 0.25);
+    } else if (effect === 'bell') {
+      // Twin-tone metallic railroad crossing ding-ding bell
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1318.5, now);
+      osc.frequency.setValueAtTime(1480.0, now + 0.095);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.004, now + 0.085);
+      gain.gain.setValueAtTime(0.05, now + 0.095);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } else if (effect === 'whoosh') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(135, now + 0.12);
+      gain.gain.setValueAtTime(0.075, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      osc.start(now);
+      osc.stop(now + 0.14);
     } else if (effect === 'blocked') {
       osc.type = 'square';
       osc.frequency.setValueAtTime(130, now);
@@ -660,7 +716,24 @@ export function calculateHopZ(
 }
 
 /**
+ * Two-phase hop horizontal easing (cloned from Expo-Crossy-Road CrossyPlayer.ts PlayerPositionAnimation):
+ * Covers 75% of tile distance in the first half of the hop (0..0.5) and settles the final 25% in 0.5..1.0.
+ */
+export function easeCrossyHopProgress(progress: number): number {
+  const p = Math.max(0, Math.min(1, progress));
+  if (p <= 0.5) {
+    // 0 -> 0.75 with smooth ease-out
+    const u = p / 0.5;
+    return 0.75 * (1 - (1 - u) * (1 - u) * 0.35 - (1 - u) * 0.65);
+  }
+  // 0.75 -> 1.0 over second half
+  const v = (p - 0.5) / 0.5;
+  return 0.75 + 0.25 * (1 - (1 - v) * (1 - v));
+}
+
+/**
  * Crossy Road squash-and-stretch scale factors (cloned from CrossyPlayer.ts PlayerScaleAnimation & runPosieAnimation)
+ * Delivers visible stretch on takeoff, airborne elongation, landing squash, and an elastic settle bounce.
  */
 export function computeCrossyScale(
   hopProgress: number,
@@ -668,30 +741,34 @@ export function computeCrossyScale(
   landingBounceTimer = 0,
 ): { scaleX: number; scaleY: number } {
   if (isPreparingHop && hopProgress >= 1) {
-    return { scaleX: 1.2, scaleY: 0.75 };
+    return { scaleX: 1.18, scaleY: 0.78 };
   }
   if (hopProgress < 1) {
     if (hopProgress < 0.25) {
+      // Stretch on takeoff (scaleY elongates along jump heading, scaleX narrows)
       const t = hopProgress / 0.25;
       return {
-        scaleX: 1.15 - 0.23 * t,
-        scaleY: 0.78 + 0.38 * t,
+        scaleX: 1.05 - 0.17 * t,
+        scaleY: 0.90 + 0.32 * t,
       };
     }
-    if (hopProgress < 0.78) {
-      return { scaleX: 0.92, scaleY: 1.16 };
+    if (hopProgress < 0.75) {
+      // High airborne flight: elongated arc
+      return { scaleX: 0.88, scaleY: 1.22 };
     }
-    const t = (hopProgress - 0.78) / 0.22;
+    // Landing impact: squash wide onto the ground tile
+    const t = (hopProgress - 0.75) / 0.25;
     return {
-      scaleX: 0.92 + 0.22 * t,
-      scaleY: 1.16 - 0.32 * t,
+      scaleX: 0.88 + 0.32 * t,
+      scaleY: 1.22 - 0.44 * t,
     };
   }
   if (landingBounceTimer > 0) {
+    // Settle with decaying elastic landing bounce
     const bounce = Math.sin((landingBounceTimer / 0.14) * Math.PI);
     return {
-      scaleX: 1 + bounce * 0.12,
-      scaleY: 1 - bounce * 0.12,
+      scaleX: 1 + bounce * 0.14,
+      scaleY: 1 - bounce * 0.14,
     };
   }
   return { scaleX: 1, scaleY: 1 };
@@ -730,13 +807,82 @@ export function lerpCameraOffset(
   current: IsoOffset,
   target: IsoOffset,
   dt: number,
-  speed = 8.5,
+  speed = 10,
 ): IsoOffset {
-  const alpha = Math.min(1, Math.max(0.01, dt * speed));
+  const alpha = Math.min(1, Math.max(0, 1 - Math.exp(-speed * Math.max(0, dt))));
   return {
     x: current.x + (target.x - current.x) * alpha,
     y: current.y + (target.y - current.y) * alpha,
   };
+}
+
+/**
+ * Normalizes any angle into [-PI, PI] and performs frame-rate-independent
+ * shortest-angle exponential smoothing.
+ */
+export function lerpShortestAngle(
+  current: number,
+  target: number,
+  dt: number,
+  speed = 26,
+): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  const alpha = Math.min(1, Math.max(0, 1 - Math.exp(-speed * Math.max(0, dt))));
+  let next = current + diff * alpha;
+  while (next > Math.PI) next -= Math.PI * 2;
+  while (next < -Math.PI) next += Math.PI * 2;
+  return next;
+}
+
+/**
+ * Computes exact screen-space rotation angle from world logical heading
+ * (0 = forward +row, +PI/2 = right +col, -PI/2 = left -col, PI = back -row)
+ * using the `projectGridTile` orthographic basis vectors.
+ */
+export function computeOrthographicHeadingAngle(
+  logicalAngle: number,
+  tileWidth = DEFAULT_TILE_WIDTH,
+  tileHeight = DEFAULT_TILE_HEIGHT,
+): number {
+  const origin = projectGridTile(0, 0, tileWidth, tileHeight, { x: 0, y: 0 }, 0);
+  const fwd = projectGridTile(1, 0, tileWidth, tileHeight, { x: 0, y: 0 }, 0);
+  const right = projectGridTile(0, 1, tileWidth, tileHeight, { x: 0, y: 0 }, 0);
+
+  const fx = fwd.isoX - origin.isoX;
+  const fy = fwd.isoY - origin.isoY;
+  const rx = right.isoX - origin.isoX;
+  const ry = right.isoY - origin.isoY;
+
+  const dirRow = Math.cos(logicalAngle);
+  const dirCol = Math.sin(logicalAngle);
+  return Math.atan2(dirRow * fy + dirCol * ry, dirRow * fx + dirCol * rx);
+}
+
+/**
+ * Smart 2-slot Crossy Road input buffer:
+ * - Caps same-direction queued hops at 1 (prevents runaway mashing).
+ * - Preserves 2 distinct directional moves in FIFO order (e.g. Left then Up).
+ */
+export function enqueueSmartRoadsterHop(
+  queue: Array<[number, number]>,
+  dRow: number,
+  dCol: number,
+  maxSlots = 2,
+): Array<[number, number]> {
+  if (queue.length === 0) {
+    queue.push([dRow, dCol]);
+    return queue;
+  }
+  const hasSameQueued = queue.some(([r, c]) => r === dRow && c === dCol);
+  if (hasSameQueued) {
+    return queue;
+  }
+  if (queue.length < maxSlots) {
+    queue.push([dRow, dCol]);
+  }
+  return queue;
 }
 
 export function getStageInfo(row: number): {
@@ -822,6 +968,68 @@ const TESLA_TRAFFIC_PALETTE = [
  * - Uses SpaceX Starships as high-speed trains on RailRoad (`hyperloop`) tracks.
  * - Escalates traffic speed and density per stage via `getStageInfo(index)`.
  */
+function getPlannedSegmentLaneType(index: number, seedBase: number): LaneType {
+  const segment = Math.floor(index / CHECKPOINT_INTERVAL);
+  const offset = index % CHECKPOINT_INTERVAL;
+  if (offset === 0) return 'plaza';
+
+  if (segment === 0) {
+    // Rows 3..14: cohesive early highway, safe plazas, canal with lilypad at row 8, hazard, hyperloop
+    const earlySchedule: Record<number, LaneType> = {
+      3: 'highway',
+      4: 'highway',
+      5: 'plaza',
+      6: 'highway',
+      7: 'canal',
+      8: 'canal',
+      9: 'hazard',
+      10: 'highway',
+      11: 'highway',
+      12: 'highway',
+      13: 'hyperloop',
+      14: 'plaza',
+    };
+    if (earlySchedule[offset]) {
+      return earlySchedule[offset];
+    }
+  }
+
+  // Deterministic 15-row segment chunk planner: clusters of 2-3 highways / canals separated by 1-2 safe plazas
+  const segRng = seededRand(segment * 31337 + seedBase);
+  const plan: LaneType[] = new Array(CHECKPOINT_INTERVAL).fill('plaza');
+  let cursor = 1;
+
+  // Deterministic cluster sequence covering all 5 lane varieties cleanly within every 15-row segment
+  const firstHazard = segRng() < 0.5 ? 'hazard' : 'plaza';
+  const clusters: Array<{ type: LaneType; minLen: number; maxLen: number }> = [
+    { type: 'highway', minLen: 2, maxLen: Math.min(4, 2 + Math.floor(segment / 2)) },
+    { type: firstHazard, minLen: 1, maxLen: 2 },
+    { type: 'canal', minLen: 2, maxLen: 3 },
+    { type: firstHazard === 'hazard' ? 'plaza' : 'hazard', minLen: 1, maxLen: 1 },
+    { type: 'hyperloop', minLen: 1, maxLen: segRng() < 0.35 ? 2 : 1 },
+    { type: 'plaza', minLen: 1, maxLen: 1 },
+    { type: 'highway', minLen: 2, maxLen: 3 },
+    { type: 'plaza', minLen: 1, maxLen: 2 },
+  ];
+
+  // Rotate starting biome slightly for segments >= 2 while preserving every cluster type in 0..60
+  const rotateBy = segment <= 1 ? 0 : Math.floor(segRng() * 2) * 2;
+  let ci = 0;
+  while (cursor < CHECKPOINT_INTERVAL) {
+    const pick = clusters[(ci + rotateBy) % clusters.length];
+    const span =
+      pick.minLen +
+      Math.floor(segRng() * (pick.maxLen - pick.minLen + 1));
+    for (let k = 0; k < span && cursor < CHECKPOINT_INTERVAL; k++) {
+      plan[cursor] = pick.type;
+      cursor++;
+    }
+    ci++;
+  }
+
+  return plan[offset];
+}
+
 export function generateLane(
   index: number,
   seedBase = 101,
@@ -877,21 +1085,20 @@ export function generateLane(
 
   const stage = getStageInfo(index);
   const rng = seededRand(index * 7919 + seedBase);
-  const roll = rng();
+  const plannedType = getPlannedSegmentLaneType(index, seedBase);
   // Alternate direction on consecutive lanes so moving logs/cars cross cleanly
   const prevDir =
     previousLane && previousLane.speed !== 0
       ? Math.sign(previousLane.speed)
       : 0;
   const dir =
-    prevDir !== 0 && rng() < 0.7 ? -prevDir : rng() > 0.5 ? 1 : -1;
+    prevDir !== 0 && rng() < 0.72 ? -prevDir : rng() > 0.5 ? 1 : -1;
 
   // 1. Grass / Starbase Plaza or Megapack Hazard Row (Row/Grass.ts)
   // Also forced every 15 rows for Supercharger Flashcard Checkpoints
-  const plazaThreshold = Math.max(0.2, 0.30 - (stage.stageNumber - 1) * 0.015);
-  if (roll < plazaThreshold || (index > 0 && index % CHECKPOINT_INTERVAL === 0)) {
-    const isCheckpointRow = index > 0 && index % CHECKPOINT_INTERVAL === 0;
-    const isHazardZone = !isCheckpointRow && index >= 8 && roll >= plazaThreshold * 0.55;
+  const isCheckpointRow = index > 0 && index % CHECKPOINT_INTERVAL === 0;
+  if (plannedType === 'plaza' || plannedType === 'hazard' || isCheckpointRow) {
+    const isHazardZone = !isCheckpointRow && plannedType === 'hazard';
 
     // Coordinate with preceding Water row (`CrossyGame.ts` lines 282-291):
     // Keep all lilyPadPositions (and center corridor) clear so player is never trapped!
@@ -972,35 +1179,73 @@ export function generateLane(
   }
 
   // 2. Road Row (`Row/Road.ts`) - Autonomous Tesla Traffic across 22-col span [-7, 15]
-  if (roll < 0.68) {
-    const isSemiLane = rng() < 0.34;
-    // Speeds modeled after Road.ts and scaled by stage speedMultiplier
-    const baseSpeed = isSemiLane
-      ? 1.45 + rng() * 0.95
-      : 1.85 + rng() * 1.55;
+  if (plannedType === 'highway') {
+    const isEarlyRow = index < 10;
+    const isSemiLane = isEarlyRow ? rng() < 0.22 : rng() < 0.34;
+    // Per-row traffic speed archetypes modeled after Expo-Crossy-Road Road.ts (0.02..0.08/frame)
+    // Ensure consecutive highway lanes have distinct speeds so adjacent rows never move in lockstep
+    const speedArchetype = rng();
+    let baseSpeed = isEarlyRow
+      ? isSemiLane
+        ? 1.05 + speedArchetype * 0.65 // Calm early semi (1.05..1.70)
+        : speedArchetype < 0.40
+          ? 1.25 + rng() * 0.35 // Calm early cruiser (1.25..1.60)
+          : speedArchetype < 0.80
+            ? 1.70 + rng() * 0.45 // Calm early commuter (1.70..2.15)
+            : 2.20 + rng() * 0.45 // Calm early express (2.20..2.65)
+      : isSemiLane
+        ? 1.30 + speedArchetype * 0.95
+        : speedArchetype < 0.35
+          ? 1.55 + rng() * 0.50 // Cruiser lane
+          : speedArchetype < 0.78
+            ? 2.15 + rng() * 0.70 // Commuter lane
+            : 2.80 + rng() * 0.60; // Express interceptor lane
+    if (
+      previousLane?.type === 'highway' &&
+      Math.abs(baseSpeed * stage.speedMultiplier - Math.abs(previousLane.speed)) < 0.45
+    ) {
+      baseSpeed = baseSpeed > 2.3 ? baseSpeed - 0.65 : baseSpeed + 0.65;
+    }
     const speed = baseSpeed * stage.speedMultiplier * dir;
 
-    // Cloned from Road.ts: 2-3 vehicles (up to 3 in higher stages, capped at 3 for unit test & fairness guarantees)
-    const numCars = isSemiLane
-      ? stage.stageNumber >= 3 && rng() < 0.45
-        ? 3
-        : 2
-      : stage.stageNumber >= 2 || rng() >= 0.45
-        ? 3
-        : 2;
-    const spacing = WORLD_WRAP_SPAN / numCars;
-    const phaseOffset = rng() * spacing;
+    // Cloned from Road.ts: 2 vehicles in early rows for calm readable pacing, up to 3 in higher stages
+    const numCars = isEarlyRow
+      ? 2
+      : isSemiLane
+        ? stage.stageNumber >= 3 && rng() < 0.45
+          ? 3
+          : 2
+        : stage.stageNumber >= 2 || rng() >= 0.45
+          ? 3
+          : 2;
+
+    // Non-uniform per-row gap patterns (modeled after Expo-Crossy-Road Road.ts: xPos -= (Math.random() * 3 + 5) * xDir)
+    // Creates readable platoons followed by generous crossing windows instead of robotic equal spacing
+    const isPlatoonPattern = rng() < 0.48;
     const obstacles: LaneObstacle[] = [];
+    let cursorX = WORLD_WRAP_MIN + rng() * 6.5;
 
     for (let i = 0; i < numCars; i++) {
+      const obsWidth = isSemiLane ? 1.85 : 1.15;
+      if (i > 0) {
+        const gapCols = isEarlyRow
+          ? obsWidth + 6.2 + rng() * 3.6 // Extra generous crossing windows in early rows
+          : isPlatoonPattern && i === 1
+            ? obsWidth + 2.85 + rng() * 1.85 // Tight 2-vehicle platoon
+            : obsWidth + 5.15 + rng() * 3.4; // Wide Crossy-Road crossing gap
+        cursorX += gapCols;
+      }
       const rawX =
-        WORLD_WRAP_MIN + ((phaseOffset + i * spacing + rng() * 0.9) % WORLD_WRAP_SPAN);
+        WORLD_WRAP_MIN +
+        ((((cursorX - WORLD_WRAP_MIN) % WORLD_WRAP_SPAN) + WORLD_WRAP_SPAN) %
+          WORLD_WRAP_SPAN);
+
       if (isSemiLane) {
         const semiVariants = ['white_semi', 'red_semi', 'blue_truck'] as const;
         const sv = semiVariants[(i + index) % semiVariants.length];
         obstacles.push({
           x: rawX,
-          width: 1.85,
+          width: obsWidth,
           kind: 'semi',
           color: sv === 'white_semi' ? '#f8fafc' : sv === 'red_semi' ? '#dc2626' : '#3b82f6',
           variant: sv === 'blue_truck' ? 'blue_truck' : 'white_semi',
@@ -1013,7 +1258,7 @@ export function generateLane(
         const kind: ObstacleKind = rng() < 0.28 ? 'pod' : 'coupe';
         obstacles.push({
           x: rawX,
-          width: 1.15,
+          width: obsWidth,
           kind,
           color: pick.color,
           variant: pick.variant,
@@ -1049,7 +1294,7 @@ export function generateLane(
   }
 
   // 3. RailRoad Row (`Row/RailRoad.ts`) - SpaceX Starship Supersonic Launch Track!
-  if (roll < 0.82) {
+  if (plannedType === 'hyperloop') {
     const trainWidth = 11;
     const trainSpeed = (28 + Math.min(12, (stage.stageNumber - 1) * 3)) * dir;
     return {
@@ -1239,9 +1484,9 @@ export function checkLaneCollision(
   lane: LaneData,
   playerCol: number,
 ): { crashed: boolean; reason?: string; bargeCarrySpeed?: number; landedPadX?: number } {
-  // CrossyPlayer heroWidth = 0.64 centered on [playerCol, playerCol + 1]
-  const playerLeft = playerCol + 0.18;
-  const playerRight = playerCol + 0.82;
+  // CrossyPlayer heroWidth = 0.60 centered on [playerCol, playerCol + 1] (forgiving 0.20 tile margin on each side)
+  const playerLeft = playerCol + 0.20;
+  const playerRight = playerCol + 0.80;
 
   if (lane.type === 'plaza' || lane.type === 'hazard') {
     return { crashed: false };
@@ -1250,8 +1495,9 @@ export function checkLaneCollision(
   if (lane.type === 'hyperloop') {
     if (lane.trainActive) {
       if (lane.trainMoving && lane.trainPosition !== undefined) {
-        const trainLeft = lane.trainPosition;
-        const trainRight = lane.trainPosition + (lane.trainWidth ?? 11);
+        const trainLeft = lane.trainPosition + TRAIN_FORGIVENESS_MARGIN;
+        const trainRight =
+          lane.trainPosition + (lane.trainWidth ?? 11) - TRAIN_FORGIVENESS_MARGIN;
         if (playerRight > trainLeft && playerLeft < trainRight) {
           return {
             crashed: true,
@@ -1270,8 +1516,11 @@ export function checkLaneCollision(
 
   if (lane.type === 'highway') {
     for (const obs of lane.obstacles) {
-      const obsLeft = obs.x;
-      const obsRight = obs.x + obs.width;
+      // Forgiving hitbox trim (Expo-Crossy-Road Road.ts collisionBox = heroWidth/2 + width/2 - 0.1)
+      // Prevents visual bumper/tailfin near-misses from punishing the player
+      const margin = Math.min(OBSTACLE_FORGIVENESS_MARGIN, obs.width * 0.2);
+      const obsLeft = obs.x + margin;
+      const obsRight = obs.x + obs.width - margin;
       if (playerRight > obsLeft && playerLeft < obsRight) {
         return {
           crashed: true,
@@ -1290,9 +1539,9 @@ export function checkLaneCollision(
   if (lane.type === 'canal') {
     const center = playerCol + 0.5;
     for (const obs of lane.obstacles) {
-      // Forgiving Crossy Road Water.ts collisionBox margin (+0.28 on each end of log/pad)
-      const obsLeft = obs.x - 0.28;
-      const obsRight = obs.x + obs.width + 0.28;
+      // Forgiving Crossy Road Water.ts collisionBox margin (+0.30 on each end of log/pad)
+      const obsLeft = obs.x - 0.30;
+      const obsRight = obs.x + obs.width + 0.30;
       if (center >= obsLeft && center <= obsRight) {
         return {
           crashed: false,
@@ -1313,14 +1562,48 @@ export function checkItemCollection(
   playerCol: number,
 ): 'chip' | 'shield' | null {
   if (!lane.items || lane.items.length === 0) return null;
-  const roundedCol = Math.round(playerCol);
   for (const item of lane.items) {
-    if (!item.collected && Math.abs(item.col - roundedCol) <= 0.45) {
+    if (!item.collected && Math.abs(item.col - playerCol) <= 0.6) {
       item.collected = true;
       return item.kind;
     }
   }
   return null;
+}
+
+/**
+ * Detects a tight road/train near-miss (0 < clearance < 0.25 cols)
+ * between the player hitbox and an approaching or passing vehicle/Starship.
+ */
+export function detectCloseCall(lane: LaneData, playerCol: number): boolean {
+  const playerLeft = playerCol + 0.20;
+  const playerRight = playerCol + 0.80;
+
+  if (lane.type === 'highway') {
+    for (const obs of lane.obstacles) {
+      const margin = Math.min(OBSTACLE_FORGIVENESS_MARGIN, obs.width * 0.2);
+      const obsLeft = obs.x + margin;
+      const obsRight = obs.x + obs.width - margin;
+      if (playerRight <= obsLeft) {
+        const clearance = obsLeft - playerRight;
+        if (clearance > 0 && clearance < 0.25) return true;
+      } else if (playerLeft >= obsRight) {
+        const clearance = playerLeft - obsRight;
+        if (clearance > 0 && clearance < 0.25) return true;
+      }
+    }
+  } else if (lane.type === 'hyperloop' && lane.trainActive && lane.trainMoving && lane.trainPosition !== undefined) {
+    const trainLeft = lane.trainPosition + TRAIN_FORGIVENESS_MARGIN;
+    const trainRight = lane.trainPosition + (lane.trainWidth ?? 11) - TRAIN_FORGIVENESS_MARGIN;
+    if (playerRight <= trainLeft) {
+      const clearance = trainLeft - playerRight;
+      if (clearance > 0 && clearance < 0.25) return true;
+    } else if (playerLeft >= trainRight) {
+      const clearance = playerLeft - trainRight;
+      if (clearance > 0 && clearance < 0.25) return true;
+    }
+  }
+  return false;
 }
 
 export function createInitialEngineState(
@@ -1357,6 +1640,7 @@ export function createInitialEngineState(
     hopToRow: 0,
     hopToCol: 4,
     facingAngle: 0,
+    renderFacingAngle: 0,
     cameraRow: 0,
     cameraCol: 4,
     cameraOffset: initialOffset,
@@ -1644,27 +1928,49 @@ function drawSpaceXStarshipTrain(
   const rNear = laneRow - 0.34;
   const rFar = laneRow + 0.34;
   const rMid = laneRow;
-  const cStart = clampedStart - 0.5;
-  const cEnd = clampedEnd - 0.5;
+  const dirSign = movingRight ? 1 : -1;
+
+  // Align leading nosecone tip closely with trainPosition + trainWidth (collision box bounds)
+  const noseLen = Math.min(1.35, Math.max(0.6, trainWidthCols * 0.14));
+  const rawTipCol = movingRight
+    ? trainStartCol + trainWidthCols - 0.5
+    : trainStartCol - 0.5;
+  const rawNoseBaseCol = rawTipCol - dirSign * noseLen;
+  const rawTailCol = movingRight
+    ? trainStartCol - 0.5
+    : trainStartCol + trainWidthCols - 0.5;
+
+  const cStart = movingRight
+    ? Math.max(APRON_COLS_LEFT - 1, rawTailCol)
+    : Math.max(APRON_COLS_LEFT - 1, rawNoseBaseCol);
+  const cEnd = movingRight
+    ? Math.min(APRON_COLS_RIGHT + 1, rawNoseBaseCol)
+    : Math.min(APRON_COLS_RIGHT + 1, rawTailCol);
+  const hasVisibleBarrel = cEnd - cStart > 0.2;
+
+  const noseBaseCol = rawNoseBaseCol;
+  const tailBaseCol = movingRight ? cStart : cEnd;
 
   // 1. Intense Multi-Beam Crimson & Amber Laser Streaks along the induction rails
-  const trailStart = movingRight ? Math.max(APRON_COLS_LEFT - 1, cStart - 4.5) : cEnd;
-  const trailEnd = movingRight ? cStart : Math.min(APRON_COLS_RIGHT + 1, cEnd + 4.5);
-  if (trailEnd > trailStart) {
+  const trailStart = movingRight ? Math.max(APRON_COLS_LEFT - 1, rawTailCol - 4.5) : rawTailCol;
+  const trailEnd = movingRight ? rawTailCol : Math.min(APRON_COLS_RIGHT + 1, rawTailCol + 4.5);
+  if (trailEnd > trailStart && trailEnd >= APRON_COLS_LEFT - 1 && trailStart <= APRON_COLS_RIGHT + 1) {
+    const clampedTrailStart = Math.max(APRON_COLS_LEFT - 1, trailStart);
+    const clampedTrailEnd = Math.min(APRON_COLS_RIGHT + 1, trailEnd);
     drawPoly3D(
       ctx,
       [
-        [trailStart, laneRow - 0.32, 2],
-        [trailEnd, laneRow - 0.32, 2],
-        [trailEnd, laneRow + 0.32, 2],
-        [trailStart, laneRow + 0.32, 2],
+        [clampedTrailStart, laneRow - 0.32, 2],
+        [clampedTrailEnd, laneRow - 0.32, 2],
+        [clampedTrailEnd, laneRow + 0.32, 2],
+        [clampedTrailStart, laneRow + 0.32, 2],
       ],
       {
         metrics,
         cameraOffset: offset,
         gradient: {
-          from: [movingRight ? trailEnd : trailStart, laneRow, 2],
-          to: [movingRight ? trailStart : trailEnd, laneRow, 2],
+          from: [movingRight ? clampedTrailEnd : clampedTrailStart, laneRow, 2],
+          to: [movingRight ? clampedTrailStart : clampedTrailEnd, laneRow, 2],
           stops: [
             [0, 'rgba(255, 42, 75, 0.88)'],
             [0.35, 'rgba(249, 115, 22, 0.65)'],
@@ -1672,17 +1978,11 @@ function drawSpaceXStarshipTrain(
             [1, 'rgba(255, 42, 75, 0)'],
           ],
         },
-        glowColor: '#ff2a4b',
-        glowBlur: 16,
       },
     );
   }
 
   // 2. Aft & Forward Aerodynamic Actuated Flaps (Far-side drawn behind fuselage)
-  const noseBaseCol = movingRight ? cEnd : cStart;
-  const tailBaseCol = movingRight ? cStart : cEnd;
-  const dirSign = movingRight ? 1 : -1;
-
   // Far-side aft delta flap
   if (tailBaseCol >= APRON_COLS_LEFT && tailBaseCol <= APRON_COLS_RIGHT) {
     drawPoly3D(
@@ -1721,117 +2021,119 @@ function drawSpaceXStarshipTrain(
     );
   }
 
-  // 3. Black Hexagonal TPS Heat-Shield Lower Belly (z = 3..11)
-  drawPoly3D(
-    ctx,
-    [
-      [cStart, rNear, 3],
-      [cEnd, rNear, 3],
-      [cEnd, rNear, 11],
-      [cStart, rNear, 11],
-    ],
-    {
-      metrics,
-      cameraOffset: offset,
-      gradient: {
-        from: [cStart, rNear, 3],
-        to: [cStart, rNear, 11],
-        stops: [
-          [0, '#050811'],
-          [0.6, '#0f172a'],
-          [1, '#1e293b'],
-        ],
+  if (hasVisibleBarrel) {
+    // 3. Black Hexagonal TPS Heat-Shield Lower Belly (z = 3..11)
+    drawPoly3D(
+      ctx,
+      [
+        [cStart, rNear, 3],
+        [cEnd, rNear, 3],
+        [cEnd, rNear, 11],
+        [cStart, rNear, 11],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        gradient: {
+          from: [cStart, rNear, 3],
+          to: [cStart, rNear, 11],
+          stops: [
+            [0, '#050811'],
+            [0.6, '#0f172a'],
+            [1, '#1e293b'],
+          ],
+        },
+        stroke: '#334155',
+        aoShadow: 'rgba(2, 6, 23, 0.65)',
       },
-      stroke: '#334155',
-      aoShadow: 'rgba(2, 6, 23, 0.65)',
-    },
-  );
+    );
 
-  // 4. Cylindrical 304L Cryogenic Stainless-Steel Upper Fuselage Barrel (z = 11..22)
-  drawPoly3D(
-    ctx,
-    [
-      [cStart, rNear, 11],
-      [cEnd, rNear, 11],
-      [cEnd, rNear + 0.07, 20],
-      [cStart, rNear + 0.07, 20],
-    ],
-    {
-      metrics,
-      cameraOffset: offset,
-      gradient: {
-        from: [cStart, rNear, 11],
-        to: [cStart, rNear + 0.07, 20],
-        stops: [
-          [0, '#64748b'],
-          [0.45, '#cbd5e1'],
-          [1, '#f8fafc'],
-        ],
+    // 4. Cylindrical 304L Cryogenic Stainless-Steel Upper Fuselage Barrel (z = 11..22)
+    drawPoly3D(
+      ctx,
+      [
+        [cStart, rNear, 11],
+        [cEnd, rNear, 11],
+        [cEnd, rNear + 0.07, 20],
+        [cStart, rNear + 0.07, 20],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        gradient: {
+          from: [cStart, rNear, 11],
+          to: [cStart, rNear + 0.07, 20],
+          stops: [
+            [0, '#64748b'],
+            [0.45, '#cbd5e1'],
+            [1, '#f8fafc'],
+          ],
+        },
+        stroke: '#475569',
       },
-      stroke: '#475569',
-    },
-  );
+    );
 
-  // 5. Dorsal Stainless Crown & Specular Spine (z = 20..23)
-  drawPoly3D(
-    ctx,
-    [
-      [cStart, rNear + 0.07, 20],
-      [cEnd, rNear + 0.07, 20],
-      [cEnd, rFar - 0.07, 20],
-      [cStart, rFar - 0.07, 20],
-    ],
-    {
-      metrics,
-      cameraOffset: offset,
-      gradient: {
-        from: [cStart, rNear, 22],
-        to: [cEnd, rFar, 22],
-        stops: [
-          [0, '#e2e8f0'],
-          [0.45, '#ffffff'],
-          [1, '#94a3b8'],
-        ],
+    // 5. Dorsal Stainless Crown & Specular Spine (z = 20..23)
+    drawPoly3D(
+      ctx,
+      [
+        [cStart, rNear + 0.07, 20],
+        [cEnd, rNear + 0.07, 20],
+        [cEnd, rFar - 0.07, 20],
+        [cStart, rFar - 0.07, 20],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        gradient: {
+          from: [cStart, rNear, 22],
+          to: [cEnd, rFar, 22],
+          stops: [
+            [0, '#e2e8f0'],
+            [0.45, '#ffffff'],
+            [1, '#94a3b8'],
+          ],
+        },
+        stroke: '#cbd5e1',
+        specularEdge: [0, 1],
+        specularColor: '#ffffff',
       },
-      stroke: '#cbd5e1',
-      specularEdge: [0, 1],
-      specularColor: '#ffffff',
-    },
-  );
+    );
 
-  // Dorsal raceway cable spine + vertical stainless weld ring seams
-  drawPoly3D(
-    ctx,
-    [
-      [cStart, rMid - 0.04, 21.5],
-      [cEnd, rMid - 0.04, 21.5],
-      [cEnd, rMid + 0.04, 21.5],
-      [cStart, rMid + 0.04, 21.5],
-    ],
-    {
-      metrics,
-      cameraOffset: offset,
-      fill: '#64748b',
-      stroke: '#e2e8f0',
-    },
-  );
+    // Dorsal raceway cable spine + vertical stainless weld ring seams
+    drawPoly3D(
+      ctx,
+      [
+        [cStart, rMid - 0.04, 21.5],
+        [cEnd, rMid - 0.04, 21.5],
+        [cEnd, rMid + 0.04, 21.5],
+        [cStart, rMid + 0.04, 21.5],
+      ],
+      {
+        metrics,
+        cameraOffset: offset,
+        fill: '#64748b',
+        stroke: '#e2e8f0',
+      },
+    );
 
-  const segStart = Math.ceil(cStart + 0.5);
-  const segEnd = Math.floor(cEnd - 0.5);
-  for (let c = segStart; c <= segEnd; c += 0.9) {
-    // Circumferential weld ring seam
-    const pBot = projectWorld3D(c, rNear, 4, metrics, offset);
-    const pMid = projectWorld3D(c, rNear + 0.07, 20, metrics, offset);
-    const pFar = projectWorld3D(c, rFar - 0.07, 20, metrics, offset);
-    ctx.save();
-    ctx.strokeStyle = 'rgba(30, 41, 59, 0.65)';
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.moveTo(pBot.x, pBot.y);
-    ctx.lineTo(pMid.x, pMid.y);
-    ctx.lineTo(pFar.x, pFar.y);
-    ctx.stroke();
-    ctx.restore();
+    const segStart = Math.ceil(cStart + 0.5);
+    const segEnd = Math.floor(cEnd - 0.5);
+    for (let c = segStart; c <= segEnd; c += 0.9) {
+      // Circumferential weld ring seam
+      const pBot = projectWorld3D(c, rNear, 4, metrics, offset);
+      const pMid = projectWorld3D(c, rNear + 0.07, 20, metrics, offset);
+      const pFar = projectWorld3D(c, rFar - 0.07, 20, metrics, offset);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.65)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(pBot.x, pBot.y);
+      ctx.lineTo(pMid.x, pMid.y);
+      ctx.lineTo(pFar.x, pFar.y);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // 6. Near-side Aft & Forward Aerodynamic Flaps + Vertical Dorsal Stabilizer Fin
@@ -1899,10 +2201,14 @@ function drawSpaceXStarshipTrain(
     );
   }
 
-  // 7. Stepped Voxel / Ogive Black-and-Steel Nosecone at Leading End
-  const noseTipCol = movingRight ? cEnd + 1.45 : cStart - 1.45;
-  const noseMidCol = movingRight ? cEnd + 0.72 : cStart - 0.72;
-  if (noseBaseCol >= APRON_COLS_LEFT - 1 && noseBaseCol <= APRON_COLS_RIGHT + 1) {
+  // 7. Stepped Voxel / Ogive Black-and-Steel Nosecone at Leading End (trimmed within collision bounds)
+  const noseTipCol = Math.max(APRON_COLS_LEFT - 1, Math.min(APRON_COLS_RIGHT + 1, rawTipCol));
+  const noseMidCol = (noseBaseCol + noseTipCol) * 0.5;
+  if (
+    Math.abs(noseTipCol - noseBaseCol) > 0.2 &&
+    noseTipCol >= APRON_COLS_LEFT - 1 &&
+    noseBaseCol <= APRON_COLS_RIGHT + 1
+  ) {
     // Lower black TPS heat-shield nosecone section
     drawPoly3D(
       ctx,
@@ -1972,8 +2278,6 @@ function drawSpaceXStarshipTrain(
             [1, 'rgba(255, 42, 75, 0)'],
           ],
         },
-        glowColor: '#ff2a4b',
-        glowBlur: 18,
       },
     );
   }
@@ -2147,8 +2451,6 @@ function drawCyberPine3D(
       right: '#047857',
       stroke: strokeCol,
       lineWidth: 1.15,
-      glowColor: isBoundary ? undefined : '#10b981',
-      glowBlur: isBoundary ? 0 : 6,
     },
   );
 
@@ -3049,8 +3351,8 @@ function drawNpcCar3D(
       metrics,
       cameraOffset: offset,
       fill: '#ffffff',
-      glowColor: '#38bdf8',
-      glowBlur: 8,
+      stroke: 'rgba(125, 211, 252, 0.8)',
+      lineWidth: 1.1,
     },
   );
 
@@ -3066,8 +3368,8 @@ function drawNpcCar3D(
       metrics,
       cameraOffset: offset,
       fill: '#ff2a4b',
-      glowColor: '#ff2a4b',
-      glowBlur: 8,
+      stroke: 'rgba(251, 113, 133, 0.75)',
+      lineWidth: 1.0,
     },
   );
 }
@@ -3167,8 +3469,6 @@ function drawTeslaSemi3D(
         metrics,
         cameraOffset: offset,
         fill: isRedSemi ? '#ef4444' : '#38bdf8',
-        glowColor: isRedSemi ? '#ef4444' : '#38bdf8',
-        glowBlur: 6,
       },
     );
   }
@@ -3282,32 +3582,47 @@ export function drawPlayerFleetVehicle(
   now: number,
 ) {
   const vehicle = eng.vehicleId || 'roadster';
+  const yawAngle = eng.renderFacingAngle ?? eng.facingAngle;
+  const bumpMag =
+    (eng.bumpTimer ?? 0) > 0
+      ? Math.sin(((eng.bumpTimer ?? 0) / 0.12) * Math.PI) * 0.14
+      : 0;
+  const visualRow = eng.renderRow + bumpMag * (eng.bumpDirRow ?? 0);
+  const visualCol = eng.renderCol + bumpMag * (eng.bumpDirCol ?? 0);
+
+  const crashT =
+    eng.crashTimer !== undefined ? Math.min(1, eng.crashTimer / 0.4) : 0;
+  const isWaterCrash = eng.crashType === 'water' && crashT > 0;
+  const isImpactCrash =
+    (eng.crashType === 'impact' || eng.crashType === 'horizon') && crashT > 0;
+
   const baseHoverZ =
     vehicle === 'optimus'
       ? 3.5 + Math.abs(Math.sin(now * 0.008)) * 2.5
       : 9.5 + Math.sin(now * 0.01) * 2.2;
   const hopZ =
-    eng.hopProgress < 1
+    (eng.hopProgress < 1
       ? calculateHopZ(eng.hopProgress, DEFAULT_HOP_ELEVATION)
-      : 0;
+      : 0) + (eng.snapZCarry ?? 0);
   const bargeDip =
     eng.bargeBounceTimer > 0
       ? -Math.sin((eng.bargeBounceTimer / 0.22) * Math.PI) * 4.0
       : 0;
-  const totalZ = Math.max(2, baseHoverZ + hopZ + bargeDip);
+  const crashSinkZ = isWaterCrash ? -crashT * 14 : isImpactCrash ? -crashT * 5 : 0;
+  const totalZ = Math.max(-4, baseHoverZ + hopZ + bargeDip + crashSinkZ);
 
   const metrics: IsometricMetrics = { tileWidth: tileW, tileHeight: tileH };
   const groundPos = projectGridTile(
-    eng.renderRow,
-    eng.renderCol,
+    visualRow,
+    visualCol,
     tileW,
     tileH,
     offset,
     0,
   );
   const carPos = projectGridTile(
-    eng.renderRow,
-    eng.renderCol,
+    visualRow,
+    visualCol,
     tileW,
     tileH,
     offset,
@@ -3315,8 +3630,47 @@ export function drawPlayerFleetVehicle(
   );
 
   ctx.save();
+  if (isWaterCrash) {
+    ctx.globalAlpha = Math.max(0.18, 1 - crashT * 0.72);
+  }
 
-  // 1. Volumetric Ground-Effect Vapor/Smoke Cushion & Spotlight Reflection Pool on Tile
+  // 1. Crisp ground drop shadow ellipse on terrain directly beneath vehicle (stays grounded during hop)
+  const groundShadowScale = Math.max(0.48, 1 - (hopZ / DEFAULT_HOP_ELEVATION) * 0.38);
+  const groundShadowAlpha = Math.max(0.24, 0.50 - (hopZ / DEFAULT_HOP_ELEVATION) * 0.22);
+  ctx.fillStyle = `rgba(3, 7, 18, ${groundShadowAlpha})`;
+  ctx.beginPath();
+  ctx.ellipse(
+    groundPos.isoX,
+    groundPos.isoY,
+    tileW * 0.38 * groundShadowScale,
+    tileH * 0.32 * groundShadowScale,
+    0,
+    0,
+    Math.PI * 2,
+  );
+  ctx.fill();
+
+  // Expanding canal splash rings during water crash beat
+  if (isWaterCrash) {
+    for (let ri = 0; ri < 2; ri++) {
+      const ringProgress = Math.min(1, crashT + ri * 0.18);
+      ctx.strokeStyle = `rgba(125, 211, 252, ${Math.max(0, (1 - ringProgress) * 0.9)})`;
+      ctx.lineWidth = 2.2 - ri * 0.6;
+      ctx.beginPath();
+      ctx.ellipse(
+        groundPos.isoX,
+        groundPos.isoY,
+        tileW * (0.24 + ringProgress * 0.55),
+        tileH * (0.22 + ringProgress * 0.48),
+        0,
+        0,
+        Math.PI * 2,
+      );
+      ctx.stroke();
+    }
+  }
+
+  // Volumetric Ground-Effect Vapor/Smoke Cushion & Spotlight Reflection Pool on Tile
   const shadowScale = Math.max(0.58, 1 - hopZ / (DEFAULT_HOP_ELEVATION * 2.2));
   const pulse = 0.88 + Math.sin(now * 0.014) * 0.12;
 
@@ -3369,20 +3723,27 @@ export function drawPlayerFleetVehicle(
     ctx.stroke();
   }
 
-  // 2. SpaceX 3-Plume Vertical Cold-Gas Hover System & Ground Vapor Clouds (in World/Screen Space)
-  if (vehicle !== 'optimus') {
-    const thrusterMounts: ReadonlyArray<readonly [number, number, number]> = [
-      [-0.18, 0.04, 0.92], // Left vertical thruster
+  // 2. SpaceX 3-Plume Vertical Cold-Gas Hover System & Ground Vapor Clouds (rotated cleanly with heading)
+  if (vehicle !== 'optimus' && !isWaterCrash) {
+    const localThrusterMounts: ReadonlyArray<readonly [number, number, number]> = [
+      [-0.18, 0.04, 0.92], // Left vertical thruster (localRight, localForward, scale)
       [0.0, -0.17, 1.08], // Center-rear main COPV vertical thruster
       [0.18, 0.04, 0.92], // Right vertical thruster
     ];
+    const cosYaw = Math.cos(yawAngle);
+    const sinYaw = Math.sin(yawAngle);
+    const thrusterMounts = localThrusterMounts.map(([lr, lf, scale]) => [
+      lr * cosYaw + lf * sinYaw,
+      -lr * sinYaw + lf * cosYaw,
+      scale,
+    ] as const);
 
     // 2A. Billowing Ground-Effect Vapor/Smoke Cushions directly beneath the 3 vertical thrusters
     for (let ti = 0; ti < thrusterMounts.length; ti++) {
       const [dCol, dRow, scale] = thrusterMounts[ti];
       const gThruster = projectWorld3D(
-        eng.renderCol + dCol,
-        eng.renderRow + dRow,
+        visualCol + dCol,
+        visualRow + dRow,
         1.5,
         metrics,
         offset,
@@ -3437,15 +3798,15 @@ export function drawPlayerFleetVehicle(
     for (let ti = 0; ti < thrusterMounts.length; ti++) {
       const [dCol, dRow, scale] = thrusterMounts[ti];
       const topNozzle = projectWorld3D(
-        eng.renderCol + dCol,
-        eng.renderRow + dRow,
+        visualCol + dCol,
+        visualRow + dRow,
         Math.max(4, totalZ - 1.5),
         metrics,
         offset,
       );
       const botImpact = projectWorld3D(
-        eng.renderCol + dCol,
-        eng.renderRow + dRow,
+        visualCol + dCol,
+        visualRow + dRow,
         1.8,
         metrics,
         offset,
@@ -3466,9 +3827,6 @@ export function drawPlayerFleetVehicle(
       plumeGrad.addColorStop(0.82, 'rgba(56, 189, 248, 0.85)');
       plumeGrad.addColorStop(1, 'rgba(248, 250, 252, 0.15)');
 
-      ctx.save();
-      ctx.shadowColor = vehicle === 'starship' ? '#a855f7' : '#38bdf8';
-      ctx.shadowBlur = 12;
       ctx.fillStyle = plumeGrad;
       ctx.beginPath();
       ctx.moveTo(topNozzle.x - beamHalfW, topNozzle.y);
@@ -3486,7 +3844,6 @@ export function drawPlayerFleetVehicle(
       ctx.lineTo(botImpact.x, botImpact.y - 1.5);
       ctx.closePath();
       ctx.fill();
-      ctx.restore();
     }
   } else {
     // Crisp dark contact shadow underneath Optimus boots
@@ -3504,23 +3861,21 @@ export function drawPlayerFleetVehicle(
     ctx.fill();
   }
 
-  // 3. Translate to Elevated 3D Vehicle Origin & Orient Along Heading
+  // 3. Translate to Elevated 3D Vehicle Origin & Orient Along Exact Orthographic Heading
   ctx.translate(carPos.isoX, carPos.isoY);
 
-  const birdEyeForwardAngle = Math.atan2(-tileH, tileW * CROSSY_ROW_SKEW_X);
-  let headingOffset = 0;
-  if (eng.facingAngle > 2.0) {
-    headingOffset = Math.PI;
-  } else if (eng.facingAngle > 0.1) {
-    headingOffset = 0.78;
-  } else if (eng.facingAngle < -0.1) {
-    headingOffset = -0.78;
-  }
+  const screenHeadingAngle = computeOrthographicHeadingAngle(yawAngle, tileW, tileH);
   const hopPitch =
     eng.hopProgress < 1
-      ? Math.cos(eng.hopProgress * Math.PI) * -0.08
+      ? Math.cos(eng.hopProgress * Math.PI) * -0.09
       : 0;
-  ctx.rotate(birdEyeForwardAngle + headingOffset + hopPitch);
+  const lateralDir = Math.sign(eng.hopToCol - eng.hopFromCol);
+  const lateralRoll =
+    eng.hopProgress < 1 && lateralDir !== 0
+      ? Math.sin(eng.hopProgress * Math.PI) * lateralDir * 0.11
+      : 0;
+  const crashSpin = isImpactCrash ? Math.sin(crashT * Math.PI * 2.5) * 0.14 : 0;
+  ctx.rotate(screenHeadingAngle + hopPitch + lateralRoll + crashSpin);
 
   const baseScale = Math.max(0.78, Math.min(1.18, tileW / 68));
   const { scaleX, scaleY } = computeCrossyScale(
@@ -3528,7 +3883,27 @@ export function drawPlayerFleetVehicle(
     eng.isPreparingHop,
     eng.landingBounceTimer,
   );
-  ctx.scale(baseScale * scaleX, baseScale * scaleY);
+  const crashScaleForward = isImpactCrash
+    ? 1 - crashT * 0.42
+    : isWaterCrash
+      ? 1 - crashT * 0.48
+      : 1;
+  const crashScaleLateral = isImpactCrash
+    ? 1 + crashT * 0.46
+    : isWaterCrash
+      ? 1 - crashT * 0.48
+      : 1;
+  // +X is vehicle forward nose, +Y is lateral width: scaleY stretches forward, scaleX widens laterally
+  ctx.scale(
+    baseScale * scaleY * crashScaleForward,
+    baseScale * scaleX * crashScaleLateral,
+  );
+
+  // Subtle layered 2.5D under-chassis depth silhouette
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.48)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2.2, 18.5, 10.5, 0, 0, Math.PI * 2);
+  ctx.fill();
 
   const isFlashingShield =
     eng.invulnerableTimer > 0 && Math.floor(now / 75) % 2 === 0;
@@ -4122,6 +4497,26 @@ export function renderRoadsterScene(
   const maxRow = Math.ceil(eng.cameraRow) + 16;
   const playerRoundedRow = Math.round(eng.renderRow);
   const playerRoundedCol = Math.round(eng.renderCol);
+  const isAirborneSort = eng.hopZ > 12;
+
+  const drawParticlesLayer = () => {
+    for (const p of eng.particles) {
+      const { isoX: px, isoY: py } = projectGridTile(
+        p.y,
+        p.x,
+        tileW,
+        tileH,
+        offset,
+        p.z ?? 4,
+      );
+      const alpha = Math.max(0, 1 - p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(px - p.size, py - p.size, p.size * 2, p.size * 2);
+      ctx.restore();
+    }
+  };
 
   // 2. Render Bird's-Eye Lanes Back-to-Front (from maxRow down to minRow)
   for (let r = maxRow; r >= minRow; r--) {
@@ -4131,8 +4526,19 @@ export function renderRoadsterScene(
     const prevLane = eng.lanes.get(r - 1);
     const isCheckpointRow = r > 0 && r % CHECKPOINT_INTERVAL === 0;
 
-    // 2A. Draw Full-Bleed Tiles across Outer Apron + Playable Corridor (APRON_COLS_LEFT .. APRON_COLS_RIGHT)
-    for (let c = APRON_COLS_LEFT; c <= APRON_COLS_RIGHT; c++) {
+    // Frustum-cull off-screen apron columns outside [-tileW * 2, canvasWidth + tileW * 2]
+    const rowShiftX = r * (tileW * CROSSY_ROW_SKEW_X) + offset.x;
+    const minVisibleCol = Math.max(
+      APRON_COLS_LEFT,
+      Math.floor((-tileW * 2 - rowShiftX) / tileW),
+    );
+    const maxVisibleCol = Math.min(
+      APRON_COLS_RIGHT,
+      Math.ceil((canvasWidth + tileW * 2 - rowShiftX) / tileW),
+    );
+
+    // 2A. Draw Visible Tiles across Outer Apron + Playable Corridor
+    for (let c = minVisibleCol; c <= maxVisibleCol; c++) {
       const isOutOfBounds = c < 0 || c >= GRID_COLS;
 
       if (lane.type === 'plaza' || lane.type === 'hazard') {
@@ -4315,20 +4721,25 @@ export function renderRoadsterScene(
         ctx.lineTo(r2Right.isoX, r2Right.isoY);
         ctx.stroke();
 
-        // Glowing crimson laser guide-lines along the corridor
+        // Crimson laser guide-lines (no hot-loop shadowBlur: crisp layered glow)
         const laserNearL = projectGridTile(r - 0.08, c - 0.5, tileW, tileH, offset, 2.0);
         const laserNearR = projectGridTile(r - 0.08, c + 0.5, tileW, tileH, offset, 2.0);
         const laserFarL = projectGridTile(r + 0.08, c - 0.5, tileW, tileH, offset, 2.0);
         const laserFarR = projectGridTile(r + 0.08, c + 0.5, tileW, tileH, offset, 2.0);
-        ctx.save();
+        if (isWarning || lane.trainActive) {
+          ctx.strokeStyle = 'rgba(255, 42, 75, 0.30)';
+          ctx.lineWidth = 5.0;
+          ctx.beginPath();
+          ctx.moveTo(laserNearL.isoX, laserNearL.isoY);
+          ctx.lineTo(laserNearR.isoX, laserNearR.isoY);
+          ctx.moveTo(laserFarL.isoX, laserFarL.isoY);
+          ctx.lineTo(laserFarR.isoX, laserFarR.isoY);
+          ctx.stroke();
+        }
         ctx.strokeStyle =
           isWarning || lane.trainActive
             ? '#ff2a4b'
             : 'rgba(255, 42, 75, 0.68)';
-        if (isWarning || lane.trainActive) {
-          ctx.shadowColor = '#ff2a4b';
-          ctx.shadowBlur = 10;
-        }
         ctx.lineWidth = isWarning || lane.trainActive ? 2.4 : 1.5;
         ctx.beginPath();
         ctx.moveTo(laserNearL.isoX, laserNearL.isoY);
@@ -4336,7 +4747,6 @@ export function renderRoadsterScene(
         ctx.moveTo(laserFarL.isoX, laserFarL.isoY);
         ctx.lineTo(laserFarR.isoX, laserFarR.isoY);
         ctx.stroke();
-        ctx.restore();
       } else if (lane.type === 'canal') {
         // Cryo-Plasma Canals: Deep luminous abyssal-cyan water (#061826 to #0c4a6e)
         const wave = Math.sin(now / 320 + c * 0.8 + r) * 0.5 + 0.5;
@@ -4384,25 +4794,73 @@ export function renderRoadsterScene(
         }
       }
 
-      // Autopilot Target Landing Reticle on the immediate forward tile (playerRow + 1, playerCol)
+      // Color-coded Autopilot Target Landing Reticle on immediate forward tile (playerRow + 1, playerCol)
       if (
         r === Math.round(eng.playerRow) + 1 &&
         c === playerRoundedCol &&
         !isOutOfBounds
       ) {
         const { isoX: tx, isoY: ty } = projectGridTile(r, c, tileW, tileH, offset, 1);
-        const pulse = 0.45 + Math.sin(now / 150) * 0.2;
-        ctx.strokeStyle = `rgba(56, 189, 248, ${pulse})`;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.ellipse(tx, ty, tileW * 0.22, tileH * 0.22, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        const isTrainWarningTile =
+          lane.type === 'hyperloop' &&
+          (lane.trainActive || lane.warningTimer >= 2.1);
+        const isBlockedTile =
+          (lane.type === 'plaza' || lane.type === 'hazard') &&
+          lane.trees.includes(c);
+
+        if (isTrainWarningTile) {
+          const rosePulse = 0.55 + Math.sin(now / 70) * 0.35;
+          ctx.strokeStyle = `rgba(244, 63, 94, ${rosePulse})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.ellipse(tx, ty, tileW * 0.25, tileH * 0.25, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (isBlockedTile) {
+          const amberPulse = 0.62 + Math.sin(now / 150) * 0.22;
+          ctx.strokeStyle = `rgba(245, 158, 11, ${amberPulse})`;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.ellipse(tx, ty, tileW * 0.22, tileH * 0.22, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(tx - 5, ty - 4);
+          ctx.lineTo(tx + 5, ty + 4);
+          ctx.moveTo(tx + 5, ty - 4);
+          ctx.lineTo(tx - 5, ty + 4);
+          ctx.stroke();
+        } else {
+          const cyanPulse = 0.45 + Math.sin(now / 150) * 0.2;
+          ctx.strokeStyle = `rgba(56, 189, 248, ${cyanPulse})`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(tx, ty, tileW * 0.22, tileH * 0.22, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
     }
 
-    // 2B. Outer Boundary Corridor Cyber-Pines & Canal Bank Foam
+    // Crisp Left/Right Playable Corridor Edge Rails along cols 0 (-0.5) and 8 (GRID_COLS - 0.5)
+    const railColor =
+      lane.type === 'hyperloop'
+        ? 'rgba(244, 63, 94, 0.55)'
+        : lane.type === 'canal'
+          ? 'rgba(34, 211, 238, 0.55)'
+          : 'rgba(56, 189, 248, 0.36)';
+    for (const edgeCol of [-0.5, GRID_COLS - 0.5]) {
+      const railNear = projectGridTile(r - 0.5, edgeCol, tileW, tileH, offset, 2.2);
+      const railFar = projectGridTile(r + 0.5, edgeCol, tileW, tileH, offset, 2.2);
+      ctx.strokeStyle = railColor;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(railNear.isoX, railNear.isoY);
+      ctx.lineTo(railFar.isoX, railFar.isoY);
+      ctx.stroke();
+    }
+
+    // 2B. Outer Boundary Corridor Cyber-Pines & Canal Bank Foam (frustum-culled)
     if (lane.type === 'plaza' || lane.type === 'hazard') {
       for (const wallCol of [-3, -2, -1, GRID_COLS, GRID_COLS + 1, GRID_COLS + 2]) {
+        if (wallCol < minVisibleCol || wallCol > maxVisibleCol) continue;
         drawCyberPine3D(ctx, r, wallCol, 22, metrics, offset, true);
       }
     } else if (lane.type === 'canal') {
@@ -4419,14 +4877,14 @@ export function renderRoadsterScene(
             2,
           );
           const foamRadius = (1 - drift) * 4.2 + 1.4;
-          ctx.save();
-          ctx.fillStyle = 'rgba(186, 230, 253, 0.78)';
-          ctx.shadowColor = '#22d3ee';
-          ctx.shadowBlur = 6;
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.28)';
+          ctx.beginPath();
+          ctx.arc(foamPos.isoX, foamPos.isoY, foamRadius + 2.0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.85)';
           ctx.beginPath();
           ctx.arc(foamPos.isoX, foamPos.isoY, foamRadius, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
         }
       }
     }
@@ -4615,29 +5073,17 @@ export function renderRoadsterScene(
       }
     }
 
-    // 2F. Draw Player Flying Roadster & Thruster/Splash/Debris Particles at its depth layer
-    if (r === playerRoundedRow) {
-      for (const p of eng.particles) {
-        const { isoX: px, isoY: py } = projectGridTile(
-          p.y,
-          p.x,
-          tileW,
-          tileH,
-          offset,
-          p.z ?? 4,
-        );
-        const alpha = Math.max(0, 1 - p.life / p.maxLife);
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = p.color;
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 5;
-        ctx.fillRect(px - p.size, py - p.size, p.size * 2, p.size * 2);
-        ctx.restore();
-      }
-
+    // 2F. Draw grounded/low-hop Player & Particles in depth order at playerRoundedRow
+    if (!isAirborneSort && r === playerRoundedRow) {
+      drawParticlesLayer();
       drawPlayerFleetVehicle(ctx, eng, tileW, tileH, offset, now);
     }
+  }
+
+  // Sort high airborne player (hopZ > 12) cleanly above lane seams
+  if (isAirborneSort) {
+    drawParticlesLayer();
+    drawPlayerFleetVehicle(ctx, eng, tileW, tileH, offset, now);
   }
 
   // 3. Draw Floating Score / Telemetry Callouts on top

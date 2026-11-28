@@ -13,12 +13,13 @@ import { resolvePromptAndAnswer, type PromptDirection } from '../studyQuestions'
 
 export type MasteryStage = 0 | 1 | 2; // 0 = Still Learning, 1 = Familiar, 2 = Mastered
 
-export type QuestionKind = 'mc' | 'tf' | 'written';
+export type QuestionKind = 'mc' | 'tf' | 'written' | 'matching';
 
 export interface LearnOptions {
   enableMc: boolean;
   enableTf: boolean;
   enableWritten: boolean;
+  enableMatching?: boolean;
   direction: PromptDirection;
   starredOnly: boolean;
   shuffleCards: boolean;
@@ -50,6 +51,68 @@ export interface RoundHistoryEntry {
 
 export const LEARN_DAILY_GOAL_KEY = 'recall.learn.daily_goal';
 export const LEARN_DAILY_PROGRESS_KEY = 'recall.learn.daily_mastered';
+export const LEARN_OPTIONS_KEY = 'recall.learn.options';
+
+/**
+ * Reads the persisted learn options across sessions and tabs.
+ */
+export function readStoredLearnOptions(readSettingFn: (key: string) => string | null): LearnOptions {
+  try {
+    const raw = readSettingFn(LEARN_OPTIONS_KEY);
+    if (!raw) return DEFAULT_LEARN_OPTIONS;
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_LEARN_OPTIONS,
+      ...parsed,
+    };
+  } catch {
+    return DEFAULT_LEARN_OPTIONS;
+  }
+}
+
+/**
+ * Persists learn options across sessions and tabs.
+ */
+export function writeStoredLearnOptions(
+  writeSettingFn: (key: string, val: string | null) => void,
+  readSettingFn: (key: string) => string | null,
+  patch: Partial<LearnOptions>,
+): LearnOptions {
+  try {
+    const current = readStoredLearnOptions(readSettingFn);
+    const updated: LearnOptions = { ...current, ...patch };
+    writeSettingFn(LEARN_OPTIONS_KEY, JSON.stringify(updated));
+    return updated;
+  } catch {
+    return DEFAULT_LEARN_OPTIONS;
+  }
+}
+
+/**
+ * Computes single unified mastery percentage across all Learn Mode screens:
+ * Mastery = (Mastered + 0.5 * Familiar) / session cards
+ */
+export function computeMasteryPercentage(mastered: number, familiar: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.min(100, Math.round(((mastered + 0.5 * familiar) / total) * 100));
+}
+
+/**
+ * Computes accuracy percentage for a given scope (round or session):
+ * accuracy = firstTryCorrect / totalQuestions
+ * - "Don't know" counts as not correct in every scope.
+ * - A scope containing any miss must never read 100% (caps at 99%).
+ */
+export function computeAccuracyPercentage(
+  firstTryCorrect: number,
+  totalQuestions: number,
+  hasMisses: boolean,
+): number {
+  if (totalQuestions <= 0) return hasMisses ? 0 : 100;
+  const raw = Math.round((firstTryCorrect / totalQuestions) * 100);
+  if (hasMisses && raw >= 100) return 99;
+  return Math.min(100, Math.max(0, raw));
+}
 
 /**
  * Reads the persisted optional daily/session card mastery goal ("Master X cards today").
@@ -83,10 +146,10 @@ export function formatCheckpointBannerText(mastered: number, total: number): str
 }
 
 export const DEFAULT_LEARN_OPTIONS: LearnOptions = {
-
   enableMc: true,
   enableTf: false,
   enableWritten: true,
+  enableMatching: true,
   direction: 'smart',
   starredOnly: false,
   shuffleCards: false,
@@ -216,10 +279,27 @@ export function determineQuestionKind(
   opts: LearnOptions,
   misses = 0,
   pips = 0,
+  poolSize = 4,
+  cardIndexInRound?: number,
 ): QuestionKind {
+  const matchingEligible = (opts.enableMatching ?? true) && poolSize >= 3;
+
   const fallbackNonWritten = (): QuestionKind => {
+    if (!opts.enableMc && !opts.enableTf) {
+      if (matchingEligible) return 'matching';
+      if (opts.enableWritten) return 'written';
+      return 'mc';
+    }
+    if (matchingEligible && cardIndexInRound !== undefined && (cardIndexInRound % 4 === 3 || cardIndexInRound === 3)) {
+      return 'matching';
+    }
+    if (opts.enableMc && opts.enableTf) {
+      const h = deterministicHash(card.id, (pips || 0) + 13);
+      return h % 2 === 0 ? 'mc' : 'tf';
+    }
     if (opts.enableMc) return 'mc';
     if (opts.enableTf) return 'tf';
+    if (matchingEligible) return 'matching';
     if (opts.enableWritten) return 'written';
     return 'mc';
   };
@@ -230,9 +310,22 @@ export function determineQuestionKind(
   }
 
   if (stage === 0) {
-    // On the 2nd strike of Stage 0 (pips === 1), keep recognition (MC/TF) unless only written is enabled
+    if (!opts.enableMc && !opts.enableTf) {
+      if (matchingEligible) return 'matching';
+      if (opts.enableWritten) return 'written';
+      return 'mc';
+    }
+    if (matchingEligible && cardIndexInRound !== undefined && (cardIndexInRound % 4 === 3 || cardIndexInRound === 3)) {
+      return 'matching';
+    }
+    // Stage 0 (recognition): mix MC and True/False when both are enabled
+    if (opts.enableMc && opts.enableTf) {
+      const h = deterministicHash(card.id, (pips || 0) + 7);
+      return h % 2 === 0 ? 'mc' : 'tf';
+    }
     if (opts.enableMc) return 'mc';
     if (opts.enableTf) return 'tf';
+    if (matchingEligible) return 'matching';
     if (opts.enableWritten) return 'written';
     return 'mc';
   }
@@ -301,7 +394,7 @@ export function buildAdaptiveRoundQueue(
     roundSeed,
   );
 
-  return selected.map((card) => {
+  return selected.map((card, idx) => {
     const stage = currentMastery[card.id] ?? 0;
     const pips = currentPips[card.id] ?? 0;
     const misses = missesMap[card.id] ?? 0;
@@ -311,7 +404,7 @@ export function buildAdaptiveRoundQueue(
       cardId: card.id,
       stageAtAttempt: stage,
       pipsAtAttempt: pips,
-      kind: determineQuestionKind(card, stage, opts, misses, pips),
+      kind: determineQuestionKind(card, stage, opts, misses, pips, pool.length, idx),
       exposureCount: 1,
       seed,
     };
@@ -399,7 +492,8 @@ export function computeAnswerTransition(input: AnswerTransitionInput): AnswerTra
       newStage = Math.min(2, prevStage + 1) as MasteryStage;
       newPips = 0;
       advancedStage = newStage !== prevStage;
-      srsRating = newStage === 2 ? 4 : 3;
+      // Familiar cards (stage 1): no schedule change. Mastered cards (stage 2): graduate to SRS with rating 4 (Easy)
+      srsRating = newStage === 2 ? 4 : null;
 
       updatedHistory = [
         ...roundHistory.filter((h) => h.cardId !== currentCard.id),

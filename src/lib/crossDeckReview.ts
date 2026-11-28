@@ -7,7 +7,7 @@
  */
 
 import type { Deck, SRSCard } from '../types';
-import { isReviewDue } from './sm2';
+import { isReviewDue, LEARN_AHEAD_MS } from './sm2';
 import { srsToday } from './date';
 
 export interface MixedQueueItem {
@@ -17,12 +17,11 @@ export interface MixedQueueItem {
 }
 
 export function isCardReviewDue(card: SRSCard, now = Date.now()): boolean {
-  if (card.dueDate) {
-    const t = new Date(card.dueDate).getTime();
-    if (!isNaN(t)) return t <= now;
+  if (card.state === 'learning') {
+    return (card.dueAt ?? 0) <= now + LEARN_AHEAD_MS;
   }
-  if (card.dueAt) {
-    return card.dueAt <= now;
+  if (card.state === 'review' && card.dueDate) {
+    return card.dueDate <= srsToday(now);
   }
   return false;
 }
@@ -67,16 +66,18 @@ export function buildCrossDeckMixedQueue(
   const today = srsToday(now);
 
   for (const deck of decks) {
+    if (deck.isTemporaryExamSet) continue;
     for (const card of deck.cards) {
       if (card.hidden) continue;
 
       const lapses = card.lapses ?? 0;
       const ease = card.easeFactor ?? 2.5;
-      const isDue = isReviewDue(card, today) || isCardReviewDue(card, now);
-      const isLearning = card.state === 'learning';
+      const isDue = isReviewDue(card, today);
+      const isLearningDue = card.state === 'learning' && (card.dueAt ?? 0) <= now + LEARN_AHEAD_MS;
 
-      // Include all due cards, learning cards, or lapsed cards
-      if (isDue || lapses > 0 || isLearning) {
+      // Only include cards that are actually due for review or within the learning learn-ahead window.
+      // Lapsed cards scheduled for future days are prioritized when due, never forced into today's queue early.
+      if (isDue || isLearningDue) {
         const dueTime = card.dueDate
           ? new Date(card.dueDate).getTime()
           : (card.dueAt ?? now);

@@ -86,23 +86,23 @@ describe('DashboardHome - Surface Learn, Test, Blocks, Combine Sets', () => {
     const buttons = Array.from(container.querySelectorAll('button'));
     const learnBtn = buttons.find((b) => b.textContent?.includes('Learn'));
     const testBtn = buttons.find((b) => b.textContent?.includes('Test'));
-    const gamesBtn = buttons.find((b) => b.textContent?.includes('Games'));
+    const mixedReviewBtn = buttons.find((b) => b.textContent?.includes('Mixed Review'));
     const combineBtn = buttons.find((b) => b.textContent?.includes('Combine Sets'));
 
     expect(learnBtn).toBeTruthy();
     expect(testBtn).toBeTruthy();
-    expect(gamesBtn).toBeTruthy();
+    expect(mixedReviewBtn).toBeTruthy();
     expect(combineBtn).toBeFalsy(); // Combine Sets must NOT be rendered on Home Today card
 
     // Uniform pill height check
     expect(learnBtn?.className).toContain('h-9');
     expect(testBtn?.className).toContain('h-9');
-    expect(gamesBtn?.className).toContain('h-9');
+    expect(mixedReviewBtn?.className).toContain('h-9');
 
     act(() => {
-      gamesBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      mixedReviewBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    expect(handleOpenGames).toHaveBeenCalledTimes(1);
+    expect(handleOpenGlobalSRS).toHaveBeenCalledWith('mixed');
 
     act(() => {
       learnBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -172,8 +172,8 @@ describe('DashboardHome - Surface Learn, Test, Blocks, Combine Sets', () => {
     });
 
     const buttons = Array.from(container.querySelectorAll('button'));
-    const testBtn = buttons.find((b) => b.getAttribute('aria-label') === 'Practice Exam');
-    const blocksBtn = buttons.find((b) => b.getAttribute('aria-label') === 'Blocks Game');
+    const testBtn = buttons.find((b) => b.getAttribute('aria-label') === 'Practice Test');
+    const blocksBtn = buttons.find((b) => b.getAttribute('aria-label') === 'Blocks' || b.getAttribute('aria-label') === 'Blocks Game');
 
     expect(testBtn).toBeTruthy();
     expect(blocksBtn).toBeTruthy();
@@ -234,11 +234,11 @@ describe('DashboardHome - Surface Learn, Test, Blocks, Combine Sets', () => {
       );
     });
 
-    expect(container.textContent).toContain('Time to Clear');
-    expect(container.textContent).toContain('Cleared');
+    expect(container.textContent).toMatch(/time to clear/i);
+    expect(container.textContent).toMatch(/cleared/i);
     const goalWidget = container.querySelector('[data-testid="daily-goal-widget"]');
     expect(goalWidget).not.toBeNull();
-    expect(goalWidget?.textContent).toContain('Daily Goal');
+    expect(goalWidget?.textContent).toMatch(/daily goal/i);
   });
 
   it('mounts DailyGoalWidget on Home showing stats.days[srsToday()] vs goal and Caught up for today state', () => {

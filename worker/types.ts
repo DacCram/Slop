@@ -27,6 +27,7 @@ export interface D1Database {
 
 export interface WorkerEnv {
   DB: D1Database;
+  NOTES_DB?: D1Database;
   ASSETS?: {
     fetch: (request: Request | string) => Promise<Response>;
   };
@@ -35,7 +36,12 @@ export interface WorkerEnv {
   STUDENT_EMAIL: string;
   APP_MASTER_KEY: string;
   SESSION_SECRET?: string;
+  TASKS_IMPORT_TOKEN?: string;
   ALLOWED_ORIGINS?: string;
+  CF_VERSION_METADATA?: {
+    id: string;
+    tag?: string;
+  };
 }
 
 export interface UserSession {

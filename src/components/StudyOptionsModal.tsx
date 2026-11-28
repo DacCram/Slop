@@ -33,6 +33,7 @@ import {
   setEndlessReviewEnabled,
   type ReviewSessionPreset,
 } from '../lib/studySessions';
+import { getDeckDesiredRetention, getDeckScheduler } from '../lib/fsrs';
 
 interface StudyOptionsModalProps {
   open: boolean;
@@ -54,20 +55,19 @@ export function StudyOptionsModal({
   onCombineSets,
 }: StudyOptionsModalProps) {
   useBodyScrollLock(open);
-  const totalCards = deck?.cards.length ?? 0;
+  const visibleCards = useMemo(() => deck?.cards.filter((c) => !c.hidden) ?? [], [deck?.cards]);
+  const totalCards = visibleCards.length;
 
   // Tag filter state
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const availableTags = useMemo(() => {
-    if (!deck) return [];
-    return extractAllTags(deck.cards);
-  }, [deck]);
+    return extractAllTags(visibleCards);
+  }, [visibleCards]);
 
   const filteredCards = useMemo(() => {
-    if (!deck) return [];
-    if (selectedTags.length === 0) return deck.cards;
-    return filterCardsByTags(deck.cards, selectedTags);
-  }, [deck, selectedTags]);
+    if (selectedTags.length === 0) return visibleCards;
+    return filterCardsByTags(visibleCards, selectedTags);
+  }, [visibleCards, selectedTags]);
 
   const targetCardsCount = filteredCards.length;
 
@@ -145,6 +145,10 @@ export function StudyOptionsModal({
 
   if (!open || !deck) return null;
 
+  const activeScheduler = getDeckScheduler(deck.id, deck.settings);
+  const desiredRetention = getDeckDesiredRetention(deck.id, deck.settings);
+  const retentionPercent = Math.round(desiredRetention * 100);
+
   // Dynamic explanation subtext
   const getSubtext = () => {
     if (selectedMode === 'review') {
@@ -152,16 +156,27 @@ export function StudyOptionsModal({
         return 'Endless · Keep going until I stop. Cycles due, new, and practice-ahead cards seamlessly with non-blocking checkpoints every 20 cards.';
       }
       const limitNum = effectiveLimit ?? targetCardsCount;
-      const revDue = counts.learning + counts.review;
-      if (revDue > 0) {
-        const reviewPart = Math.min(limitNum, revDue);
+      const totalDueOrLearning = counts.learning + counts.review;
+      if (totalDueOrLearning > 0) {
+        const reviewPart = Math.min(limitNum, totalDueOrLearning);
         const newPart = Math.max(0, limitNum - reviewPart);
         const effText = `${limitNum} ${limitNum === 1 ? 'card' : 'cards'}`;
-        const revText = `${reviewPart} ${reviewPart === 1 ? 'card' : 'cards'}`;
         const newText = `${newPart} ${newPart === 1 ? 'new card' : 'new cards'}`;
-        return `Studying ${effText}: prioritizes ${revText} due for review first, then introduces ${newText}.`;
+
+        let priorityDesc = '';
+        if (counts.review > 0 && counts.learning > 0) {
+          priorityDesc = `${counts.review} due for review and ${counts.learning} in learning`;
+        } else if (counts.review > 0) {
+          priorityDesc = `${reviewPart} ${reviewPart === 1 ? 'card' : 'cards'} due for review`;
+        } else {
+          priorityDesc = `${counts.learning} ${counts.learning === 1 ? 'card' : 'cards'} in learning`;
+        }
+
+        return `Studying ${effText}: prioritizes ${priorityDesc} first, then introduces ${newText}.`;
       }
-      return `Studying ${limitNum} ${limitNum === 1 ? 'card' : 'cards'}: prioritizes new and due cards using SM-2 interval spaced repetition.`;
+      return activeScheduler === 'fsrs'
+        ? `Studying ${limitNum} ${limitNum === 1 ? 'card' : 'cards'}: prioritizes new and due cards using FSRS spaced repetition with a ${retentionPercent}% retention target.`
+        : `Studying ${limitNum} ${limitNum === 1 ? 'card' : 'cards'}: prioritizes new and due cards using SM-2 interval spaced repetition.`;
     }
     if (selectedMode === 'learn') {
       return `Adaptive Learn Mode: progresses cards from Still Learning to Familiar to Mastered in rounds of 7.`;
@@ -204,7 +219,7 @@ export function StudyOptionsModal({
         initial={{ opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 10 }}
-        className="relative z-10 flex w-full max-w-lg sm:max-w-[540px] flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl sm:max-h-[90vh]"
+        className="relative z-10 flex w-full max-w-lg sm:max-w-[540px] flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xl backdrop-blur-xl max-h-[85vh] sm:max-h-[90vh]"
         style={{ maxHeight: 'min(92dvh, calc(var(--visual-viewport-height, 100dvh) - 1.5rem))' }}
       >
         {/* Liquid Glass Specular Highlight Line */}
@@ -244,7 +259,7 @@ export function StudyOptionsModal({
           </div>
 
           {/* Quick Breakdown Pills - Single Horizontal Row */}
-          <div className="mt-2.5 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar text-xs font-mono">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs font-mono">
             <span className="flex items-center gap-1.5 rounded-lg border border-[var(--state-new)]/30 bg-[var(--state-new-subtle)] px-2 py-0.5 font-semibold text-[var(--state-new)] whitespace-nowrap text-[11px]">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
               {counts.new} New
@@ -291,14 +306,16 @@ export function StudyOptionsModal({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-bold text-[var(--text-primary)] truncate">
-                      Spaced Repetition
+                      {activeScheduler === 'fsrs' ? `Review FSRS · ${retentionPercent}% target` : 'Review SM-2'}
                     </span>
                     <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-[var(--state-review)] bg-[var(--state-review-subtle)] border border-[var(--state-review)]/30 px-1.5 py-0.2 rounded-full shrink-0">
-                      SM-2
+                      {activeScheduler === 'fsrs' ? 'FSRS' : 'SM-2'}
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
-                    Scheduled reviews with Again, Hard, Good, and Easy rating buttons to build long-term memory.
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 sm:line-clamp-none leading-normal sm:leading-snug">
+                    {activeScheduler === 'fsrs'
+                      ? `Modern memory model with adaptive stability & difficulty aiming for a ${retentionPercent}% retention target.`
+                      : 'Scheduled reviews with Again, Hard, Good, and Easy rating buttons to build long-term memory.'}
                   </p>
                 </div>
               </div>
@@ -331,7 +348,7 @@ export function StudyOptionsModal({
                       Adaptive
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 sm:line-clamp-none leading-normal sm:leading-snug">
                     Guided rounds of 7 moving cards from Familiar to Mastered with MC and Written recall.
                   </p>
                 </div>
@@ -365,7 +382,7 @@ export function StudyOptionsModal({
                       Wheel
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 sm:line-clamp-none leading-normal sm:leading-snug">
                     Free study with 3D flips, circular wheel carousel, shuffle, and no rating pressure.
                   </p>
                 </div>
@@ -393,13 +410,13 @@ export function StudyOptionsModal({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-bold text-[var(--text-primary)] truncate">
-                      Test Mode
+                      Practice Test
                     </span>
                     <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 rounded-full shrink-0">
                       Exam
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 sm:line-clamp-none leading-normal sm:leading-snug">
                     Customizable practice exam with MC, True/False, Matching, Written, and score report.
                   </p>
                 </div>
@@ -427,13 +444,13 @@ export function StudyOptionsModal({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-bold text-[var(--text-primary)] truncate">
-                      Blocks Game
+                      Blocks
                     </span>
                     <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-fuchsia-300 bg-fuchsia-500/15 border border-fuchsia-500/30 px-1.5 py-0.2 rounded-full shrink-0">
                       8x8 Puzzle
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 sm:line-clamp-none leading-normal sm:leading-snug">
                     Place jewel block shapes to clear 8x8 lines and answer questions to unlock new pieces.
                   </p>
                 </div>
@@ -461,13 +478,13 @@ export function StudyOptionsModal({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-bold text-[var(--text-primary)] truncate">
-                      Match Game
+                      Match
                     </span>
                     <span className="text-[9px] font-bold uppercase tracking-wider font-mono text-[var(--state-learning)] bg-[var(--state-learning-subtle)] border border-[var(--state-learning)]/30 px-1.5 py-0.2 rounded-full shrink-0">
                       Speed
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 sm:line-clamp-none leading-normal sm:leading-snug">
                     Timed scatter challenge to match terms and definitions as fast as possible.
                   </p>
                 </div>
@@ -501,7 +518,7 @@ export function StudyOptionsModal({
                       Crossy
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 sm:line-clamp-none leading-normal sm:leading-snug">
                     Endless cyber-grid runner with hovering Tesla Roadster, hyperloop trains, and card revives.
                   </p>
                 </div>
@@ -535,7 +552,7 @@ export function StudyOptionsModal({
                       Defense
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 max-sm:line-clamp-1 sm:line-clamp-none leading-normal sm:leading-snug">
+                  <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] mt-0.5 sm:line-clamp-none leading-normal sm:leading-snug">
                     Defend against falling vocabulary capsules with 4-choice strikes, typing, and shield power-ups.
                   </p>
                 </div>
@@ -545,7 +562,7 @@ export function StudyOptionsModal({
 
           {/* Section 2: Card Limit / Batch Size Selector */}
           <div>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-1 mb-2">
               <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
                 Cards to study
               </label>
@@ -556,7 +573,7 @@ export function StudyOptionsModal({
               </span>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
               {(['10', '20', 'all', 'custom'] as const).map((opt) => {
                 const label = opt === '10' ? '10 Cards' : opt === '20' ? '20 Cards' : opt === 'all' ? `All (${totalCards})` : 'Custom';
                 const isSelected = preset === opt;
@@ -567,13 +584,13 @@ export function StudyOptionsModal({
                     data-testid={`study-preset-${opt}`}
                     onClick={() => setPreset(opt)}
                     className={cx(
-                      'rounded-xl border py-1.5 sm:py-2 text-xs font-bold transition cursor-pointer',
+                      'rounded-xl border py-1.5 sm:py-2 text-xs font-bold transition cursor-pointer min-w-0 min-h-[44px] inline-flex items-center justify-center',
                       isSelected
                         ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
                         : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
                     )}
                   >
-                    {label}
+                    <span className="truncate">{label}</span>
                   </button>
                 );
               })}
@@ -595,14 +612,23 @@ export function StudyOptionsModal({
                     data-testid={`study-preset-${opt.id}`}
                     onClick={() => setPreset(opt.id)}
                     className={cx(
-                      'rounded-xl border px-2 py-1.5 sm:py-2 text-xs font-bold transition cursor-pointer truncate',
+                      'rounded-xl border px-2 py-1.5 sm:py-2 text-xs font-bold transition cursor-pointer min-w-0 min-h-[44px] inline-flex items-center justify-center',
                       isSelected
                         ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
                         : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-elevated)]',
                     )}
                     title={opt.label}
                   >
-                    {opt.label}
+                    <span className="truncate">
+                      {opt.id === 'endless' ? (
+                        <>
+                          <span className="sm:hidden">Endless</span>
+                          <span className="hidden sm:inline">{opt.label}</span>
+                        </>
+                      ) : (
+                        opt.label
+                      )}
+                    </span>
                   </button>
                 );
               })}
@@ -652,7 +678,7 @@ export function StudyOptionsModal({
                       setIsReverse(val);
                       setSrsReverseEnabled(val);
                     }}
-                    className="mt-0.5 rounded border-[var(--border-subtle)] text-[var(--accent)] focus:ring-[var(--accent)]"
+                    className="mt-0.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-[var(--border-subtle)] text-[var(--accent)] focus:ring-[var(--accent)] shrink-0"
                   />
                   <div className="text-xs">
                     <div className="font-bold text-[var(--text-primary)]">Reverse Mode</div>
@@ -660,7 +686,7 @@ export function StudyOptionsModal({
                   </div>
                 </label>
 
-                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] cursor-pointer transition">
+                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] cursor-pointer transition min-h-[44px]">
                   <input
                     type="checkbox"
                     checked={isTypeIn}
@@ -669,7 +695,7 @@ export function StudyOptionsModal({
                       setIsTypeIn(val);
                       setSrsTypeInEnabled(val);
                     }}
-                    className="mt-0.5 rounded border-[var(--border-subtle)] text-[var(--accent)] focus:ring-[var(--accent)]"
+                    className="mt-0.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-[var(--border-subtle)] text-[var(--accent)] focus:ring-[var(--accent)] shrink-0"
                   />
                   <div className="text-xs">
                     <div className="font-bold text-[var(--text-primary)]">Type-In Answer</div>
@@ -677,12 +703,12 @@ export function StudyOptionsModal({
                   </div>
                 </label>
 
-                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] cursor-pointer transition sm:col-span-2">
+                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] cursor-pointer transition sm:col-span-2 min-h-[44px]">
                   <input
                     type="checkbox"
                     checked={isShuffle}
                     onChange={(e) => setIsShuffle(e.target.checked)}
-                    className="mt-0.5 rounded border-[var(--border-subtle)] text-[var(--accent)] focus:ring-[var(--accent)]"
+                    className="mt-0.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-[var(--border-subtle)] text-[var(--accent)] focus:ring-[var(--accent)] shrink-0"
                   />
                   <div className="text-xs">
                     <div className="font-bold text-[var(--text-primary)]">Shuffle Order</div>
@@ -704,7 +730,7 @@ export function StudyOptionsModal({
                   <button
                     type="button"
                     onClick={() => setSelectedTags([])}
-                    className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                    className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer min-h-[44px] sm:min-h-0 px-2 sm:px-0"
                   >
                     Clear tag filter
                   </button>
@@ -724,7 +750,7 @@ export function StudyOptionsModal({
                         );
                       }}
                       className={cx(
-                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-mono transition cursor-pointer',
+                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-mono transition cursor-pointer min-h-[44px]',
                         isSelected
                           ? 'bg-[var(--accent)] text-[var(--accent-foreground)] font-bold shadow-xs'
                           : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent)]/40',
@@ -752,14 +778,14 @@ export function StudyOptionsModal({
           className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)]/40 px-4 sm:px-6 py-2.5 sm:py-3"
           style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)' }}
         >
-          <div className="flex items-center gap-3 justify-center sm:justify-start">
+          <div className="flex flex-wrap items-center gap-3 justify-center sm:justify-start">
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onOpenEditor(deck.id);
               }}
-              className="group flex items-center gap-1.5 py-1.5 sm:py-0 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+              className="group flex items-center gap-1.5 px-2 sm:px-0 py-1.5 sm:py-0 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer min-h-[44px] sm:min-h-0"
             >
               <Pencil className="h-3.5 w-3.5 transition-transform group-hover:scale-110" />
               <span>Open in Deck Editor</span>
@@ -774,7 +800,7 @@ export function StudyOptionsModal({
                     onClose();
                     onCombineSets(deck.id);
                   }}
-                  className="group flex items-center gap-1.5 py-1.5 sm:py-0 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  className="group flex items-center gap-1.5 px-2 sm:px-0 py-1.5 sm:py-0 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer min-h-[44px] sm:min-h-0"
                   title="Combine with another set"
                   aria-label="Combine Sets"
                 >
@@ -788,7 +814,7 @@ export function StudyOptionsModal({
           <button
             type="button"
             onClick={handleLaunchSession}
-            className="btn-primary !px-5 !py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+            className="btn-primary !px-5 !py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer min-h-[44px]"
           >
             <span>
               {preset === 'endless'

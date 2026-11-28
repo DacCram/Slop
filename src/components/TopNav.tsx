@@ -28,16 +28,16 @@ import { BrandLogo } from './BrandLogo';
 
 export const MODES: { key: StudyMode; label: string; icon: typeof Brain }[] = [
   { key: 'review', label: 'Review', icon: Brain },
-  { key: 'learn', label: 'Learn', icon: Sparkles },
-  { key: 'flashcards', label: 'Flashcards', icon: BookOpen },
-  { key: 'test', label: 'Test', icon: ClipboardCheck },
+  { key: 'learn', label: 'Learn Mode', icon: Sparkles },
+  { key: 'flashcards', label: 'Casual Flashcards', icon: BookOpen },
+  { key: 'test', label: 'Practice Test', icon: ClipboardCheck },
   { key: 'blocks', label: 'Blocks', icon: Grid },
   { key: 'roadster', label: 'Roadster', icon: Rocket },
-  { key: 'falling', label: 'Falling', icon: Flame },
+  { key: 'falling', label: 'Falling Terms', icon: Flame },
   { key: 'match', label: 'Match', icon: LayoutGrid },
   { key: 'typerush', label: 'Type Rush', icon: Keyboard },
-  { key: 'oddoneout', label: 'Odd One Out', icon: Target },
-  { key: 'browse', label: 'Browse', icon: Table2 },
+  { key: 'bouncematch', label: 'Bounce Match', icon: Target },
+  { key: 'browse', label: 'Cards', icon: Table2 },
 ];
 
 interface TopNavProps {
@@ -106,7 +106,7 @@ export function TopNav(p: TopNavProps) {
 
         {/* Mode tabs (desktop) */}
         {p.activeDeck && (
-          <nav className="mx-auto hidden items-center rounded-2xl bg-slate-100/80 p-1 dark:bg-slate-800/70 md:flex" aria-label="Study modes">
+          <nav className="mx-auto hidden items-center rounded-full bg-[var(--surface-elevated)]/90 border border-[var(--border-subtle)] p-1 backdrop-blur-md shadow-xs md:flex" aria-label="Study modes">
             <ModeTabs mode={p.mode} onMode={p.onMode} />
           </nav>
         )}
@@ -150,15 +150,17 @@ export function TopNav(p: TopNavProps) {
                   setMoreMenu(false);
                 }}
               />
-              <MenuButton
-                icon={<Keyboard className="h-4 w-4" />}
-                label="Keyboard shortcuts"
-                hint="?"
-                onClick={() => {
-                  p.onShortcuts();
-                  setMoreMenu(false);
-                }}
-              />
+              <div className="hidden sm:block">
+                <MenuButton
+                  icon={<Keyboard className="h-4 w-4" />}
+                  label="Keyboard shortcuts"
+                  hint="?"
+                  onClick={() => {
+                    p.onShortcuts();
+                    setMoreMenu(false);
+                  }}
+                />
+              </div>
             </Dropdown>
             <input
               ref={restoreInput}
@@ -194,22 +196,24 @@ function ModeTabs({ mode, onMode, compact = false }: { mode: StudyMode; onMode: 
         <button
           key={key}
           onClick={() => onMode(key)}
+          title={label}
+          aria-label={label}
           className={cx(
-            'relative flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition-colors',
-            compact && 'flex-1 !px-1 text-xs',
-            mode === key ? 'text-slate-900 dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+            'group relative flex items-center justify-center rounded-full h-8 w-8 text-xs font-semibold transition-all duration-150 shrink-0 cursor-pointer',
+            compact && 'h-7 w-7',
+            mode === key
+              ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-sm font-bold scale-[1.02]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-card)]',
           )}
+          style={
+            mode === key
+              ? { backgroundColor: 'var(--accent)', color: 'var(--accent-foreground)' }
+              : undefined
+          }
           aria-current={mode === key ? 'page' : undefined}
         >
-          {mode === key && (
-            <motion.span
-              layoutId={compact ? 'mode-pill-m' : 'mode-pill'}
-              className="absolute inset-0 rounded-xl bg-white shadow-sm dark:bg-slate-700"
-              transition={{ type: 'spring', stiffness: 500, damping: 36 }}
-            />
-          )}
-          <Icon className="relative h-4 w-4" />
-          <span className="relative">{label}</span>
+          <Icon className="h-4 w-4 shrink-0" />
+          <span className="sr-only">{label}</span>
         </button>
       ))}
     </>
@@ -228,7 +232,7 @@ function Dropdown({ open, onClose, align, children }: { open: boolean; onClose: 
             exit={{ opacity: 0, y: -6, scale: 0.97 }}
             transition={{ duration: 0.12 }}
             className={cx(
-              'absolute z-50 mt-2 w-64 rounded-2xl border border-[var(--border-subtle)] dark:border-white/[0.08] bg-white dark:bg-[linear-gradient(180deg,rgba(30,34,43,0.92)_0%,rgba(19,22,28,0.96)_100%)] p-1.5 shadow-xl dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14),0_12px_32px_-6px_rgba(0,0,0,0.55)] backdrop-blur-xl',
+              'absolute z-50 top-full mt-2 w-64 rounded-2xl border border-[var(--border-subtle)] dark:border-white/[0.08] bg-white dark:bg-[linear-gradient(180deg,rgba(30,34,43,0.92)_0%,rgba(19,22,28,0.96)_100%)] p-1.5 shadow-xl dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14),0_12px_32px_-6px_rgba(0,0,0,0.55)] backdrop-blur-xl',
               align === 'right' ? 'right-0' : 'left-0',
             )}
           >
@@ -245,7 +249,7 @@ function MenuButton({ icon, label, hint, onClick }: { icon: React.ReactNode; lab
     <button onClick={onClick} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800">
       <span className="text-slate-400">{icon}</span>
       <span className="flex-1">{label}</span>
-      {hint && <span className="kbd">{hint}</span>}
+      {hint && <span className="kbd hidden sm:inline-flex">{hint}</span>}
     </button>
   );
 }

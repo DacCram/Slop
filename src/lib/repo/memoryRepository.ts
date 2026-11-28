@@ -64,9 +64,19 @@ export function createMemoryRepository(initialData: AppData = EMPTY_DATA): Repos
     getData: () => data,
     ...readers,
     getSetting: (key: string) => settings.get(key) ?? null,
+    getAllSettings: () => Object.fromEntries(settings.entries()),
     setSetting: (key: string, value: string | null) => {
+      const prev = settings.get(key) ?? null;
+      if (prev === value) return;
       if (value === null) settings.delete(key);
       else settings.set(key, value);
+      if (
+        key.startsWith('recall.global.') ||
+        key.startsWith('recall.fsrs.') ||
+        key.startsWith('recall.deck.')
+      ) {
+        listeners.forEach((l) => l({ type: 'change' }));
+      }
     },
     commit: (next: AppData) => {
       data = next;

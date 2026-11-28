@@ -132,12 +132,12 @@ describe('Worker Google Drive 7-Day Rolling Retention Loop', () => {
     return { env, userId };
   }
 
-  it('runs Google Drive backup and rotates Day 1 backup when Day 8 backup is completed', async () => {
+  it('runs Google Drive backup and rotates Day 1 backup when Day 11 backup is completed', async () => {
     const { env, userId } = await createPopulatedEnv();
 
-    // Seed Days 1 to 7
-    for (let day = 1; day <= 7; day++) {
-      const snapTime = baseTime - (8 - day) * DAY_MS;
+    // Seed Days 1 to 10
+    for (let day = 1; day <= 10; day++) {
+      const snapTime = baseTime - (11 - day) * DAY_MS;
       const snapId = `snap-worker-day-${day}`;
       const jsonFileId = `json-worker-day-${day}`;
       const csvFileId = `csv-worker-day-${day}`;
@@ -160,24 +160,25 @@ describe('Worker Google Drive 7-Day Rolling Retention Loop', () => {
       });
     }
 
-    // Run Day 8 backup
+    // Run Day 11 backup
     const result = await runGoogleDriveBackupForUser(env, userId, mockFetch);
     expect(result.success).toBe(true);
 
-    // Exactly 7 daily JSON files remain: Day 2 to Day 8
+    // Exactly 10 daily JSON files remain: Day 2 to Day 11
     const jsonFiles = driveFiles.filter((f) => f.mimeType === 'application/json');
-    expect(jsonFiles).toHaveLength(7);
+    expect(jsonFiles).toHaveLength(10);
 
     const jsonSnapshotIds = jsonFiles.map((f) => f.appProperties?.snapshotId);
     expect(jsonSnapshotIds).not.toContain('snap-worker-day-1');
     expect(jsonSnapshotIds).toEqual(expect.arrayContaining([
       'snap-worker-day-2', 'snap-worker-day-3', 'snap-worker-day-4',
       'snap-worker-day-5', 'snap-worker-day-6', 'snap-worker-day-7',
+      'snap-worker-day-8', 'snap-worker-day-9', 'snap-worker-day-10',
     ]));
 
     // Day 1 CSV was pruned
     const csvFiles = driveFiles.filter((f) => f.mimeType === 'text/csv');
-    expect(csvFiles).toHaveLength(7);
+    expect(csvFiles).toHaveLength(10);
     const csvSnapshotIds = csvFiles.map((f) => f.appProperties?.snapshotId);
     expect(csvSnapshotIds).not.toContain('snap-worker-day-1');
   });

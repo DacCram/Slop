@@ -1,6 +1,14 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  future: {
+    hoverOnlyWhenSupported: true,
+  },
+  content: [
+    './index.html',
+    './src/**/*.{ts,tsx}',
+    '!./src/lib/cardContentFormatter.ts',
+    '!./src/lib/csv.ts',
+  ],
   darkMode: 'class',
   theme: {
     extend: {
@@ -39,9 +47,9 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif'],
-        serif: ['"Newsreader"', 'Constantia', '"Lucida Bright"', 'Georgia', 'serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'monospace'],
+        sans: ['var(--font-ui)'],
+        serif: ['var(--font-card)'],
+        mono: ['var(--font-mono)'],
         card: ['var(--font-card)'],
       },
       borderRadius: {
@@ -60,6 +68,16 @@ export default {
       animation: {
         shake: 'shake 0.4s ease-in-out',
       },
+      // Apple-like motion: every `transition*` utility gets a fluid
+      // decelerating curve by default instead of Tailwind's generic ease.
+      transitionTimingFunction: {
+        DEFAULT: 'cubic-bezier(0.32, 0.72, 0, 1)',
+        apple: 'cubic-bezier(0.32, 0.72, 0, 1)',
+        spring: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      },
+      transitionDuration: {
+        DEFAULT: '220ms',
+      },
       boxShadow: {
         xs: '0 1px 2px 0 rgb(0 0 0 / 0.05)',
         card: 'var(--shadow-card)',
@@ -69,5 +87,13 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    function ({ addVariant }) {
+      addVariant('sepia', [
+        ':root[data-tone="sepia"][data-mode="light"] &',
+        ':root[data-theme-setting="sepia"][data-mode="light"] &',
+        '.theme-sepia:not(.dark):not([data-tone]) &',
+      ]);
+    },
+  ],
 };

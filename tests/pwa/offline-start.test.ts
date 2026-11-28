@@ -76,9 +76,10 @@ describe('Boundary Test: Offline Start & Network State Detection', () => {
     expect(fs.existsSync(icon512Path)).toBe(true);
     expect(fs.statSync(icon512Path).size).toBeGreaterThan(5000);
 
-    // icon.svg features Luminous Glass midnight branding
+    // icon.svg features colour-neutral obsidian & alabaster branding
     const svgContent = fs.readFileSync(iconSvgPath, 'utf8');
-    expect(svgContent).toContain('#11151e');
+    expect(svgContent).toContain('#161617');
+    expect(svgContent).toContain('#F7F7F5');
     expect(svgContent).toContain('brand-specular');
 
     // index.html contains apple-touch-icon links

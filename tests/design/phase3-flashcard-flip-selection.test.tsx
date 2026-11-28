@@ -197,5 +197,15 @@ describe('Phase 3: Fast Flip, Intentional Selection, Key Term Bolding & Kbd Cont
       expect(reviewCode).toContain('border-white/20');
       expect(globalReviewCode).toContain('border-white/20');
     });
+
+    it('renders ONE button set for the visible face only without duplicate covered back-face buttons', () => {
+      const flashcardPath = path.resolve(__dirname, '../../src/modes/FlashcardMode.tsx');
+      const flashcardCode = fs.readFileSync(flashcardPath, 'utf8');
+
+      // Front FaceContent only renders tools when !flipped
+      expect(flashcardCode).toContain('topRight={!flipped ? renderTools(backFirst && showingBack) : null}');
+      // Back FaceContent only renders tools when flipped
+      expect(flashcardCode).toContain('topRight={flipped ? renderTools(!backFirst && showingBack) : null}');
+    });
   });
 });

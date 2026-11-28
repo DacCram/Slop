@@ -3,6 +3,7 @@ import { addDays, srsToday } from './date';
 import { isFeatureEnabled } from './features/featureSettings';
 import { isReviewDue, limitsLeft, LEARN_AHEAD_MS, MATURE_INTERVAL } from './sm2';
 import { isVacationActive } from './features/vacationBacklog';
+import { shuffle } from './util';
 
 export const DEFAULT_COURSE_NEW_PER_DAY = 20;
 
@@ -33,6 +34,14 @@ export interface CountsBreakdown {
   isStarted: boolean;
   /** Percentage of cards started / studied (0-100) */
   progressPct: number;
+  /** Percentage of cards that have graduated into the review phase (learned / total, 0-100) */
+  masteryPct: number;
+  /** Total overdue review cards (optional) */
+  overdueTotal?: number;
+  /** Total young review cards (optional) */
+  young?: number;
+  /** Total unhidden cards (alias for total) */
+  unhiddenTotal?: number;
 }
 
 /** Configurable daily new cards limit for a course/folder (default 20). */
@@ -47,6 +56,7 @@ export function getFolderNewCap(folder?: Folder): number {
 export function getFolderNewDone(folder: Folder, decks: Deck[], today: string): number {
   let done = 0;
   for (const d of decks) {
+    if (d.isTemporaryExamSet) continue;
     if (d.folderId === folder.id && d.daily && d.daily.date === today) {
       done += d.daily.newDone;
     }
@@ -54,11 +64,24 @@ export function getFolderNewDone(folder: Folder, decks: Deck[], today: string): 
   return done;
 }
 
+/** Total new bonus cards granted today across all decks in a folder. */
+export function getFolderNewBonus(folder: Folder, decks: Deck[], today: string): number {
+  let bonus = 0;
+  for (const d of decks) {
+    if (d.isTemporaryExamSet) continue;
+    if (d.folderId === folder.id && d.daily && d.daily.date === today) {
+      bonus += d.daily.newBonus || 0;
+    }
+  }
+  return bonus;
+}
+
 /** Remaining new cards available for a course folder today. */
 export function getFolderNewLeft(folder: Folder, decks: Deck[], today: string): number {
   const cap = getFolderNewCap(folder);
   const done = getFolderNewDone(folder, decks, today);
-  return Math.max(0, cap - done);
+  const bonus = getFolderNewBonus(folder, decks, today);
+  return Math.max(0, cap + bonus - done);
 }
 
 /**
@@ -68,6 +91,29 @@ export function getDeckCounts(
   deck: Deck,
   options?: { folder?: Folder; allDecksInFolder?: Deck[]; now?: number },
 ): CountsBreakdown {
+  if (deck.isTemporaryExamSet) {
+    const activeCards = deck.cards.filter((c) => !c.hidden);
+    return {
+      new: 0,
+      newTotal: 0,
+      learning: 0,
+      learningTotal: 0,
+      review: 0,
+      reviewDueTotal: 0,
+      totalDue: 0,
+      overdueTotal: 0,
+      learned: 0,
+      mature: 0,
+      young: 0,
+      started: 0,
+      isStarted: false,
+      progressPct: 0,
+      masteryPct: 0,
+      total: activeCards.length,
+      unhiddenTotal: activeCards.length,
+    };
+  }
+
   const now = options?.now ?? Date.now();
   const today = srsToday(now);
   const { newLeft, reviewLeft } = limitsLeft(deck, today);
@@ -121,6 +167,7 @@ export function getDeckCounts(
     started,
     isStarted: started > 0,
     progressPct: total > 0 ? Math.round((started / total) * 100) : 0,
+    masteryPct: total > 0 ? Math.round((learned / total) * 100) : 0,
   };
 }
 
@@ -134,7 +181,7 @@ export function getFolderCounts(
   now: number = Date.now(),
 ): CountsBreakdown & { folderId: string } {
   const today = srsToday(now);
-  const folderDecks = decks.filter((d) => d.folderId === folder.id);
+  const folderDecks = decks.filter((d) => d.folderId === folder.id && !d.isTemporaryExamSet);
   const folderNewLimit = getFolderNewLeft(folder, folderDecks, today);
 
   let newTotal = 0;
@@ -191,6 +238,7 @@ export function getFolderCounts(
     started,
     isStarted: started > 0,
     progressPct: totalCards > 0 ? Math.round((started / totalCards) * 100) : 0,
+    masteryPct: totalCards > 0 ? Math.round((learned / totalCards) * 100) : 0,
   };
 }
 
@@ -203,6 +251,7 @@ export function getQueueCounts(
   folders: Folder[] = [],
   now: number = Date.now(),
 ): CountsBreakdown {
+  const srsDecks = decks.filter((d) => !d.isTemporaryExamSet);
   const folderMap = new Map<string, Folder>();
   for (const f of folders) folderMap.set(f.id, f);
 
@@ -210,7 +259,7 @@ export function getQueueCounts(
   const folderDecksMap = new Map<string, Deck[]>();
   const unassignedDecks: Deck[] = [];
 
-  for (const d of decks) {
+  for (const d of srsDecks) {
     if (d.folderId && folderMap.has(d.folderId)) {
       const list = folderDecksMap.get(d.folderId) ?? [];
       list.push(d);
@@ -276,6 +325,7 @@ export function getQueueCounts(
     started,
     isStarted: started > 0,
     progressPct: totalCardsCount > 0 ? Math.round((started / totalCardsCount) * 100) : 0,
+    masteryPct: totalCardsCount > 0 ? Math.round((totalLearned / totalCardsCount) * 100) : 0,
   };
 }
 
@@ -292,9 +342,15 @@ export function findNextQueueItem(
   avoidCardId?: string,
   filter: 'all' | 'learned' | 'new' = 'all',
   allDecksInFolder?: Deck[],
+  shuffleQueue: boolean = false,
+  excludedCardIds?: Set<string> | string[],
 ): { card: SRSCard; deck: Deck } | null {
   const today = srsToday(now);
   const gamePriority = isFeatureEnabled('linkGameResults');
+  const excludedSet = excludedCardIds
+    ? (excludedCardIds instanceof Set ? excludedCardIds : new Set(excludedCardIds))
+    : null;
+
   const byDueAt = (a: SRSCard, b: SRSCard) => {
     if (gamePriority) {
       const gmDiff = (b.gameMisses ?? 0) - (a.gameMisses ?? 0);
@@ -312,14 +368,72 @@ export function findNextQueueItem(
   const folderMap = new Map<string, Folder>();
   for (const f of folders) folderMap.set(f.id, f);
 
+  // Helper: pick candidate preferring not excluded; fallback to excluded if no unexcluded left
+  const pickCandidate = (cards: SRSCard[]): SRSCard | null => {
+    if (!cards.length) return null;
+    if (excludedSet && excludedSet.size > 0) {
+      const unskipped = cards.filter((c) => !excludedSet.has(c.id));
+      if (unskipped.length) {
+        return unskipped.find((c) => c.id !== avoidCardId) ?? unskipped[0];
+      }
+      // If only excluded cards remain in queue, cycle them back
+      return cards.find((c) => c.id !== avoidCardId) ?? cards[0];
+    }
+    return cards.find((c) => c.id !== avoidCardId) ?? cards[0];
+  };
+
+  // True shuffle: mix all eligible cards (learning ready, due review, and new) in the deck's
+  // pre-shuffled order rather than locking them into separate priority buckets or re-shuffling.
+  if (shuffleQueue) {
+    for (const d of decks) {
+      const { reviewLeft, newLeft } = limitsLeft(d, today);
+      let courseNewAllowed = newLeft > 0;
+      if (courseNewAllowed && d.folderId && folderMap.has(d.folderId)) {
+        const folder = folderMap.get(d.folderId)!;
+        const courseDecks = allDecksInFolder ?? decks;
+        courseNewAllowed = getFolderNewLeft(folder, courseDecks, today) > 0;
+      }
+      const allowNew = filter !== 'learned' && !isVacationActive(today) && courseNewAllowed;
+      const allowReview = filter !== 'new' && reviewLeft > 0;
+      const allowLearning = filter !== 'new';
+
+      const combinedEligible = d.cards.filter((c) => {
+        if (c.hidden) return false;
+        if (allowLearning && c.state === 'learning' && (c.dueAt ?? 0) <= now) return true;
+        if (allowReview && isReviewDue(c, today)) return true;
+        if (allowNew && c.state === 'new') return true;
+        return false;
+      });
+      const match = pickCandidate(combinedEligible);
+      if (match) {
+        return { card: match, deck: d };
+      }
+
+      if (allowLearning) {
+        const ahead = d.cards.filter(
+          (c) => !c.hidden && c.state === 'learning' && (c.dueAt ?? 0) <= now + LEARN_AHEAD_MS,
+        );
+        const aheadMatch = pickCandidate(ahead);
+        if (aheadMatch) {
+          return { card: aheadMatch, deck: d };
+        }
+      }
+    }
+    return null;
+  }
+
   // 1. Learning cards whose step is due now
   if (filter !== 'new') {
     for (const d of decks) {
       const eligible = d.cards.filter((c) => !c.hidden && c.state === 'learning');
-      const ready = eligible.filter((c) => (c.dueAt ?? 0) <= now);
-      ready.sort(byDueAt);
-      if (ready.length) {
-        const match = ready.find((c) => c.id !== avoidCardId) ?? ready[0];
+      let ready = eligible.filter((c) => (c.dueAt ?? 0) <= now);
+      if (shuffleQueue) {
+        ready = shuffle(ready);
+      } else {
+        ready.sort(byDueAt);
+      }
+      const match = pickCandidate(ready);
+      if (match) {
         return { card: match, deck: d };
       }
     }
@@ -328,11 +442,15 @@ export function findNextQueueItem(
     for (const d of decks) {
       const { reviewLeft } = limitsLeft(d, today);
       if (reviewLeft > 0) {
-        const eligible = d.cards
-          .filter((c) => !c.hidden && isReviewDue(c, today))
-          .sort(byReviewDue);
-        if (eligible.length) {
-          const match = eligible.find((c) => c.id !== avoidCardId) ?? eligible[0];
+        let eligible = d.cards
+          .filter((c) => !c.hidden && isReviewDue(c, today));
+        if (shuffleQueue) {
+          eligible = shuffle(eligible);
+        } else {
+          eligible.sort(byReviewDue);
+        }
+        const match = pickCandidate(eligible);
+        if (match) {
           return { card: match, deck: d };
         }
       }
@@ -353,9 +471,12 @@ export function findNextQueueItem(
         if (folderNewLeft <= 0) continue;
       }
 
-      const fresh = d.cards.filter((c) => !c.hidden && c.state === 'new');
-      if (fresh.length) {
-        const match = fresh.find((c) => c.id !== avoidCardId) ?? fresh[0];
+      let fresh = d.cards.filter((c) => !c.hidden && c.state === 'new');
+      if (shuffleQueue) {
+        fresh = shuffle(fresh);
+      }
+      const match = pickCandidate(fresh);
+      if (match) {
         return { card: match, deck: d };
       }
     }
@@ -364,11 +485,15 @@ export function findNextQueueItem(
   // 4. Learning cards due within learn-ahead window
   if (filter !== 'new') {
     for (const d of decks) {
-      const ahead = d.cards
-        .filter((c) => !c.hidden && c.state === 'learning' && (c.dueAt ?? 0) <= now + LEARN_AHEAD_MS)
-        .sort(byDueAt);
-      if (ahead.length) {
-        const match = ahead.find((c) => c.id !== avoidCardId) ?? ahead[0];
+      let ahead = d.cards
+        .filter((c) => !c.hidden && c.state === 'learning' && (c.dueAt ?? 0) <= now + LEARN_AHEAD_MS);
+      if (shuffleQueue) {
+        ahead = shuffle(ahead);
+      } else {
+        ahead.sort(byDueAt);
+      }
+      const match = pickCandidate(ahead);
+      if (match) {
         return { card: match, deck: d };
       }
     }
@@ -389,6 +514,8 @@ export function pickNextDeckCard(
     now?: number;
     avoidCardId?: string;
     filter?: 'all' | 'learned' | 'new';
+    shuffle?: boolean;
+    excludedCardIds?: Set<string> | string[];
   },
 ): SRSCard | null {
   const result = findNextQueueItem(
@@ -398,6 +525,8 @@ export function pickNextDeckCard(
     options?.avoidCardId,
     options?.filter ?? 'all',
     options?.allDecksInFolder,
+    options?.shuffle ?? false,
+    options?.excludedCardIds,
   );
   return result?.card ?? null;
 }
@@ -414,13 +543,14 @@ export function calculateReviewDurationEstimate(
   decks: Deck[],
   counts: CountsBreakdown,
 ): { totalSecs: number; avgSecs: number; estimatedTimeStr: string } {
+  const srsDecks = decks.filter((d) => !d.isTemporaryExamSet);
   if (counts.totalDue === 0) {
     return { totalSecs: 0, avgSecs: DEFAULT_AVG_REVIEW_SECS, estimatedTimeStr: '0 min' };
   }
 
   // Gather historical review intervals from card logs
   const timestamps: number[] = [];
-  for (const d of decks) {
+  for (const d of srsDecks) {
     for (const c of d.cards) {
       if (c.history && c.history.length > 0) {
         for (const h of c.history) {
@@ -468,6 +598,9 @@ export interface ForecastDay {
   label: string;
   count: number;
   isToday: boolean;
+  newCount?: number;
+  learningCount?: number;
+  reviewCount?: number;
 }
 
 export interface ReviewForecast {
@@ -487,7 +620,8 @@ export function calculateReviewForecast(
   todayKey: string = srsToday(),
   now: number = Date.now(),
 ): ReviewForecast {
-  const day0Counts = getQueueCounts(decks, folders, now);
+  const srsDecks = decks.filter((d) => !d.isTemporaryExamSet);
+  const day0Counts = getQueueCounts(srsDecks, folders, now);
 
   const folderMap = new Map<string, Folder>();
   for (const f of folders) folderMap.set(f.id, f);
@@ -502,7 +636,7 @@ export function calculateReviewForecast(
   // Folders
   const folderDecksMap = new Map<string, Deck[]>();
   const unassignedDecks: Deck[] = [];
-  for (const d of decks) {
+  for (const d of srsDecks) {
     if (d.folderId && folderMap.has(d.folderId)) {
       const list = folderDecksMap.get(d.folderId) ?? [];
       list.push(d);
@@ -531,16 +665,29 @@ export function calculateReviewForecast(
 
   for (let i = 0; i < 7; i++) {
     const dStr = addDays(todayKey, i);
-    let count = 0;
+    const [y, m, d] = dStr.split('-').map(Number);
+    const dateObj = new Date(y, (m || 1) - 1, d || 1);
+    const label = i === 0 ? 'Today' : dateObj.toLocaleDateString('en-US', { weekday: 'short' });
 
     if (i === 0) {
-      count = day0Counts.totalDue;
+      days.push({
+        dateStr: dStr,
+        label,
+        count: day0Counts.totalDue,
+        isToday: true,
+        newCount: day0Counts.new,
+        learningCount: day0Counts.learning,
+        reviewCount: day0Counts.review,
+      });
     } else {
+      let futureReviews = 0;
+      let futureNew = 0;
+
       // 1. Scheduled reviews due on this future date
-      for (const d of decks) {
+      for (const d of srsDecks) {
         for (const card of d.cards) {
           if (!card.hidden && card.state === 'review' && card.dueDate === dStr) {
-            count++;
+            futureReviews++;
           }
         }
       }
@@ -549,22 +696,21 @@ export function calculateReviewForecast(
       for (const item of backlogItems) {
         if (!isVacationActive(dStr) && item.remainingNew > 0) {
           const quota = Math.min(item.remainingNew, item.dailyCap);
-          count += quota;
+          futureNew += quota;
           item.remainingNew -= quota;
         }
       }
+
+      days.push({
+        dateStr: dStr,
+        label,
+        count: futureReviews + futureNew,
+        isToday: false,
+        newCount: futureNew,
+        learningCount: 0,
+        reviewCount: futureReviews,
+      });
     }
-
-    const [y, m, d] = dStr.split('-').map(Number);
-    const dateObj = new Date(y, (m || 1) - 1, d || 1);
-    const label = i === 0 ? 'Today' : dateObj.toLocaleDateString('en-US', { weekday: 'short' });
-
-    days.push({
-      dateStr: dStr,
-      label,
-      count,
-      isToday: i === 0,
-    });
   }
 
   const maxCount = Math.max(1, ...days.map((d) => d.count));

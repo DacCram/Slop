@@ -10,6 +10,7 @@
  */
 
 import type { SRSCard } from '../../types';
+import { sm2EaseToFsrsDifficulty } from '../fsrs';
 
 /**
  * Extracts the timestamp of the most recent failure (rating 1, "Again") from card review history.
@@ -64,12 +65,17 @@ export function isLeech(
 
 /**
  * Determines whether a card qualifies as a genuine "Weak Spot".
- * A card is considered a weak spot if it has at least 1 recorded failure (lapses, test misses,
- * game misses, or review Agains), or an easeFactor depressed below 2.30, or is actively in learning step > 0.
+ * Under SM-2: failures > 0 or ease < 2.30.
+ * Under FSRS: failures > 0 or difficulty > 6.0.
  */
-export function isWeakSpotCard(card: SRSCard): boolean {
+export function isWeakSpotCard(card: SRSCard, scheduler: 'sm2' | 'fsrs' = 'sm2'): boolean {
   if (getCardTotalFailures(card) > 0) return true;
-  if ((card.easeFactor ?? 2.5) < 2.3) return true;
+  if (scheduler === 'fsrs') {
+    const diff = card.fsrs?.difficulty ?? sm2EaseToFsrsDifficulty(card.easeFactor ?? 2.5);
+    if (diff > 6.0) return true;
+  } else {
+    if ((card.easeFactor ?? 2.5) < 2.3) return true;
+  }
   if (card.state === 'learning' && (card.step ?? 0) > 0) return true;
   return false;
 }
@@ -77,15 +83,11 @@ export function isWeakSpotCard(card: SRSCard): boolean {
 /**
  * Ranks flashcards in order of difficulty:
  *   1. Total failures descending (lapses + testMisses + gameMisses + review failures)
- *   2. Lowest ease factor ascending (lower ease = harder)
+ *   2. SM-2: Lowest ease factor ascending. FSRS: Highest difficulty descending / lowest stability.
  *   3. Most recent failure timestamp descending (recent failure = fresher difficulty)
  *   4. Stable ordering for ties (preserves original input position)
- *
- * @param cards Array of SRSCard items to rank (never mutated)
- * @param limit Optional maximum number of cards to return
- * @returns Ranked array of cards
  */
-export function rankHardestCards(cards: SRSCard[], limit?: number): SRSCard[] {
+export function rankHardestCards(cards: SRSCard[], limit?: number, scheduler: 'sm2' | 'fsrs' = 'sm2'): SRSCard[] {
   if (!Array.isArray(cards) || cards.length === 0) {
     return [];
   }
@@ -96,6 +98,8 @@ export function rankHardestCards(cards: SRSCard[], limit?: number): SRSCard[] {
     index,
     failures: getCardTotalFailures(card),
     ease: card.easeFactor ?? 2.5,
+    difficulty: card.fsrs?.difficulty ?? sm2EaseToFsrsDifficulty(card.easeFactor ?? 2.5),
+    stability: card.fsrs?.stability ?? card.interval,
     recentFailure: getMostRecentFailureTime(card),
   }));
 
@@ -105,9 +109,20 @@ export function rankHardestCards(cards: SRSCard[], limit?: number): SRSCard[] {
       return b.failures - a.failures;
     }
 
-    // 2. Lowest ease factor ascending (lower ease first)
-    if (Math.abs(a.ease - b.ease) > 0.0001) {
-      return a.ease - b.ease;
+    if (scheduler === 'fsrs') {
+      // 2. FSRS difficulty descending (harder difficulty first)
+      if (Math.abs(b.difficulty - a.difficulty) > 0.001) {
+        return b.difficulty - a.difficulty;
+      }
+      // Stability ascending (lower stability first)
+      if (Math.abs(a.stability - b.stability) > 0.001) {
+        return a.stability - b.stability;
+      }
+    } else {
+      // 2. Lowest ease factor ascending (lower ease first)
+      if (Math.abs(a.ease - b.ease) > 0.0001) {
+        return a.ease - b.ease;
+      }
     }
 
     // 3. Most recent failure timestamp descending (newer failures first)
@@ -130,11 +145,10 @@ export function rankHardestCards(cards: SRSCard[], limit?: number): SRSCard[] {
 
 /**
  * Retrieves only genuinely struggling cards (isWeakSpotCard === true), ranked by difficulty.
- * Guaranteed to return an empty array if all cards are fresh/mastered with 0 failures and default ease.
  */
-export function getWeakSpotCards(cards: SRSCard[], limit?: number): SRSCard[] {
-  const weak = cards.filter(isWeakSpotCard);
-  return rankHardestCards(weak, limit);
+export function getWeakSpotCards(cards: SRSCard[], limit?: number, scheduler: 'sm2' | 'fsrs' = 'sm2'): SRSCard[] {
+  const weak = cards.filter((c) => isWeakSpotCard(c, scheduler));
+  return rankHardestCards(weak, limit, scheduler);
 }
 
 /** Alias for rankHardestCards */
@@ -176,11 +190,12 @@ export function formatWeakSpotsNudgeCopy(
  */
 export function getWeakSpotsNudgeSummary(
   cards: SRSCard[],
-  limit: number = 25,
+  limit?: number,
 ): WeakSpotsNudgeSummary {
-  const weakCards = getWeakSpotCards(cards, limit);
-  const count = weakCards.length;
-  const leechCount = weakCards.filter((c) => isLeech(c)).length;
+  const allWeakCards = getWeakSpotCards(cards);
+  const count = allWeakCards.length;
+  const weakCards = typeof limit === 'number' && limit > 0 ? allWeakCards.slice(0, limit) : allWeakCards;
+  const leechCount = allWeakCards.filter((c) => isLeech(c)).length;
   const minutes = estimateWeakSpotFixMinutes(count);
   const copy = formatWeakSpotsNudgeCopy(count, minutes);
   return {

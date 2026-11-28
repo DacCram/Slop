@@ -10,7 +10,12 @@ export const THEME_KEY = 'recall.theme';
 export const ACTIVE_DECK_KEY = 'recall.activeDeck';
 export const ACTIVE_FOLDER_KEY = 'recall.activeFolder';
 
-export const DEFAULT_SETTINGS = { newPerDay: 20, reviewsPerDay: 200 };
+export const DEFAULT_SETTINGS = {
+  newPerDay: 20,
+  reviewsPerDay: 200,
+  scheduler: 'fsrs' as const,
+  desiredRetention: 0.9,
+};
 
 export const INITIAL_FOLDERS: Omit<Folder, 'deckIds'>[] = [
   {
@@ -165,6 +170,11 @@ export function normalizeDeck(raw: unknown): Deck | null {
     settings: {
       newPerDay: Math.max(0, num(settings.newPerDay, DEFAULT_SETTINGS.newPerDay)),
       reviewsPerDay: Math.max(0, num(settings.reviewsPerDay, DEFAULT_SETTINGS.reviewsPerDay)),
+      ...(settings.scheduler === 'fsrs' || settings.scheduler === 'sm2' ? { scheduler: settings.scheduler } : {}),
+      ...(typeof settings.desiredRetention === 'number' && Number.isFinite(settings.desiredRetention)
+        ? { desiredRetention: settings.desiredRetention }
+        : {}),
+      ...(typeof settings.overrideGlobal === 'boolean' ? { overrideGlobal: settings.overrideGlobal } : {}),
     },
     daily: {
       date: str(daily.date, srsToday()),
@@ -376,3 +386,37 @@ export function safeFileName(name: string): string {
       .toLowerCase() || 'deck'
   );
 }
+
+export const ACTIVE_REPORT_STORAGE_KEY = 'recall:active-test-report';
+
+export function getActiveTestReportId(): string | null {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      return sessionStorage.getItem(ACTIVE_REPORT_STORAGE_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+export function setActiveTestReportId(attemptId: string): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(ACTIVE_REPORT_STORAGE_KEY, attemptId);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearActiveTestReportId(): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(ACTIVE_REPORT_STORAGE_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+

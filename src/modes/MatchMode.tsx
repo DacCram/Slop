@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Crown, LayoutGrid, Lock, Medal, Play, RotateCcw, Shuffle, Sparkles, Timer, Trophy, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Crown, LayoutGrid, Lock, Medal, Play, RotateCcw, Shuffle, Sparkles, Timer, Trophy, X } from 'lucide-react';
 import type { Deck, MatchScore } from '../types';
 import { useStore } from '../store/StoreContext';
 import { Confetti } from '../components/Confetti';
@@ -41,10 +41,11 @@ const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
 function tileText(text: string): string {
   const n = text.length;
-  if (n > 140) return 'text-[11px] leading-snug';
-  if (n > 80) return 'text-xs leading-snug';
-  if (n > 40) return 'text-[13px] leading-snug sm:text-sm';
-  return 'text-sm font-semibold sm:text-base';
+  if (n > 170) return 'text-[10px] leading-tight';
+  if (n > 110) return 'text-[10.5px] sm:text-[11px] leading-tight';
+  if (n > 70) return 'text-[11px] sm:text-xs leading-snug';
+  if (n > 38) return 'text-xs sm:text-[13px] leading-snug';
+  return 'text-[13px] font-semibold sm:text-base';
 }
 
 function getGridColsClass(cols: number): string {
@@ -64,10 +65,12 @@ export function MatchMode({
   deck,
   onExit,
   onSwitchMode,
+  onPracticeMissedInLearn,
 }: {
   deck: Deck;
   onExit?: () => void;
   onSwitchMode?: (mode: StudySwitcherMode) => void;
+  onPracticeMissedInLearn?: (cardIds: string[]) => void;
 }) {
   const store = useStore();
   const [phase, setPhase] = useState<Phase>('idle');
@@ -105,6 +108,28 @@ export function MatchMode({
   const [elapsed, setElapsed] = useState(0);
   const [penalty, setPenalty] = useState(0);
   const [penaltyPops, setPenaltyPops] = useState<number[]>([]);
+  const [wrongPairs, setWrongPairs] = useState<
+    Array<{
+      id: string;
+      cardId: string;
+      term: string;
+      correctDefinition: string;
+      wrongPick: string;
+      penaltyMs: number;
+    }>
+  >([]);
+  const [isBreakPaused, setIsBreakPaused] = useState(false);
+  const pausedAtRef = useRef<number | null>(null);
+  const totalPausedTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (isBreakPaused) {
+      pausedAtRef.current = Date.now();
+    } else if (pausedAtRef.current !== null) {
+      totalPausedTimeRef.current += Date.now() - pausedAtRef.current;
+      pausedAtRef.current = null;
+    }
+  }, [isBreakPaused]);
   const [result, setResult] = useState<{
     ms: number;
     newBest: boolean;
@@ -156,19 +181,23 @@ export function MatchMode({
     [scores, actualPairs],
   );
 
-  // Stopwatch
+  // Stopwatch (pauses on game break)
   useEffect(() => {
     if (phase !== 'playing') return;
     let raf = 0;
     const tick = () => {
-      setElapsed((stopRef.current ?? Date.now()) - startedAt);
+      if (!isBreakPaused) {
+        setElapsed((stopRef.current ?? Date.now()) - startedAt - totalPausedTimeRef.current);
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [phase, startedAt]);
+  }, [isBreakPaused, phase, startedAt]);
 
   const start = () => {
+    pausedAtRef.current = null;
+    totalPausedTimeRef.current = 0;
     const chosen = shuffle(eligible).slice(0, actualPairs);
     const next: Tile[] = shuffle(
       chosen.flatMap((c) =>
@@ -191,6 +220,7 @@ export function MatchMode({
     setFlash(null);
     setPenalty(0);
     setPenaltyPops([]);
+    setWrongPairs([]);
     setElapsed(0);
     setResult(null);
     setStartedAt(Date.now());
@@ -247,7 +277,7 @@ export function MatchMode({
   };
 
   const onTile = (tile: Tile) => {
-    if (phase !== 'playing' || stopRef.current !== null || matchedRef.current.has(tile.id)) return;
+    if (phase !== 'playing' || isBreakPaused || stopRef.current !== null || matchedRef.current.has(tile.id)) return;
     if (flash?.ids.includes(tile.id)) return;
     if (!selected) return setSelected(tile.id);
     if (selected === tile.id) return setSelected(null);
@@ -266,7 +296,7 @@ export function MatchMode({
       matchedRef.current = nextMatched;
       if (done) {
         stopRef.current = Date.now();
-        const ms = stopRef.current - startedAt + penalty;
+        const ms = stopRef.current - startedAt - totalPausedTimeRef.current + penalty;
         setTimeout(() => finish(ms), 450);
       }
       setTimeout(() => {
@@ -275,6 +305,23 @@ export function MatchMode({
       }, 260);
     } else {
       store.recordCardMiss(a.cardId, 'game');
+      const cardA = eligible.find((c) => c.id === a.cardId);
+      const cardB = eligible.find((c) => c.id === tile.cardId);
+      const termCard = a.kind === 'term' ? cardA : tile.kind === 'term' ? cardB : cardA;
+      const wrongPickText = a.kind === 'term' ? tile.text : a.text;
+      if (termCard) {
+        setWrongPairs((prev) => [
+          ...prev,
+          {
+            id: `${a.id}-${tile.id}-${token}`,
+            cardId: termCard.id,
+            term: termCard.front,
+            correctDefinition: termCard.back,
+            wrongPick: wrongPickText,
+            penaltyMs: PENALTY_MS,
+          },
+        ]);
+      }
       setFlash({ ids: [a.id, tile.id], kind: 'bad', token });
       setPenalty((p) => p + PENALTY_MS);
       setPenaltyPops((p) => [...p, token]);
@@ -305,27 +352,38 @@ export function MatchMode({
     >
       {/* Top bar */}
       <header
-        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-30 box-border min-h-[44px] sm:min-h-[52px]"
+        className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 flex items-center justify-between gap-2 app-header-surface bg-[var(--bg-base)] z-30 box-border min-h-[48px] md:h-[56px] md:min-h-[56px]"
         style={{
-          paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)',
+          paddingTop: 'var(--header-pad-top, var(--safe-top, env(safe-area-inset-top, 0px)))',
           paddingBottom: '0.5rem',
         }}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           {onExit && (
             <button
               onClick={onExit}
-              className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer shrink-0 mr-1"
+              className="group inline-flex h-9 w-9 sm:w-auto sm:min-h-[36px] sm:h-9 items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-0 sm:px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 cursor-pointer shrink-0 mr-0 sm:mr-1"
               title="Exit Match Game"
+              aria-label="Exit Match Game"
             >
               <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
-              <span>Exit</span>
+              <span className="hidden sm:inline">Exit</span>
             </button>
           )}
-          <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 truncate">
-            <LayoutGrid className="h-4 w-4 shrink-0" />
+          <div className="inline-flex h-9 sm:h-auto items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 sm:border-transparent sm:bg-transparent sm:px-0 text-xs sm:text-sm font-semibold text-[var(--text-primary)] sm:text-slate-600 sm:dark:text-slate-400 truncate">
+            <LayoutGrid className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
             <span className="truncate">
-              {phase === 'playing' ? `${matched.size / 2} / ${tiles.length / 2} matched` : `Match · ${actualPairs} pairs`}
+              {phase === 'playing' ? (
+                <>
+                  <span className="sm:hidden">{matched.size / 2}/{tiles.length / 2}</span>
+                  <span className="hidden sm:inline">{matched.size / 2} / {tiles.length / 2} matched</span>
+                </>
+              ) : (
+                <>
+                  <span className="sm:hidden">{actualPairs} pairs</span>
+                  <span className="hidden sm:inline">Match · {actualPairs} pairs</span>
+                </>
+              )}
             </span>
           </div>
         </div>
@@ -342,12 +400,12 @@ export function MatchMode({
           </div>
         )}
 
-        <div className="flex items-center gap-2 shrink-0">
-          <GameBreakTimerBar onBackToStudy={onExit} />
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <GameBreakTimerBar onBackToStudy={onExit} onPauseStateChange={setIsBreakPaused} />
 
           {/* Target times chip in play mode */}
           {phase === 'playing' && (
-            <div className="hidden md:inline-flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1 text-[11px] font-mono text-slate-300">
+            <div className="hidden md:inline-flex min-h-[36px] h-9 items-center gap-2 rounded-full border border-white/10 bg-black/40 px-3 text-[11px] font-mono text-slate-300">
               <span className="text-amber-400 font-semibold">🥇 &lt;{currentLevelConfig.goldMs / 1000}s</span>
               <span className="text-slate-400 font-semibold">🥈 &lt;{currentLevelConfig.silverMs / 1000}s</span>
               <span className="text-amber-600 font-semibold">🥉 &lt;{currentLevelConfig.bronzeMs / 1000}s</span>
@@ -357,13 +415,13 @@ export function MatchMode({
           <div className="relative">
             <div
               className={cx(
-                'flex items-center gap-1.5 rounded-2xl border px-3 sm:px-4 py-1.5 font-mono text-base sm:text-xl font-bold tabular-nums shadow-sm',
+                'inline-flex h-9 sm:min-h-[36px] sm:h-9 items-center gap-1.5 rounded-full border px-3 sm:px-3.5 font-mono text-xs sm:text-sm font-bold tabular-nums shadow-sm shrink-0',
                 phase === 'playing'
                   ? 'border-[var(--accent-primary)]/30 bg-[var(--bg-surface)] text-[var(--accent-primary)]'
                   : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200',
               )}
             >
-              <Timer className="h-4 w-4 sm:h-5 sm:w-5" />
+              <Timer className="h-3.5 w-3.5" />
               {formatClock(displayMs)}
             </div>
             <AnimatePresence>
@@ -386,15 +444,27 @@ export function MatchMode({
               <button
                 type="button"
                 data-testid="match-shuffle-button"
-                className="btn-ghost !px-2.5 !min-h-[36px] text-xs flex items-center gap-1 cursor-pointer"
+                className="btn-ghost !border !border-[var(--border-subtle)] !bg-[var(--bg-elevated)] sm:!border-transparent sm:!bg-transparent !min-h-[36px] !h-9 !w-9 sm:!min-h-[36px] sm:!h-9 sm:!w-auto sm:!px-3 !p-0 !rounded-full text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                 onClick={reshuffleRemainingTiles}
                 title="Reshuffle Tiles on Grid"
+                aria-label="Shuffle Tiles"
               >
                 <Shuffle className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Shuffle</span>
               </button>
-              <button className="btn-ghost !px-2.5 !min-h-[36px] text-xs cursor-pointer" onClick={() => setPhase('idle')}>
-                <X className="h-4 w-4" /> Quit
+              <button
+                className="btn-ghost !border !border-[var(--border-subtle)] !bg-[var(--bg-elevated)] sm:!border-transparent sm:!bg-transparent !min-h-[36px] !h-9 !w-9 sm:!min-h-[36px] sm:!h-9 sm:!w-auto sm:!px-3 !p-0 !rounded-full text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                onClick={() => {
+                  setPhase('idle');
+                  setElapsed(0);
+                  setPenalty(0);
+                  setResult(null);
+                }}
+                title="Quit Match"
+                aria-label="Quit Match"
+              >
+                <X className="h-4 w-4" />
+                <span className="hidden sm:inline">Quit</span>
               </button>
             </>
           )}
@@ -404,53 +474,70 @@ export function MatchMode({
       <div
         className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden p-3 sm:p-6 flex flex-col justify-start md:justify-center"
         style={{
-          paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)',
+          paddingBottom: 'calc(var(--safe-bottom, 0px) + 0.375rem)',
         }}
       >
       {phase === 'playing' && (
-        <div className={cx('grid gap-2 sm:gap-3 max-w-5xl mx-auto w-full md:my-auto py-2', getGridColsClass(currentLevelConfig.gridCols))}>
-          {tiles.map((tile) => {
-            const isMatched = matched.has(tile.id);
-            const isSelected = selected === tile.id;
-            const f = flash?.ids.includes(tile.id) ? flash.kind : null;
+        <div className="max-w-5xl mx-auto w-full md:my-auto py-2 space-y-2">
+          {selected && (() => {
+            const selectedTile = tiles.find((t) => t.id === selected && !matched.has(t.id));
+            if (!selectedTile) return null;
             return (
-              <div key={tile.id} className={getTileHeightClass(actualPairs)}>
-                <AnimatePresence>
-                  {!isMatched && (
-                    <motion.div
-                      className="h-full"
-                      initial={{ opacity: 0, scale: 0.8, rotate: 0 }}
-                      animate={{ opacity: 1, scale: 1, rotate: tile.r, y: [0, -3, 0] }}
-                      exit={{ opacity: 0, scale: 0.4, transition: { duration: 0.25 } }}
-                      transition={{
-                        opacity: { duration: 0.3 },
-                        scale: { type: 'spring', stiffness: 300, damping: 20 },
-                        y: { duration: tile.floatDur, repeat: Infinity, ease: 'easeInOut', delay: tile.floatDelay },
-                      }}
-                    >
-                      <button
-                        onClick={() => onTile(tile)}
-                        title={tile.text}
-                        className={cx(
-                          'flex h-full w-full items-center justify-center overflow-hidden rounded-2xl border-2 p-2 sm:p-2.5 text-center shadow-sm transition-colors duration-150 cursor-pointer',
-                          f === 'good' && 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200',
-                          f === 'bad' && 'animate-shake border-rose-400 bg-rose-50 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200',
-                          !f &&
-                            isSelected &&
-                            'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)] shadow-md shadow-[var(--accent-glow)]',
-                          !f &&
-                            !isSelected &&
-                            'border-slate-200 bg-white hover:-translate-y-0.5 hover:border-[var(--accent-primary)]/50 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-[var(--accent-primary)]/60',
-                        )}
-                      >
-                        <span className={cx('line-clamp-6 whitespace-pre-wrap break-words', tileText(tile.text))}>{tile.text}</span>
-                      </button>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+              <div
+                data-testid="match-selected-preview"
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-xs sm:text-sm text-[var(--text-primary)] shadow-sm"
+              >
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent)] mr-2">
+                  Selected:
+                </span>
+                <span className="whitespace-pre-wrap break-words">{selectedTile.text}</span>
               </div>
             );
-          })}
+          })()}
+          <div className={cx('grid gap-2 sm:gap-3 w-full', getGridColsClass(currentLevelConfig.gridCols))}>
+            {tiles.map((tile) => {
+              const isMatched = matched.has(tile.id);
+              const isSelected = selected === tile.id;
+              const f = flash?.ids.includes(tile.id) ? flash.kind : null;
+              return (
+                <div key={tile.id} className={getTileHeightClass(actualPairs)}>
+                  <AnimatePresence>
+                    {!isMatched && (
+                      <motion.div
+                        className="h-full"
+                        initial={{ opacity: 0, scale: 0.8, rotate: 0 }}
+                        animate={{ opacity: 1, scale: 1, rotate: tile.r, y: [0, -3, 0] }}
+                        exit={{ opacity: 0, scale: 0.4, transition: { duration: 0.25 } }}
+                        transition={{
+                          opacity: { duration: 0.3 },
+                          scale: { type: 'spring', stiffness: 300, damping: 20 },
+                          y: { duration: tile.floatDur, repeat: Infinity, ease: 'easeInOut', delay: tile.floatDelay },
+                        }}
+                      >
+                        <button
+                          onClick={() => onTile(tile)}
+                          title={tile.text}
+                          className={cx(
+                            'flex flex-col h-full w-full items-center justify-start overflow-y-auto scrollbar-none rounded-2xl border-2 p-2 sm:p-2.5 text-center shadow-sm transition-colors duration-150 cursor-pointer',
+                            f === 'good' && 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200',
+                            f === 'bad' && 'bouncematch-shake border-rose-400 bg-rose-50 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200',
+                            !f &&
+                              isSelected &&
+                              'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)] shadow-md shadow-[var(--accent-glow)]',
+                            !f &&
+                              !isSelected &&
+                              'border-slate-200 bg-white hover:-translate-y-0.5 hover:border-[var(--accent-primary)]/50 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-[var(--accent-primary)]/60',
+                          )}
+                        >
+                          <span className={cx('my-auto w-full whitespace-pre-wrap break-words', tileText(tile.text))}>{tile.text}</span>
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -460,7 +547,7 @@ export function MatchMode({
             {phase === 'done' && result?.newBest && <Confetti />}
             {phase === 'done' && result ? (
               <>
-                <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-amber-500/30">
+                <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full sm:rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-amber-500/30">
                   {result.newBest ? <Crown className="h-8 w-8" /> : <Trophy className="h-8 w-8" />}
                 </div>
                 <h2 className="text-2xl font-extrabold tracking-tight">{result.newBest ? 'New personal best!' : 'Nice matching!'}</h2>
@@ -482,29 +569,81 @@ export function MatchMode({
                   </div>
                 )}
 
-                <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                <p className="mt-2 text-sm text-[var(--text-secondary)]">
                   {penalty > 0 ? `Includes ${penalty / 1000}s penalty · ` : 'Flawless - no penalties · '}Rank #{result.rank}
+                </p>
+
+                {/* Missed Pairs & Time Penalties */}
+                {wrongPairs.length > 0 && (
+                  <div
+                    data-testid="match-missed-pairs"
+                    className="mt-4 text-left rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-mono font-bold uppercase tracking-wider text-rose-500">
+                        Missed Pairs ({wrongPairs.length}) · +{penalty / 1000}s penalty
+                      </span>
+                      {(onPracticeMissedInLearn || onSwitchMode) && (
+                        <button
+                          type="button"
+                          data-testid="match-study-missed-pairs"
+                          onClick={() => {
+                            const mismatchedCardIds = Array.from(
+                              new Set(wrongPairs.map((p) => p.cardId).filter(Boolean)),
+                            );
+                            if (onPracticeMissedInLearn) {
+                              onPracticeMissedInLearn(mismatchedCardIds);
+                            }
+                            onSwitchMode?.('learn');
+                          }}
+                          className="min-h-[44px] text-xs font-semibold text-[var(--accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>Study these pairs in Learn Mode</span>
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                      {wrongPairs.map((pair, idx) => (
+                        <div key={pair.id || idx} className="text-xs border-b border-[var(--border-subtle)]/40 pb-1 last:border-b-0">
+                          <div className="font-semibold text-[var(--text-primary)]">{pair.term}</div>
+                          <div className="text-[var(--text-secondary)]">Target: {pair.correctDefinition}</div>
+                          <div className="text-rose-500 dark:text-rose-400 text-[11px]">
+                            Mismatched: &ldquo;{pair.wrongPick}&rdquo; (+{pair.penaltyMs / 1000}s)
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Spaced-Repetition Exemption Disclaimer */}
+                <p data-testid="match-srs-notice" className="mt-3 text-[11px] text-[var(--text-tertiary)]">
+                  Casual speed challenge · Games do not write ratings into your spaced-repetition (SRS) schedule.
                 </p>
               </>
             ) : (
               <>
-                <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl frosted-glass-squircle backdrop-blur-md">
+                <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full sm:rounded-2xl frosted-glass-squircle backdrop-blur-md">
                   <LayoutGrid className="h-8 w-8" />
                 </div>
                 <h2 className="text-2xl font-extrabold tracking-tight">Ready to play Match?</h2>
-                <p className="mx-auto mt-2 max-w-sm text-slate-500 dark:text-slate-400">
+                <p className="mx-auto mt-2 max-w-sm text-[var(--text-secondary)]">
                   Click a term, then its matching definition. Clear the board as fast as you can - wrong picks add 1 second.
+                </p>
+                <p data-testid="match-srs-notice" className="hidden sm:block mx-auto mt-2 text-[11px] text-[var(--text-tertiary)]">
+                  Casual speed challenge · Games do not write ratings into your spaced-repetition (SRS) schedule.
                 </p>
               </>
             )}
 
             {/* Level Selector & Target Times */}
             <div className="mt-6 flex flex-col items-center gap-3">
-              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Select Grid Difficulty &amp; Level
               </span>
 
-              <div className="flex flex-wrap justify-center gap-1.5 rounded-xl bg-slate-100 p-1 text-xs sm:text-sm font-semibold dark:bg-slate-800/80">
+              <div className="flex flex-wrap justify-center gap-1.5 rounded-3xl sm:rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-1.5 sm:p-1 w-full sm:w-auto text-xs sm:text-sm font-semibold">
                 {MATCH_LEVELS.map((cfg) => {
                   const hasCards = eligible.length >= cfg.pairs;
                   const isLocked = cfg.level > unlockedLevel;
@@ -525,11 +664,12 @@ export function MatchMode({
                             : cfg.label
                       }
                       className={cx(
-                        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
-                        isSelected ? 'bg-white text-[#0a0c10] font-semibold shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-white',
+                        'inline-flex basis-[calc(50%-0.25rem)] sm:basis-auto justify-center items-center gap-1.5 rounded-full sm:rounded-lg px-3 py-1.5 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]',
+                        isSelected ? 'bg-[var(--surface-card)] text-[var(--text-primary)] font-semibold shadow-xs' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                        isLocked && 'text-[var(--text-tertiary)]',
                       )}
                     >
-                      {isLocked && <Lock className="h-3 w-3 text-slate-400 shrink-0" />}
+                      {isLocked && <Lock className="h-3 w-3 text-[var(--text-muted)] shrink-0" />}
                       <span>{cfg.label}</span>
                     </button>
                   );
@@ -537,13 +677,15 @@ export function MatchMode({
               </div>
 
               {/* Target Times for Selected Level */}
-              <div className="flex items-center gap-3 text-xs font-mono text-slate-400">
-                <span className="text-amber-400 font-bold">🥇 Gold: &lt;{currentLevelConfig.goldMs / 1000}s</span>
-                <span className="text-slate-300 font-bold">🥈 Silver: &lt;{currentLevelConfig.silverMs / 1000}s</span>
-                <span className="text-amber-600 font-bold">🥉 Bronze: &lt;{currentLevelConfig.bronzeMs / 1000}s</span>
+              <div className="flex items-center justify-center gap-2 text-xs font-mono">
+                <span className="text-amber-700 dark:text-amber-400 font-semibold">🥇 &lt;{currentLevelConfig.goldMs / 1000}s</span>
+                <span className="text-[var(--text-tertiary)]">·</span>
+                <span className="text-slate-600 dark:text-slate-300 font-semibold">🥈 &lt;{currentLevelConfig.silverMs / 1000}s</span>
+                <span className="text-[var(--text-tertiary)]">·</span>
+                <span className="text-amber-800 dark:text-amber-500 font-semibold">🥉 &lt;{currentLevelConfig.bronzeMs / 1000}s</span>
               </div>
 
-              <button className="btn-primary !px-8 !py-3 text-base text-[#0a0c10] font-semibold mt-2" onClick={start}>
+              <button className="btn-primary rounded-full sm:rounded-xl !px-8 !py-3 min-h-[44px] text-base font-semibold mt-2" onClick={start}>
                 {phase === 'done' ? <RotateCcw className="h-5 w-5" /> : <Play className="h-5 w-5" />}
                 {phase === 'done' ? 'Play again' : 'Start game'}
               </button>
@@ -551,11 +693,11 @@ export function MatchMode({
           </div>
 
           <div className="panel p-6">
-            <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 sepia:text-stone-900">
               <Trophy className="h-4 w-4 text-amber-500" /> Leaderboard · {actualPairs} pairs
             </h3>
             {leaderboard.length === 0 ? (
-              <p className="mt-6 text-center text-sm text-slate-400">No scores yet. Set the first record!</p>
+              <p className="match-empty-leaderboard mt-6 text-center text-sm text-slate-400 sepia:text-stone-800">No scores yet. Set the first record!</p>
             ) : (
               <ol className="mt-4 space-y-2">
                 {leaderboard.map((s, i) => {
@@ -564,7 +706,7 @@ export function MatchMode({
                     <li
                       key={`${s.at}-${i}`}
                       className={cx(
-                        'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm',
+                        'flex items-center gap-3 rounded-full sm:rounded-xl px-3.5 sm:px-3 py-2.5 text-sm',
                         mine ? 'bg-[var(--accent-subtle)] ring-1 ring-[var(--accent-primary)]/30' : 'bg-slate-50 dark:bg-slate-800/60',
                       )}
                     >
@@ -589,6 +731,10 @@ export function MatchMode({
           </div>
         </motion.div>
       )}
+
+        <div className="text-center text-[10px] sm:text-[11px] font-mono text-[var(--text-muted)] py-2 select-none">
+          Games do not change SRS intervals; misses are listed in Weak Spots
+        </div>
       </div>
     </div>
   );

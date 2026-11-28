@@ -22,6 +22,7 @@ describe('Feature Settings & Toggles (featureSettings.ts)', () => {
     expect(settings.srsOptions).toBe(true);
     expect(settings.tags).toBe(true);
     expect(settings.linkGameResults).toBe(false);
+    expect(settings.studyStopwatch).toBe(true);
   });
 
   it('correctly reports isFeatureEnabled for individual keys', () => {
@@ -32,6 +33,18 @@ describe('Feature Settings & Toggles (featureSettings.ts)', () => {
     expect(isFeatureEnabled('srsOptions')).toBe(true);
     expect(isFeatureEnabled('tags')).toBe(true);
     expect(isFeatureEnabled('linkGameResults')).toBe(false);
+    expect(isFeatureEnabled('studyStopwatch')).toBe(true);
+  });
+
+  it('persists studyStopwatch under recall.feature.study_stopwatch with default true', () => {
+    expect(isFeatureEnabled('studyStopwatch')).toBe(true);
+    setFeatureEnabled('studyStopwatch', false);
+    expect(isFeatureEnabled('studyStopwatch')).toBe(false);
+    expect(getRepository().getSetting('recall.feature.study_stopwatch')).toBe('false');
+
+    setFeatureEnabled('studyStopwatch', true);
+    expect(isFeatureEnabled('studyStopwatch')).toBe(true);
+    expect(getRepository().getSetting('recall.feature.study_stopwatch')).toBe('true');
   });
 
   it('persists linkGameResults under recall.feature.game_priority with default false', () => {

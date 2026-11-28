@@ -20,7 +20,7 @@ export function useHotkeys(handler: (e: KeyboardEvent) => void, enabled = true):
       if (isTypingTarget(e.target)) return;
       if (document.querySelector('[data-modal]')) return;
       const isSpace = e.key === ' ' || e.code === 'Space';
-      if (!isSpace && e.defaultPrevented) return;
+      if (e.defaultPrevented) return;
 
       const t = e.target;
       if (t instanceof HTMLElement && (t.tagName === 'BUTTON' || t.tagName === 'A')) {

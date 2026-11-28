@@ -17,6 +17,7 @@ export interface DailyGoalProgress {
   dailyGoal: number;
   totalDue: number;
   progressPct: number;
+  uncappedProgressPct: number;
   remainingToGoal: number;
   goalMet: boolean;
   queueCleared: boolean;
@@ -77,7 +78,8 @@ export function calculateDailyGoalProgress(params: {
   const cardsCoveredToday = Math.max(0, Math.floor(params.cardsCoveredToday || 0));
   const totalDue = Math.max(0, Math.floor(params.totalDue || 0));
 
-  const progressPct = Math.min(100, Math.round((cardsCoveredToday / dailyGoal) * 100));
+  const uncappedProgressPct = Math.round((cardsCoveredToday / dailyGoal) * 100);
+  const progressPct = Math.min(100, uncappedProgressPct);
   const remainingToGoal = Math.max(0, dailyGoal - cardsCoveredToday);
   const goalMet = cardsCoveredToday >= dailyGoal;
   const queueCleared = totalDue <= 0;
@@ -105,6 +107,7 @@ export function calculateDailyGoalProgress(params: {
     dailyGoal,
     totalDue,
     progressPct,
+    uncappedProgressPct,
     remainingToGoal,
     goalMet,
     queueCleared,

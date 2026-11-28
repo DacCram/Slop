@@ -532,16 +532,16 @@ export function ImportModal({
       subtitle="Lossless import for Gemini Notebook CSV/TSV or pasted text."
       footer={
         tab === 'history' ? (
-          <button className="btn-secondary" onClick={() => setTab('paste')}>
+          <button className="btn-secondary min-h-[44px] sm:min-h-0" onClick={() => setTab('paste')}>
             Back to Paste
           </button>
         ) : (
           <>
-            <button className="btn-ghost" onClick={onClose}>
+            <button className="btn-ghost min-h-[44px] sm:min-h-0" onClick={onClose}>
               Cancel
             </button>
             <button
-              className="btn-primary"
+              className="btn-primary min-h-[44px] sm:min-h-0"
               disabled={!canImport || isParsing || isCommitting}
               onClick={handleCommitImport}
               data-testid="import-commit-button"
@@ -573,7 +573,7 @@ export function ImportModal({
             type="button"
             onClick={() => setTab(key)}
             className={cx(
-              'relative z-10 flex min-h-[38px] items-center justify-center gap-2 rounded-xl py-2 text-xs sm:text-sm font-semibold transition-colors',
+              'relative z-10 flex flex-col sm:flex-row min-h-[48px] sm:min-h-[38px] items-center justify-center gap-1 sm:gap-2 rounded-xl px-1 sm:px-1.5 py-2 text-xs sm:text-sm font-semibold transition-colors min-w-0',
               tab === key ? 'text-[var(--text-primary)] font-bold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             )}
           >
@@ -584,8 +584,8 @@ export function ImportModal({
                 transition={{ type: 'spring', stiffness: 500, damping: 35 }}
               />
             )}
-            <Icon className="h-4 w-4" />
-            <span>{label}</span>
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="truncate max-w-full">{label}</span>
           </button>
         ))}
       </div>
@@ -646,7 +646,7 @@ export function ImportModal({
                     <button
                       type="button"
                       onClick={() => handleReopenHistoryEntry(entry)}
-                      className="btn-secondary !py-1 !px-2.5 text-xs min-h-[36px]"
+                      className="btn-secondary !py-1 !px-2.5 text-xs min-h-[44px] sm:min-h-[36px]"
                       title="Reopen raw text in paste tab"
                     >
                       Reopen
@@ -655,7 +655,7 @@ export function ImportModal({
                       <button
                         type="button"
                         onClick={() => handleUndoHistoryEntry(entry)}
-                        className="rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 px-2.5 py-1 text-xs font-semibold transition min-h-[36px]"
+                        className="rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 px-2.5 py-1 text-xs font-semibold transition min-h-[44px] sm:min-h-[36px]"
                         title="Restore exact previous state"
                       >
                         Undo
@@ -674,7 +674,7 @@ export function ImportModal({
         <div className="space-y-4">
           {/* Destination & Title */}
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-base)] p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                 Import Destination
               </span>
@@ -686,7 +686,7 @@ export function ImportModal({
                     disabled={t === 'existing' && store.decks.length === 0}
                     onClick={() => setTarget(t)}
                     className={cx(
-                      'rounded-lg px-3 py-1 transition disabled:opacity-40 text-xs font-semibold min-h-[32px]',
+                      'rounded-lg px-3 py-1 transition disabled:opacity-40 text-xs font-semibold min-h-[44px] sm:min-h-[32px]',
                       target === t
                         ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs font-bold border border-[var(--border-subtle)]'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -705,7 +705,7 @@ export function ImportModal({
                     Study Set Name <span className="text-rose-500">*</span>
                   </label>
                   <input
-                    className="input w-full text-sm font-medium"
+                    className="input w-full min-h-[44px] sm:min-h-0 text-sm font-medium"
                     value={deckName}
                     placeholder="e.g. AC116 - Topic 1 Accounting Framework"
                     onChange={(e) => {
@@ -722,7 +722,7 @@ export function ImportModal({
                 <div className="space-y-1 sm:w-56">
                   <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300">Course / Folder</label>
                   <select
-                    className="input w-full cursor-pointer text-xs"
+                    className="input w-full min-h-[44px] sm:min-h-0 cursor-pointer text-xs"
                     value={targetFolderId}
                     onChange={(e) => setTargetFolderId(e.target.value)}
                     aria-label="Course Folder"
@@ -760,16 +760,16 @@ export function ImportModal({
           {/* Primary Entry: Paste Box */}
           {tab === 'paste' && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-700 dark:text-zinc-300">
                   Paste Question,Answer Text (Gemini Notebook / CSV / TSV)
                 </label>
                 <button
                   type="button"
                   onClick={handlePasteClipboard}
-                  className="flex items-center gap-1.5 text-xs text-[var(--accent-primary)] hover:underline font-semibold"
+                  className="flex items-center gap-1.5 text-xs text-[var(--accent-primary)] hover:underline font-semibold min-h-[44px] sm:min-h-0 px-1.5 sm:px-0"
                 >
-                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  <ClipboardPaste className="h-3.5 w-3.5 shrink-0" />
                   <span>Paste from clipboard</span>
                 </button>
               </div>
@@ -845,8 +845,8 @@ export function ImportModal({
               />
 
               {fileText || apkgBytes ? (
-                <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-500/20 dark:bg-emerald-500/10">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500 text-white">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-500/20 dark:bg-emerald-500/10">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white">
                     <FileSpreadsheet className="h-5 w-5" />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -856,7 +856,7 @@ export function ImportModal({
                       {apkgBytes ? 'Anki .apkg package' : parseResult ? DELIM_LABEL[parseResult.delimiter] : 'Delimited'}
                     </p>
                   </div>
-                  <button className="btn-secondary !px-3 !py-2 text-xs" onClick={() => fileInput.current?.click()}>
+                  <button className="btn-secondary min-h-[44px] sm:min-h-0 !px-3 !py-2 text-xs" onClick={() => fileInput.current?.click()}>
                     Change file
                   </button>
                   <button
@@ -936,12 +936,12 @@ export function ImportModal({
                     <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
                     <span>{parseResult.delimiterWarning.message}</span>
                   </div>
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => setOverrideDelimiter('\t')}
                       className={cx(
-                        'rounded-lg px-2.5 py-1 text-xs font-semibold border transition',
+                        'rounded-lg min-h-[44px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold border transition',
                         overrideDelimiter === '\t'
                           ? 'bg-amber-600 text-white border-amber-700'
                           : 'bg-white dark:bg-zinc-800 text-amber-800 dark:text-amber-200 border-amber-500/30 hover:bg-amber-100'
@@ -953,7 +953,7 @@ export function ImportModal({
                       type="button"
                       onClick={() => setOverrideDelimiter(';')}
                       className={cx(
-                        'rounded-lg px-2.5 py-1 text-xs font-semibold border transition',
+                        'rounded-lg min-h-[44px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold border transition',
                         overrideDelimiter === ';'
                           ? 'bg-amber-600 text-white border-amber-700'
                           : 'bg-white dark:bg-zinc-800 text-amber-800 dark:text-amber-200 border-amber-500/30 hover:bg-amber-100'
@@ -965,7 +965,7 @@ export function ImportModal({
                       <button
                         type="button"
                         onClick={() => setOverrideDelimiter(undefined)}
-                        className="text-xs text-slate-500 hover:underline"
+                        className="text-xs text-slate-500 hover:underline min-h-[44px] sm:min-h-0 px-2 sm:px-0"
                       >
                         Reset to auto
                       </button>
@@ -1301,19 +1301,19 @@ export function ImportModal({
               {/* 8. Virtualised Cards Preview with Search & Inline Edit */}
               {activeCards.length > 0 && (
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-zinc-900/40 space-y-2 p-3">
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                       Parsed Cards Preview ({filteredPreviewCards.length})
                     </span>
 
-                    <div className="relative w-44 sm:w-60">
+                    <div className="relative w-full sm:w-60">
                       <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                       <input
                         type="text"
                         placeholder="Search cards..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="input !py-1 !pl-8 text-xs w-full"
+                        className="input !py-1 !pl-8 text-xs w-full min-h-[44px] sm:min-h-0"
                       />
                     </div>
                   </div>
@@ -1418,7 +1418,7 @@ function VirtualizedCardList({
                       <button
                         type="button"
                         onClick={() => onSaveEdit(actualIndex)}
-                        className="btn-primary !p-1 text-xs"
+                        className="btn-primary min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 !p-2 sm:!p-1 text-xs"
                         title="Save inline edit"
                       >
                         <Check className="h-3.5 w-3.5" />
@@ -1426,7 +1426,7 @@ function VirtualizedCardList({
                       <button
                         type="button"
                         onClick={onCancelEdit}
-                        className="btn-ghost !p-1 text-xs"
+                        className="btn-ghost min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 !p-2 sm:!p-1 text-xs"
                         title="Cancel edit"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -1444,7 +1444,7 @@ function VirtualizedCardList({
                     <button
                       type="button"
                       onClick={() => onStartEdit(actualIndex, card)}
-                      className="icon-btn !p-1 opacity-60 hover:opacity-100"
+                      className="icon-btn min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 !p-2 sm:!p-1 opacity-60 hover:opacity-100"
                       title="Edit card text"
                     >
                       <Edit2 className="h-3 w-3" />

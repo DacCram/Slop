@@ -269,6 +269,7 @@ describe('calculateReviewDurationEstimate', () => {
       started: 10,
       isStarted: true,
       progressPct: 50,
+      masteryPct: 0,
     };
     // 10 reviews @ 30s + 10 new @ 48s = 300 + 480 = 780s = 13 mins
     const res = calculateReviewDurationEstimate([], counts);
@@ -304,6 +305,7 @@ describe('calculateReviewDurationEstimate', () => {
       started: 5,
       isStarted: true,
       progressPct: 50,
+      masteryPct: 0,
     };
     // Average review duration from history is 20s.
     // 5 reviews @ 20s + 5 new @ (20 * 1.6 = 32s) = 100 + 160 = 260s = ~4 min
@@ -416,6 +418,36 @@ describe('Per-deck review queue respects course daily caps (pickNextDeckCard)', 
 
     const next = pickNextDeckCard(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
     expect(next).not.toBeNull();
+    expect(next?.state).toBe('new');
+  });
+
+  it('unlocks new cards when limits are extended via newBonus even if course daily cap was reached', () => {
+    const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
+    // 20 new cards already completed in deck 1 today (course cap reached)
+    const deck1 = makeDeck([], {
+      folderId: 'course-1',
+      daily: { date: TODAY, newDone: 20, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
+    });
+    // Deck 2 has 25 brand new cards, but newBonus = 10 (user clicked "+ Study 10 more new cards")
+    const deck2 = makeDeck(
+      Array.from({ length: 25 }, (_, i) => makeCard({ id: `c7-${i}`, state: 'new' })),
+      {
+        folderId: 'course-1',
+        daily: { date: TODAY, newDone: 0, reviewDone: 0, newBonus: 10, reviewBonus: 0 },
+      },
+    );
+
+    // Course folder has 10 bonus cards allowed
+    expect(getFolderNewLeft(folder, [deck1, deck2], TODAY)).toBe(10);
+
+    const counts = getDeckCounts(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
+    expect(counts.new).toBe(10);
+    expect(counts.newTotal).toBe(25);
+
+    // Next card must be served from deck 2
+    const next = pickNextDeckCard(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
+    expect(next).not.toBeNull();
+    expect(next?.id).toBe('c7-0');
     expect(next?.state).toBe('new');
   });
 });

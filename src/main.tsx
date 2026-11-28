@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MotionConfig } from 'framer-motion';
 
 // Self-hosted fonts via Fontsource (subset woff2, font-display: swap, zero layout shift)
 import '@fontsource/plus-jakarta-sans/400.css';
@@ -19,6 +20,8 @@ import '@fontsource/space-mono/700.css';
 import App from './App';
 import { StoreProvider } from './store/StoreContext';
 import { ToastProvider } from './store/ToastContext';
+import { initMobileHaptics } from './lib/haptics';
+import { bootstrapRepository } from './lib/repo/bootstrap';
 import './index.css';
 
 if (typeof window !== 'undefined') {
@@ -30,12 +33,23 @@ if (typeof window !== 'undefined') {
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ToastProvider>
-      <StoreProvider>
-        <App />
-      </StoreProvider>
-    </ToastProvider>
-  </StrictMode>,
-);
+async function startApp() {
+  await bootstrapRepository();
+  if (typeof window !== 'undefined') {
+    initMobileHaptics();
+  }
+
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <MotionConfig reducedMotion="user" transition={{ type: 'spring', stiffness: 380, damping: 36, mass: 0.9 }}>
+        <ToastProvider>
+          <StoreProvider>
+            <App />
+          </StoreProvider>
+        </ToastProvider>
+      </MotionConfig>
+    </StrictMode>,
+  );
+}
+
+void startApp();

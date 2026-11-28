@@ -59,6 +59,7 @@ export interface Repository {
   getReviewLog(deckId: string, cardId: string): ReviewLogEntry[];
   getStatsDays(): Record<string, number>;
   getSetting(key: string): string | null;
+  getAllSettings?(): Record<string, string>;
 
   // ---- writes ----
   commit(next: AppData): boolean;

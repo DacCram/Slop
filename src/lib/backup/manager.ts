@@ -9,6 +9,7 @@ import type { AppData, Deck, Folder } from '../../types';
 import type { Repository } from '../repo/types';
 import { exportDeckToCsv, getDeckCsvFilename } from './export';
 import { isBackupStale } from './scheduler';
+import { srsToday } from '../date';
 import {
   buildSnapshot,
   parseSnapshot,
@@ -33,6 +34,7 @@ const SETTING_INTERVAL = 'recall.backup.interval';
 const SETTING_LAST_BACKUP = 'recall.backup.last_at';
 const SETTING_LAST_STATUS = 'recall.backup.last_status';
 const SETTING_LAST_ERROR = 'recall.backup.last_error';
+const SETTING_DEST_LAST = 'recall.backup.dest_last';
 const SAFETY_SNAPSHOT_KEY = 'recall.safety_snapshot';
 
 const INTERVAL_MS_MAP: Record<BackupIntervalSetting, number> = {
@@ -40,6 +42,11 @@ const INTERVAL_MS_MAP: Record<BackupIntervalSetting, number> = {
   hourly: 60 * 60 * 1000,
   daily: 24 * 60 * 60 * 1000,
 };
+
+/** Daily destinations refresh at most this often within a day when data changed. */
+const DAILY_REFRESH_MS = 6 * 60 * 60 * 1000;
+/** After a failed/unavailable daily attempt, wait this long before auto-retrying. */
+const DAILY_RETRY_BACKOFF_MS = 15 * 60 * 1000;
 
 export interface BackupManagerOptions {
   repository: Repository;
@@ -126,6 +133,13 @@ export class BackupManager {
   private isBackingUp = false;
   private repoUnsubscribe?: () => void;
 
+  /** Per-destination last successful write timestamps (persisted). */
+  private destLastSuccess: Record<string, number> = {};
+  /** Per-destination last error (in-memory). */
+  private destLastError: Record<string, string | undefined> = {};
+  /** Per-destination last automatic attempt that did not succeed (in-memory). */
+  private destLastFailedAttempt: Record<string, number> = {};
+
   constructor(opts: BackupManagerOptions) {
     this.repository = opts.repository;
     this.getNow = opts.now ?? (() => Date.now());
@@ -136,6 +150,18 @@ export class BackupManager {
 
     const savedLast = this.repository.getSetting(SETTING_LAST_BACKUP);
     this.lastBackupAt = savedLast ? parseInt(savedLast, 10) || null : null;
+
+    try {
+      const rawDest = this.repository.getSetting(SETTING_DEST_LAST);
+      if (rawDest) {
+        const parsed = JSON.parse(rawDest) as Record<string, unknown>;
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === 'number' && Number.isFinite(v)) this.destLastSuccess[k] = v;
+        }
+      }
+    } catch {
+      // Corrupt setting: treat as never backed up per destination
+    }
 
     const savedStatus = this.repository.getSetting(SETTING_LAST_STATUS) as any;
     if (savedStatus) this.lastBackupStatus = savedStatus;
@@ -159,9 +185,13 @@ export class BackupManager {
     // Check & request persistent storage
     this.initStoragePersistence();
 
-    // Start background check loop
+    // Start background check loop (also catches the daily off-site backup
+    // shortly after launch, even when nothing has changed today)
     this.timer = setInterval(() => this.checkScheduledBackup(), 30_000);
+    this.startupTimer = setTimeout(() => this.checkScheduledBackup(), 4_000);
   }
+
+  private startupTimer: ReturnType<typeof setTimeout> | null = null;
 
   getRepository(): Repository {
     return this.repository;
@@ -203,6 +233,8 @@ export class BackupManager {
     const now = this.getNow();
     const intervalMs = INTERVAL_MS_MAP[this.intervalSetting];
     const isStale = isBackupStale(this.lastBackupAt, intervalMs, now);
+    const hasDrive = this.destinations.some((d) => d.id === 'drive');
+    const driveLast = this.destLastSuccess['drive'] ?? null;
 
     return {
       lastBackupAt: this.lastBackupAt,
@@ -214,7 +246,41 @@ export class BackupManager {
       storagePersisted: this.storagePersisted,
       storageUsedBytes: this.storageUsedBytes,
       storageTotalBytes: this.storageTotalBytes,
+      driveLastBackupAt: driveLast,
+      driveBackupDue: hasDrive && (driveLast === null || srsToday(driveLast) !== srsToday(now)),
+      driveLastError: this.destLastError['drive'],
     };
+  }
+
+  /** Last successful write timestamp for a destination id, or null. */
+  getDestinationLastSuccess(id: string): number | null {
+    return this.destLastSuccess[id] ?? null;
+  }
+
+  /**
+   * Whether a 'daily' cadence destination should be written automatically now:
+   * - never written, or not yet written this study day, or
+   * - data changed since its last write and that write is >= 6h old.
+   */
+  private isDailyDestinationDue(id: string, now: number): boolean {
+    const last = this.destLastSuccess[id];
+    if (!last) return true;
+    if (srsToday(last) !== srsToday(now)) return true;
+    const changedSince = this.lastChangeAt !== null && this.lastChangeAt > last;
+    return changedSince && now - last >= DAILY_REFRESH_MS;
+  }
+
+  private anyDailyDestinationDue(now: number): boolean {
+    return this.destinations.some((d) => {
+      if (d.cadence !== 'daily') return false;
+      if (!this.isDailyDestinationDue(d.id, now)) return false;
+      const lastFail = this.destLastFailedAttempt[d.id] ?? 0;
+      return now - lastFail >= DAILY_RETRY_BACKOFF_MS;
+    });
+  }
+
+  private persistDestLastSuccess(): void {
+    this.repository.setSetting(SETTING_DEST_LAST, JSON.stringify(this.destLastSuccess));
   }
 
   subscribe(listener: (status: BackupStatus) => void): () => void {
@@ -295,44 +361,99 @@ export class BackupManager {
 
   /**
    * Executes a backup across all available destinations.
+   * `force` (manual "Back up now") also writes 'daily' destinations even if
+   * they already have today's backup.
    */
-  async runBackup(): Promise<{ success: boolean; snapshot?: Snapshot; error?: string }> {
+  async runBackup(
+    options?: { force?: boolean; onlyDaily?: boolean }
+  ): Promise<{
+    success: boolean;
+    snapshot?: Snapshot;
+    error?: string;
+    /** Destination ids written successfully in this run. */
+    written?: string[];
+    /** Per-destination failures in this run (not masked by other successes). */
+    destinationErrors?: Record<string, string>;
+  }> {
     if (this.isBackingUp) {
       return { success: false, error: 'Backup already in progress' };
     }
 
     this.isBackingUp = true;
+    const previousStatus = this.lastBackupStatus;
     this.lastBackupStatus = 'in-progress';
     this.emitStatus();
 
+    const force = options?.force ?? false;
+    const onlyDaily = options?.onlyDaily ?? false;
+    const written: string[] = [];
+    const destinationErrors: Record<string, string> = {};
+    let attempted = 0;
+
     try {
       const payload = this.buildCurrentPayload();
+      const startedAt = this.getNow();
       let anySuccess = false;
       let failureError: string | undefined;
+      let destSuccessChanged = false;
 
       for (const dest of this.destinations) {
+        const isDaily = dest.cadence === 'daily';
+        if (onlyDaily && !isDaily) continue;
+        if (isDaily && !force && !this.isDailyDestinationDue(dest.id, startedAt)) continue;
+
         try {
           const available = await dest.isAvailable();
-          if (!available) continue;
+          if (!available) {
+            if (isDaily) this.destLastFailedAttempt[dest.id] = startedAt;
+            continue;
+          }
 
           const res = await dest.writeBackup(payload);
+          attempted++;
           if (res.success) {
             anySuccess = true;
+            written.push(dest.id);
+            this.destLastSuccess[dest.id] = payload.snapshot.createdAt;
+            this.destLastError[dest.id] = undefined;
+            delete this.destLastFailedAttempt[dest.id];
+            destSuccessChanged = true;
+            if (dest.id === 'drive') {
+              this.reconnectNeeded = false;
+              this.pendingQueue = [];
+            }
           } else {
             failureError = res.error;
+            destinationErrors[dest.id] = res.error ?? 'Unknown error';
+            this.destLastError[dest.id] = res.error;
+            this.destLastFailedAttempt[dest.id] = startedAt;
             if (/401|token expired|unauthorized/i.test(res.error ?? '')) {
               this.reconnectNeeded = true;
-              this.pendingQueue.push(payload);
+              if (this.pendingQueue.length === 0) this.pendingQueue.push(payload);
             }
           }
         } catch (destErr: unknown) {
           const errMsg = destErr instanceof Error ? destErr.message : String(destErr);
+          attempted++;
           failureError = errMsg;
+          destinationErrors[dest.id] = errMsg;
+          this.destLastError[dest.id] = errMsg;
+          this.destLastFailedAttempt[dest.id] = startedAt;
           if (/401|token expired|unauthorized/i.test(errMsg)) {
             this.reconnectNeeded = true;
-            this.pendingQueue.push(payload);
+            if (this.pendingQueue.length === 0) this.pendingQueue.push(payload);
           }
         }
+      }
+
+      if (destSuccessChanged) this.persistDestLastSuccess();
+
+      if (!anySuccess && attempted === 0) {
+        // Nothing was due/available (e.g. Drive not connected on a daily-only
+        // pass). That is not a failure: restore the previous status.
+        this.lastBackupStatus = previousStatus === 'in-progress' ? 'idle' : previousStatus;
+        this.emitStatus();
+        return { success: false, error: 'No backup destination was due or available', written };
       }
 
       if (anySuccess) {
@@ -343,14 +464,19 @@ export class BackupManager {
         this.repository.setSetting(SETTING_LAST_STATUS, 'ok');
         this.repository.setSetting(SETTING_LAST_ERROR, null);
         this.emitStatus();
-        return { success: true, snapshot: payload.snapshot };
+        return {
+          success: true,
+          snapshot: payload.snapshot,
+          written,
+          destinationErrors,
+        };
       } else {
         this.lastBackupStatus = 'failed';
         this.lastError = failureError ?? 'No backup destination succeeded';
         this.repository.setSetting(SETTING_LAST_STATUS, 'failed');
         this.repository.setSetting(SETTING_LAST_ERROR, this.lastError);
         this.emitStatus();
-        return { success: false, error: this.lastError };
+        return { success: false, error: this.lastError, written, destinationErrors };
       }
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -510,15 +636,31 @@ export class BackupManager {
    * Periodic interval check
    */
   private checkScheduledBackup(): void {
+    if (this.isBackingUp) return;
     const now = this.getNow();
     const intervalMs = INTERVAL_MS_MAP[this.intervalSetting];
 
     const hasUnsavedChanges = Boolean(this.lastChangeAt && (!this.lastBackupAt || this.lastChangeAt > this.lastBackupAt));
-    if (!hasUnsavedChanges) return;
+    const intervalDue = hasUnsavedChanges && (!this.lastBackupAt || now - this.lastBackupAt >= intervalMs);
 
-    if (!this.lastBackupAt || (now - this.lastBackupAt >= intervalMs)) {
+    if (intervalDue) {
       this.runBackup().catch(() => {});
+      return;
     }
+
+    // Daily off-site backup (Google Drive) runs once per day even when nothing
+    // changed, independently of the on-device interval.
+    if (this.anyDailyDestinationDue(now)) {
+      this.runBackup({ onlyDaily: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Trigger: app became visible / regained focus / came back online.
+   * Lets a due daily backup run right away instead of waiting for the timer.
+   */
+  notifyVisible(): void {
+    this.checkScheduledBackup();
   }
 
   /**
@@ -542,18 +684,22 @@ export class BackupManager {
    */
   markReconnected(): void {
     this.reconnectNeeded = false;
+    delete this.destLastFailedAttempt['drive'];
+    this.destLastError['drive'] = undefined;
     this.emitStatus();
-    // Flush queued pending backups
-    if (this.pendingQueue.length > 0) {
-      this.runBackup().catch(() => {});
-      this.pendingQueue = [];
-    }
+    // Flush queued pending backups (and any due daily Drive backup)
+    this.pendingQueue = [];
+    this.runBackup({ onlyDaily: true }).catch(() => {});
   }
 
   dispose(): void {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+    if (this.startupTimer) {
+      clearTimeout(this.startupTimer);
+      this.startupTimer = null;
     }
     if (this.repoUnsubscribe) {
       this.repoUnsubscribe();

@@ -30,12 +30,13 @@ describe('Quick-Learn Engine (quickLearn.ts)', () => {
     setRepository(createMemoryRepository());
   });
 
-  it('filters unseen cards accurately', () => {
+  it('filters unseen cards accurately and excludes hidden cards', () => {
     const cards: SRSCard[] = [
       makeCard('c1', 0, 0, 0),
       makeCard('c2', 2, 0, 6, Date.parse('2026-10-20')),
       makeCard('c3', 0, 0, 0),
-      makeCard('c4', 0, 1, 0, Date.parse('2026-10-22')),
+      { ...makeCard('c4', 0, 0, 0), hidden: true },
+      makeCard('c5', 0, 1, 0, Date.parse('2026-10-22')),
     ];
 
     const unseen = getUnseenCards(cards);

@@ -120,58 +120,69 @@ describe('Endless Review Mode & Non-Blocking Checkpoint Banner (Item 10)', () =>
   it('continues cycling cards in Endless mode when due queue is exhausted and surfaces checkpoint banner with Keep Going and Finish Session', () => {
     const deck = makeFutureDeck();
     setEndlessReviewEnabled(true);
+    vi.useFakeTimers();
 
-    act(() => {
-      root.render(
-        createElement(
-          ToastProvider,
-          null,
+    try {
+      act(() => {
+        root.render(
           createElement(
-            StoreProvider,
+            ToastProvider,
             null,
-            createElement(ReviewMode, {
-              deck,
-              endlessMode: true,
-              checkpointInterval: 2,
-              onSwitchMode: () => {},
-            }),
+            createElement(
+              StoreProvider,
+              null,
+              createElement(ReviewMode, {
+                deck,
+                endlessMode: true,
+                checkpointInterval: 2,
+                onSwitchMode: () => {},
+              }),
+            ),
           ),
-        ),
-      );
-    });
+        );
+      });
 
-    // Review card 1 (flip with Space, rate Good with 3)
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
-    });
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', code: 'Digit3' }));
-    });
+      // Review card 1 (flip with Space, rate Good with 3)
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
+      });
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', code: 'Digit3' }));
+      });
+      act(() => {
+        vi.advanceTimersByTime(750);
+      });
 
-    // Review card 2 (both cards now have future due dates, but endless mode keeps going!)
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
-    });
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', code: 'Digit3' }));
-    });
+      // Review card 2 (both cards now have future due dates, but endless mode keeps going!)
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
+      });
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', code: 'Digit3' }));
+      });
+      act(() => {
+        vi.advanceTimersByTime(750);
+      });
 
-    // After 2 reviewed cards (checkpointInterval=2), the non-blocking checkpoint banner is surfaced
-    const banner = container.querySelector('[data-testid="review-checkpoint-banner"]');
-    expect(banner).not.toBeNull();
-    expect(banner?.textContent).toContain('2 reviewed · 100% accuracy · pause and resume anytime');
+      // After 2 reviewed cards (checkpointInterval=2), the non-blocking checkpoint banner is surfaced
+      const banner = container.querySelector('[data-testid="review-checkpoint-banner"]');
+      expect(banner).not.toBeNull();
+      expect(banner?.textContent).toContain('2 reviewed · 100% accuracy · pause and resume anytime');
 
-    // Crucially, the session did NOT auto-terminate: a card is still active on stage
-    expect(container.textContent).toContain('Audit Risk');
+      // Crucially, the session did NOT auto-terminate: a card is still active on stage
+      expect(container.textContent).toContain('Audit Risk');
 
-    // Clicking "Keep Going" dismisses the banner while keeping the session active
-    const keepGoingBtn = container.querySelector('[data-testid="review-checkpoint-keep-going"]') as HTMLButtonElement | null;
-    expect(keepGoingBtn).not.toBeNull();
-    act(() => {
-      keepGoingBtn!.click();
-    });
-    expect(container.querySelector('[data-testid="review-checkpoint-banner"]')).toBeNull();
-    expect(container.textContent).toContain('Audit Risk');
+      // Clicking "Keep Going" dismisses the banner while keeping the session active
+      const keepGoingBtn = container.querySelector('[data-testid="review-checkpoint-keep-going"]') as HTMLButtonElement | null;
+      expect(keepGoingBtn).not.toBeNull();
+      act(() => {
+        keepGoingBtn!.click();
+      });
+      expect(container.querySelector('[data-testid="review-checkpoint-banner"]')).toBeNull();
+      expect(container.textContent).toContain('Audit Risk');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('finishes endless session when Finish Session is clicked on the checkpoint banner in GlobalReviewMode', () => {

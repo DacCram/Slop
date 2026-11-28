@@ -9,6 +9,7 @@ import {
   diffDays,
   formatDays,
   formatMinutes,
+  formatUntil,
   getDayStartHour,
   setDayStartHour,
   srsToday,
@@ -111,11 +112,33 @@ describe('formatMinutes & formatDays intervals (kills Mutant 17)', () => {
     expect(formatMinutes(1440)).toBe('1d');
   });
 
-  it('formats day intervals correctly', () => {
+  it('formats day intervals correctly in days under 1 year and years above', () => {
     expect(formatDays(1)).toBe('1d');
     expect(formatDays(6)).toBe('6d');
-    expect(formatDays(30)).toBe('1mo');
+    expect(formatDays(30)).toBe('30d');
+    expect(formatDays(39)).toBe('39d');
+    expect(formatDays(45)).toBe('45d');
+    expect(formatDays(364)).toBe('364d');
     expect(formatDays(365)).toBe('1y');
+    expect(formatDays(730)).toBe('2y');
+  });
+
+  it('formats relative due phrases (formatUntil) in days for intervals under 365 days', () => {
+    const base = local(2026, 6, 1, 12, 0); // midday
+    expect(formatUntil(base, base)).toBe('now');
+    expect(formatUntil(base + 5 * 60_000, base)).toBe('in 5 minutes');
+    expect(formatUntil(base + 120 * 60_000, base)).toBe('in 2 hours');
+    expect(formatUntil(base + 24 * 3_600_000, base)).toBe('tomorrow');
+    // 2 days
+    expect(formatUntil(base + 2 * 86_400_000, base)).toBe('in 2 days');
+    // 30 days
+    expect(formatUntil(base + 30 * 86_400_000, base)).toBe('in 30 days');
+    // 45 days
+    expect(formatUntil(base + 45 * 86_400_000, base)).toBe('in 45 days');
+    // 100 days
+    expect(formatUntil(base + 100 * 86_400_000, base)).toBe('in 100 days');
+    // 365 days
+    expect(formatUntil(base + 365 * 86_400_000, base)).toBe('in 1 years');
   });
 });
 

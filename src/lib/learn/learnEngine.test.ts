@@ -10,6 +10,8 @@ import {
   requeueItemWithSpacing,
   formatFeedbackCopy,
   formatCheckpointBannerText,
+  computeMasteryPercentage,
+  computeAccuracyPercentage,
   readDailyMasteryGoal,
   writeDailyMasteryGoal,
   LEARN_DAILY_GOAL_KEY,
@@ -393,6 +395,52 @@ describe('Learn Engine & Adaptive Round Composition (src/lib/learn/learnEngine.t
 
       writeDailyMasteryGoal(writeFn, 0);
       expect(readDailyMasteryGoal(readFn)).toBe(0);
+    });
+  });
+
+  describe('SECTION 2: Mastery % and Accuracy formulas', () => {
+    it('computes unified mastery percentage: (Mastered + 0.5 * Familiar) / session size', () => {
+      // 0 Mastered, 6 Familiar of 10 -> (0 + 3) / 10 = 30%
+      expect(computeMasteryPercentage(0, 6, 10)).toBe(30);
+
+      // 1 Mastered, 6 Familiar of 10 -> (1 + 3) / 10 = 40%
+      expect(computeMasteryPercentage(1, 6, 10)).toBe(40);
+
+      // 0 of 10 -> 0%
+      expect(computeMasteryPercentage(0, 0, 10)).toBe(0);
+
+      // All 10 Familiar -> 50%
+      expect(computeMasteryPercentage(0, 10, 10)).toBe(50);
+
+      // All 10 Mastered -> 100%
+      expect(computeMasteryPercentage(10, 0, 10)).toBe(100);
+
+      // 5 Mastered, 5 Familiar of 10 -> 75%
+      expect(computeMasteryPercentage(5, 5, 10)).toBe(75);
+
+      // Empty session
+      expect(computeMasteryPercentage(0, 0, 0)).toBe(0);
+    });
+
+    it('computes accuracy percentage per scope and ensures any miss never reads 100%', () => {
+      // Clean run: 10/10 with no misses -> 100%
+      expect(computeAccuracyPercentage(10, 10, false)).toBe(100);
+
+      // 9/10 with 1 miss -> 90%
+      expect(computeAccuracyPercentage(9, 10, true)).toBe(90);
+
+      // 199/200 with 1 miss (rounds to 100% mathematically) -> MUST CAP AT 99%
+      expect(computeAccuracyPercentage(199, 200, true)).toBe(99);
+
+      // 999/1000 with 1 miss -> MUST CAP AT 99%
+      expect(computeAccuracyPercentage(999, 1000, true)).toBe(99);
+
+      // Any miss with 10/10 -> MUST CAP AT 99%
+      expect(computeAccuracyPercentage(10, 10, true)).toBe(99);
+
+      // Empty total
+      expect(computeAccuracyPercentage(0, 0, false)).toBe(100);
+      expect(computeAccuracyPercentage(0, 0, true)).toBe(0);
     });
   });
 });

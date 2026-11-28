@@ -374,6 +374,10 @@ describe('Sidebar Component (Course Folder Selection Invariant)', () => {
     });
     expect(onOpenGames).toHaveBeenCalledTimes(1);
 
+    // To-Do List must be present under Modes & Tools
+    const todoBtn = container.querySelector('button[aria-label="To-Do List"]') as HTMLButtonElement;
+    expect(todoBtn).not.toBeNull();
+
     // Combine Sets must NOT be present in the sidebar
     expect(container.querySelector('button[aria-label="Combine Sets"]')).toBeNull();
   });
@@ -424,6 +428,86 @@ describe('Sidebar Component (Course Folder Selection Invariant)', () => {
     });
     // Now folder items should be collapsed
     expect(container.textContent).not.toContain('AC116 Management Accounting');
+  });
+
+  it('renders set count badge and handles edit folder button', () => {
+    const onSelectFolder = vi.fn();
+    const onEditFolder = vi.fn();
+
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(Sidebar, {
+              decks: mockDecks,
+              folders: mockFolders,
+              currentView: 'home',
+              activeFolderId: null,
+              onNavigate: vi.fn(),
+              onSelectFolder,
+              onNewFolder: vi.fn(),
+              onEditFolder,
+              statsDays: {},
+            })
+          )
+        )
+      );
+    });
+
+    // Check set count badges exist
+    expect(container.textContent).toContain('AC116 Management Accounting');
+    const editBtn = container.querySelector('button[aria-label="Edit AC116 Management Accounting"]') as HTMLButtonElement;
+    expect(editBtn).not.toBeNull();
+    expect(editBtn.getAttribute('title')).toBe('Edit folder');
+
+    // Click edit button - must call onEditFolder, NOT onSelectFolder
+    act(() => {
+      editBtn.click();
+    });
+    expect(onEditFolder).toHaveBeenCalledTimes(1);
+    expect(onEditFolder).toHaveBeenCalledWith(mockFolders[0]);
+    expect(onSelectFolder).not.toHaveBeenCalled();
+  });
+
+  it('does not highlight activeFolderId when currentView is todo', () => {
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(Sidebar, {
+              decks: mockDecks,
+              folders: mockFolders,
+              currentView: 'todo',
+              activeFolderId: 'f-1',
+              onNavigate: vi.fn(),
+              onSelectFolder: vi.fn(),
+              onNewFolder: vi.fn(),
+              onEditFolder: vi.fn(),
+              statsDays: {},
+            })
+          )
+        )
+      );
+    });
+
+    const todoBtn = container.querySelector('button[aria-label="To-Do List"]') as HTMLButtonElement;
+    expect(todoBtn).not.toBeNull();
+    expect(todoBtn.getAttribute('data-active')).toBe('true');
+
+    const folderBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('AC116 Management Accounting'),
+    );
+    expect(folderBtn).toBeDefined();
+    expect(folderBtn?.getAttribute('data-active')).toBeNull();
+    expect(folderBtn?.getAttribute('aria-current')).toBeNull();
   });
 });
 

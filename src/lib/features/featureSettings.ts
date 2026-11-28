@@ -12,7 +12,8 @@ export type FeatureKey =
   | 'studyHistory'
   | 'srsOptions'
   | 'tags'
-  | 'linkGameResults';
+  | 'linkGameResults'
+  | 'studyStopwatch';
 
 export interface FeatureSettings {
   journalRenderer: boolean;
@@ -22,6 +23,7 @@ export interface FeatureSettings {
   srsOptions: boolean;
   tags: boolean;
   linkGameResults: boolean;
+  studyStopwatch: boolean;
 }
 
 export const FEATURE_STORAGE_KEYS: Record<FeatureKey, string> = {
@@ -32,6 +34,7 @@ export const FEATURE_STORAGE_KEYS: Record<FeatureKey, string> = {
   srsOptions: 'recall.feature.srs_options',
   tags: 'recall.feature.tags',
   linkGameResults: 'recall.feature.game_priority',
+  studyStopwatch: 'recall.feature.study_stopwatch',
 };
 
 export const FEATURE_METADATA: Record<
@@ -73,6 +76,11 @@ export const FEATURE_METADATA: Record<
     description: 'Prioritize cards missed in games across Learn rounds and due review queues.',
     defaultVal: false,
   },
+  studyStopwatch: {
+    label: 'Study Stopwatch',
+    description: 'Show a focus-aware session stopwatch in study mode headers that automatically pauses when you switch tabs.',
+    defaultVal: true,
+  },
 };
 
 function parseBooleanSetting(raw: string | null, defaultVal: boolean): boolean {
@@ -105,5 +113,6 @@ export function getFeatureSettings(): FeatureSettings {
     srsOptions: isFeatureEnabled('srsOptions'),
     tags: isFeatureEnabled('tags'),
     linkGameResults: isFeatureEnabled('linkGameResults'),
+    studyStopwatch: isFeatureEnabled('studyStopwatch'),
   };
 }

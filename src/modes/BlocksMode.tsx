@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Grid,
   HelpCircle,
+  MoreHorizontal,
   RotateCcw,
   Shuffle,
   Sparkles,
@@ -344,7 +346,7 @@ export function BlocksMode({
   onExit,
   onSwitchMode,
   onSelectSource,
-  onSyncSrs,
+  onSyncSrs: _onSyncSrs,
   initialShapes,
 }: BlocksModeProps) {
   const optionalStore = useOptionalStore();
@@ -411,6 +413,7 @@ export function BlocksMode({
   const [questionFeedback, setQuestionFeedback] = useState<{
     correct: boolean;
     expectedAnswer: string;
+    whyExplanation?: string;
   } | null>(null);
   const [questionsAnswered, setQuestionsAnswered] = useState(0);
   const [questionsCorrect, setQuestionsCorrect] = useState(0);
@@ -579,6 +582,20 @@ export function BlocksMode({
   );
 
   const [isShuffled, setIsShuffled] = useState(false);
+  const [overflowOpen, setOverflowOpen] = useState(false);
+
+  // Escape key closes the overflow menu
+  useEffect(() => {
+    if (!overflowOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOverflowOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [overflowOpen]);
 
   const orderedCards = useMemo(() => {
     if (!isShuffled) return activeCards;
@@ -613,48 +630,45 @@ export function BlocksMode({
       if (isCorrect) {
         setQuestionsCorrect((n) => n + 1);
         updateScore(25);
-        optionalStore?.recordCardsCovered(1);
         setQuestionFeedback({
           correct: true,
           expectedAnswer: resolvedQuestion.answerText,
+          whyExplanation: `Key fact: ${currentQuestionCard.back}`,
         });
-
-        // Deal 3 new pieces and return to placement phase
-        const nextTray = dealThreePieces(questionSeed + 1, undefined, levelInfo.level);
-        setTray(nextTray);
-        setSelectedPieceId(nextTray[0]?.instanceId ?? null);
-        setCardIndex((i) => i + 1);
-        setQuestionSeed((s) => s + 1);
-        setQuestionFeedback(null);
-        setWrittenInput('');
-
-        if (!canAnyPieceFitBoard(board, nextTray.map((p) => p.shape))) {
-          setPhase('gameover');
-        } else {
-          setPhase('placing');
-        }
       } else {
         optionalStore?.recordCardMiss(currentQuestionCard.id, 'game');
-        optionalStore?.recordCardsCovered(1);
         setQuestionFeedback({
           correct: false,
           expectedAnswer: resolvedQuestion.answerText,
+          whyExplanation: `The correct answer is "${resolvedQuestion.answerText}". Key fact: ${currentQuestionCard.back}`,
         });
       }
     },
     [
-      board,
       currentQuestionCard,
-      dealThreePieces,
-      levelInfo.level,
-      onSyncSrs,
       optionalStore,
       questionFeedback,
-      questionSeed,
       resolvedQuestion,
       updateScore,
     ],
   );
+
+  const handleContinueToBlocksAfterCorrect = useCallback(() => {
+    // Deal 3 new pieces and return to placement phase
+    const nextTray = dealThreePieces(questionSeed + 1, undefined, levelInfo.level);
+    setTray(nextTray);
+    setSelectedPieceId(nextTray[0]?.instanceId ?? null);
+    setCardIndex((i) => i + 1);
+    setQuestionSeed((s) => s + 1);
+    setQuestionFeedback(null);
+    setWrittenInput('');
+
+    if (!canAnyPieceFitBoard(board, nextTray.map((p) => p.shape))) {
+      setPhase('gameover');
+    } else {
+      setPhase('placing');
+    }
+  }, [board, dealThreePieces, levelInfo.level, questionSeed]);
 
   const handleTryNextQuestionAfterMiss = useCallback(() => {
     setQuestionFeedback(null);
@@ -662,6 +676,23 @@ export function BlocksMode({
     setCardIndex((i) => i + 1);
     setQuestionSeed((s) => s + 1);
   }, []);
+
+  useEffect(() => {
+    if (!questionFeedback) return;
+    const handleFeedbackKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        if (questionFeedback.correct) {
+          handleContinueToBlocksAfterCorrect();
+        } else {
+          handleTryNextQuestionAfterMiss();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleFeedbackKey);
+    return () => window.removeEventListener('keydown', handleFeedbackKey);
+  }, [handleContinueToBlocksAfterCorrect, handleTryNextQuestionAfterMiss, questionFeedback]);
 
   const handlePlayAgain = useCallback(() => {
     const empty = createEmptyBoard();
@@ -709,7 +740,7 @@ export function BlocksMode({
             <button
               type="button"
               onClick={onExit}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-full sm:rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               aria-label="Exit Blocks Game"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -737,7 +768,7 @@ export function BlocksMode({
         className="relative shrink-0 w-full max-w-5xl mx-auto z-50"
         style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)' }}
       >
-        <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-2xl px-3 py-2 sm:px-5 sm:py-3">
+        <div className="glass-panel relative !overflow-visible flex flex-col gap-2 rounded-full sm:rounded-2xl px-2 py-1.5 sm:px-5 sm:py-3">
           {onSwitchMode && (
             <div className="hidden md:flex items-center justify-center pb-2 border-b border-[var(--border-subtle)]/60">
               <StudyModeSwitcher
@@ -748,19 +779,19 @@ export function BlocksMode({
               />
             </div>
           )}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 md:flex-initial">
               {onExit && (
                 <button
                   type="button"
                   onClick={onExit}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  className="inline-flex h-9 w-9 sm:min-h-[36px] sm:min-w-[36px] sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                   aria-label="Exit Blocks Game"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
               )}
-              <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-fuchsia-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-fuchsia-300 uppercase shrink-0">
+              <span className="hidden md:inline-flex min-h-[36px] h-9 items-center gap-1.5 rounded-full bg-fuchsia-500/15 border border-fuchsia-500/30 px-3 text-[11px] font-semibold tracking-wider text-fuchsia-800 dark:text-fuchsia-300 uppercase shrink-0">
                 <Grid className="h-3.5 w-3.5" />
                 Blocks · 8x8 Retrieval Puzzle
               </span>
@@ -779,68 +810,96 @@ export function BlocksMode({
             </div>
 
             {/* Compact Score & High Score in Mobile Top Bar + Restart */}
-            <div className="flex items-center gap-1.5 sm:gap-3 text-xs tabular-nums shrink-0">
+            <div className="flex items-center gap-1 sm:gap-2.5 text-xs tabular-nums shrink-0">
               <GameBreakTimerBar onBackToStudy={onExit} />
-              <div className="flex md:hidden items-center gap-1.5">
-                <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 py-1 text-[11px] font-bold text-[var(--text-primary)]">
-                  {score}
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[11px] font-bold text-amber-300">
-                  <Trophy className="h-3 w-3 text-amber-400" />
-                  {highScore}
+              <div className="flex md:hidden items-center">
+                <span className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 text-[11px] font-bold text-[var(--text-primary)] tabular-nums">
+                  <span>{score}</span>
+                  <span className="text-[var(--text-muted)]">·</span>
+                  <Trophy className="h-3 w-3 text-amber-500 dark:text-amber-400" />
+                  <span className="text-amber-700 dark:text-amber-300">{highScore}</span>
                 </span>
               </div>
               <span
                 data-testid="blocks-level-badge"
-                className="inline-flex items-center gap-1 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/15 px-2.5 py-1 text-xs font-bold text-fuchsia-300"
+                className="hidden sm:inline-flex min-h-[36px] h-9 items-center gap-1 rounded-full border border-fuchsia-500/30 bg-fuchsia-500/15 px-3 text-xs font-bold text-fuchsia-800 dark:text-fuchsia-300"
                 title={`${levelInfo.label}: ${levelInfo.title} (${levelInfo.progressPct}% to next)`}
               >
                 <Sparkles className="h-3 w-3" />
                 <span>{levelInfo.label}</span>
               </span>
-              <span className="hidden md:inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-1 font-medium text-[var(--text-secondary)]">
+              <span className="hidden md:inline-flex min-h-[36px] h-9 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3.5 font-medium text-[var(--text-secondary)]">
                 Lines: <strong className="text-[var(--text-primary)] ml-1">{totalLinesCleared}</strong>
               </span>
-              <button
-                type="button"
-                onClick={() => setIsShuffled((v) => !v)}
-                data-testid="blocks-shuffle-button"
-                className={cx(
-                  'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 font-semibold text-xs transition cursor-pointer',
-                  isShuffled
-                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              {/* Secondary actions overflow menu */}
+              <div className="relative">
+                <button
+                  type="button"
+                  data-testid="blocks-overflow-menu-button"
+                  onClick={() => setOverflowOpen((o) => !o)}
+                  className="inline-flex h-9 w-9 sm:min-h-[36px] sm:min-w-[36px] sm:h-9 sm:w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  aria-label="More actions"
+                  title="More actions"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+                {overflowOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setOverflowOpen(false)}
+                    />
+                    <div className="absolute right-0 top-full mt-1.5 z-50 w-44 rounded-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-1.5 shadow-xl space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsShuffled((v) => !v);
+                          setOverflowOpen(false);
+                        }}
+                        data-testid="blocks-shuffle-button"
+                        className={cx(
+                          'w-full flex items-center gap-2 rounded-full sm:rounded-xl px-3 py-2 text-xs font-semibold transition cursor-pointer text-left',
+                          isShuffled
+                            ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-inset)]',
+                        )}
+                        aria-label="Toggle Shuffle Question Order"
+                        title="Toggle Shuffle Question Order"
+                      >
+                        <Shuffle className="h-3.5 w-3.5" />
+                        <span>{isShuffled ? 'Shuffle: On' : 'Shuffle: Off'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handlePlayAgain();
+                          setOverflowOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2 rounded-full sm:rounded-xl px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-inset)] transition cursor-pointer text-left"
+                        aria-label="Restart Blocks Game"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Restart</span>
+                      </button>
+                    </div>
+                  </>
                 )}
-                aria-label="Toggle Shuffle Question Order"
-                title="Toggle Shuffle Question Order"
-              >
-                <Shuffle className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Shuffle</span>
-              </button>
-              <button
-                type="button"
-                onClick={handlePlayAgain}
-                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 sm:px-3 py-1.5 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                aria-label="Restart Blocks Game"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Restart</span>
-              </button>
+              </div>
             </div>
           </div>
         </div>
       </header>
 
       {/* Main Split Stage: Mobile locked-viewport (8x8 Board on top + compact 3-piece dock below); Desktop 12-col split */}
-      <div className="relative z-10 study-stage-aurora mx-auto md:my-auto flex-1 min-h-0 flex w-full max-w-5xl flex-col justify-between md:justify-start gap-2 sm:gap-4 pt-1.5 sm:pt-3 md:pb-8">
-        <div className="flex flex-1 min-h-0 flex-col-reverse justify-between md:grid md:grid-cols-12 md:items-start gap-2 sm:gap-5">
+      <div className="relative z-10 study-stage-aurora mx-auto md:my-auto flex-1 min-h-0 flex w-full max-w-5xl flex-col justify-center md:justify-start gap-2 sm:gap-4 pt-1.5 sm:pt-3 md:pb-8">
+        <div className="flex md:flex-1 min-h-0 flex-col-reverse justify-center gap-3 sm:gap-5 md:grid md:grid-cols-12 md:items-start">
           {/* Left Column (Desktop) / Bottom Thumb Zone (Mobile): Piece Tray OR Question Prompt */}
           <div className="md:col-span-5 shrink-0">
             {phase === 'placing' ? (
               <div
                 data-testid="blocks-piece-tray"
                 style={{ touchAction: 'none' }}
-                className="glass-card study-card-surface rounded-2xl sm:rounded-3xl p-2.5 sm:p-5 touch-none select-none"
+                className="glass-card study-card-surface rounded-3xl p-2.5 sm:p-5 touch-none select-none"
               >
                 <div className="mb-1.5 sm:mb-3 hidden sm:flex items-center justify-between">
                   <span className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
@@ -875,7 +934,7 @@ export function BlocksMode({
                         }}
                         style={{ touchAction: 'none' }}
                         className={cx(
-                          'flex h-full sm:min-h-[96px] flex-col items-center justify-center rounded-2xl border p-1.5 sm:p-3 transition-all touch-none select-none',
+                          'flex h-full sm:min-h-[96px] flex-col items-center justify-center rounded-3xl sm:rounded-2xl border p-1.5 sm:p-3 transition-all touch-none select-none',
                           piece.placed
                             ? 'border-transparent bg-black/10 opacity-25'
                             : isSelected
@@ -958,7 +1017,7 @@ export function BlocksMode({
                   </div>
                   <div
                     data-testid="blocks-question-prompt"
-                    className="text-xs sm:text-sm leading-relaxed font-semibold text-[var(--text-primary)] max-h-36 sm:max-h-48 overflow-y-auto scrollbar-thin break-words whitespace-normal"
+                    className="text-xs sm:text-sm leading-relaxed font-semibold text-[var(--text-primary)] break-words whitespace-normal"
                   >
                     <FormattedCardText text={resolvedQuestion.promptText} />
                   </div>
@@ -967,23 +1026,61 @@ export function BlocksMode({
                 {questionFeedback ? (
                   <div
                     data-testid="blocks-question-feedback"
-                    className="mt-3 sm:mt-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 sm:p-4 max-h-48 overflow-y-auto scrollbar-thin"
+                    className={cx(
+                      'mt-3 sm:mt-4 rounded-2xl border p-3.5 sm:p-4',
+                      questionFeedback.correct
+                        ? 'border-emerald-500/40 bg-emerald-500/10'
+                        : 'border-rose-500/35 bg-rose-500/10',
+                    )}
                   >
-                    <div className="flex items-center gap-2 text-xs font-bold text-rose-300">
-                      <XCircle className="h-4 w-4 shrink-0" />
-                      Study the correct answer, then try the next question:
+                    <div className="flex items-center gap-2 text-xs font-bold">
+                      {questionFeedback.correct ? (
+                        <>
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                          <span className="text-emerald-300">Correct! (+25 pts)</span>
+                        </>
+                      ) : (
+                        <>
+                          <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                          <span className="text-rose-300">Study the correct answer, then try the next question:</span>
+                        </>
+                      )}
                     </div>
-                    <div className="mt-2 rounded-xl bg-black/25 p-2.5 sm:p-3 text-xs text-[var(--text-primary)] break-words whitespace-normal">
-                      <FormattedCardText text={questionFeedback.expectedAnswer} />
+                    <div className="mt-2 rounded-xl bg-black/25 dark:bg-black/35 p-2.5 sm:p-3 text-xs text-[var(--text-primary)] break-words whitespace-normal space-y-1.5 border border-white/10">
+                      <div>
+                        <span className="text-[10px] font-mono uppercase text-[var(--text-secondary)] block">
+                          Correct Answer
+                        </span>
+                        <div className="font-semibold text-[var(--text-primary)]">
+                          <FormattedCardText text={questionFeedback.expectedAnswer} />
+                        </div>
+                      </div>
+                      {questionFeedback.whyExplanation && (
+                        <div className="text-[11px] text-[var(--text-secondary)] pt-1.5 border-t border-white/10">
+                          {questionFeedback.whyExplanation}
+                        </div>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      data-testid="blocks-next-question-button"
-                      onClick={handleTryNextQuestionAfterMiss}
-                      className="mt-3 w-full rounded-xl bg-[var(--accent)] py-2 text-xs font-semibold text-[#0a0c10] cursor-pointer"
-                    >
-                      Try Next Question
-                    </button>
+                    {questionFeedback.correct ? (
+                      <button
+                        type="button"
+                        data-testid="blocks-continue-btn"
+                        onClick={handleContinueToBlocksAfterCorrect}
+                        className="btn-primary mt-3 w-full rounded-full sm:rounded-xl py-2.5 text-xs font-semibold cursor-pointer shadow-md flex items-center justify-center gap-1.5"
+                      >
+                        <span>Continue to Block Placement</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="blocks-next-question-button"
+                        onClick={handleTryNextQuestionAfterMiss}
+                        className="btn-primary mt-3 w-full rounded-full sm:rounded-xl py-2.5 text-xs font-semibold text-[var(--accent-foreground)] cursor-pointer"
+                      >
+                        Try Next Question
+                      </button>
+                    )}
                   </div>
                 ) : useWrittenPrompt ? (
                   <form
@@ -1002,20 +1099,20 @@ export function BlocksMode({
                       value={writtenInput}
                       onChange={(e) => setWrittenInput(e.target.value)}
                       placeholder="Type the answer..."
-                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]"
+                      className="w-full rounded-full sm:rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-4 sm:px-3.5 py-2.5 text-xs text-[var(--text-primary)]"
                     />
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => handleQuestionAnswer(false)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-muted)] cursor-pointer"
+                        className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full sm:rounded-xl border border-[var(--border-subtle)] px-3.5 sm:px-3 py-2 text-xs font-medium text-[var(--text-muted)] cursor-pointer"
                       >
                         <HelpCircle className="h-3.5 w-3.5" />
                         Don&apos;t know
                       </button>
                       <button
                         type="submit"
-                        className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[#0a0c10] cursor-pointer"
+                        className="min-h-[44px] sm:min-h-0 rounded-full sm:rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)] cursor-pointer"
                       >
                         Submit Answer
                       </button>
@@ -1031,9 +1128,9 @@ export function BlocksMode({
                         onClick={() =>
                           handleQuestionAnswer(idx === mcQuestion.correctIndex)
                         }
-                        className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 sm:p-3 text-left text-xs text-[var(--text-primary)] transition-all hover:border-[var(--accent)] break-words whitespace-normal cursor-pointer"
+                        className="flex w-full min-h-[44px] sm:min-h-0 items-start gap-2.5 rounded-full sm:rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 sm:p-3 text-left text-xs text-[var(--text-primary)] transition-all hover:border-[var(--accent)] break-words whitespace-normal cursor-pointer"
                       >
-                        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--bg-inset)] text-[10px] font-bold tabular-nums mt-0.5">
+                        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full sm:rounded-md bg-[var(--bg-inset)] text-[10px] font-bold tabular-nums mt-0.5">
                           {idx + 1}
                         </span>
                         <span className="leading-snug break-words whitespace-normal">{opt}</span>
@@ -1087,6 +1184,12 @@ export function BlocksMode({
                   <span className="text-[10px] text-slate-400 font-mono mt-0.5">
                     {levelInfo.progressPct}% to LVL {levelInfo.level + 1}
                   </span>
+                  <div
+                    data-testid="blocks-scoring-rules"
+                    className="mt-1 text-[10px] text-[var(--text-muted)] font-mono text-center"
+                  >
+                    LVL 2 at 250 pts · correct answer +25 pts · line clear +100 pts
+                  </div>
                 </div>
 
                 <AnimatePresence>
@@ -1169,7 +1272,7 @@ export function BlocksMode({
                               ? ghostPreview?.valid
                                 ? 'border-emerald-400/80 bg-emerald-500/35'
                                 : 'border-rose-500/70 bg-rose-500/25'
-                              : 'border-white/[0.05] bg-white/[0.03] hover:border-white/15',
+                              : 'border-black/10 bg-black/[0.04] dark:border-white/15 dark:bg-white/[0.06] hover:border-black/25 dark:hover:border-white/30',
                         )}
                         aria-label={`Board cell row ${r + 1} column ${c + 1}`}
                       />
@@ -1179,6 +1282,10 @@ export function BlocksMode({
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="text-center text-[10px] sm:text-[11px] font-mono text-[var(--text-muted)] py-1.5 shrink-0 select-none">
+          Games do not change SRS intervals; misses are listed in Weak Spots
         </div>
 
         {/* Floating Touch-Drag Polyomino Preview (rendered 48px above user's fingertip) */}
@@ -1233,7 +1340,7 @@ export function BlocksMode({
           >
             {newRecord && <Confetti />}
             <div className="glass-panel w-full max-w-md rounded-3xl p-6 text-center sm:p-8">
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full sm:rounded-2xl bg-amber-500/15 text-amber-400">
                 <Trophy className="h-7 w-7" />
               </div>
               {newRecord && (
@@ -1289,7 +1396,7 @@ export function BlocksMode({
                   <button
                     type="button"
                     onClick={onExit}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className="min-h-[44px] sm:min-h-0 rounded-full sm:rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-5 sm:px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     Exit
                   </button>
@@ -1298,7 +1405,7 @@ export function BlocksMode({
                   type="button"
                   data-testid="blocks-play-again"
                   onClick={handlePlayAgain}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[#0a0c10] shadow-sm hover:opacity-95"
+                  className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-2 rounded-full sm:rounded-xl bg-[var(--accent)] px-5 py-2.5 text-xs font-semibold text-[var(--accent-foreground)] shadow-sm hover:opacity-95"
                 >
                   <RotateCcw className="h-4 w-4" />
                   Play Again

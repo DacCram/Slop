@@ -96,14 +96,12 @@ export function calculateExamScores(
     }
     rawMarks += qEarned;
 
-    if (!r || r.skipped || !r.answered) {
-      if (r?.skipped) {
-        skippedCount += 1;
-      }
+    if (r?.overridden || r?.isCorrect) {
       continue;
     }
 
-    if (r.overridden || r.isCorrect) {
+    if (!r || r.skipped || !r.answered) {
+      skippedCount += 1;
       continue;
     }
 
@@ -250,17 +248,56 @@ export function resolveActiveSectionState(
 export const TEST_HISTORY_STORAGE_KEY = 'recall.test.history';
 export const MAX_TEST_HISTORY_ENTRIES = 50;
 
+/**
+ * Computes non-overlapping grade bands:
+ * Distinction >= 85%, Merit >= 70%, Pass >= 50% (or passThreshold), Needs Review < 50% (or passThreshold).
+ * Exactly one verdict label, never two.
+ */
+export function computeTestGrade(
+  pct: number,
+  passThreshold: number = 50,
+): { passed: boolean; gradeLabel: string } {
+  const threshold = typeof passThreshold === 'number' ? passThreshold : 50;
+  if (pct >= 85) {
+    return { passed: true, gradeLabel: 'Distinction' };
+  }
+  if (pct >= 70) {
+    return { passed: true, gradeLabel: 'Merit' };
+  }
+  if (pct >= threshold) {
+    return { passed: true, gradeLabel: 'Pass' };
+  }
+  return { passed: false, gradeLabel: 'Needs Review' };
+}
+
+export interface SavedTopicBreakdownItem {
+  total: number;
+  correct: number;
+  totalMarks: number;
+  earnedMarks: number;
+}
+
 export interface SavedTestHistoryQuestion {
   id: string;
+  cardId?: string;
   type: ExamSectionType;
   promptText: string;
   expectedAnswer: string;
   userAnswer: string;
+  originalUserAnswer?: string;
   skipped?: boolean;
   isCorrect: boolean;
   earnedMarks: number;
   totalMarks: number;
   whyExplanation: string;
+  overridden?: boolean;
+  flagged?: boolean;
+  mcOptions?: string[];
+  tfDisplayedAnswer?: string;
+  tfIsTrue?: boolean;
+  matchingItems?: Array<{ cardId: string; promptText: string; correctAnswer: string }>;
+  matchingAnswers?: Record<string, string>;
+  cardTags?: string[];
 }
 
 export interface SavedTestAttempt {
@@ -279,9 +316,59 @@ export interface SavedTestAttempt {
   netPct: number;
   negativeMarkingPenalty: NegativeMarkingPenalty;
   sectionTimeLimitMinutes: number;
+  passThreshold?: number;
   passed: boolean;
   gradeLabel: string;
+  byType?: Record<
+    ExamSectionType,
+    { total: number; correct: number; totalMarks: number; earnedMarks: number }
+  >;
+  byTag?: Record<string, SavedTopicBreakdownItem>;
+  missedCardIds?: string[];
   questions: SavedTestHistoryQuestion[];
+}
+
+export function computeAttemptTopicBreakdown(
+  questions: SavedTestHistoryQuestion[],
+): Record<string, SavedTopicBreakdownItem> {
+  const byTag: Record<string, SavedTopicBreakdownItem> = {};
+  for (const q of questions) {
+    const tags = q.cardTags && q.cardTags.length > 0 ? q.cardTags : ['General'];
+    for (const tag of tags) {
+      if (!byTag[tag]) {
+        byTag[tag] = { total: 0, correct: 0, totalMarks: 0, earnedMarks: 0 };
+      }
+      byTag[tag].total += 1;
+      byTag[tag].totalMarks += q.totalMarks;
+      if (q.isCorrect) byTag[tag].correct += 1;
+      byTag[tag].earnedMarks += q.earnedMarks;
+    }
+  }
+  return byTag;
+}
+
+export function computeAttemptTypeBreakdown(
+  questions: SavedTestHistoryQuestion[],
+): Record<ExamSectionType, { total: number; correct: number; totalMarks: number; earnedMarks: number }> {
+  const byType: Record<
+    ExamSectionType,
+    { total: number; correct: number; totalMarks: number; earnedMarks: number }
+  > = {
+    mc: { total: 0, correct: 0, totalMarks: 0, earnedMarks: 0 },
+    tf: { total: 0, correct: 0, totalMarks: 0, earnedMarks: 0 },
+    matching: { total: 0, correct: 0, totalMarks: 0, earnedMarks: 0 },
+    written: { total: 0, correct: 0, totalMarks: 0, earnedMarks: 0 },
+  };
+  for (const q of questions) {
+    const t = q.type;
+    if (byType[t]) {
+      byType[t].total += 1;
+      byType[t].totalMarks += q.totalMarks;
+      if (q.isCorrect) byType[t].correct += 1;
+      byType[t].earnedMarks += q.earnedMarks;
+    }
+  }
+  return byType;
 }
 
 export function loadTestHistory(deckId?: string): SavedTestAttempt[] {

@@ -460,20 +460,15 @@ export function BatchSyncModal({ open, deck, onClose, onApply }: BatchSyncModalP
                 </div>
               )}
 
-              {/* Sample preview rows */}
-              <div className="mt-3.5 max-h-40 overflow-y-auto rounded-xl border border-slate-200/80 bg-white dark:border-white/[0.06] dark:bg-zinc-950 p-2 text-xs space-y-1 scrollbar-thin">
-                {parsedCards.slice(0, 5).map((c: ParsedCard, i: number) => (
+              {/* Parsed Cards Preview */}
+              <div className="mt-3.5 max-h-60 overflow-y-auto rounded-xl border border-slate-200/80 bg-white dark:border-white/[0.06] dark:bg-zinc-950 p-2 text-xs space-y-1 scrollbar-thin">
+                {parsedCards.map((c: ParsedCard, i: number) => (
                   <div key={i} className="flex items-start gap-2 py-1 px-1.5 rounded-md hover:bg-slate-50 dark:hover:bg-zinc-900/60">
                     <span className="font-mono text-slate-400 dark:text-zinc-600 w-6 shrink-0">#{i + 1}</span>
                     <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate w-1/3 shrink-0 whitespace-pre-wrap">{c.front}</span>
                     <span className="text-slate-500 dark:text-zinc-400 truncate flex-1 whitespace-pre-wrap">{c.back}</span>
                   </div>
                 ))}
-                {parsedCards.length > 5 && (
-                  <p className="text-center text-[11px] text-slate-400 dark:text-zinc-500 py-1">
-                    ...and {parsedCards.length - 5} more cards
-                  </p>
-                )}
               </div>
             </div>
           )}

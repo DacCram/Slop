@@ -1,0 +1,117 @@
+{
+  "Section 9: Deck Pool Dropdown": {
+    "selectedTarget": "folder:folder-fin-accounting",
+    "selectedTargetText": "📁 AC116 (50 cards)",
+    "valueBeforeReload": "folder:folder-fin-accounting",
+    "valueAfterReload": "folder:folder-fin-accounting",
+    "persisted": true
+  },
+  "Check 10: Hub-Only Scope": {
+    "surferInTopNav": false,
+    "surferInSidebar": false,
+    "srsStatementOnHub": true,
+    "reviewCountBefore": "0",
+    "srsDuringGameplay": true,
+    "reviewCountAfter": "0",
+    "reviewCountUnchanged": true
+  },
+  "UI Fix: Loading Indicator Disappears": true,
+  "Check 1: Flip Fix": {
+    "screenshotPath": "C:\\Users\\pande\\.gemini\\antigravity\\brain\\4065b85d-4648-4e10-983f-7c170eca5723\\section8_check1_flip_gameplay.png",
+    "cameraUpVector": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "cameraRotation": {
+      "x": -3.112361216217573,
+      "y": 0,
+      "z": -3.141592653589793
+    },
+    "isRightSideUp": true
+  },
+  "Check 8: Roll Stunt": {
+    "scoreBefore": 112,
+    "scoreAfter": 250,
+    "scoreGained": 138,
+    "rollsCount": 1,
+    "spriteRotatedMidRoll": true,
+    "cameraStayedLevel": true
+  },
+  "Check 6: Hop & Gold Bolt": {
+    "hopApexAltitude": 1.69,
+    "hopAirDrained": 0,
+    "boltScoreGained": 17,
+    "boltsCollectedGained": 1,
+    "killedByBolt": false
+  },
+  "Check 5: Multiplier 2x Disc": {
+    "multiplierBefore": 1,
+    "multiplierAfter": 2,
+    "multiplierSwitchedTo2x": true
+  },
+  "Check 4: AIR Meter": {
+    "drainDurationSeconds": 7.31,
+    "refillStartAir": 0,
+    "refillEndAir": 49.8,
+    "refillMetresDriven": 380
+  },
+  "Check 2: Signs": {
+    "totalSignsSpawned": 4,
+    "distinctSignsAppeared": [
+      {
+        "text": "Carpool lane closed / Try up ↑",
+        "arrow": "↑",
+        "distanceMetres": 75
+      },
+      {
+        "text": "Brake lights / Next 40 miles ↓",
+        "arrow": "↓",
+        "distanceMetres": 298
+      },
+      {
+        "text": "Sky / Next exit ↑",
+        "arrow": "↑",
+        "distanceMetres": 495
+      },
+      {
+        "text": "Merge? / Just fly ↑",
+        "arrow": "↑",
+        "distanceMetres": 686
+      }
+    ]
+  },
+  "Check 7: Revive": {
+    "invulnerableTimerAfterRevive": 2.62,
+    "trafficAheadCleared100m": true,
+    "survivedPostRevive": true,
+    "secondsSurvivedAfterRevive": 4,
+    "distanceAfterRevive": 800
+  },
+  "Check 9: Break Timer": {
+    "modalAppeared": true,
+    "backToStudyButton": "Back to Study",
+    "extendButton": "+3 min extension",
+    "extensionResumedSession": true
+  },
+  "Check 3: Scoring Arithmetic": {
+    "example1": {
+      "formula": "278m + 12 bolts (120) + 1 roll (80)",
+      "expected": 478,
+      "actual": 478,
+      "match": true
+    },
+    "example2": {
+      "formula": "770m + 41 bolts (410)",
+      "expected": 1180,
+      "actual": 1180,
+      "match": true
+    },
+    "example3": {
+      "formula": "803m + 14 bolts (140) + Big Air 3.6s (288)",
+      "expected": 1231,
+      "actual": 1231,
+      "match": true
+    }
+  }
+}

@@ -72,6 +72,27 @@ function isEqual(a: unknown, b: unknown): boolean {
   return true;
 }
 
+const BOOT_PREF_KEYS = new Set([
+  'recall.theme',
+  'recall.theme.mode',
+  'recall.theme.preset',
+  'recall.theme.fontMode',
+  'recall.theme.shade',
+  'recall.density',
+]);
+
+function mirrorBootPref(key: string, value: string | null): void {
+  if (!BOOT_PREF_KEYS.has(key)) return;
+  try {
+    const ls = (globalThis as { localStorage?: Storage }).localStorage;
+    if (!ls) return;
+    if (value === null) ls.removeItem(key);
+    else ls.setItem(key, value);
+  } catch {
+    /* ignore quota/private-mode errors */
+  }
+}
+
 export async function openIdbRepository(opts: OpenIdbRepositoryOptions): Promise<IdbRepository> {
   const { backend } = opts;
   const deviceId = opts.deviceId ?? 'device-' + uid().slice(0, 8);
@@ -213,7 +234,9 @@ export async function openIdbRepository(opts: OpenIdbRepositoryOptions): Promise
       snap.folders.length === 0 &&
       snap.decks.length === 0 &&
       snap.cards.length === 0 &&
-      !snap.meta.demoSeeded;
+      !snap.meta.demoSeeded &&
+      snap.meta.migrationStatus !== 'verified' &&
+      snap.meta.migrationStatus !== 'confirmed';
 
     applySnapshot(snap);
 
@@ -278,6 +301,7 @@ export async function openIdbRepository(opts: OpenIdbRepositoryOptions): Promise
   };
 
   win?.addEventListener('pagehide', onPageHide);
+  win?.addEventListener('beforeunload', onPageHide);
   doc?.addEventListener('visibilitychange', onVisibilityChange);
 
   function reconcileReviews(card: SRSCard, deckId: string, h: ReviewLogEntry[], nowTime: number, ops: DbOp[]) {
@@ -552,11 +576,11 @@ export async function openIdbRepository(opts: OpenIdbRepositoryOptions): Promise
       }
     }
 
+    data = next;
     if (ops.length > 0) {
       queue.enqueue(ops);
       emit({ type: 'change' });
     }
-    data = next;
     return true;
   }
 
@@ -591,14 +615,27 @@ export async function openIdbRepository(opts: OpenIdbRepositoryOptions): Promise
     getSetting(key: string): string | null {
       return settingsMap.get(key) ?? null;
     },
+    getAllSettings(): Record<string, string> {
+      return Object.fromEntries(settingsMap.entries());
+    },
     setSetting(key: string, value: string | null): void {
       if (readOnly) return;
+      const prev = settingsMap.get(key) ?? null;
+      if (prev === value) return;
       if (value === null) {
         settingsMap.delete(key);
         queue.enqueue([{ store: 'settings', kind: 'delete', key }]);
       } else {
         settingsMap.set(key, value);
         queue.enqueue([{ store: 'settings', kind: 'put', record: { key, value } }]);
+      }
+      mirrorBootPref(key, value);
+      if (
+        key.startsWith('recall.global.') ||
+        key.startsWith('recall.fsrs.') ||
+        key.startsWith('recall.deck.')
+      ) {
+        emit({ type: 'change' });
       }
     },
     commit(next: AppData): boolean {
@@ -623,6 +660,7 @@ export async function openIdbRepository(opts: OpenIdbRepositoryOptions): Promise
       queue.dispose();
       lock?.release();
       win?.removeEventListener('pagehide', onPageHide);
+      win?.removeEventListener('beforeunload', onPageHide);
       doc?.removeEventListener('visibilitychange', onVisibilityChange);
       listeners.clear();
     },

@@ -1,10 +1,17 @@
+// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   buildGeminiPrompt,
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_PROMPT_TEMPLATE,
   fetchGeminiExplanation,
   formatModelLabel,
-  DEFAULT_GEMINI_MODEL,
+  GEMINI_PROMPT_TEMPLATE_STORAGE,
+  getGeminiPromptTemplate,
+  normalizeGeminiModelId,
+  saveGeminiPromptTemplate,
 } from './gemini';
+import { readSetting, writeSetting } from './repo';
 import type { SRSCard } from '../types';
 
 describe('gemini.ts', () => {
@@ -34,9 +41,28 @@ describe('gemini.ts', () => {
 
   it('formatModelLabel returns friendly readable model titles', () => {
     expect(formatModelLabel('gemini-flash-lite-latest')).toBe('Gemini Flash-Lite');
-    expect(formatModelLabel('gemini-3.8-flash')).toBe('Gemini 3.8 Flash');
+    expect(formatModelLabel('gemini-3.8-flash')).toBe('Gemini 2.5 Flash');
+    expect(formatModelLabel('gemini-2.5-flash')).toBe('Gemini 2.5 Flash');
+    expect(formatModelLabel('gemini-2.5-pro')).toBe('Gemini 2.5 Pro');
     expect(formatModelLabel('gemini-flash-latest')).toBe('Gemini Flash');
     expect(formatModelLabel('custom-model')).toBe('custom-model');
+    expect(normalizeGeminiModelId('gemini-3.8-flash')).toBe('gemini-2.5-flash');
+  });
+
+  it('persists custom prompt template and supports placeholders', () => {
+    const prev = readSetting(GEMINI_PROMPT_TEMPLATE_STORAGE);
+    try {
+      saveGeminiPromptTemplate('Explain simply for {{topic}}: {{question}} -> {{answer}}');
+      expect(getGeminiPromptTemplate()).toBe('Explain simply for {{topic}}: {{question}} -> {{answer}}');
+      const rendered = buildGeminiPrompt(mockCard, mockDeck, 'Accounting');
+      expect(rendered).toBe(
+        'Explain simply for Accounting - Finance 101: What is EBITDA? -> Earnings Before Interest, Taxes, Depreciation, and Amortization.',
+      );
+
+      saveGeminiPromptTemplate(DEFAULT_GEMINI_PROMPT_TEMPLATE);
+    } finally {
+      writeSetting(GEMINI_PROMPT_TEMPLATE_STORAGE, prev);
+    }
   });
 
   describe('fetchGeminiExplanation', () => {
@@ -100,7 +126,7 @@ describe('gemini.ts', () => {
 
       const res = await fetchGeminiExplanation('prompt', 'test-key', 'gemini-flash-lite-latest');
       expect(res.text).toBe('Answer from fallback gemini-3.8-flash');
-      expect(res.modelUsed).toBe('gemini-3.8-flash');
+      expect(res.modelUsed).toBe('gemini-flash-latest');
       expect(callCount).toBe(2);
     });
   });

@@ -76,4 +76,41 @@ describe('test answer explanations helper (Item 16)', () => {
     expect(prompt).toContain('Transactions and events are recognised when they occur');
     expect(prompt).toContain('Cash basis');
   });
+
+  it('uses promptText and expectedAnswer in Gemini prompt when provided for flipped/adapted questions', () => {
+    const prompt = buildOneLineGeminiWhyPrompt(
+      sampleCard,
+      'accrual',
+      true,
+      'Accounting 101',
+      sampleCard.back,
+      'Accruals Concept',
+    );
+    expect(prompt).toContain(`Question: ${sampleCard.back}`);
+    expect(prompt).toContain('Target Answer: Accruals Concept');
+  });
+
+  it('provides instructional Why explanation showing prompt, rule, and re-study prompt for blank/unanswered/skipped questions (Section 4)', () => {
+    const blankWhy = buildDeterministicWhyExplanation({
+      type: 'mc',
+      promptText: sampleCard.front,
+      expectedAnswer: sampleCard.back,
+      userAnswer: '',
+      isCorrect: false,
+    });
+    expect(blankWhy).toBe(
+      'Unanswered concept for "Accruals Concept": the required rule is "Transactions and events are recognised when they occur, not when cash is received or paid.". Re-study: Accruals Concept.',
+    );
+
+    const skippedWhy = buildDeterministicWhyExplanation({
+      type: 'written',
+      promptText: 'Prudence',
+      expectedAnswer: 'Exercise caution under uncertainty.',
+      userAnswer: '(Skipped)',
+      isCorrect: false,
+    });
+    expect(skippedWhy).toBe(
+      'Unanswered concept for "Prudence": the required rule is "Exercise caution under uncertainty.". Re-study: Prudence.',
+    );
+  });
 });

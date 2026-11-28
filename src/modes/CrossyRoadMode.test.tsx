@@ -55,6 +55,47 @@ function makeDeck(): Deck {
   };
 }
 
+function installDeterministicFrames(startMs = 1000) {
+  let now = startMs;
+  let nextId = 1;
+  const callbacks = new Map<number, FrameRequestCallback>();
+  const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const rafSpy = vi
+    .spyOn(window, 'requestAnimationFrame')
+    .mockImplementation((cb: FrameRequestCallback) => {
+      const id = nextId++;
+      callbacks.set(id, cb);
+      return id;
+    });
+  const cafSpy = vi
+    .spyOn(window, 'cancelAnimationFrame')
+    .mockImplementation((id: number) => {
+      callbacks.delete(id);
+    });
+  const getCtxSpy = vi
+    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue(null);
+
+  return {
+    stepFrames(count: number, msPerFrame = 16) {
+      for (let i = 0; i < count; i++) {
+        now += msPerFrame;
+        const batch = Array.from(callbacks.entries());
+        callbacks.clear();
+        for (const [, cb] of batch) {
+          cb(now);
+        }
+      }
+    },
+    restore() {
+      perfSpy.mockRestore();
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+      getCtxSpy.mockRestore();
+    },
+  };
+}
+
 describe('CrossyRoadMode Engine & Components', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -171,6 +212,15 @@ describe('CrossyRoadMode Engine & Components', () => {
     );
     expect(checkpointPill?.textContent).toContain('Next Flashcard in 15 hops');
 
+    const optionsBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="roadster-options-menu"]',
+    );
+    if (optionsBtn) {
+      act(() => {
+        optionsBtn.click();
+      });
+    }
+
     const shuffleBtn = container.querySelector<HTMLButtonElement>(
       '[data-testid="roadster-shuffle-toggle"]',
     );
@@ -250,7 +300,16 @@ describe('CrossyRoadMode Engine & Components', () => {
       'TAP / SPACE to Hop • SWIPE or ARROWS to Steer',
     );
 
-    // SpaceX / Tesla Fleet selector buttons (consolidated in top HUD without canvas overlap)
+    // SpaceX / Tesla Fleet selector buttons in overflow options menu
+    const optionsMenuBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="roadster-options-menu"]',
+    );
+    if (optionsMenuBtn) {
+      act(() => {
+        optionsMenuBtn.click();
+      });
+    }
+
     const fleetSelector = container.querySelector('[data-testid="roadster-fleet-selector"]');
     expect(fleetSelector).not.toBeNull();
     expect(fleetSelector?.className).not.toContain('hidden');
@@ -343,6 +402,301 @@ describe('CrossyRoadMode Engine & Components', () => {
     expect(listbox).not.toBeNull();
     expect(listbox.className).toContain('right-0');
     expect(listbox.className).toContain('z-[100]');
+  });
+
+  it('explains multiplier growth, cosmetic vehicle skins, and Pure Arcade mode', () => {
+    const deck = makeDeck();
+
+    act(() => {
+      root.render(
+        createElement(CrossyRoadMode, {
+          deck,
+        }),
+      );
+    });
+
+    const multiplierBadge = container.querySelector('[data-testid="roadster-multiplier"]');
+    expect(multiplierBadge).not.toBeNull();
+    expect(multiplierBadge?.getAttribute('title')).toContain('+0.2x per FSD Chip');
+    expect(multiplierBadge?.getAttribute('title')).toContain('+0.5x per 15-hop Checkpoint');
+
+    const rulesSpan = container.querySelector('[data-testid="roadster-multiplier-rules"]');
+    expect(rulesSpan).not.toBeNull();
+    expect(rulesSpan?.textContent).toContain('Multiplier: +0.2x/chip · +0.5x/checkpoint');
+
+    // Open options menu
+    const optionsMenuBtn = container.querySelector<HTMLButtonElement>('[data-testid="roadster-options-menu"]');
+    expect(optionsMenuBtn).not.toBeNull();
+    act(() => {
+      optionsMenuBtn?.click();
+    });
+
+    expect(container.textContent).toContain('Vehicle skins are cosmetic only and do not alter speed, handling, or hitboxes');
+  });
+
+  it('queues smart directional combos and executes queued hops with zero dead ground frames', () => {
+    const frames = installDeterministicFrames();
+    try {
+      const deck = makeDeck();
+      act(() => {
+        root.render(createElement(CrossyRoadMode, { deck }));
+      });
+
+      const eng = (window as unknown as { __roadsterEngine: any }).__roadsterEngine;
+      expect(eng).toBeDefined();
+      eng.invulnerableTimer = 99;
+      for (const r of [0, 1, 2, 3]) {
+        const lane = eng.lanes.get(r);
+        if (lane) {
+          lane.type = 'plaza';
+          lane.trees = [];
+          lane.obstacles = [];
+        }
+      }
+
+      // Rapid Left then Up dodge tap combo in the same frame preserves both in FIFO order
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft' }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp' }));
+      });
+      expect(eng.inputQueue).toEqual([
+        [0, -1],
+        [1, 0],
+      ]);
+
+      // First tick executes processInputQueue BEFORE advancing hopProgress (zero latency!)
+      act(() => {
+        frames.stepFrames(1, 16);
+      });
+      expect(eng.hopToRow).toBe(0);
+      expect(eng.hopToCol).toBe(3);
+      expect(eng.hopProgress).toBeGreaterThan(0);
+      expect(eng.renderCol).toBeLessThan(4);
+      expect(eng.inputQueue).toEqual([[1, 0]]);
+
+      // Advance past 190ms hop duration (16 + 12*16 = 208ms) -> Left finishes mid-frame and carries dt directly into Up!
+      act(() => {
+        frames.stepFrames(12, 16);
+      });
+      expect(eng.playerRow).toBe(0);
+      expect(eng.playerCol).toBe(3);
+      expect(eng.hopToRow).toBe(1);
+      expect(eng.hopToCol).toBe(3);
+      expect(eng.hopProgress).toBeGreaterThan(0);
+      expect(eng.hopProgress).toBeLessThan(1);
+      expect(eng.renderRow).toBeGreaterThan(0);
+
+      // Finish second hop cleanly
+      act(() => {
+        frames.stepFrames(13, 16);
+      });
+      expect(eng.playerRow).toBe(1);
+      expect(eng.playerCol).toBe(3);
+      expect(eng.hopProgress).toBe(1);
+    } finally {
+      frames.restore();
+    }
+  });
+
+  it('triggers boundary micro-bump without 190ms lockout so immediate valid hop executes cleanly', () => {
+    const frames = installDeterministicFrames();
+    try {
+      const deck = makeDeck();
+      act(() => {
+        root.render(createElement(CrossyRoadMode, { deck }));
+      });
+
+      const eng = (window as unknown as { __roadsterEngine: any }).__roadsterEngine;
+      eng.invulnerableTimer = 99;
+      eng.playerCol = 0;
+      eng.renderCol = 0;
+      eng.hopFromCol = 0;
+      eng.hopToCol = 0;
+      const lane1 = eng.lanes.get(1);
+      if (lane1) {
+        lane1.type = 'plaza';
+        lane1.trees = [];
+        lane1.obstacles = [];
+      }
+
+      // Attempt left at col 0 -> boundary bump + facing update, NO 190ms hop lockout
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft' }));
+        frames.stepFrames(1, 16);
+      });
+      expect(eng.facingAngle).toBeCloseTo(-Math.PI / 2, 4);
+      expect(eng.hopProgress).toBe(1);
+      expect(eng.bumpTimer).toBeGreaterThan(0);
+
+      // Immediately press ArrowUp on next frame without waiting 190ms -> starts forward hop right away
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp' }));
+        frames.stepFrames(1, 16);
+      });
+      expect(eng.hopToRow).toBe(1);
+      expect(eng.hopToCol).toBe(0);
+      expect(eng.hopProgress).toBeGreaterThan(0);
+      expect(eng.hopProgress).toBeLessThan(1);
+    } finally {
+      frames.restore();
+    }
+  });
+
+  it('supports Pause/Resume via HUD toggle, P/Escape hotkeys, and window blur auto-pause', () => {
+    const frames = installDeterministicFrames();
+    try {
+      const deck = makeDeck();
+      act(() => {
+        root.render(createElement(CrossyRoadMode, { deck }));
+      });
+
+      const eng = (window as unknown as { __roadsterEngine: any }).__roadsterEngine;
+      eng.invulnerableTimer = 99;
+
+      const pauseBtn = container.querySelector<HTMLButtonElement>(
+        '[data-testid="roadster-pause-toggle"]',
+      );
+      expect(pauseBtn).not.toBeNull();
+      expect(pauseBtn?.className).toContain('h-9');
+      expect(pauseBtn?.className).toContain('rounded-full');
+
+      // Pause with P key
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p' }));
+      });
+      expect(container.querySelector('[data-testid="roadster-pause-modal"]')).not.toBeNull();
+
+      // Input ignored while paused
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+        frames.stepFrames(1, 16);
+      });
+      expect(eng.hopToRow).toBe(0);
+
+      // Resume with Escape key
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      });
+      expect(container.querySelector('[data-testid="roadster-pause-modal"]')).toBeNull();
+
+      // Window blur auto-pauses and clears crouch
+      eng.isPreparingHop = true;
+      act(() => {
+        window.dispatchEvent(new Event('blur'));
+      });
+      expect(eng.isPreparingHop).toBe(false);
+      expect(container.querySelector('[data-testid="roadster-pause-modal"]')).not.toBeNull();
+
+      // Resume via button
+      const resumeBtn = container.querySelector<HTMLButtonElement>(
+        '[data-testid="roadster-resume-button"]',
+      );
+      act(() => {
+        resumeBtn?.click();
+      });
+      expect(container.querySelector('[data-testid="roadster-pause-modal"]')).toBeNull();
+    } finally {
+      frames.restore();
+    }
+  });
+
+  it('preserves active run progress on vehicle fleet swap, supports hold-to-crouch touch posie, swipe >= 18px, and 400ms crash beat', () => {
+    const frames = installDeterministicFrames();
+    try {
+      const deck = makeDeck();
+      act(() => {
+        root.render(createElement(CrossyRoadMode, { deck }));
+      });
+
+      const eng = (window as unknown as { __roadsterEngine: any }).__roadsterEngine;
+      eng.invulnerableTimer = 99;
+      for (const r of [1, 2, 3]) {
+        const lane = eng.lanes.get(r);
+        if (lane) {
+          lane.type = 'plaza';
+          lane.trees = [];
+          lane.obstacles = [];
+        }
+      }
+
+      const canvas = container.querySelector<HTMLCanvasElement>('[data-testid="roadster-canvas"]')!;
+      const makePtr = (type: string, x: number, y: number, pointerId = 7) => {
+        const Ctor = typeof PointerEvent !== 'undefined' ? PointerEvent : MouseEvent;
+        const ev = new Ctor(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+        Object.defineProperty(ev, 'pointerId', { value: pointerId });
+        Object.defineProperty(ev, 'pointerType', { value: 'touch' });
+        return ev;
+      };
+
+      // Hold-to-crouch on canvas waits calmly in crouch for 400ms without auto-lunging
+      act(() => {
+        canvas.dispatchEvent(makePtr('pointerdown', 200, 300));
+        frames.stepFrames(25, 16);
+      });
+      expect(eng.isPreparingHop).toBe(true);
+      expect(eng.playerRow).toBe(0);
+      expect(eng.hopToRow).toBe(0);
+
+      // Releasing tap triggers ONE forward hop
+      act(() => {
+        canvas.dispatchEvent(makePtr('pointerup', 200, 300));
+        frames.stepFrames(13, 16);
+      });
+      expect(eng.isPreparingHop).toBe(false);
+      expect(eng.playerRow).toBe(1);
+      expect(eng.maxRowReached).toBe(1);
+
+      // Swipe >= 18px right immediately triggers ONE directional hop & releases crouch
+      act(() => {
+        canvas.dispatchEvent(makePtr('pointerdown', 200, 300, 8));
+        canvas.dispatchEvent(makePtr('pointermove', 224, 302, 8));
+        canvas.dispatchEvent(makePtr('pointerup', 224, 302, 8));
+        frames.stepFrames(13, 16);
+      });
+      expect(eng.playerRow).toBe(1);
+      expect(eng.playerCol).toBe(5);
+
+      // Swap vehicle mid-run: progress MUST be preserved (no reset to row 0)
+      const optionsBtn = container.querySelector<HTMLButtonElement>('[data-testid="roadster-options-menu"]');
+      act(() => {
+        optionsBtn?.click();
+      });
+      const starshipBtn = container.querySelector<HTMLButtonElement>('[data-testid="roadster-vehicle-starship"]');
+      act(() => {
+        starshipBtn?.click();
+      });
+
+      const engAfterSwap = (window as unknown as { __roadsterEngine: any }).__roadsterEngine;
+      expect(engAfterSwap).toBe(eng);
+      expect(engAfterSwap.playerRow).toBe(1);
+      expect(engAfterSwap.playerCol).toBe(5);
+      expect(engAfterSwap.maxRowReached).toBe(1);
+      expect(engAfterSwap.vehicleId).toBe('starship');
+
+      // Verify ~400ms crash beat runs before opening Revive Quiz modal
+      eng.invulnerableTimer = 0;
+      const lane1 = eng.lanes.get(1);
+      lane1.type = 'highway';
+      lane1.speed = 0;
+      lane1.obstacles = [{ x: 4.7, width: 1.15, kind: 'coupe', color: '#e11d48' }];
+      act(() => {
+        frames.stepFrames(1, 16);
+      });
+      expect(eng.crashType).toBe('impact');
+      expect(container.querySelector('[data-testid="roadster-revive-modal"]')).toBeNull();
+
+      // Advance 400ms (26 * 16ms = 416ms) -> Revive modal opens after crash beat
+      act(() => {
+        frames.stepFrames(26, 16);
+      });
+      expect(container.querySelector('[data-testid="roadster-revive-modal"]')).not.toBeNull();
+    } finally {
+      frames.restore();
+    }
   });
 });
 

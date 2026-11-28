@@ -1,0 +1,45 @@
+{
+  "deckLabels": [
+    {
+      "text": "",
+      "aria": "Deck settings",
+      "title": "Deck Settings"
+    },
+    {
+      "text": "Study · 20",
+      "aria": "",
+      "title": ""
+    },
+    {
+      "text": "Learn",
+      "aria": "Learn Mode",
+      "title": "Learn Mode (Adaptive mastery)"
+    },
+    {
+      "text": "Test",
+      "aria": "Practice Test",
+      "title": "Practice Test"
+    },
+    {
+      "text": "Blocks",
+      "aria": "Blocks",
+      "title": "Blocks"
+    },
+    {
+      "text": "Flashcards",
+      "aria": "Casual Flashcards",
+      "title": "Casual Flashcards (Space to flip)"
+    },
+    {
+      "text": "Edit",
+      "aria": "Cards / Edit",
+      "title": "Cards / Edit"
+    }
+  ],
+  "streakRelabelPassed": true,
+  "themeFirstClickDark": true,
+  "pressedTransform": "matrix(0.970235, 0, 0, 0.970235, 0, 0)",
+  "hover_false_390x844_iOS": true,
+  "hover_false_360x740_Android": true,
+  "prefersReducedMotion": true
+}

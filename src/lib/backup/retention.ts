@@ -30,7 +30,7 @@ const DEFAULT_KEEP_DAYS_D = 14;
 const DEFAULT_KEEP_WEEKS_W = 8;
 const DEFAULT_CUTOFF_HOUR = 4;
 
-export const GOOGLE_DRIVE_RETENTION_DAYS = 7;
+export const GOOGLE_DRIVE_RETENTION_DAYS = 10;
 
 export const GOOGLE_DRIVE_RETENTION_POLICY: RetentionPolicy = {
   keepLastN: 1,
@@ -40,24 +40,105 @@ export const GOOGLE_DRIVE_RETENTION_POLICY: RetentionPolicy = {
 };
 
 /**
- * Evaluates 7-day rolling retention for Google Drive backups:
- * - Keeps at most one daily snapshot per day for the last 7 days.
- * - Once a new backup is completed, backups older than 7 days (or day 1's backup when day 8 is added)
- *   are replaced/deleted in a continuous rolling loop.
+ * Evaluates the 10-day rolling retention loop for Google Drive backups:
+ * - Keeps exactly one snapshot (the newest) per study day.
+ * - Keeps the 10 most recent backup days. Once an 11th day's backup is
+ *   completed, the oldest day's backup is deleted (FIFO rotation).
+ *
+ * The window counts *backup days*, not calendar days, so a long break from
+ * the app never wipes out every off-site backup: the 10 newest days survive.
  */
 export function evaluateDriveRetention(
   snapshots: SnapshotMeta[],
   options?: { now?: number; cutoffHour?: number; maxDays?: number }
 ): RetentionPlan {
-  const maxDays = options?.maxDays ?? GOOGLE_DRIVE_RETENTION_DAYS;
+  const maxDays = Math.max(1, options?.maxDays ?? GOOGLE_DRIVE_RETENTION_DAYS);
   const cutoffHour = options?.cutoffHour ?? DEFAULT_CUTOFF_HOUR;
-  return evaluateRetention(snapshots, {
-    keepLastN: 1,
-    keepDaysD: maxDays,
-    keepWeeksW: 0,
-    cutoffHour,
-    now: options?.now,
+
+  if (snapshots.length === 0) {
+    return { keep: [], delete: [], keepIds: [], deleteIds: [] };
+  }
+
+  const sorted = [...snapshots].sort((a, b) =>
+    b.createdAt !== a.createdAt ? b.createdAt - a.createdAt : a.id.localeCompare(b.id)
+  );
+  const keepIdSet = new Set<string>();
+  const keptDays = new Set<string>();
+  for (const snap of sorted) {
+    const day = srsToday(snap.createdAt, cutoffHour);
+    if (keptDays.has(day)) continue; // superseded intra-day backup
+    if (keptDays.size >= maxDays) continue; // beyond the rolling window
+    keptDays.add(day);
+    keepIdSet.add(snap.id);
+  }
+
+  const keep: SnapshotMeta[] = [];
+  const toDelete: SnapshotMeta[] = [];
+  for (const snap of snapshots) {
+    (keepIdSet.has(snap.id) ? keep : toDelete).push(snap);
+  }
+  return {
+    keep,
+    delete: toDelete,
+    keepIds: keep.map((s) => s.id),
+    deleteIds: toDelete.map((s) => s.id),
+  };
+}
+
+export interface DriveFileRecord {
+  id: string;
+  name: string;
+  mimeType?: string;
+  createdTime?: string;
+  appProperties?: Record<string, string>;
+}
+
+/**
+ * Builds the full Drive cleanup plan for the "Flashcard Backups" folder:
+ * - JSON snapshots outside the 10-day rolling window are deleted.
+ * - Every per-deck CSV tied to a deleted snapshot is deleted.
+ * - Orphaned CSVs (no snapshot link, or linked to a snapshot that no longer
+ *   exists) are deleted so the folder never grows unbounded.
+ * Returns the Drive file ids to delete.
+ */
+export function planDriveFolderCleanup(
+  files: DriveFileRecord[],
+  options?: { now?: number; cutoffHour?: number; maxDays?: number }
+): string[] {
+  const isJson = (f: DriveFileRecord) =>
+    f.mimeType === 'application/json' || f.name.toLowerCase().endsWith('.json');
+
+  const jsonFiles = files.filter(isJson);
+  const metas = jsonFiles.map((f) => {
+    const props = f.appProperties ?? {};
+    const created = props.createdAt ? Number(props.createdAt) : NaN;
+    return {
+      id: f.id,
+      snapshotId: props.snapshotId,
+      createdAt: Number.isFinite(created) ? created : new Date(f.createdTime ?? 0).getTime() || 0,
+    };
   });
+
+  const plan = evaluateDriveRetention(metas, options);
+  const deleteIds = new Set(plan.deleteIds);
+
+  const keptSnapshotIds = new Set<string>();
+  for (const m of metas) {
+    if (!deleteIds.has(m.id) && m.snapshotId) keptSnapshotIds.add(m.snapshotId);
+  }
+
+  for (const f of files) {
+    if (isJson(f)) continue;
+    const linked = f.appProperties?.snapshotId;
+    // Only touch files this app produced (CSV exports); never unrelated files.
+    const isCsv = f.mimeType === 'text/csv' || f.name.toLowerCase().endsWith('.csv');
+    if (!isCsv) continue;
+    if (!linked || !keptSnapshotIds.has(linked)) {
+      deleteIds.add(f.id);
+    }
+  }
+
+  return [...deleteIds];
 }
 
 export function evaluateRetention(

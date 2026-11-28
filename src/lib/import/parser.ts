@@ -36,6 +36,128 @@ function countUnescapedQuotes(str: string): number {
   return count;
 }
 
+export function unquoteField(s: string): string {
+  let str = s.trim();
+  if (str.startsWith('"') && str.endsWith('"') && str.length >= 2) {
+    str = str.slice(1, -1);
+  }
+  return str.replace(/""/g, '"').trim();
+}
+
+export function findUnquotedDelimiters(text: string, delimiter: string): number[] {
+  const indices: number[] = [];
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (!inQuotes && ch === delimiter) {
+      indices.push(i);
+    }
+  }
+  return indices;
+}
+
+export function recoverTwoFields(
+  rawText: string,
+  delimiter: string = ','
+): { question: string; answer: string } {
+  const trimmed = rawText.trim();
+  const delimIndices = findUnquotedDelimiters(trimmed, delimiter);
+
+  if (delimIndices.length === 0) {
+    return { question: unquoteField(trimmed), answer: '' };
+  }
+
+  if (delimIndices.length === 1) {
+    const splitIdx = delimIndices[0];
+    return {
+      question: unquoteField(trimmed.slice(0, splitIdx)),
+      answer: unquoteField(trimmed.slice(splitIdx + 1)),
+    };
+  }
+
+  // Multiple unquoted delimiters:
+  // Rule 1: Line ends with a quote (unquoted question with commas, quoted answer)
+  // e.g. What statutes govern money laundering, and what are its phases?,"Proceeds of Crime Act..."
+  if (trimmed.endsWith('"')) {
+    const splitIdx = delimIndices[delimIndices.length - 1];
+    const q = unquoteField(trimmed.slice(0, splitIdx));
+    const a = unquoteField(trimmed.slice(splitIdx + 1));
+    if (q && a) return { question: q, answer: a };
+  }
+
+  // Rule 2: Line starts with a quote (quoted question with commas, unquoted answer)
+  // e.g. "Who was Henry VIII, and who were his wives?",He had six wives: Catherine...
+  if (trimmed.startsWith('"')) {
+    const splitIdx = delimIndices[0];
+    const q = unquoteField(trimmed.slice(0, splitIdx));
+    const a = unquoteField(trimmed.slice(splitIdx + 1));
+    if (q && a) return { question: q, answer: a };
+  }
+
+  // Rule 3: Any delimiter preceded by a question mark '?'
+  // (Search right to left among delimiters to find where the question ends)
+  for (let i = delimIndices.length - 1; i >= 0; i--) {
+    const idx = delimIndices[i];
+    const prefix = trimmed.slice(0, idx).trimEnd();
+    if (prefix.endsWith('?') || prefix.endsWith('?"')) {
+      const q = unquoteField(trimmed.slice(0, idx));
+      const a = unquoteField(trimmed.slice(idx + 1));
+      if (q && a) return { question: q, answer: a };
+    }
+  }
+
+  // Rule 4: Default split at the first unquoted delimiter (Question is first token, Answer is remainder)
+  const firstIdx = delimIndices[0];
+  return {
+    question: unquoteField(trimmed.slice(0, firstIdx)),
+    answer: unquoteField(trimmed.slice(firstIdx + 1)),
+  };
+}
+
+function shouldRecoverRow(
+  rawText: string,
+  rowData: string[],
+  delimiter: string,
+  hasHeader: boolean,
+  _expectedMaxCols?: number
+): boolean {
+  const trimmed = rawText.trim();
+  if (rowData.length < 2) return false;
+
+  // Unquoted question with commas, quoted answer: e.g. What statutes...,"Answer"
+  if (!trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return true;
+  }
+
+  // Quoted question, unquoted answer with commas: e.g. "Question",Answer part 1, part 2
+  if (trimmed.startsWith('"') && !trimmed.endsWith('"')) {
+    return true;
+  }
+
+  // Question mark precedes delimiter: e.g. What is X, and what is Y?,Answer
+  const delimIndices = findUnquotedDelimiters(trimmed, delimiter);
+  for (let i = delimIndices.length - 1; i >= 0; i--) {
+    const idx = delimIndices[i];
+    const prefix = trimmed.slice(0, idx).trimEnd();
+    if (prefix.endsWith('?') || prefix.endsWith('?"')) {
+      return true;
+    }
+  }
+
+  // If there is no header and rowData has more fields than expected (e.g. unquoted answer with commas)
+  if (!hasHeader) {
+    return true;
+  }
+
+  return false;
+}
+
 function looksLikeNewRow(text: string, delimiter: string): boolean {
   const trimmed = text.trim();
   if (trimmed === '') return false;
@@ -123,7 +245,15 @@ function parseSuggestedRow(
   rawText: string,
   delimiter: string
 ): { question: string; answer: string; notes?: string } {
-  // Best-effort extraction
+  const recovered = recoverTwoFields(rawText, delimiter);
+  if (recovered.question && recovered.answer) {
+    return {
+      question: recovered.question,
+      answer: recovered.answer,
+    };
+  }
+
+  // Best-effort extraction fallback
   const parts = rawText.split(delimiter);
   if (parts.length >= 2) {
     const cleanQ = parts[0].trim().replace(/^"|"$/g, '').replace(/""/g, '"');
@@ -259,6 +389,24 @@ export function parseTabularData(
     const expectedMaxCols = hasHeader && headerColumns ? headerColumns.length : 2;
 
     if (rowData.length < expectedMinCols || rowData.length > expectedMaxCols) {
+      if (
+        rowData.length > expectedMaxCols &&
+        shouldRecoverRow(rec.rawText, rowData, delimiter, hasHeader, expectedMaxCols)
+      ) {
+        const recovered = recoverTwoFields(rec.rawText, delimiter);
+        if (recovered.question.trim() && recovered.answer.trim()) {
+          cards.push({
+            question: recovered.question.trim(),
+            answer: recovered.answer.trim(),
+            lineStart: rec.lineStart,
+            lineEnd: rec.lineEnd,
+            raw: rec.rawText,
+          });
+          tracker.addCardLines(rec.physicalLines);
+          continue;
+        }
+      }
+
       needsAttention.push({
         lineNumber: rec.lineStart,
         lineEndNumber: rec.lineEnd,

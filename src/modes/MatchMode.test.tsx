@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MatchMode } from './MatchMode';
 import { StoreProvider } from '../store/StoreContext';
 import { writeSetting } from '../lib/repo';
@@ -98,4 +98,162 @@ describe('MatchMode Leaderboard Persistence & Level Progression (B1 & B2)', () =
     expect(container.textContent).toContain('14.2s');
     expect(container.textContent).toContain('1');
   });
+
+  it('displays SRS notice and high-contrast medal thresholds on start screen', () => {
+    const deck = makeDeckWithCards(12);
+
+    act(() => {
+      root.render(
+        createElement(
+          StoreProvider,
+          null,
+          createElement(MatchMode, { deck }),
+        ),
+      );
+    });
+
+    const srsNotice = container.querySelector('[data-testid="match-srs-notice"]');
+    expect(srsNotice).not.toBeNull();
+    expect(srsNotice?.textContent).toContain('Games do not write ratings into your spaced-repetition (SRS) schedule');
+
+    // Target medal times are rendered
+    expect(container.textContent).toContain('🥈 <26s');
+    expect(container.textContent).toContain('🥇 <16s');
+    expect(container.textContent).toContain('🥉 <42s');
+  });
+
+  it('extracts unique missed cardIds and triggers onPracticeMissedInLearn and onSwitchMode', async () => {
+    vi.useFakeTimers();
+    const onPracticeMissedInLearn = vi.fn();
+    const onSwitchMode = vi.fn();
+    const deck = makeDeckWithCards(4);
+
+    act(() => {
+      root.render(
+        createElement(
+          StoreProvider,
+          null,
+          createElement(MatchMode, {
+            deck,
+            onPracticeMissedInLearn,
+            onSwitchMode,
+          }),
+        ),
+      );
+    });
+
+    // Click start game
+    const startBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Start game'),
+    );
+    expect(startBtn).toBeTruthy();
+    act(() => {
+      startBtn?.click();
+    });
+
+    // Find tiles on screen
+    const tileButtons = Array.from(container.querySelectorAll('button')).filter((b) =>
+      b.title?.startsWith('Term') || b.title?.startsWith('Definition'),
+    );
+    expect(tileButtons.length).toBeGreaterThanOrEqual(4);
+
+    // Click term 1 and definition 2 (a mismatch!)
+    const term1Btn = tileButtons.find((b) => b.title === 'Term 1');
+    const def2Btn = tileButtons.find((b) => b.title === 'Definition of term 2');
+    expect(term1Btn).toBeTruthy();
+    expect(def2Btn).toBeTruthy();
+
+    act(() => {
+      term1Btn?.click();
+    });
+    act(() => {
+      def2Btn?.click();
+    });
+
+    // Advance timer past flash
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    // Now match all pairs to complete game
+    for (let i = 1; i <= 4; i++) {
+      const t = Array.from(container.querySelectorAll('button')).find((b) => b.title === `Term ${i}`);
+      const d = Array.from(container.querySelectorAll('button')).find((b) => b.title === `Definition of term ${i}`);
+      if (t && d) {
+        act(() => {
+          t.click();
+        });
+        act(() => {
+          d.click();
+        });
+        act(() => {
+          vi.advanceTimersByTime(500);
+        });
+      }
+    }
+
+    // Done phase should display missed pairs
+    const missedPairsContainer = container.querySelector('[data-testid="match-missed-pairs"]');
+    expect(missedPairsContainer).toBeTruthy();
+
+    const studyMissedBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="match-study-missed-pairs"]',
+    );
+    expect(studyMissedBtn).toBeTruthy();
+
+    act(() => {
+      studyMissedBtn?.click();
+    });
+
+    expect(onPracticeMissedInLearn).toHaveBeenCalledWith(['c1']);
+    expect(onSwitchMode).toHaveBeenCalledWith('learn');
+    vi.useRealTimers();
+  });
+
+  it('renders long tile definitions without line-clamp ellipsis and opens full selected-tile preview', () => {
+    const longDef =
+      'Systematic allocation of the depreciable amount of an intangible or tangible fixed asset over its estimated useful economic life ending in full recovery.';
+    const cards: SRSCard[] = [
+      makeCard('long1', 'Depreciation Expense', longDef),
+      makeCard('c2', 'Current Ratio', 'Current assets divided by current liabilities'),
+      makeCard('c3', 'Quick Ratio', 'Liquid assets divided by current liabilities'),
+      makeCard('c4', 'Working Capital', 'Current assets minus current liabilities'),
+      makeCard('c5', 'Gross Margin', 'Net sales minus cost of goods sold'),
+      makeCard('c6', 'Net Income', 'Total revenues minus total expenses'),
+    ];
+    const deck = { ...makeDeckWithCards(6), cards };
+
+    act(() => {
+      root.render(
+        createElement(
+          StoreProvider,
+          null,
+          createElement(MatchMode, { deck }),
+        ),
+      );
+    });
+
+    const startBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Start'),
+    );
+    act(() => {
+      startBtn?.click();
+    });
+
+    const longBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.title === longDef,
+    );
+    expect(longBtn).toBeTruthy();
+    const span = longBtn!.querySelector('span');
+    expect(span?.className).not.toContain('line-clamp');
+    expect(span?.textContent).toBe(longDef);
+
+    act(() => {
+      longBtn!.click();
+    });
+
+    const preview = container.querySelector('[data-testid="match-selected-preview"]');
+    expect(preview?.textContent).toContain(longDef);
+  });
 });
+

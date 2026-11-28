@@ -199,6 +199,21 @@ describe('Deck CSV Export (export.ts)', () => {
         "'+44 7000,'@tax_rate\n"
       );
     });
+
+    it('includes hidden cards and marks them as hidden when present in a deck', () => {
+      const cards = [
+        makeCard('c1', 'Visible Term', 'Visible Def'),
+        makeCard('c2', 'Hidden Term', 'Hidden Def', { hidden: true }),
+      ];
+      const deck = makeDeck('d-hidden', 'Mixed Visibility', cards);
+
+      const csv = exportDeckToCsv(deck);
+      expect(csv).toBe(
+        'Question,Answer,Hidden\n' +
+        'Visible Term,Visible Def,\n' +
+        'Hidden Term,Hidden Def,hidden\n'
+      );
+    });
   });
 });
 

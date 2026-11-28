@@ -14,16 +14,21 @@ function escapeCsvField(val: string | undefined, safeForSpreadsheets?: boolean):
 }
 
 export function exportToCsv(
-  cards: Array<{ question: string; answer: string; tags?: string; hint?: string; notes?: string }>,
+  cards: Array<{ question: string; answer: string; tags?: string; hint?: string; notes?: string; hidden?: boolean }>,
   options?: { delimiter?: string; safeForSpreadsheets?: boolean }
 ): string {
   const delimiter = options?.delimiter || ',';
   const safe = options?.safeForSpreadsheets ?? false;
   const hasExtra = cards.some((c) => c.tags !== undefined || c.hint !== undefined || c.notes !== undefined);
+  const hasHidden = cards.some((c) => Boolean(c.hidden));
 
   const lines: string[] = [];
-  if (hasExtra) {
+  if (hasExtra && hasHidden) {
+    lines.push(`Question${delimiter}Answer${delimiter}Tags${delimiter}Hint${delimiter}Notes${delimiter}Hidden`);
+  } else if (hasExtra) {
     lines.push(`Question${delimiter}Answer${delimiter}Tags${delimiter}Hint${delimiter}Notes`);
+  } else if (hasHidden) {
+    lines.push(`Question${delimiter}Answer${delimiter}Hidden`);
   } else {
     lines.push(`Question${delimiter}Answer`);
   }
@@ -31,11 +36,19 @@ export function exportToCsv(
   for (const card of cards) {
     const q = escapeCsvField(card.question, safe);
     const a = escapeCsvField(card.answer, safe);
-    if (hasExtra) {
+    const hVal = card.hidden ? 'hidden' : '';
+    if (hasExtra && hasHidden) {
+      const t = escapeCsvField(card.tags, safe);
+      const h = escapeCsvField(card.hint, safe);
+      const n = escapeCsvField(card.notes, safe);
+      lines.push(`${q}${delimiter}${a}${delimiter}${t}${delimiter}${h}${delimiter}${n}${delimiter}${hVal}`);
+    } else if (hasExtra) {
       const t = escapeCsvField(card.tags, safe);
       const h = escapeCsvField(card.hint, safe);
       const n = escapeCsvField(card.notes, safe);
       lines.push(`${q}${delimiter}${a}${delimiter}${t}${delimiter}${h}${delimiter}${n}`);
+    } else if (hasHidden) {
+      lines.push(`${q}${delimiter}${a}${delimiter}${hVal}`);
     } else {
       lines.push(`${q}${delimiter}${a}`);
     }

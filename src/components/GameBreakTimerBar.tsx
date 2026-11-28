@@ -15,12 +15,14 @@ import { cx } from '../lib/util';
 
 export interface GameBreakTimerBarProps {
   onBackToStudy?: () => void;
+  onPauseStateChange?: (paused: boolean) => void;
   initialDurationSec?: number;
   className?: string;
 }
 
 export function GameBreakTimerBar({
   onBackToStudy,
+  onPauseStateChange,
   initialDurationSec,
   className,
 }: GameBreakTimerBarProps) {
@@ -29,6 +31,19 @@ export function GameBreakTimerBar({
   const [timerState, setTimerState] = useState(() =>
     createGameBreakTimerState(isGameBreakTimerEnabled(), resolvedDuration),
   );
+
+  // Notify parent and broadcast event when expiry pauses the game
+  useEffect(() => {
+    const isPaused = timerState.enabled && timerState.expired;
+    onPauseStateChange?.(isPaused);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('slopcards:game-break-paused', {
+          detail: { paused: isPaused },
+        }),
+      );
+    }
+  }, [onPauseStateChange, timerState.enabled, timerState.expired]);
 
   // Sync with external toggle changes (e.g. from GamesHubModal)
   useEffect(() => {
@@ -39,8 +54,20 @@ export function GameBreakTimerBar({
         return createGameBreakTimerState(nextEnabled, resolvedDuration);
       });
     };
+    const handleForceExpire = () => {
+      setTimerState((prev) => ({
+        ...prev,
+        enabled: true,
+        remainingSec: 0,
+        expired: true,
+      }));
+    };
     window.addEventListener('slopcards:game-break-timer-changed', handleSync);
-    return () => window.removeEventListener('slopcards:game-break-timer-changed', handleSync);
+    window.addEventListener('slopcards:force-expire-game-break', handleForceExpire);
+    return () => {
+      window.removeEventListener('slopcards:game-break-timer-changed', handleSync);
+      window.removeEventListener('slopcards:force-expire-game-break', handleForceExpire);
+    };
   }, [resolvedDuration]);
 
   // 1-second countdown interval when enabled and not expired
@@ -63,12 +90,22 @@ export function GameBreakTimerBar({
   }, []);
 
   const handleReturnToStudy = useCallback(() => {
+    setTimerState(createGameBreakTimerState(timerState.enabled, resolvedDuration));
+    onPauseStateChange?.(false);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('slopcards:game-break-paused', {
+          detail: { paused: false },
+        }),
+      );
+      window.dispatchEvent(new CustomEvent('slopcards:close-games-hub'));
+    }
     if (onBackToStudy) {
       onBackToStudy();
     } else if (typeof window !== 'undefined') {
       window.location.hash = '#/';
     }
-  }, [onBackToStudy]);
+  }, [onBackToStudy, onPauseStateChange, resolvedDuration, timerState.enabled]);
 
   const overlayNode =
     timerState.enabled && timerState.expired ? (
@@ -103,7 +140,7 @@ export function GameBreakTimerBar({
               type="button"
               data-testid="game-break-back-to-study"
               onClick={handleReturnToStudy}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[var(--accent-foreground)] shadow-sm hover:opacity-95 transition cursor-pointer"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full sm:rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[var(--accent-foreground)] shadow-sm hover:opacity-95 transition cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Back to Study</span>
@@ -112,7 +149,7 @@ export function GameBreakTimerBar({
               type="button"
               data-testid="game-break-extend-button"
               onClick={handleExtend}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full sm:rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>+3 min extension</span>
@@ -140,11 +177,14 @@ export function GameBreakTimerBar({
         }
         onClick={handleTogglePill}
         className={cx(
-          'inline-flex h-8 items-center gap-1.5 rounded-xl border px-2 sm:px-2.5 py-1 text-[11px] font-mono font-bold tabular-nums transition cursor-pointer shrink-0',
+          'inline-flex sm:min-h-[36px] sm:min-w-0 sm:h-9 items-center justify-center gap-1.5 rounded-full border text-xs font-mono font-bold tabular-nums transition cursor-pointer shrink-0',
+          timerState.enabled
+            ? 'h-9 px-3 sm:px-3.5'
+            : 'h-9 w-9 p-0 sm:w-auto sm:px-3.5',
           timerState.enabled
             ? timerState.remainingSec <= 30
-              ? 'border-amber-400/60 bg-amber-500/20 text-amber-300 animate-pulse'
-              : 'border-teal-400/45 bg-teal-500/15 text-teal-300'
+              ? 'border-amber-500/50 bg-amber-500/20 text-amber-800 dark:text-amber-300 animate-pulse'
+              : 'border-teal-500/40 bg-teal-500/15 text-teal-800 dark:text-teal-300'
             : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]',
           className,
         )}

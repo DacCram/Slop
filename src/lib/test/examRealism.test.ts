@@ -2,6 +2,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   calculateExamScores,
+  computeAttemptTopicBreakdown,
+  computeAttemptTypeBreakdown,
+  computeTestGrade,
   getQuestionSections,
   loadTestHistory,
   MAX_TEST_HISTORY_ENTRIES,
@@ -46,6 +49,29 @@ describe('examRealism pure logic (Item 17)', () => {
     expect(scores.netPct).toBe(13);
     expect(scores.skippedCount).toBe(1);
     expect(scores.wrongAnsweredCount).toBe(2);
+  });
+
+  it('does not count overridden questions as skipped even if originally blank/skipped', () => {
+    const questions = [
+      { id: 'q1', type: 'mc' as const, marks: 1 },
+      { id: 'q2', type: 'mc' as const, marks: 1 },
+    ];
+    // Both originally skipped
+    const responses = {
+      q1: { answered: false, skipped: true, userAnswer: '', isCorrect: false, earnedMarks: 0 },
+      q2: { answered: false, skipped: true, userAnswer: '', isCorrect: false, earnedMarks: 0 },
+    };
+    const beforeOverride = calculateExamScores(questions, responses, 0);
+    expect(beforeOverride.skippedCount).toBe(2);
+
+    // Override Q1 to correct
+    const overriddenResponses = {
+      ...responses,
+      q1: { answered: true, skipped: false, overridden: true, userAnswer: '(Overridden)', isCorrect: true, earnedMarks: 1 },
+    };
+    const afterOverride = calculateExamScores(questions, overriddenResponses, 0);
+    expect(afterOverride.skippedCount).toBe(1);
+    expect(afterOverride.rawMarks).toBe(1);
   });
 
   it('groups questions by section and resolves section timer expiry and auto-advance', () => {
@@ -138,5 +164,90 @@ describe('examRealism pure logic (Item 17)', () => {
 
     const evenOnly = loadTestHistory('deck-even');
     expect(evenOnly.every((a) => a.deckId === 'deck-even')).toBe(true);
+  });
+
+  it('computes distinct non-overlapping grade bands (Section 4): Distinction >= 85%, Merit >= 70%, Pass >= 50%, Needs Review < 50%', () => {
+    // Under 50%
+    const grade0 = computeTestGrade(0, 50);
+    expect(grade0).toEqual({ passed: false, gradeLabel: 'Needs Review' });
+
+    const grade49 = computeTestGrade(49, 50);
+    expect(grade49).toEqual({ passed: false, gradeLabel: 'Needs Review' });
+
+    // 50% - 69%
+    const grade50 = computeTestGrade(50, 50);
+    expect(grade50).toEqual({ passed: true, gradeLabel: 'Pass' });
+
+    const grade69 = computeTestGrade(69, 50);
+    expect(grade69).toEqual({ passed: true, gradeLabel: 'Pass' });
+
+    // 70% - 84%
+    const grade70 = computeTestGrade(70, 50);
+    expect(grade70).toEqual({ passed: true, gradeLabel: 'Merit' });
+
+    const grade84 = computeTestGrade(84, 50);
+    expect(grade84).toEqual({ passed: true, gradeLabel: 'Merit' });
+
+    // 85%+
+    const grade85 = computeTestGrade(85, 50);
+    expect(grade85).toEqual({ passed: true, gradeLabel: 'Distinction' });
+
+    const grade100 = computeTestGrade(100, 50);
+    expect(grade100).toEqual({ passed: true, gradeLabel: 'Distinction' });
+
+    // Exactly one verdict label is returned for every score
+    const scores = [0, 49, 50, 69, 70, 84, 85, 100];
+    for (const s of scores) {
+      const res = computeTestGrade(s, 50);
+      expect(['Distinction', 'Merit', 'Pass', 'Needs Review']).toContain(res.gradeLabel);
+    }
+  });
+
+  it('computes separate question and marks breakdown by topic and type', () => {
+    const questions = [
+      {
+        id: 'q1',
+        type: 'mc' as const,
+        promptText: 'P1',
+        expectedAnswer: 'E1',
+        userAnswer: 'E1',
+        isCorrect: true,
+        earnedMarks: 1,
+        totalMarks: 1,
+        whyExplanation: 'why',
+        cardTags: ['Ethics', 'Framework'],
+      },
+      {
+        id: 'q2',
+        type: 'written' as const,
+        promptText: 'P2',
+        expectedAnswer: 'E2',
+        userAnswer: 'W2',
+        isCorrect: false,
+        earnedMarks: 0,
+        totalMarks: 2,
+        whyExplanation: 'why',
+        cardTags: ['Ethics'],
+      },
+    ];
+
+    const topicBreakdown = computeAttemptTopicBreakdown(questions);
+    expect(topicBreakdown['Ethics']).toEqual({
+      total: 2,
+      correct: 1,
+      totalMarks: 3,
+      earnedMarks: 1,
+    });
+    expect(topicBreakdown['Framework']).toEqual({
+      total: 1,
+      correct: 1,
+      totalMarks: 1,
+      earnedMarks: 1,
+    });
+
+    const typeBreakdown = computeAttemptTypeBreakdown(questions);
+    expect(typeBreakdown.mc).toEqual({ total: 1, correct: 1, totalMarks: 1, earnedMarks: 1 });
+    expect(typeBreakdown.written).toEqual({ total: 1, correct: 0, totalMarks: 2, earnedMarks: 0 });
+    expect(typeBreakdown.tf).toEqual({ total: 0, correct: 0, totalMarks: 0, earnedMarks: 0 });
   });
 });

@@ -25,12 +25,12 @@ export function sanitizeExplanationText(raw: string): string {
 }
 
 /**
- * Extracts a concise single-line key fact from card text without inventing facts.
+ * Extracts a clean single-line key fact from card text without mid-sentence truncation.
  */
-export function extractKeyFactSentence(text: string, maxChars = 130): string {
+export function extractKeyFactSentence(text: string, maxChars?: number): string {
   const clean = sanitizeExplanationText(text);
   if (!clean) return '';
-  if (clean.length <= maxChars) return clean;
+  if (!maxChars || clean.length <= maxChars) return clean;
 
   // Prefer the first sentence if it fits within maxChars
   const sentenceMatch = clean.match(/^(.+?[.!?])(?:\s|$)/);
@@ -38,10 +38,7 @@ export function extractKeyFactSentence(text: string, maxChars = 130): string {
     return sentenceMatch[1];
   }
 
-  const sliced = clean.slice(0, maxChars);
-  const lastSpace = sliced.lastIndexOf(' ');
-  const truncated = lastSpace > Math.floor(maxChars * 0.6) ? sliced.slice(0, lastSpace) : sliced;
-  return `${truncated.replace(/[,:;.\s]+$/, '')}...`;
+  return clean;
 }
 
 /**
@@ -49,9 +46,24 @@ export function extractKeyFactSentence(text: string, maxChars = 130): string {
  * and target answer facts so every graded question has immediate offline feedback.
  */
 export function buildDeterministicWhyExplanation(input: DeterministicExplanationInput): string {
-  const promptFact = extractKeyFactSentence(input.promptText, 70);
-  const expectedFact = extractKeyFactSentence(input.expectedAnswer, 130);
-  const userFact = input.userAnswer ? extractKeyFactSentence(input.userAnswer, 65) : '';
+  const isMatchingAnswered =
+    input.type === 'matching' &&
+    Boolean(input.matchingAnswers && Object.keys(input.matchingAnswers).length > 0);
+  const userAns = input.userAnswer?.trim();
+  const isBlankOrSkipped =
+    (!isMatchingAnswered && (!userAns || userAns === '(Unanswered)' || userAns === 'Unanswered')) ||
+    Boolean(userAns && (userAns.startsWith('(Skipped') || userAns === 'Skipped' || userAns === '(Skipped)'));
+
+  const promptFact = extractKeyFactSentence(input.promptText);
+  const expectedFact = extractKeyFactSentence(input.expectedAnswer);
+
+  if (isBlankOrSkipped) {
+    return sanitizeExplanationText(
+      `Unanswered concept for "${promptFact}": the required rule is "${expectedFact}". Re-study: ${promptFact}.`,
+    );
+  }
+
+  const userFact = userAns ? extractKeyFactSentence(userAns) : '';
 
   if (input.type === 'tf') {
     if (input.tfIsTrue) {
@@ -59,7 +71,7 @@ export function buildDeterministicWhyExplanation(input: DeterministicExplanation
         `Statement is True: "${promptFact}" is defined by ${expectedFact}`,
       );
     }
-    const shownFact = extractKeyFactSentence(input.tfDisplayedAnswer ?? '', 65);
+    const shownFact = extractKeyFactSentence(input.tfDisplayedAnswer ?? '');
     return sanitizeExplanationText(
       `Statement is False: "${promptFact}" requires "${expectedFact}", not "${shownFact}".`,
     );
@@ -71,15 +83,15 @@ export function buildDeterministicWhyExplanation(input: DeterministicExplanation
     if (!firstMissed || input.isCorrect) {
       const sample = input.matchingItems[0];
       return sanitizeExplanationText(
-        `All ${input.matchingItems.length} pairs matched their target definitions, including "${extractKeyFactSentence(sample.promptText, 45)}" -> "${extractKeyFactSentence(sample.correctAnswer, 75)}".`,
+        `All ${input.matchingItems.length} pairs matched their target definitions, including "${extractKeyFactSentence(sample.promptText)}" -> "${extractKeyFactSentence(sample.correctAnswer)}".`,
       );
     }
     const chosen = map[firstMissed.cardId];
-    const missedPrompt = extractKeyFactSentence(firstMissed.promptText, 55);
-    const missedExpected = extractKeyFactSentence(firstMissed.correctAnswer, 85);
+    const missedPrompt = extractKeyFactSentence(firstMissed.promptText);
+    const missedExpected = extractKeyFactSentence(firstMissed.correctAnswer);
     if (chosen) {
       return sanitizeExplanationText(
-        `Key distinction: "${missedPrompt}" maps to "${missedExpected}" rather than "${extractKeyFactSentence(chosen, 55)}".`,
+        `Key distinction: "${missedPrompt}" maps to "${missedExpected}" rather than "${extractKeyFactSentence(chosen)}".`,
       );
     }
     return sanitizeExplanationText(
@@ -93,14 +105,14 @@ export function buildDeterministicWhyExplanation(input: DeterministicExplanation
     );
   }
 
-  if (!userFact || userFact === '(Unanswered)' || userFact === '(Skipped)') {
+  if (!userFact || userFact === '(Unanswered)' || userFact === '(Skipped)' || userFact === 'Unanswered' || userFact === 'Skipped') {
     return sanitizeExplanationText(
-      `Key rule for "${promptFact}": ${expectedFact}`,
+      `Unanswered concept for "${promptFact}": the required rule is "${expectedFact}". Re-study: ${promptFact}.`,
     );
   }
 
   return sanitizeExplanationText(
-    `For "${promptFact}", the target definition is "${expectedFact}" (your response "${userFact}" missed key criteria).`,
+    `For "${promptFact}", the target definition is "${expectedFact}". You wrote "${userFact}", which confused this concept. Re-study: ${promptFact}.`,
   );
 }
 
@@ -112,6 +124,8 @@ export function buildOneLineGeminiWhyPrompt(
   userAnswer?: string,
   isCorrect?: boolean,
   deckName?: string,
+  promptText?: string,
+  expectedAnswer?: string,
 ): string {
   const lines: string[] = [
     'Provide a single concise sentence (maximum 30 words) explaining the exact accounting reason why the target answer is correct for this exam question.',
@@ -120,8 +134,8 @@ export function buildOneLineGeminiWhyPrompt(
   if (deckName) {
     lines.push(`Subject: ${sanitizeExplanationText(deckName)}`);
   }
-  lines.push(`Question: ${sanitizeExplanationText(card.front)}`);
-  lines.push(`Target Answer: ${sanitizeExplanationText(card.back)}`);
+  lines.push(`Question: ${sanitizeExplanationText(promptText ?? card.front)}`);
+  lines.push(`Target Answer: ${sanitizeExplanationText(expectedAnswer ?? card.back)}`);
   if (userAnswer && userAnswer.trim()) {
     lines.push(
       `Student Response (${isCorrect ? 'Correct' : 'Incorrect'}): ${sanitizeExplanationText(userAnswer)}`,

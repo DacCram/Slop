@@ -1,4 +1,4 @@
-import type { DailyCounters, Deck, Rating, SRSCard } from '../types';
+import type { CardState, DailyCounters, Deck, Rating, ReviewLogEntry, SRSCard } from '../types';
 import { addDays, dayStartTimestamp, formatDays, formatMinutes, srsToday, toDateStr } from './date';
 import {
   fsrsPreviewLabels,
@@ -56,7 +56,7 @@ export const LAPSE_EASE_PENALTY = 0.2;
 export const MAX_INTERVAL = 36_500;
 export const LEARN_AHEAD_MS = 20 * 60_000;
 export const MATURE_INTERVAL = 21;
-const HISTORY_CAP = 60;
+export const HISTORY_CAP = 60;
 
 export const RATING_LABELS: Record<Rating, string> = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' };
 const QUALITY: Record<Exclude<Rating, 1>, number> = { 2: 3, 3: 4, 4: 5 };
@@ -96,21 +96,28 @@ export function sm2Ease(ef: number, q: number): number {
 
 /** Review-phase intervals for Hard/Good/Easy given the current card (computed with pre-update ease). */
 export function reviewIntervals(
-  card: Pick<SRSCard, 'reps' | 'interval' | 'easeFactor'> & Partial<Pick<SRSCard, 'state' | 'lapses' | 'history' | 'lastReviewed'>>,
+  card: SRSCard | (Pick<SRSCard, 'reps' | 'interval' | 'easeFactor'> & Partial<Pick<SRSCard, 'id' | 'front' | 'back' | 'dueDate' | 'state' | 'lapses' | 'history' | 'lastReviewed' | 'fsrs' | 'sm2'>>),
   options?: ScheduleOptions,
 ) {
   const resolved = resolveScheduleOptions(options);
   if (resolved.scheduler === 'fsrs') {
+    const fullCard: SRSCard = {
+      id: (card as SRSCard).id || 'tmp',
+      front: (card as SRSCard).front || '',
+      back: (card as SRSCard).back || '',
+      reps: card.reps,
+      interval: card.interval,
+      easeFactor: card.easeFactor,
+      dueDate: (card as SRSCard).dueDate || '',
+      state: card.state ?? 'review',
+      lapses: card.lapses,
+      history: card.history,
+      lastReviewed: card.lastReviewed,
+      fsrs: (card as SRSCard).fsrs,
+      sm2: (card as SRSCard).sm2,
+    };
     return fsrsReviewIntervals(
-      {
-        state: card.state ?? 'review',
-        reps: card.reps,
-        interval: card.interval,
-        easeFactor: card.easeFactor,
-        lapses: card.lapses,
-        history: card.history,
-        lastReviewed: card.lastReviewed,
-      },
+      fullCard,
       resolved.desiredRetention,
       options?.now ?? Date.now(),
     );
@@ -150,6 +157,9 @@ export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()
   }
   const today = srsToday(now);
   const calendarToday = toDateStr(new Date(now));
+  const lastIvl = card.interval;
+  const elapsedDays = card.lastReviewed ? Math.max(0, (now - card.lastReviewed) / 86_400_000) : 0;
+  const stateBefore: CardState = card.state;
   let next: SRSCard;
 
   // New or Learning phase (reps === 0 or state === 'new' | 'learning')
@@ -157,14 +167,17 @@ export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()
     const learningIvl = getLearningIntervals(card);
 
     switch (rating) {
-      case 1: // Again: 1m (-0.20 ease on fresh new card)
+      case 1: // Again: 1m (-0.20 ease penalty across learning phase)
         next = toLearning(card, 0, learningIvl.again.intervalMinutes, now, today);
-        if (card.state === 'new' && !card.relearning) {
+        if (!card.relearning) {
           next.easeFactor = round2(Math.max(MIN_EASE, card.easeFactor - LAPSE_EASE_PENALTY));
         }
         break;
-      case 2: // Hard: 5m
+      case 2: // Hard: 5m (-0.14 ease penalty across learning phase)
         next = toLearning(card, 0, learningIvl.hard.intervalMinutes, now, today);
+        if (!card.relearning) {
+          next.easeFactor = sm2Ease(card.easeFactor, QUALITY[2]);
+        }
         break;
       case 3: // Good: 1d (preserve ease)
         next = graduate(card, learningIvl.good.intervalDays, calendarToday);
@@ -208,12 +221,37 @@ export function schedule(card: SRSCard, rating: Rating, now: number = Date.now()
     }
   }
 
-  const history = [
-    ...(card.history ?? []),
-    { t: now, r: rating, ivl: next.interval, ef: next.easeFactor, s: card.state },
-  ].slice(-HISTORY_CAP);
+  // Preserve isolated SM-2 state
+  const sm2 = {
+    reps: next.reps,
+    interval: next.interval,
+    easeFactor: next.easeFactor,
+    dueDate: next.dueDate,
+    state: next.state,
+    lapses: next.lapses ?? 0,
+    step: next.step,
+    dueAt: next.dueAt,
+    relearning: next.relearning,
+    lastReviewed: now,
+  };
 
-  return { ...next, lastReviewed: now, history };
+  // Section 1 Step 4: Append immutable log entry (no deletion or capping)
+  const logEntry: ReviewLogEntry = {
+    cardId: card.id,
+    t: now,
+    r: rating,
+    ivl: next.interval,
+    ef: next.easeFactor,
+    s: stateBefore,
+    lastIvl,
+    elapsedDays: round2(elapsedDays),
+    stateAfter: next.relearning ? 'relearning' : next.state,
+    scheduler: 'sm2',
+  };
+
+  const history = [...(card.history ?? []), logEntry].slice(-HISTORY_CAP);
+
+  return { ...next, sm2, fsrs: card.fsrs, lastReviewed: now, history };
 }
 
 /** Next-interval labels for the four rating buttons. */
@@ -239,7 +277,7 @@ export function previewLabels(card: SRSCard, now: number = Date.now(), options?:
   return out;
 }
 
-export function resetCard(card: SRSCard, today: string = srsToday()): SRSCard {
+export function resetCard(card: SRSCard, today: string = srsToday(), now: number = Date.now()): SRSCard {
   return {
     ...card,
     reps: 0,
@@ -251,7 +289,12 @@ export function resetCard(card: SRSCard, today: string = srsToday()): SRSCard {
     dueAt: undefined,
     relearning: false,
     lapses: 0,
+    testMisses: 0,
+    gameMisses: 0,
     lastReviewed: undefined,
+    resetAt: now,
+    fsrs: undefined,
+    sm2: undefined,
     history: [],
   };
 }

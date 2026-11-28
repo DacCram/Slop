@@ -3,6 +3,7 @@ import type { Deck, SRSCard } from '../types';
 import { recordWarmUpCompletion, selectWarmUpCards } from './warmup';
 import { readSetting, setRepository } from './repo';
 import { createMemoryRepository } from './repo/memoryRepository';
+import { srsToday } from './date';
 
 function makeCard(
   id: string,
@@ -60,7 +61,7 @@ describe('Daily Warm-Up Engine (warmup.ts)', () => {
     const count2 = recordWarmUpCompletion(4);
     expect(count2).toBe(12);
 
-    const todayCount = parseInt(readSetting(`recall.study.count.${new Date().toISOString().slice(0, 10)}`) || '0', 10);
+    const todayCount = parseInt(readSetting(`recall.study.count.${srsToday()}`) || '0', 10);
     expect(todayCount).toBe(12);
   });
 });

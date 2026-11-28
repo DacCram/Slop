@@ -1,4 +1,5 @@
 import type { ParsedCard, SRSCard } from '../types';
+import { recoverTwoFields } from './import';
 
 /**
  * RFC 4180 CSV tooling tailored for Google Gemini Notebook flashcard exports:
@@ -320,13 +321,19 @@ export function parseFlashcards(text: string, opts: ParseOptions = {}): ParseRes
       continue;
     }
 
-    const front = (r[0] ?? '').trim();
+    let front = (r[0] ?? '').trim();
     let back: string;
     let tags: string[] = [];
     if (!hasTagColumn && r.length > 2) {
-      back = r.slice(1).join(delimiter === '\t' ? ' ' : delimiter + (delimiter === ',' ? ' ' : '')).trim();
-      // Only collapse horizontal spacing, NEVER newlines!
-      back = back.replace(/[ \t]{2,}/g, ' ');
+      const recovered = recoverTwoFields(rawLine, delimiter);
+      if (recovered.question && recovered.answer) {
+        front = recovered.question;
+        back = recovered.answer;
+      } else {
+        back = r.slice(1).join(delimiter === '\t' ? ' ' : delimiter + (delimiter === ',' ? ' ' : '')).trim();
+        // Only collapse horizontal spacing, NEVER newlines!
+        back = back.replace(/[ \t]{2,}/g, ' ');
+      }
     } else {
       back = (r[1] ?? '').trim();
       if (hasTagColumn && r[2]) tags = r[2].split(/[\s,]+/).map((t) => t.trim()).filter(Boolean);
@@ -573,7 +580,7 @@ export function parseCourseAndDeckName(relativePath: string): { courseFolder?: s
 
   // Root level file: check for prefix like "AC116 - Financial Accounting.csv"
   const fileNameWithoutExt = parts[0].replace(/\.[^.]+$/, '');
-  const dashMatch = fileNameWithoutExt.match(/^([A-Za-z0-9\s]+?)\s*[-–—]\s*(.+)$/);
+  const dashMatch = fileNameWithoutExt.match(/^([A-Za-z0-9\s]+?)\s*[-–\u2014]\s*(.+)$/);
   if (dashMatch && dashMatch[1].trim() && dashMatch[2].trim()) {
     return {
       courseFolder: dashMatch[1].trim(),

@@ -527,4 +527,20 @@ describe('Cloudflare Worker Security & Per-User Isolation', () => {
     const updatedCard = data2.changeset.cards.find((c: any) => c.id === 'c-1');
     expect(updatedCard.front).toBe('Updated Front Text');
   });
+
+  it('redirects non-API frontend requests on recall.recall-flashcards.workers.dev to slopcards.pages.dev while keeping /api routes active', async () => {
+    const env = createTestEnv();
+    const rootRes = await handleWorkerRequest(
+      new Request('https://recall.recall-flashcards.workers.dev/?foo=bar', { method: 'GET' }),
+      env,
+    );
+    expect(rootRes.status).toBe(301);
+    expect(rootRes.headers.get('Location')).toBe('https://slopcards.pages.dev/?foo=bar');
+
+    const apiRes = await handleWorkerRequest(
+      new Request('https://recall.recall-flashcards.workers.dev/api/version', { method: 'GET' }),
+      env,
+    );
+    expect(apiRes.status).toBe(200);
+  });
 });

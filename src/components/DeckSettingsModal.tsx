@@ -1,23 +1,37 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RotateCcw, Settings2, Trash2 } from 'lucide-react';
+import { Archive, Download, RotateCcw, Settings2, Trash2 } from 'lucide-react';
 import { Modal } from './Modal';
+import { FsrsWorkloadSimulatorCard } from './FsrsWorkloadSimulatorCard';
 import type { Deck } from '../types';
 import { useStore } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
 import {
   clampRetention,
+  countSm2CardsPendingBridge,
   DEFAULT_DESIRED_RETENTION,
-  deriveFsrsStateFromSm2Card,
   getDeckDesiredRetention,
   getDeckScheduler,
+  getGlobalDesiredRetention,
+  getGlobalScheduler,
+  isDeckSchedulerOverridden,
   MAX_DESIRED_RETENTION,
   MIN_DESIRED_RETENTION,
   setDeckDesiredRetention,
   setDeckScheduler,
+  setDeckSchedulerOverride,
   type SchedulerType,
 } from '../lib/fsrs';
 import { cx } from '../lib/util';
 import { getVacationStatus, pauseNewCardsForDays, resumeNewCards } from '../lib/features/vacationBacklog';
+import { clearCasualModeState } from '../lib/casualMode';
+import {
+  deleteDeckBackupPoint,
+  downloadDeckBackupJson,
+  listDeckBackupPoints,
+  saveDeckBackupPoint,
+  type DeckBackupEntry,
+} from '../lib/backup/deckBackup';
+import { parseSnapshot, verifySnapshot } from '../lib/backup/snapshot';
 
 interface DeckSettingsModalProps {
   open: boolean;
@@ -41,9 +55,14 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
   const [reviewsPerDay, setReviewsPerDay] = useState(200);
   const [scheduler, setScheduler] = useState<SchedulerType>('sm2');
   const [desiredRetention, setDesiredRetention] = useState<number>(DEFAULT_DESIRED_RETENTION);
-  const [confirm, setConfirm] = useState<'reset' | 'delete' | null>(null);
+  const [overrideGlobal, setOverrideGlobal] = useState<boolean>(false);
+  const [confirm, setConfirm] = useState<'reset' | 'reset-casual' | 'delete' | null>(null);
   const [vacationNonce, setVacationNonce] = useState(0);
+  const [deckBackups, setDeckBackups] = useState<DeckBackupEntry[]>([]);
   const vacationStatus = useMemo(() => getVacationStatus(), [vacationNonce, open]);
+
+  const globalMode = useMemo(() => getGlobalScheduler(), [open]);
+  const globalRetention = useMemo(() => getGlobalDesiredRetention(), [open]);
 
   useEffect(() => {
     if (open && deck) {
@@ -51,30 +70,30 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
       setFolderId(deck.folderId || '');
       setNewPerDay(deck.settings.newPerDay);
       setReviewsPerDay(deck.settings.reviewsPerDay);
+      const isOverridden = isDeckSchedulerOverridden(deck.id, deck.settings);
+      setOverrideGlobal(isOverridden);
       setScheduler(getDeckScheduler(deck.id, deck.settings));
       setDesiredRetention(getDeckDesiredRetention(deck.id, deck.settings));
       setConfirm(null);
+      setDeckBackups(listDeckBackupPoints(deck.id));
     }
   }, [open, deck]);
 
   const bridgeSummary = useMemo(() => {
-    if (!deck) return { bridgedCount: 0, replayedCount: 0 };
-    let bridgedCount = 0;
-    let replayedCount = 0;
-    for (const card of deck.cards) {
-      const state = deriveFsrsStateFromSm2Card(card);
-      if (state.bridgedFromSm2) {
-        bridgedCount++;
-        if (state.replayedReviews > 0) replayedCount++;
-      }
-    }
-    return { bridgedCount, replayedCount };
+    if (!deck) return { pendingCount: 0, fsrsGradedCount: 0 };
+    const pendingCount = countSm2CardsPendingBridge(deck.cards);
+    const fsrsGradedCount = deck.cards.filter(
+      (c) => !c.hidden && ((c.fsrs && c.fsrs.reps > 0) || (c.history && c.history.some((h) => h.scheduler === 'fsrs'))),
+    ).length;
+    return { pendingCount, fsrsGradedCount };
   }, [deck]);
 
   if (!deck) return null;
 
   const save = () => {
     const cleanRetention = clampRetention(desiredRetention);
+    const shouldOverride = globalMode === 'per-deck' ? true : overrideGlobal;
+    setDeckSchedulerOverride(deck.id, shouldOverride);
     setDeckScheduler(deck.id, scheduler);
     setDeckDesiredRetention(deck.id, cleanRetention);
     store.updateDeckMeta(deck.id, {
@@ -85,6 +104,7 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
         reviewsPerDay: Math.max(0, Math.min(99999, Math.round(reviewsPerDay) || 0)),
         scheduler,
         desiredRetention: cleanRetention,
+        overrideGlobal: shouldOverride,
       },
     });
     toast.push('Deck settings saved');
@@ -151,11 +171,49 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
             </span>
           </div>
 
+          {/* Section 2 Step 2: Global Setting status & Override control */}
+          {globalMode !== 'per-deck' && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-xs">
+              <div className="min-w-0">
+                <span className="font-semibold text-[var(--text-primary)]">
+                  Global setting: {globalMode.toUpperCase()} ({Math.round(globalRetention * 100)}% target)
+                </span>
+                <p className="text-[11px] text-[var(--text-muted)] truncate">
+                  {overrideGlobal
+                    ? 'Per-deck override is active for this deck'
+                    : `Following global ${globalMode.toUpperCase()} schedule`}
+                </p>
+              </div>
+              <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0">
+                <input
+                  type="checkbox"
+                  data-testid="deck-scheduler-override-toggle"
+                  checked={overrideGlobal}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setOverrideGlobal(checked);
+                    if (!checked) {
+                      setScheduler(globalMode);
+                      setDesiredRetention(globalRetention);
+                    }
+                  }}
+                  className="rounded border-[var(--border-subtle)] accent-[var(--accent-primary)] cursor-pointer"
+                />
+                <span>Override</span>
+              </label>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               type="button"
               data-testid="scheduler-option-sm2"
-              onClick={() => setScheduler('sm2')}
+              onClick={() => {
+                if (globalMode !== 'per-deck' && !overrideGlobal) {
+                  setOverrideGlobal(true);
+                }
+                setScheduler('sm2');
+              }}
               className={cx(
                 'min-h-[44px] rounded-xl border px-3.5 py-2.5 text-left transition',
                 scheduler === 'sm2'
@@ -172,7 +230,12 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
             <button
               type="button"
               data-testid="scheduler-option-fsrs"
-              onClick={() => setScheduler('fsrs')}
+              onClick={() => {
+                if (globalMode !== 'per-deck' && !overrideGlobal) {
+                  setOverrideGlobal(true);
+                }
+                setScheduler('fsrs');
+              }}
               className={cx(
                 'min-h-[44px] rounded-xl border px-3.5 py-2.5 text-left transition',
                 scheduler === 'fsrs'
@@ -240,15 +303,30 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
                 </div>
               </div>
 
+              <FsrsWorkloadSimulatorCard
+                cards={deck.cards}
+                desiredRetention={desiredRetention}
+                newPerDay={newPerDay}
+                reviewsPerDay={reviewsPerDay}
+              />
+
+              {/* Section 3 Bug 4 Fix: Honest bridge status note */}
               <div
                 data-testid="fsrs-bridge-note"
                 className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2.5 text-xs text-[var(--text-secondary)]"
               >
-                <span className="font-semibold text-[var(--text-primary)]">SM-2 bridge active: </span>
-                {bridgeSummary.bridgedCount > 0 ? (
-                  <span>
-                    {bridgeSummary.bridgedCount} card{bridgeSummary.bridgedCount === 1 ? '' : 's'} with existing SM-2 progress will be mapped automatically into FSRS stability and difficulty ({bridgeSummary.replayedCount} with review history). Switching back to SM-2 is lossless.
-                  </span>
+                {bridgeSummary.pendingCount > 0 ? (
+                  <>
+                    <span className="font-semibold text-[var(--text-primary)]">SM-2 bridge active: </span>
+                    <span>
+                      {bridgeSummary.pendingCount} card{bridgeSummary.pendingCount === 1 ? '' : 's'} with existing SM-2 progress will be mapped automatically into FSRS stability and difficulty upon first review. Switching back to SM-2 is lossless.
+                    </span>
+                  </>
+                ) : bridgeSummary.fsrsGradedCount > 0 ? (
+                  <>
+                    <span className="font-semibold text-[var(--text-primary)]">Native FSRS active: </span>
+                    <span>All cards now running native FSRS: SM-2 state preserved for rollback.</span>
+                  </>
                 ) : (
                   <span>
                     All {deck.cards.length} card{deck.cards.length === 1 ? '' : 's'} are currently new. Existing SM-2 intervals and ease factors bridge losslessly in either direction.
@@ -300,22 +378,126 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
                 onClick={() => {
                   resumeNewCards();
                   setVacationNonce((n) => n + 1);
-                  toast.push('New cards resumed', { kind: 'info' });
+                  toast.push('New cards unpaused', { kind: 'success' });
                 }}
-                className="min-h-[36px] rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/20 transition cursor-pointer"
+                className="min-h-[36px] rounded-lg border border-amber-500/40 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 transition cursor-pointer"
               >
-                Resume Now
+                Resume new cards now
               </button>
             )}
           </div>
         </div>
 
+        {/* Specific Deck Backups */}
+        <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-[var(--bg-inset,var(--surface-subtle))] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary,theme(colors.slate.500))]">
+              Deck backups
+            </span>
+            <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted,theme(colors.slate.400))]">
+              {deckBackups.length} saved
+            </span>
+          </div>
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            Save an isolated restore point or download a checksummed JSON backup of this deck with all card progress.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="deck-save-backup-btn"
+              onClick={() => {
+                const parentFolder = deck.folderId ? store.getFolder(deck.folderId) : undefined;
+                saveDeckBackupPoint(deck, parentFolder);
+                setDeckBackups(listDeckBackupPoints(deck.id));
+                toast.push(`Saved restore point for “${deck.name}”`, { kind: 'success' });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-stone-300 dark:border-stone-700 bg-[var(--surface-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition duration-150 cursor-pointer"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Save restore point
+            </button>
+            <button
+              type="button"
+              data-testid="deck-download-backup-btn"
+              onClick={() => {
+                const parentFolder = deck.folderId ? store.getFolder(deck.folderId) : undefined;
+                downloadDeckBackupJson(deck, parentFolder);
+                toast.push(`Downloaded backup for “${deck.name}”`, { kind: 'success' });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-stone-300 dark:border-stone-700 bg-[var(--surface-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition duration-150 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download backup (.json)
+            </button>
+          </div>
+
+          {deckBackups.length > 0 && (
+            <div className="divide-y divide-stone-200 dark:divide-stone-800 border-t border-stone-200 dark:border-stone-800 pt-2">
+              {deckBackups.map((entry) => (
+                <div key={entry.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[11px] tabular-nums text-[var(--text-primary)] truncate">
+                      {new Date(entry.createdAt).toLocaleString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)]">{entry.cardCount} cards</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      data-testid={`deck-restore-backup-${entry.id}`}
+                      onClick={() => {
+                        const snap = parseSnapshot(entry.snapshotJson);
+                        if (!verifySnapshot(snap) || !snap.data.decks[0]) {
+                          toast.push('Deck backup failed integrity check', { kind: 'error' });
+                          return;
+                        }
+                        store.restoreSingleDeck(snap.data.decks[0]);
+                        toast.push(`Restored “${deck.name}” from restore point`, { kind: 'success' });
+                        onClose();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-stone-300 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition duration-150 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Restore
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        deleteDeckBackupPoint(entry.id);
+                        setDeckBackups(listDeckBackupPoints(deck.id));
+                      }}
+                      className="rounded-md p-1 text-[var(--text-muted)] hover:text-rose-500 transition duration-150 cursor-pointer"
+                      aria-label="Delete restore point"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Danger zone */}
         <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4 dark:border-rose-500/20 dark:bg-rose-500/5">
           <p className="text-sm font-bold text-rose-700 dark:text-rose-300">Danger zone</p>
           {confirm === null && (
             <div className="mt-3 flex flex-wrap gap-2">
               <button className="btn-secondary !py-2 text-xs" onClick={() => setConfirm('reset')}>
                 <RotateCcw className="h-4 w-4" /> Reset all progress
+              </button>
+              <button
+                type="button"
+                data-testid="deck-reset-casual-btn"
+                className="btn-secondary !py-2 text-xs"
+                onClick={() => setConfirm('reset-casual')}
+              >
+                <RotateCcw className="h-4 w-4" /> Reset Casual mode
               </button>
               <button className="btn-secondary !py-2 text-xs text-rose-600 dark:text-rose-400" onClick={() => setConfirm('delete')}>
                 <Trash2 className="h-4 w-4" /> Delete deck
@@ -327,27 +509,38 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
               <span className="flex-1 text-slate-600 dark:text-slate-300">
                 {confirm === 'reset'
                   ? 'All cards become New again and their history is cleared.'
-                  : `Permanently delete “${deck.name}” and its ${deck.cards.length} cards?`}
+                  : confirm === 'reset-casual'
+                  ? 'Unhide all cards and reset Casual mode state for this deck.'
+                  : `Move “${deck.name}” and its ${deck.cards.length} cards to the 30-day Recycle Bin?`}
               </span>
               <button className="btn-ghost !py-2 text-xs" onClick={() => setConfirm(null)}>
                 Cancel
               </button>
               <button
                 className="btn-danger !py-2 text-xs"
+                data-testid="deck-confirm-danger-btn"
                 onClick={() => {
                   if (confirm === 'reset') {
                     store.resetCards(deck.id, 'all');
-                    toast.push('Progress reset - all cards are new again', { kind: 'info' });
+                    toast.push('Progress reset: all cards are new again', { kind: 'info' });
+                    setConfirm(null);
+                  } else if (confirm === 'reset-casual') {
+                    clearCasualModeState(deck.id);
+                    toast.push('Casual mode reset: all cards unhidden', { kind: 'info' });
                     setConfirm(null);
                   } else {
                     store.deleteDeck(deck.id);
-                    toast.push(`Deleted “${deck.name}”`, { kind: 'info' });
+                    toast.push(`Moved “${deck.name}” to Recycle Bin (kept 30 days)`, { kind: 'info' });
                     onClose();
                     onDeleted?.();
                   }
                 }}
               >
-                {confirm === 'reset' ? 'Reset progress' : 'Delete deck'}
+                {confirm === 'reset'
+                  ? 'Reset progress'
+                  : confirm === 'reset-casual'
+                  ? 'Reset Casual mode'
+                  : 'Delete deck'}
               </button>
             </div>
           )}

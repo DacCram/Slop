@@ -18,7 +18,7 @@ async function generateIcons() {
   // Generate 512x512 PNG
   {
     const page = await browser.newPage({ viewport: { width: 512, height: 512, deviceScaleFactor: 1 } });
-    await page.setContent(`<!DOCTYPE html><html><body style="margin:0;padding:0;overflow:hidden;background:#11151e;">${svgContent}</body></html>`);
+    await page.setContent(`<!DOCTYPE html><html><body style="margin:0;padding:0;overflow:hidden;background:#121213;">${svgContent}</body></html>`);
     await page.screenshot({ path: 'public/icon-512.png', omitBackground: false });
     await page.screenshot({ path: 'public/icon-512-maskable.png', omitBackground: false });
     await page.close();
@@ -28,7 +28,7 @@ async function generateIcons() {
   {
     const page = await browser.newPage({ viewport: { width: 192, height: 192, deviceScaleFactor: 1 } });
     const scaledSvg = svgContent.replace('width="512" height="512"', 'width="192" height="192"');
-    await page.setContent(`<!DOCTYPE html><html><body style="margin:0;padding:0;overflow:hidden;background:#11151e;">
+    await page.setContent(`<!DOCTYPE html><html><body style="margin:0;padding:0;overflow:hidden;background:#121213;">
       <div style="width:192px;height:192px;">${scaledSvg}</div>
     </body></html>`);
     await page.screenshot({ path: 'public/icon-192.png', omitBackground: false });
@@ -39,7 +39,7 @@ async function generateIcons() {
   {
     const page = await browser.newPage({ viewport: { width: 180, height: 180, deviceScaleFactor: 1 } });
     const scaledSvg = svgContent.replace('width="512" height="512"', 'width="180" height="180"');
-    await page.setContent(`<!DOCTYPE html><html><body style="margin:0;padding:0;overflow:hidden;background:#11151e;">
+    await page.setContent(`<!DOCTYPE html><html><body style="margin:0;padding:0;overflow:hidden;background:#121213;">
       <div style="width:180px;height:180px;">${scaledSvg}</div>
     </body></html>`);
     await page.screenshot({ path: 'public/apple-touch-icon.png', omitBackground: false });

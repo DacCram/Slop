@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   BookOpen,
+  ChevronRight,
   Clock,
   Eye,
   Folder,
@@ -17,29 +18,36 @@ import {
   Plus,
   RotateCcw,
   Shuffle,
+  SkipForward,
   Sparkles,
   Star,
   Tag,
   Target,
-  Timer,
   Undo2,
   Volume2,
   X,
 } from 'lucide-react';
-import type { Deck, Rating, StudyMode } from '../types';
+import type { Deck, Rating, SRSCard, StudyMode } from '../types';
 import { useStore, type UndoToken } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
 import { useHotkeys } from '../hooks/useHotkeys';
 import { FaceContent, FlipCard, getCardDefinitionImage } from '../components/FlipCard';
-import { toggleKeyTermHighlight } from '../components/FormattedCardText';
+import { FormattedCardText, toggleKeyTermHighlight } from '../components/FormattedCardText';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
-import { isReviewDue, limitsLeft, nextDueAt, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
+import { Modal } from '../components/Modal';
+import { checkWrittenAnswer, cleanQuestionTerm } from '../lib/studyQuestions';
+import { isReviewDue, limitsLeft, dailyFor, nextDueAt, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
+import { getDeckScheduler, sm2EaseToFsrsDifficulty } from '../lib/fsrs';
 import { getDeckCounts, pickNextDeckCard } from '../lib/counts';
-import { formatDuration, formatUntil, srsToday } from '../lib/date';
+import { formatUntil, srsToday } from '../lib/date';
+import { haptic } from '../lib/haptics';
 import { speak, ttsSupported } from '../lib/tts';
-import { cx, shuffle } from '../lib/util';
+import { cx, mulberry32, shouldYieldWheelToScrollableAncestor, shuffle } from '../lib/util';
+import { AnimatedMenuIcon, AnimatedCountBadge } from '../components/AnimatedMenuIcon';
 import { StudyModeSwitcher } from '../components/StudyModeSwitcher';
+import { StudyStopwatch } from '../components/StudyStopwatch';
+import { useScrollAffordance } from '../lib/useScrollAffordance';
 import { resolveSwipeRating } from '../lib/srsSwipe';
 import {
   formatReviewCheckpointBanner,
@@ -54,7 +62,6 @@ import {
 } from '../lib/studySessions';
 import {
   getCardFaceContent,
-  compareAnswer,
   isSrsReverseEnabled,
   setSrsReverseEnabled,
   isSrsTypeInEnabled,
@@ -74,25 +81,25 @@ const newSession = (): Session => ({ start: Date.now(), reviewed: 0, counts: { 1
 
 const RATING_STYLES: Record<Rating, { btn: string; badge: string; hoverRing: string; isPrimary?: boolean }> = {
   1: {
-    btn: 'border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 active:bg-rose-500/25 hover:border-rose-500/40 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]',
-    badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30',
-    hoverRing: 'focus-visible:ring-rose-500/50',
+    btn: 'border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/18 active:bg-rose-500/22 hover:border-rose-500/35 shadow-2xs',
+    badge: 'backdrop-blur-md bg-white/20 dark:bg-white/15 text-[var(--text-primary)] border border-white/25 dark:border-white/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4),0_1px_3px_rgba(0,0,0,0.18)] rounded font-mono font-bold group-hover:bg-white/30 dark:group-hover:bg-white/25 group-hover:border-white/40 transition-all duration-150',
+    hoverRing: 'focus-visible:ring-rose-500/40',
   },
   2: {
-    btn: 'border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 active:bg-amber-500/25 hover:border-amber-500/40 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]',
-    badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30',
-    hoverRing: 'focus-visible:ring-amber-500/50',
+    btn: 'border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/18 active:bg-amber-500/22 hover:border-amber-500/35 shadow-2xs',
+    badge: 'backdrop-blur-md bg-white/20 dark:bg-white/15 text-[var(--text-primary)] border border-white/25 dark:border-white/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4),0_1px_3px_rgba(0,0,0,0.18)] rounded font-mono font-bold group-hover:bg-white/30 dark:group-hover:bg-white/25 group-hover:border-white/40 transition-all duration-150',
+    hoverRing: 'focus-visible:ring-amber-500/40',
   },
   3: {
-    btn: 'border border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 active:bg-sky-500/25 hover:border-sky-500/50 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.18)] ring-1 ring-sky-500/20 font-bold',
-    badge: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30',
-    hoverRing: 'focus-visible:ring-sky-500/50',
+    btn: 'border border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/18 active:bg-sky-500/22 hover:border-sky-500/40 shadow-2xs font-semibold',
+    badge: 'backdrop-blur-md bg-white/20 dark:bg-white/15 text-[var(--text-primary)] border border-white/25 dark:border-white/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4),0_1px_3px_rgba(0,0,0,0.18)] rounded font-mono font-bold group-hover:bg-white/30 dark:group-hover:bg-white/25 group-hover:border-white/40 transition-all duration-150',
+    hoverRing: 'focus-visible:ring-sky-500/40',
     isPrimary: true,
   },
   4: {
-    btn: 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 active:bg-emerald-500/25 hover:border-emerald-500/40 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]',
-    badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30',
-    hoverRing: 'focus-visible:ring-emerald-500/50',
+    btn: 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/18 active:bg-emerald-500/22 hover:border-emerald-500/35 shadow-2xs',
+    badge: 'backdrop-blur-md bg-white/20 dark:bg-white/15 text-[var(--text-primary)] border border-white/25 dark:border-white/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4),0_1px_3px_rgba(0,0,0,0.18)] rounded font-mono font-bold group-hover:bg-white/30 dark:group-hover:bg-white/25 group-hover:border-white/40 transition-all duration-150',
+    hoverRing: 'focus-visible:ring-emerald-500/40',
   },
 };
 
@@ -106,15 +113,26 @@ const STATE_BADGE = {
 
 const STATE_LABEL = { new: 'New', learning: 'Learning', review: 'Review' } as const;
 
+function countCardsDueTomorrow(deck: Deck, now: number): number {
+  const tomorrowDay = srsToday(now + 86400000);
+  return deck.cards.filter((c) => c.dueDate && c.dueDate.startsWith(tomorrowDay)).length;
+}
+
 interface ReviewModeProps {
   deck: Deck;
   sessionLimit?: number;
   tagFilter?: string[];
   scopedCardIds?: string[];
+  scopeLabel?: string;
+  onResetLimits?: () => void;
   endlessMode?: boolean;
   checkpointInterval?: number;
-  onSwitchMode: (m: StudyMode | 'library') => void;
+  onSwitchMode: (m: StudyMode | 'library' | 'folder') => void;
   onOpenCardInEditor?: (cardId: string) => void;
+  parentFolderId?: string | null;
+  onExitToFolder?: () => void;
+  initialCardId?: string | null;
+  onActiveCardChange?: (cardId: string | null) => void;
 }
 
 export function ReviewMode({
@@ -122,10 +140,16 @@ export function ReviewMode({
   sessionLimit,
   tagFilter,
   scopedCardIds,
+  scopeLabel,
+  onResetLimits,
   endlessMode,
   checkpointInterval = REVIEW_CHECKPOINT_INTERVAL,
   onSwitchMode,
   onOpenCardInEditor,
+  parentFolderId,
+  onExitToFolder,
+  initialCardId,
+  onActiveCardChange,
 }: ReviewModeProps) {
   const store = useStore();
   const toast = useToast();
@@ -136,6 +160,13 @@ export function ReviewMode({
   );
   const [checkpointDismissedAt, setCheckpointDismissedAt] = useState<number>(0);
   const [forceFinished, setForceFinished] = useState<boolean>(false);
+  const {
+    containerRef: secondaryBarRef,
+    canScrollRight: showSecondaryRightCue,
+  } = useScrollAffordance<HTMLDivElement>(`${deck.id}:${activeTagFilter?.join(',') ?? ''}:${isEndless}`);
+  const scrollSecondaryBar = (delta: number) => {
+    secondaryBarRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     if (endlessMode !== undefined) {
@@ -149,19 +180,42 @@ export function ReviewMode({
 
   const effectiveSessionLimit = isEndless ? undefined : sessionLimit;
 
-  const parentFolder = deck.folderId ? store.folders.find((f) => f.id === deck.folderId) : undefined;
+  const resolvedFolderId = deck.folderId || parentFolderId;
+  const parentFolder = resolvedFolderId ? store.folders.find((f) => f.id === resolvedFolderId) : undefined;
   const allDecksInFolder = parentFolder ? store.decks.filter((d) => d.folderId === parentFolder.id) : undefined;
+
+  // Derive live deck from store so undos, updates, and card hidings reflect immediately
+  const liveDeck = useMemo(() => {
+    if (deck.id === 'all') {
+      return {
+        ...deck,
+        cards: store.decks.flatMap((d) => d.cards),
+      };
+    }
+    if (deck.id.startsWith('folder:')) {
+      const fid = deck.id.slice('folder:'.length);
+      const folder = store.folders.find((f) => f.id === fid);
+      const folderDecks = store.decks.filter(
+        (d) => d.folderId === fid || (folder?.deckIds && folder.deckIds.includes(d.id)),
+      );
+      return {
+        ...deck,
+        cards: (folderDecks.length > 0 ? folderDecks : store.decks).flatMap((d) => d.cards),
+      };
+    }
+    return store.getDeck(deck.id) ?? deck;
+  }, [deck, store.decks, store.folders]);
 
   // Base visible cards, optionally filtered by tags & scoped IDs
   const tagFilteredCards = useMemo(() => {
-    let visibleCards = deck.cards.filter((c) => !c.hidden);
+    let visibleCards = liveDeck.cards.filter((c) => !c.hidden);
     if (scopedCardIds && scopedCardIds.length > 0) {
       const scopedSet = new Set(scopedCardIds);
       visibleCards = visibleCards.filter((c) => scopedSet.has(c.id));
     }
     if (!activeTagFilter || activeTagFilter.length === 0) return visibleCards;
     return filterCardsByTags(visibleCards, activeTagFilter);
-  }, [deck.cards, scopedCardIds, activeTagFilter]);
+  }, [liveDeck.cards, scopedCardIds, activeTagFilter]);
 
   // Construct allowed session cards slice if limit is specified
   const sessionCardIds = useMemo(() => {
@@ -188,29 +242,38 @@ export function ReviewMode({
     return new Set(queue);
   }, [tagFilteredCards, effectiveSessionLimit, now]);
 
-  const [isShuffled, setIsShuffled] = useState(false);
-  const [shuffleNonce, setShuffleNonce] = useState(0);
+  const [shuffleSeed, setShuffleSeed] = useState<number | null>(null);
+  const lastShuffleSeedRef = useRef<number | null>(null);
+  const isShuffled = shuffleSeed !== null;
 
-  const activeDeckSlice = useMemo(() => {
-    let cards = sessionCardIds
+  const orderCardsForSession = useCallback((cards: SRSCard[], seed: number | null) => {
+    return seed === null ? cards : shuffle(cards, mulberry32(seed));
+  }, []);
+
+  const baseSessionCards = useMemo(() => {
+    return sessionCardIds
       ? tagFilteredCards.filter((c) => sessionCardIds.has(c.id))
       : tagFilteredCards;
-    if (isShuffled) {
-      cards = shuffle(cards);
-    }
+  }, [tagFilteredCards, sessionCardIds]);
+
+  const activeDeckSlice = useMemo(() => {
     return {
-      ...deck,
-      cards,
+      ...liveDeck,
+      cards: orderCardsForSession(baseSessionCards, shuffleSeed),
     };
-  }, [deck, tagFilteredCards, sessionCardIds, isShuffled, shuffleNonce]);
+  }, [liveDeck, baseSessionCards, shuffleSeed, orderCardsForSession]);
 
   const [cardFilter, setCardFilter] = useState<CardFilter>('all');
+  const [skippedCardIds, setSkippedCardIds] = useState<string[]>([]);
   const [session, setSession] = useState<Session>(newSession);
   const [focusMode, setFocusMode] = useState(false);
   const [sessionsCount, setSessionsCount] = useState(() => getCompletedStudySessions());
   const fadeHints = shouldFadeKeyboardHints(sessionsCount);
   const recordedSessionRef = useRef(false);
   const [currentId, setCurrentId] = useState<string | null>(() => {
+    if (initialCardId && activeDeckSlice.cards.some((c) => c.id === initialCardId)) {
+      return initialCardId;
+    }
     const dueCard = pickNextDeckCard(activeDeckSlice, {
       folder: parentFolder,
       allDecksInFolder,
@@ -226,40 +289,150 @@ export function ReviewMode({
     }
     return null;
   });
+
+  useEffect(() => {
+    onActiveCardChange?.(currentId);
+  }, [currentId, onActiveCardChange]);
   const [revealed, setRevealed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [geminiModalOpen, setGeminiModalOpen] = useState(false);
   const undoStack = useRef<{ token: UndoToken; rating: Rating }[]>([]);
   const [shownAt, setShownAt] = useState(0);
   const isDragging = useRef(false);
+  const lastDragAt = useRef(0);
+  const dragOffsetRef = useRef({ x: 0, y: 0 });
+  const dragRafRef = useRef<number | null>(null);
+  const activePointerRef = useRef<{ id: number; startX: number; startY: number; lastX: number; lastY: number } | null>(null);
+  const snapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const swipeRateHandlerRef = useRef<(r: Rating) => void>(() => {});
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const dragControls = useDragControls();
   const cardContainerRef = useRef<HTMLDivElement>(null);
 
+  const cancelDragRaf = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+  }, []);
+
+  const resetCardPosition = useCallback(
+    (animateSnap = false) => {
+      cancelDragRaf();
+      activePointerRef.current = null;
+      dragOffsetRef.current = { x: 0, y: 0 };
+      setDragOffset({ x: 0, y: 0 });
+      const el = cardContainerRef.current;
+      if (el) {
+        if (snapResetTimerRef.current) {
+          clearTimeout(snapResetTimerRef.current);
+          snapResetTimerRef.current = null;
+        }
+        if (animateSnap) {
+          el.style.transition = 'transform 150ms cubic-bezier(0.22, 1, 0.36, 1)';
+          el.style.transform = '';
+          snapResetTimerRef.current = setTimeout(() => {
+            if (el) el.style.transition = '';
+            snapResetTimerRef.current = null;
+          }, 160);
+        } else {
+          el.style.transition = '';
+          el.style.transform = '';
+        }
+      }
+    },
+    [cancelDragRaf],
+  );
+
   // Safety reset: whenever active card changes or card flips, reset drag state immediately
   useEffect(() => {
-    setDragOffset({ x: 0, y: 0 });
+    resetCardPosition(false);
     isDragging.current = false;
-  }, [currentId, revealed]);
+  }, [currentId, revealed, resetCardPosition]);
 
-  // Global window listeners: ensure drag state always resets cleanly on pointerup, pointercancel, mouseup, blur, etc.
+  // Global window listeners: bound once, drives smooth pointer drag and guarantees clean snap-back to (0, 0)
   useEffect(() => {
-    const handleGlobalRelease = () => {
-      if (isDragging.current || dragOffset.x !== 0 || dragOffset.y !== 0) {
-        setDragOffset({ x: 0, y: 0 });
-        isDragging.current = false;
+    const handleGlobalMove = (ev: PointerEvent) => {
+      const active = activePointerRef.current;
+      if (!active || ev.pointerId !== active.id) return;
+      active.lastX = ev.clientX;
+      active.lastY = ev.clientY;
+      const rawDx = ev.clientX - active.startX;
+      const rawDy = ev.clientY - active.startY;
+      if (Math.hypot(rawDx, rawDy) > 8) {
+        isDragging.current = true;
+        lastDragAt.current = Date.now();
+      }
+      if (!isDragging.current) return;
+
+      const clampedX = Math.min(Math.max(rawDx, -220), 220);
+      const clampedY = Math.min(Math.max(rawDy, -160), 160);
+      const rot = Math.min(Math.max(clampedX * 0.035, -12), 12);
+      const el = cardContainerRef.current;
+      if (el) {
+        el.style.transition = 'none';
+        el.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) rotate(${rot.toFixed(2)}deg)`;
+      }
+      dragOffsetRef.current = { x: clampedX, y: clampedY };
+      if (dragRafRef.current === null) {
+        dragRafRef.current = requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          if (!mountedRef.current) return;
+          const qx = Math.round(dragOffsetRef.current.x / 6) * 6;
+          const qy = Math.round(dragOffsetRef.current.y / 6) * 6;
+          setDragOffset((prev) => (prev.x === qx && prev.y === qy ? prev : { x: qx, y: qy }));
+        });
       }
     };
 
-    window.addEventListener('pointerup', handleGlobalRelease);
-    window.addEventListener('pointercancel', handleGlobalRelease);
-    window.addEventListener('mouseup', handleGlobalRelease);
-    window.addEventListener('touchend', handleGlobalRelease);
-    window.addEventListener('touchcancel', handleGlobalRelease);
+    const handleGlobalRelease = (ev?: Event) => {
+      const active = activePointerRef.current;
+      const wasDragging = isDragging.current;
+      if (!active && !wasDragging && dragOffsetRef.current.x === 0 && dragOffsetRef.current.y === 0) {
+        return;
+      }
+
+      let rawDx = dragOffsetRef.current.x;
+      let rawDy = dragOffsetRef.current.y;
+      if (active && ev instanceof PointerEvent && ev.type === 'pointerup') {
+        rawDx = ev.clientX - active.startX;
+        rawDy = ev.clientY - active.startY;
+      } else if (active) {
+        rawDx = active.lastX - active.startX;
+        rawDy = active.lastY - active.startY;
+      }
+
+      const isCancel = ev?.type === 'pointercancel' || ev?.type === 'touchcancel' || ev?.type === 'blur';
+      const rating = !isCancel && wasDragging ? resolveSwipeRating(rawDx, rawDy, 80) : null;
+
+      resetCardPosition(!rating && wasDragging);
+
+      if (wasDragging) {
+        lastDragAt.current = Date.now();
+        if (dragResetTimerRef.current) clearTimeout(dragResetTimerRef.current);
+        dragResetTimerRef.current = setTimeout(() => {
+          if (mountedRef.current) isDragging.current = false;
+        }, 80);
+      } else {
+        isDragging.current = false;
+      }
+
+      if (rating) {
+        swipeRateHandlerRef.current(rating);
+      }
+    };
+
+    window.addEventListener('pointermove', handleGlobalMove, { passive: true });
+    window.addEventListener('pointerup', handleGlobalRelease, { passive: true });
+    window.addEventListener('pointercancel', handleGlobalRelease, { passive: true });
+    window.addEventListener('mouseup', handleGlobalRelease, { passive: true });
+    window.addEventListener('touchend', handleGlobalRelease, { passive: true });
+    window.addEventListener('touchcancel', handleGlobalRelease, { passive: true });
     window.addEventListener('blur', handleGlobalRelease);
     window.addEventListener('selectstart', handleGlobalRelease);
 
     return () => {
+      window.removeEventListener('pointermove', handleGlobalMove);
       window.removeEventListener('pointerup', handleGlobalRelease);
       window.removeEventListener('pointercancel', handleGlobalRelease);
       window.removeEventListener('mouseup', handleGlobalRelease);
@@ -268,7 +441,7 @@ export function ReviewMode({
       window.removeEventListener('blur', handleGlobalRelease);
       window.removeEventListener('selectstart', handleGlobalRelease);
     };
-  }, [dragOffset.x, dragOffset.y]);
+  }, [resetCardPosition]);
 
   useEffect(() => {
     const prevBodyOverflow = document.body.style.overflow;
@@ -285,6 +458,69 @@ export function ReviewMode({
   const [isReverse, setIsReverse] = useState(() => isSrsReverseEnabled());
   const [isTypeIn, setIsTypeIn] = useState(() => isSrsTypeInEnabled());
   const [typedAnswer, setTypedAnswer] = useState('');
+  const [gradeConsequence, setGradeConsequence] = useState<{
+    prevInterval: number;
+    nextInterval: number;
+    prevEase: number;
+    nextEase: number;
+    prevStability?: number;
+    nextStability?: number;
+    rating: Rating;
+  } | null>(null);
+
+  const activeScheduler = useMemo(() => {
+    return getDeckScheduler(deck.id, deck.settings);
+  }, [deck.id, deck.settings]);
+
+  const mountedRef = useRef(true);
+  const pendingAdvanceRef = useRef<(() => void) | null>(null);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [showExitModal, setShowExitModal] = useState(false);
+
+  const flushPendingAdvance = useCallback(() => {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+    if (pendingAdvanceRef.current) {
+      const fn = pendingAdvanceRef.current;
+      pendingAdvanceRef.current = null;
+      if (mountedRef.current) fn();
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelDragRaf();
+      if (advanceTimerRef.current) {
+        clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
+      }
+      if (dragResetTimerRef.current) {
+        clearTimeout(dragResetTimerRef.current);
+        dragResetTimerRef.current = null;
+      }
+      if (snapResetTimerRef.current) {
+        clearTimeout(snapResetTimerRef.current);
+        snapResetTimerRef.current = null;
+      }
+      pendingAdvanceRef.current = null;
+    };
+  }, [cancelDragRaf]);
+
+  useEffect(() => {
+    if (focusMode) {
+      document.body.classList.add('review-focus-active');
+    } else {
+      document.body.classList.remove('review-focus-active');
+    }
+    return () => {
+      document.body.classList.remove('review-focus-active');
+    };
+  }, [focusMode]);
 
   // Tick so learning steps become due without user interaction.
   useEffect(() => {
@@ -294,17 +530,47 @@ export function ReviewMode({
 
   const current = useMemo(() => {
     if (!currentId) return null;
-    const c = deck.cards.find((card) => card.id === currentId) ?? null;
+    const c = (activeDeckSlice?.cards ?? liveDeck.cards).find((card) => card.id === currentId) ?? null;
     if (!c) return null;
+    if (c.hidden) return null;
     if (cardFilter === 'new' && c.state !== 'new') return null;
     if (cardFilter === 'learned' && c.state === 'new') return null;
     return c;
-  }, [currentId, deck.cards, cardFilter]);
+  }, [currentId, activeDeckSlice?.cards, liveDeck.cards, cardFilter]);
 
   const faceContent = useMemo(() => {
     if (!current) return null;
     return getCardFaceContent(current, isReverse);
   }, [current, isReverse]);
+
+  const targetAnswer = useMemo(() => {
+    if (!current) return '';
+    if (isClozeText(current.front)) {
+      return extractClozeDeletions(current.front)[0]?.answer ?? (faceContent?.answer ?? current.back);
+    }
+    if (isReverse) {
+      return cleanQuestionTerm(faceContent?.answer ?? current.front);
+    }
+    return faceContent?.answer ?? current.back;
+  }, [current, faceContent?.answer, isReverse]);
+
+  const alternateAnswers = useMemo(() => {
+    if (!current || !isReverse) return undefined;
+    const full = (faceContent?.answer ?? current.front).trim();
+    return targetAnswer.toLowerCase() !== full.toLowerCase() ? [full] : undefined;
+  }, [current, faceContent?.answer, isReverse, targetAnswer]);
+
+  const writtenResult = useMemo(() => {
+    if (!current || !isTypeIn || !typedAnswer.trim()) return null;
+    return checkWrittenAnswer(typedAnswer, targetAnswer, alternateAnswers);
+  }, [current, isTypeIn, typedAnswer, targetAnswer, alternateAnswers]);
+
+  const suggestedRating: Rating | null = useMemo(() => {
+    if (!writtenResult) return null;
+    if (writtenResult.status === 'correct' || writtenResult.status === 'close') return 3;
+    if (writtenResult.status === 'partial') return 2;
+    return 1;
+  }, [writtenResult]);
 
   const handleToggleHighlight = useCallback(
     (textToToggle: string) => {
@@ -341,7 +607,7 @@ export function ReviewMode({
     }
     if (current || editing) return;
     const next =
-      pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now, filter: cardFilter }) ??
+      pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now, filter: cardFilter, shuffle: isShuffled, excludedCardIds: skippedCardIds }) ??
       (scopedCardIds && scopedCardIds.length > 0 ? activeDeckSlice.cards[0] ?? null : null) ??
       (isEndless ? pickEndlessPracticeCard(activeDeckSlice.cards, undefined, cardFilter) : null);
     if (next) {
@@ -351,34 +617,16 @@ export function ReviewMode({
     } else if (currentId) {
       setCurrentId(null);
     }
-  }, [current, currentId, activeDeckSlice, parentFolder, allDecksInFolder, now, editing, effectiveSessionLimit, session.reviewed, cardFilter, isEndless, forceFinished]);
-
-  // When shuffle is explicitly toggled, pick a fresh card from the newly shuffled slice if card is not yet revealed
-  useEffect(() => {
-    if (shuffleNonce === 0) return;
-    if (editing || revealed) return;
-    const next = pickNextDeckCard(activeDeckSlice, {
-      folder: parentFolder,
-      allDecksInFolder,
-      now,
-      avoidCardId: currentId ?? undefined,
-      filter: cardFilter,
-    });
-    if (next) {
-      setCurrentId(next.id);
-      setRevealed(false);
-      setShownAt((n) => n + 1);
-    }
-  }, [shuffleNonce]);
+  }, [current, currentId, activeDeckSlice, parentFolder, allDecksInFolder, now, editing, effectiveSessionLimit, session.reviewed, cardFilter, isEndless, forceFinished, isShuffled, skippedCardIds]);
 
   const counts = useMemo(
     () => getDeckCounts(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now }),
     [activeDeckSlice, parentFolder, allDecksInFolder, now],
   );
-  const learnedCount = counts.learning + counts.review;
-  const allTotal = counts.new + learnedCount;
+  const learnedCount = (counts.learning || 0) + (counts.review || 0);
+  const allTotal = (counts.new || 0) + learnedCount;
   const labels = useMemo(() => {
-    if (!current || !revealed) return null;
+    if (!current) return null;
     const ownerDeck =
       deck.id === 'all' || deck.id.startsWith('folder:') || deck.id.startsWith('virtual:') || deck.id.startsWith('combined:')
         ? store.decks.find((d) => d.cards.some((c) => c.id === current.id)) ?? deck
@@ -388,13 +636,19 @@ export function ReviewMode({
       scheduler: ownerDeck.settings.scheduler,
       desiredRetention: ownerDeck.settings.desiredRetention,
     });
-  }, [current, revealed, deck, store.decks]);
+  }, [current, deck, store.decks]);
 
-  const reveal = useCallback(() => setRevealed(true), []);
+  const reveal = useCallback(() => {
+    flushPendingAdvance();
+    haptic('light');
+    setRevealed(true);
+  }, [flushPendingAdvance]);
 
   const rate = useCallback(
-    (r: Rating) => {
-      if (!current || !revealed) return;
+    (r: Rating, force = false, immediate = false) => {
+      flushPendingAdvance();
+      if (!current || (!revealed && !force)) return;
+      haptic(r === 1 ? 'warning' : r === 2 ? 'light' : r === 4 ? 'success' : 'medium');
       const t = Date.now();
       const res = store.answerCard(deck.id, current.id, r, t);
       if (!res) return;
@@ -402,44 +656,128 @@ export function ReviewMode({
       const nextReviewed = session.reviewed + 1;
       setSession((s) => ({ ...s, reviewed: nextReviewed, counts: { ...s.counts, [r]: s.counts[r] + 1 } }));
 
-      if (effectiveSessionLimit && nextReviewed >= effectiveSessionLimit) {
-        setCurrentId(null);
+      const updatedCard = res.deck.cards.find((c) => c.id === current.id);
+      const prevInterval = current.interval ?? 0;
+      const nextInterval = updatedCard?.interval ?? 0;
+      const prevEase = Math.round((current.easeFactor ?? 2.5) * 100);
+      const nextEase = Math.round((updatedCard?.easeFactor ?? 2.5) * 100);
+
+      const doAdvance = () => {
+        setGradeConsequence(null);
+
+        if (effectiveSessionLimit && nextReviewed >= effectiveSessionLimit) {
+          setCurrentId(null);
+          setRevealed(false);
+          setNow(t);
+          return;
+        }
+
+        const baseNextCards = sessionCardIds
+          ? res.deck.cards.filter((c) => sessionCardIds.has(c.id))
+          : res.deck.cards;
+        const nextDeckSlice = {
+          ...res.deck,
+          cards: orderCardsForSession(baseNextCards, shuffleSeed),
+        };
+
+        const next =
+          pickNextDeckCard(nextDeckSlice, {
+            folder: parentFolder,
+            allDecksInFolder,
+            now: t,
+            avoidCardId: current.id,
+            filter: cardFilter,
+            shuffle: isShuffled,
+            excludedCardIds: skippedCardIds,
+          }) ??
+          (scopedCardIds && scopedCardIds.length > 0
+            ? nextDeckSlice.cards.find((c) => c.id !== current.id && !skippedCardIds.includes(c.id)) ??
+              nextDeckSlice.cards.find((c) => c.id !== current.id) ?? null
+            : null) ??
+          (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, current.id, cardFilter) : null);
+        setCurrentId(next?.id ?? null);
         setRevealed(false);
+        setTypedAnswer('');
+        setShownAt((n) => n + 1);
         setNow(t);
+      };
+
+      if (immediate) {
+        doAdvance();
         return;
       }
 
-      const nextDeckSlice = sessionCardIds
-        ? { ...res.deck, cards: res.deck.cards.filter((c) => sessionCardIds.has(c.id)) }
-        : res.deck;
+      setGradeConsequence({
+        prevInterval,
+        nextInterval,
+        prevEase,
+        nextEase,
+        prevStability: current.fsrs?.stability,
+        nextStability: updatedCard?.fsrs?.stability,
+        rating: r,
+      });
 
-      const next =
-        pickNextDeckCard(nextDeckSlice, {
-          folder: parentFolder,
-          allDecksInFolder,
-          now: t,
-          avoidCardId: current.id,
-          filter: cardFilter,
-        }) ??
-        (scopedCardIds && scopedCardIds.length > 0
-          ? nextDeckSlice.cards.find((c) => c.id !== current.id) ?? null
-          : null) ??
-        (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, current.id, cardFilter) : null);
-      setCurrentId(next?.id ?? null);
+      pendingAdvanceRef.current = doAdvance;
+      advanceTimerRef.current = setTimeout(() => {
+        flushPendingAdvance();
+      }, 700);
+    },
+    [flushPendingAdvance, current, revealed, store, deck.id, parentFolder, allDecksInFolder, effectiveSessionLimit, session.reviewed, sessionCardIds, cardFilter, isEndless, isShuffled, shuffleSeed, orderCardsForSession, skippedCardIds],
+  );
+
+  swipeRateHandlerRef.current = (rating: Rating) => {
+    rate(rating, true, true);
+  };
+
+  const handleSkip = useCallback(() => {
+    if (!current) return;
+    haptic('light');
+    const nextSkipped = [...skippedCardIds, current.id];
+    setSkippedCardIds(nextSkipped);
+    const t = Date.now();
+    const nextDeckSlice = sessionCardIds
+      ? { ...activeDeckSlice, cards: activeDeckSlice.cards.filter((c) => sessionCardIds.has(c.id)) }
+      : activeDeckSlice;
+    const next =
+      pickNextDeckCard(nextDeckSlice, {
+        folder: parentFolder,
+        allDecksInFolder,
+        now: t,
+        avoidCardId: current.id,
+        filter: cardFilter,
+        shuffle: isShuffled,
+        excludedCardIds: nextSkipped,
+      }) ??
+      (scopedCardIds && scopedCardIds.length > 0
+        ? nextDeckSlice.cards.find((c) => c.id !== current.id && !nextSkipped.includes(c.id)) ??
+          nextDeckSlice.cards.find((c) => c.id !== current.id) ?? null
+        : null) ??
+      (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, current.id, cardFilter) : null);
+
+    if (next && next.id !== current.id) {
+      setCurrentId(next.id);
       setRevealed(false);
       setTypedAnswer('');
       setShownAt((n) => n + 1);
-      setNow(t);
-    },
-    [current, revealed, store, deck.id, parentFolder, allDecksInFolder, effectiveSessionLimit, session.reviewed, sessionCardIds, cardFilter, isEndless],
-  );
+      toast.push('Card skipped to end of session', { kind: 'info' });
+    } else {
+      toast.push('No other cards in queue to skip to', { kind: 'info' });
+    }
+  }, [current, skippedCardIds, activeDeckSlice, sessionCardIds, parentFolder, allDecksInFolder, cardFilter, isShuffled, scopedCardIds, isEndless, toast]);
 
   const undo = useCallback(() => {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+    pendingAdvanceRef.current = null;
+    setGradeConsequence(null);
     const last = undoStack.current.pop();
     if (!last) {
       toast.push('Nothing to undo', { kind: 'info' });
       return;
     }
+    haptic('light');
     store.undoAnswer(last.token);
     setSession((s) => ({
       ...s,
@@ -458,6 +796,70 @@ export function ReviewMode({
     if (current) store.updateCard(deck.id, current.id, { starred: !current.starred });
   }, [current, store, deck.id]);
 
+  const handleResumeAfterExtend = useCallback(
+    (kind: 'new' | 'review', amount: number) => {
+      store.extendLimits(deck.id, kind, amount);
+      const t = Date.now();
+      setNow(t);
+      if (kind === 'new' && cardFilter === 'learned') {
+        setCardFilter('all');
+      }
+
+      const isFolder = deck.id.startsWith('folder:');
+      const isAll = deck.id === 'all';
+      const targetDeckId = isFolder
+        ? (allDecksInFolder ?? store.decks).find(
+            (dk) =>
+              dk.folderId === deck.folderId &&
+              dk.cards.some((c) => !c.hidden && c.state === (kind === 'new' ? 'new' : 'review')),
+          )?.id ?? deck.id
+        : isAll
+        ? store.decks.find((dk) =>
+            dk.cards.some((c) => !c.hidden && c.state === (kind === 'new' ? 'new' : 'review')),
+          )?.id ?? deck.id
+        : deck.id;
+
+      const d = dailyFor(deck, srsToday(t));
+      const nextDaily = {
+        ...d,
+        newBonus: d.newBonus + (kind === 'new' ? amount : 0),
+        reviewBonus: d.reviewBonus + (kind === 'review' ? amount : 0),
+      };
+      const patchedDeck: Deck = {
+        ...deck,
+        daily: nextDaily,
+      };
+      const patchedFolderDecks = (allDecksInFolder ?? [deck]).map((dk) => {
+        if (dk.id === targetDeckId || dk.id === deck.id) {
+          const dkDaily = dailyFor(dk, srsToday(t));
+          return {
+            ...dk,
+            daily: {
+              ...dkDaily,
+              newBonus: dkDaily.newBonus + (kind === 'new' ? amount : 0),
+              reviewBonus: dkDaily.reviewBonus + (kind === 'review' ? amount : 0),
+            },
+          };
+        }
+        return dk;
+      });
+
+      const next = pickNextDeckCard(patchedDeck, {
+        folder: parentFolder,
+        allDecksInFolder: patchedFolderDecks,
+        now: t,
+        filter: cardFilter === 'learned' && kind === 'new' ? 'all' : cardFilter,
+      });
+      if (next) {
+        setCurrentId(next.id);
+        setRevealed(false);
+        setForceFinished(false);
+      }
+      toast.push(`Added ${amount} more ${kind} cards`);
+    },
+    [deck, parentFolder, allDecksInFolder, cardFilter, store, toast],
+  );
+
   const readAloud = useCallback(() => {
     if (current && faceContent) speak(revealed ? faceContent.answer : faceContent.prompt);
   }, [current, faceContent, revealed]);
@@ -470,20 +872,71 @@ export function ReviewMode({
   }, [current]);
 
   const toggleShuffle = useCallback(() => {
-    setIsShuffled((prev) => {
-      const next = !prev;
-      toast.push(next ? 'Shuffle on' : 'Shuffle off', { kind: 'info', duration: 1500 });
-      return next;
-    });
-    setShuffleNonce((n) => n + 1);
-  }, [toast]);
+    flushPendingAdvance();
+    let nextSeed: number | null = null;
+    if (shuffleSeed === null) {
+      nextSeed = ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1;
+      if (nextSeed === lastShuffleSeedRef.current) {
+        nextSeed = ((nextSeed + 1) >>> 0) || 1;
+      }
+      lastShuffleSeedRef.current = nextSeed;
+    }
+    setShuffleSeed(nextSeed);
+
+    const nextShuffled = nextSeed !== null;
+    const nextDeckSlice = {
+      ...liveDeck,
+      cards: orderCardsForSession(baseSessionCards, nextSeed),
+    };
+    const next =
+      pickNextDeckCard(nextDeckSlice, {
+        folder: parentFolder,
+        allDecksInFolder,
+        now,
+        avoidCardId: nextShuffled ? (currentId ?? undefined) : undefined,
+        filter: cardFilter,
+        shuffle: nextShuffled,
+        excludedCardIds: skippedCardIds,
+      }) ??
+      (scopedCardIds && scopedCardIds.length > 0 ? nextDeckSlice.cards[0] ?? null : null) ??
+      (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, nextShuffled ? (currentId ?? undefined) : undefined, cardFilter) : null);
+
+    if (next) {
+      setCurrentId(next.id);
+      setRevealed(false);
+      setTypedAnswer('');
+      setShownAt((n) => n + 1);
+    }
+    toast.push(nextShuffled ? 'Shuffle on' : 'Shuffle off', { kind: 'info', duration: 1500 });
+  }, [
+    flushPendingAdvance,
+    shuffleSeed,
+    liveDeck,
+    baseSessionCards,
+    orderCardsForSession,
+    parentFolder,
+    allDecksInFolder,
+    now,
+    currentId,
+    cardFilter,
+    skippedCardIds,
+    scopedCardIds,
+    isEndless,
+    toast,
+  ]);
 
   useHotkeys((e) => {
+    flushPendingAdvance();
     const k = e.key;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
     if ((k === 'r' || k === 'R') && plain && !revealed) {
       e.preventDefault();
       toggleShuffle();
+      return;
+    }
+    if ((k === 's' || k === 'S') && plain) {
+      e.preventDefault();
+      handleSkip();
       return;
     }
     if (((k === 'u' || k === 'U' || k === 'z' || k === 'Z') && plain) || ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z')) {
@@ -503,11 +956,15 @@ export function ReviewMode({
     if (!current) return;
     if (k === ' ' || e.code === 'Space') {
       e.preventDefault();
+      isDragging.current = false;
+      lastDragAt.current = 0;
       setRevealed((r) => !r);
       return;
     }
     if (k === 'ArrowUp' || k === 'ArrowDown') {
       e.preventDefault();
+      isDragging.current = false;
+      lastDragAt.current = 0;
       setRevealed((r) => !r);
       return;
     }
@@ -526,7 +983,7 @@ export function ReviewMode({
     if (k === 'Enter') {
       e.preventDefault();
       if (!revealed) setRevealed(true);
-      else rate(3);
+      else rate(suggestedRating ?? 3);
       return;
     }
     if (!plain) return;
@@ -537,9 +994,9 @@ export function ReviewMode({
       k === '3' || e.code === 'Digit3' || e.code === 'Numpad3' ? 3 :
       k === '4' || e.code === 'Digit4' || e.code === 'Numpad4' ? 4 : null;
 
-    if (revealed && ratingKey !== null) {
+    if (ratingKey !== null) {
       e.preventDefault();
-      rate(ratingKey as Rating);
+      rate(ratingKey as Rating, true);
     } else if (k === 'e' || k === 'E' || e.code === 'KeyE') {
       e.preventDefault();
       setEditing(true);
@@ -560,7 +1017,6 @@ export function ReviewMode({
   }
   const initialQueueTotal = initialQueueTotalRef.current ?? (sessionLimit || remaining || 1);
   const totalCards = initialQueueTotal;
-  const currentCardNum = totalCards === 0 ? 0 : Math.min(session.reviewed + 1, totalCards);
   const progress = totalCards > 0 ? Math.min(1, session.reviewed / totalCards) : 1;
 
   const kbdHintClass = cx(
@@ -568,10 +1024,34 @@ export function ReviewMode({
     fadeHints ? 'opacity-25 hover:opacity-100 focus:opacity-100 group-hover:opacity-100' : 'opacity-90',
   );
 
+  const lastWheelTime = useRef(0);
+  const handleWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (shouldYieldWheelToScrollableAncestor(e.target, e.deltaX, e.deltaY, e.currentTarget)) return;
+      const nowTime = performance.now();
+      if (nowTime - lastWheelTime.current < 200) return;
+      const absX = Math.abs(e.deltaX);
+      const absY = Math.abs(e.deltaY);
+      if (absX > 16 || absY > 16) {
+        lastWheelTime.current = nowTime;
+        setRevealed((r) => {
+          if (!r) {
+            setShownAt(Date.now());
+            return true;
+          }
+          return false;
+        });
+      }
+    },
+    [],
+  );
+
   return (
     <div
       className="relative w-full h-full max-h-dvh overflow-x-hidden overflow-y-hidden overscroll-none flex flex-col justify-between bg-[var(--bg-base)] box-border"
       style={{ height: 'var(--visual-viewport-height, 100%)', overscrollBehavior: 'none', touchAction: 'pan-y' }}
+      onWheel={handleWheel}
     >
       {/* Sleek 2px Animated Progress Line spanning top of study stage (stays visible in focus mode) */}
       <div className="absolute top-0 left-0 right-0 h-[2px] w-full overflow-hidden bg-slate-200 dark:bg-white/[0.08] z-30">
@@ -605,17 +1085,28 @@ export function ReviewMode({
       {!focusMode && (
         <>
           <header
-            className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-3 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between gap-2 bg-[var(--surface-card)]/80 backdrop-blur-md z-10 box-border min-h-[44px] sm:min-h-[52px] h-auto"
-            style={{ paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem)', paddingBottom: '0.5rem' }}
+            className="relative w-full shrink-0 border-b border-[var(--border-subtle)] px-2.5 sm:px-6 py-2 flex items-center justify-between gap-1.5 sm:gap-2 app-header-surface bg-[var(--bg-base)] z-10 box-border min-h-[48px] md:h-[56px] md:min-h-[56px]"
+            style={{ paddingTop: 'var(--header-pad-top, var(--safe-top, env(safe-area-inset-top, 0px)))', paddingBottom: '0.5rem' }}
           >
-            {/* Left: Clean Exit Link & Active Deck Title with room to breathe */}
-            <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
+            {/* Left: Clean Exit Link & Active Deck Title */}
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 justify-start">
               <button
-                onClick={() => onSwitchMode('library')}
-                className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 shrink-0 cursor-pointer"
+                type="button"
+                data-testid="review-exit-button"
+                onClick={() => {
+                  if (session.reviewed > 0 && current) {
+                    setShowExitModal(true);
+                  } else if (parentFolder) {
+                    if (onExitToFolder) onExitToFolder();
+                    else onSwitchMode('folder');
+                  } else {
+                    onSwitchMode('library');
+                  }
+                }}
+                className="menu-item-interactive group inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 items-center gap-1 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition duration-150 shrink-0 cursor-pointer"
                 title={`Exit to ${exitLabel}`}
               >
-                <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+                <AnimatedMenuIcon icon={ArrowLeft} type="chevron" className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Exit to {exitLabel}</span>
                 <span className="sm:hidden">Exit</span>
               </button>
@@ -623,15 +1114,15 @@ export function ReviewMode({
               <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0" aria-hidden="true" />
 
               <span
-                className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate max-w-[150px] sm:max-w-xs md:max-w-md font-serif"
+                className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate min-w-0 sm:max-w-xs md:max-w-md font-serif"
                 title={deck.name}
               >
                 {deck.name}
               </span>
             </div>
 
-            {/* StudyModeSwitcher (Centered on md+) */}
-            <div className="hidden md:flex items-center justify-center flex-1 min-w-0 mx-2">
+            {/* StudyModeSwitcher (Centered on desktop, right-aligned compact on mobile) */}
+            <div className="flex items-center justify-end sm:justify-center flex-initial sm:flex-1 min-w-0">
               <StudyModeSwitcher
                 currentMode="review"
                 onSelectMode={(m) => onSwitchMode(m === 'edit' ? 'browse' : m)}
@@ -640,44 +1131,12 @@ export function ReviewMode({
               />
             </div>
 
-            {/* Right: Live Queue Counts (Desktop), Card Counter, Edit Set & Focus Mode */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              {/* Live Queue Counts Pill (Desktop) */}
-              <div className="hidden sm:flex items-center gap-1 sm:gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2 sm:px-2.5 py-1 text-xs font-mono font-medium">
-                <span className="inline-flex items-center gap-1 text-[var(--state-new)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
-                  <span className="font-semibold">{counts.new}</span>
-                  <span className="hidden sm:inline text-[11px]">New</span>
-                </span>
-                <span className="text-[var(--text-tertiary)] opacity-60">·</span>
-                <span className="inline-flex items-center gap-1 text-[var(--state-learning)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-learning)]" />
-                  <span className="font-semibold">{counts.learning}</span>
-                  <span className="hidden sm:inline text-[11px]">Learn</span>
-                </span>
-                <span className="text-[var(--text-tertiary)] opacity-60">·</span>
-                <span className="inline-flex items-center gap-1 text-[var(--state-review)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-review)]" />
-                  <span className="font-semibold">{counts.review}</span>
-                  <span className="hidden sm:inline text-[11px]">Due</span>
-                </span>
-              </div>
-
-              {/* Card X of Y Counter */}
-              <span className="text-xs font-mono font-medium text-[var(--text-secondary)] px-2 sm:px-2.5 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap">
-                <span className="sm:hidden">{currentCardNum} / {totalCards}</span>
-                <span className="hidden sm:inline">Card {currentCardNum} of {totalCards}</span>
+            {/* Right: Stopwatch, Card Counter & Focus Mode */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 sm:flex-1 justify-end min-w-0">
+              <StudyStopwatch paused={!current} compact />
+              <span className="hidden sm:inline-flex text-xs font-mono font-medium text-[var(--text-secondary)] px-2 sm:px-2.5 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap">
+                <span>{remaining} remaining in queue</span>
               </span>
-
-              {/* Edit Set Action */}
-              <button
-                onClick={() => onSwitchMode('browse')}
-                className="hidden sm:inline-flex h-8 px-3 rounded-full group items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-secondary)] shadow-2xs hover:border-[var(--border-subtle)] hover:text-[var(--text-primary)] transition cursor-pointer leading-none"
-                title="Open Deck Editor"
-              >
-                <Pencil className="h-3 w-3 text-[var(--accent)] transition-transform group-hover:scale-110" />
-                <span className="hidden md:inline">Edit Set</span>
-              </button>
 
               {/* Focus Mode Button */}
               <button
@@ -692,147 +1151,103 @@ export function ReviewMode({
             </div>
           </header>
 
-          {/* Secondary Sleek Horizontally Scrollable Glass Pill Bar */}
-          <div className="w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md px-4 sm:px-6 py-2 min-h-[48px] flex items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 -my-1 w-full">
-              {/* Mobile StudyModeSwitcher */}
-              <div className="md:hidden shrink-0 mr-1">
-                <StudyModeSwitcher
-                  currentMode="review"
-                  onSelectMode={(m) => onSwitchMode(m === 'edit' ? 'browse' : m)}
-                  compact
-                />
-              </div>
-
-              {/* Live Queue Counts Pill (Visible on mobile in pill strip) */}
-              <div className="sm:hidden flex items-center gap-1.5 h-8 px-3 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-mono font-medium shrink-0 leading-none">
-                <span className="inline-flex items-center gap-1 text-[var(--state-new)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-new)]" />
-                  <span className="font-semibold">{counts.new}</span>
-                  <span className="text-[10px]">New</span>
-                </span>
-                <span className="text-[var(--text-tertiary)] opacity-60">·</span>
-                <span className="inline-flex items-center gap-1 text-[var(--state-learning)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-learning)]" />
-                  <span className="font-semibold">{counts.learning}</span>
-                  <span className="text-[10px]">Learn</span>
-                </span>
-                <span className="text-[var(--text-tertiary)] opacity-60">·</span>
-                <span className="inline-flex items-center gap-1 text-[var(--state-review)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--state-review)]" />
-                  <span className="font-semibold">{counts.review}</span>
-                  <span className="text-[10px]">Due</span>
-                </span>
-              </div>
-              {parentFolder && (
-                <>
-                  <span className="inline-flex h-8 px-3 rounded-full items-center gap-1.5 bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] font-semibold shrink-0 leading-none">
-                    <Folder className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    <span className="truncate max-w-[140px]">{parentFolder.name}</span>
-                  </span>
-                  <div className="h-3.5 w-px bg-[var(--border-subtle)] shrink-0 mx-0.5" aria-hidden="true" />
-                </>
-              )}
-
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] flex items-center gap-1 shrink-0">
-                <Layers className="h-3.5 w-3.5" />
-                <span>Cards:</span>
-              </span>
-
-              <div className="inline-flex items-center rounded-full bg-[var(--surface-card)] p-0.5 border border-[var(--border-subtle)] shadow-2xs shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setCardFilter('all')}
-                  className={cx(
-                    'inline-flex h-7 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition cursor-pointer',
-                    cardFilter === 'all'
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-                  )}
-                  title="Study all cards (learned reviews + new cards)"
-                >
-                  <span>All</span>
-                  <span
+          {/* Secondary Sleek Glass Pill Bar: Cards First -> Shuffle/Toggles -> Modes */}
+          <div className="relative w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md flex items-center">
+            <div
+              ref={secondaryBarRef}
+              className="flex-1 min-w-0 px-2 sm:px-6 py-1 sm:py-1.5 min-h-[38px] sm:min-h-[44px] flex items-center justify-between gap-1 sm:gap-3 text-xs overflow-x-auto no-scrollbar"
+            >
+              <div className="flex items-center justify-between w-full gap-1 sm:gap-2">
+              {/* 1. Cards filter comes FIRST in the bar */}
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <div className="inline-flex items-center rounded-full bg-[var(--surface-card)] p-0.5 border border-[var(--border-subtle)] shadow-2xs shrink-0">
+                  <button
+                    type="button"
+                    data-testid="review-filter-all"
+                    onClick={() => setCardFilter('all')}
                     className={cx(
-                      'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
+                      'menu-item-interactive inline-flex h-7 sm:h-8 px-1.5 sm:px-3 rounded-full items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold leading-none transition cursor-pointer whitespace-nowrap',
                       cardFilter === 'all'
-                        ? 'bg-current/15 text-current'
-                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                     )}
+                    title="queue total = due + learning + new"
                   >
-                    {allTotal}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCardFilter('learned')}
-                  className={cx(
-                    'inline-flex h-7 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition cursor-pointer',
-                    cardFilter === 'learned'
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-                  )}
-                  title="Only recap cards that have already been learned (learning + due reviews)"
-                >
-                  <span>Learned</span>
-                  <span
+                    <AnimatedMenuIcon type="layers" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                    <span>All</span>
+                    <AnimatedCountBadge
+                      count={allTotal}
+                      className={cx(
+                        'rounded-full px-1 sm:px-1.5 py-0.5 text-[10px] sm:text-xs font-mono font-bold leading-none',
+                        cardFilter === 'all'
+                          ? 'bg-current/15 text-current'
+                          : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                      )}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="review-filter-due"
+                    onClick={() => setCardFilter('learned')}
                     className={cx(
-                      'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
+                      'menu-item-interactive inline-flex h-7 sm:h-8 px-1.5 sm:px-3 rounded-full items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold leading-none transition cursor-pointer whitespace-nowrap',
                       cardFilter === 'learned'
-                        ? 'bg-current/15 text-current'
-                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                     )}
+                    title={`Due: ${counts.review} due for review + ${counts.learning} in within-session re-learning`}
                   >
-                    {learnedCount}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCardFilter('new')}
-                  className={cx(
-                    'inline-flex h-7 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition cursor-pointer',
-                    cardFilter === 'new'
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-                  )}
-                  title="Only study new unseen cards"
-                >
-                  <span>New</span>
-                  <span
+                    <AnimatedMenuIcon type="watch" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Due</span>
+                    <span className="sm:hidden">Due</span>
+                    <AnimatedCountBadge
+                      count={learnedCount}
+                      className={cx(
+                        'rounded-full px-1 sm:px-1.5 py-0.5 text-[10px] sm:text-xs font-mono font-bold leading-none',
+                        cardFilter === 'learned'
+                          ? 'bg-current/15 text-current'
+                          : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                      )}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="review-filter-new"
+                    onClick={() => setCardFilter('new')}
                     className={cx(
-                      'rounded-full px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none',
+                      'menu-item-interactive inline-flex h-7 sm:h-8 px-1.5 sm:px-3 rounded-full items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold leading-none transition cursor-pointer whitespace-nowrap',
                       cardFilter === 'new'
-                        ? 'bg-current/15 text-current'
-                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                     )}
+                    title="Only study new unseen cards"
                   >
-                    {counts.new}
-                  </span>
-                </button>
+                    <AnimatedMenuIcon type="sparkles" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                    <span>New</span>
+                    <AnimatedCountBadge
+                      count={counts.new}
+                      className={cx(
+                        'rounded-full px-1 sm:px-1.5 py-0.5 text-[10px] sm:text-xs font-mono font-bold leading-none',
+                        cardFilter === 'new'
+                          ? 'bg-current/15 text-current'
+                          : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]',
+                      )}
+                    />
+                  </button>
+                </div>
               </div>
-
-              {cardFilter !== 'all' && (
-                <button
-                  type="button"
-                  onClick={() => setCardFilter('all')}
-                  className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 shrink-0 transition ml-0.5 cursor-pointer"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>Show All Cards</span>
-                </button>
-              )}
 
               {activeTagFilter && activeTagFilter.length > 0 && (
                 <div
                   data-testid="active-tag-filter-pill"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-subtle)] border border-[var(--accent)]/30 px-3 py-1 text-xs text-[var(--accent)] font-mono shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)]/15 border border-[var(--accent)]/30 px-2.5 py-1 text-xs text-[var(--accent)] font-mono shrink-0"
                 >
-                  <Tag className="h-3 w-3 shrink-0" />
+                  <Tag className="h-3.5 w-3.5 shrink-0" />
                   <span className="font-semibold">{activeTagFilter.map((t) => '#' + t).join(', ')}</span>
                   <button
                     type="button"
                     onClick={() => setActiveTagFilter(undefined)}
-                    className="p-0.5 rounded hover:bg-[var(--accent)]/20 transition cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 sm:p-0.5 rounded hover:bg-[var(--accent)]/20 transition cursor-pointer"
                     title="Remove tag filter"
                     aria-label="Remove tag filter"
                   >
@@ -841,8 +1256,25 @@ export function ReviewMode({
                 </div>
               )}
 
-              {/* Review Quick Toggles */}
-              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+              {/* 2. Followed by Shuffle, Endless, Reverse, Type-In */}
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleShuffle}
+                  data-testid="review-shuffle-button"
+                  className={cx(
+                    'menu-item-interactive inline-flex h-7 w-7 sm:h-8 sm:w-auto sm:px-3 rounded-full items-center justify-center gap-1.5 text-xs font-semibold leading-none transition border border-[var(--border-subtle)] cursor-pointer shrink-0',
+                    isShuffled
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
+                      : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
+                  )}
+                  title="Toggle shuffle (R)"
+                  aria-label="Shuffle"
+                >
+                  <AnimatedMenuIcon icon={Shuffle} type="shuffle" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Shuffle</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -859,31 +1291,18 @@ export function ReviewMode({
                   }}
                   data-testid="review-endless-toggle"
                   className={cx(
-                    'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+                    'menu-item-interactive inline-flex h-7 w-7 sm:h-8 sm:w-auto sm:px-3 rounded-full items-center justify-center gap-1.5 text-xs font-semibold leading-none transition border border-[var(--border-subtle)] cursor-pointer shrink-0',
                     isEndless
                       ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
                       : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
                   )}
                   title="Endless · Keep going until I stop"
+                  aria-label="Endless Review"
                 >
-                  <Sparkles className="h-3 w-3" />
-                  <span>Endless</span>
+                  <AnimatedMenuIcon type="endless" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Endless</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={toggleShuffle}
-                  data-testid="review-shuffle-button"
-                  className={cx(
-                    'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
-                    isShuffled
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
-                      : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
-                  )}
-                  title="Toggle shuffle (R)"
-                >
-                  <Shuffle className="h-3 w-3" />
-                  <span>Shuffle</span>
-                </button>
+
                 {isFeatureEnabled('srsOptions') && (
                   <>
                     <button
@@ -896,15 +1315,16 @@ export function ReviewMode({
                         });
                       }}
                       className={cx(
-                        'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+                        'menu-item-interactive inline-flex h-7 w-7 sm:h-8 sm:w-auto sm:px-3 rounded-full items-center justify-center gap-1.5 text-xs font-semibold leading-none transition border border-[var(--border-subtle)] cursor-pointer shrink-0',
                         isReverse
                           ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
                           : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
                       )}
                       title="Reverse mode: Prompt with answer and recall question"
+                      aria-label="Reverse Mode"
                     >
-                      <ArrowLeftRight className="h-3 w-3" />
-                      <span>Reverse</span>
+                      <AnimatedMenuIcon icon={ArrowLeftRight} type="reverse" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Reverse</span>
                     </button>
                     <button
                       type="button"
@@ -916,26 +1336,61 @@ export function ReviewMode({
                         });
                       }}
                       className={cx(
-                        'inline-flex h-8 px-3 rounded-full items-center gap-1.5 text-xs font-medium leading-none transition border border-[var(--border-subtle)] cursor-pointer',
+                        'menu-item-interactive inline-flex h-7 w-7 sm:h-8 sm:w-auto sm:px-3 rounded-full items-center justify-center gap-1.5 text-xs font-semibold leading-none transition border border-[var(--border-subtle)] cursor-pointer shrink-0',
                         isTypeIn
                           ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
                           : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
                       )}
                       title="Type-in answer mode: type your answer before flipping"
+                      aria-label="Type-in Mode"
                     >
-                      <Keyboard className="h-3 w-3" />
-                      <span>Type-In</span>
+                      <AnimatedMenuIcon icon={Keyboard} type="keyboard" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Type-In</span>
                     </button>
                   </>
                 )}
+                </div>
               </div>
             </div>
+            {showSecondaryRightCue && (
+              <button
+                type="button"
+                onClick={() => scrollSecondaryBar(140)}
+                aria-label="More review options"
+                className="sm:hidden shrink-0 h-8 w-8 mr-1 flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition z-10 cursor-pointer"
+              >
+                <ChevronRight className="h-4 w-4 shrink-0" />
+              </button>
+            )}
           </div>
         </>
       )}
 
       {/* 2. Centered Study Stage (Vertically & Horizontally) */}
-      <div className="study-stage-aurora flex-1 min-h-0 w-full px-3 py-1.5 sm:px-6 sm:py-4 flex flex-col justify-between md:justify-center items-center md:gap-4 overflow-hidden box-border">
+      <div className="study-stage-aurora flex-1 min-h-0 w-full px-3 py-1 sm:px-6 sm:py-3 flex flex-col justify-between sm:justify-center items-center gap-2 sm:gap-6 overflow-visible box-border">
+        {scopedCardIds && scopedCardIds.length > 0 && (
+          <div
+            data-testid="review-scope-banner"
+            className="w-full max-w-[780px] shrink-0 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2 shadow-xs backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5 z-20 text-xs font-medium text-amber-950 dark:text-amber-200"
+          >
+            <div className="flex items-center gap-2">
+              <Target className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                <strong>{scopeLabel || 'Scoped Session'}:</strong> Studying {scopedCardIds.length} prioritized cards (ease &lt; 220%, high lapses, or recent misses).
+              </span>
+            </div>
+            {onResetLimits && (
+              <button
+                type="button"
+                onClick={onResetLimits}
+                className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 underline hover:no-underline cursor-pointer shrink-0"
+              >
+                Study all cards
+              </button>
+            )}
+          </div>
+        )}
+
         {current &&
           shouldShowReviewCheckpoint(session.reviewed, checkpointDismissedAt, checkpointInterval) && (
             <div
@@ -951,7 +1406,7 @@ export function ReviewMode({
                   type="button"
                   data-testid="review-checkpoint-keep-going"
                   onClick={() => setCheckpointDismissedAt(session.reviewed)}
-                  className="inline-flex h-8 items-center rounded-xl bg-[var(--accent)] px-3 text-xs font-bold text-[var(--accent-foreground)] transition hover:opacity-95 cursor-pointer"
+                  className="inline-flex h-11 sm:h-8 items-center rounded-xl bg-[var(--accent)] px-3 text-xs font-bold text-[var(--accent-foreground)] transition hover:opacity-95 cursor-pointer"
                 >
                   Keep Going
                 </button>
@@ -963,7 +1418,7 @@ export function ReviewMode({
                     setCurrentId(null);
                     setRevealed(false);
                   }}
-                  className="inline-flex h-8 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  className="inline-flex h-11 sm:h-8 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                 >
                   Finish Session
                 </button>
@@ -972,25 +1427,25 @@ export function ReviewMode({
           )}
         {current ? (
           <>
-            <div className="w-full max-w-[780px] sm:min-h-[420px] sm:h-[min(470px,56vh)] max-sm:w-full max-sm:flex-1 max-sm:h-full max-sm:min-h-0 max-sm:max-h-full max-sm:my-0.5 mx-auto flex flex-col items-center justify-center overflow-hidden box-border">
+            <div className="w-full max-w-[780px] sm:min-h-[440px] sm:h-[min(500px,62vh)] max-sm:w-full max-sm:flex-1 max-sm:h-full max-sm:min-h-0 max-sm:my-1 mx-auto flex flex-col items-center justify-center overflow-visible box-border">
               {/* Stage layout invariant: md:max-w-2xl md:h-[420px] lg:h-[460px] md:max-h-[520px] */}
               {/* Centered 3D Flashcard Canvas with Tinder Card Stack */}
-              <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{ touchAction: 'none' }}>
-              {/* Stacked Deep Under-Card (Physical Foundation Layer 3) */}
+              <div className="relative w-full max-w-full h-full max-h-full flex-1 min-h-0 flex items-center justify-center overflow-visible" style={{ touchAction: 'pan-y' }}>
+              {/* Stacked Deep Under-Card (Physical Foundation Layer 3) - kept cleanly inside container bounds */}
               <div
-                className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-0 rounded-2xl sm:rounded-3xl border border-white/10 dark:border-white/[0.08] bg-[var(--surface-card)]/40 dark:bg-[rgba(20,24,34,0.45)] backdrop-blur-md shadow-2xl pointer-events-none transition-transform duration-200"
+                className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-2 z-0 rounded-2xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl pointer-events-none transition-transform duration-200"
                 style={{
-                  transform: `translateY(${Math.max(10, 18 - Math.abs(dragOffset.x) * 0.05)}px) scale(${Math.min(0.98, 0.92 + Math.abs(dragOffset.x) * 0.0003)})`,
+                  transform: `translateY(${Math.max(3, 8 - Math.abs(dragOffset.x) * 0.04)}px) scale(${Math.min(0.98, 0.92 + Math.abs(dragOffset.x) * 0.0003)})`,
                   opacity: Math.min(0.7, 0.35 + Math.abs(dragOffset.x) * 0.002),
                 }}
                 aria-hidden="true"
               />
 
-              {/* Stacked Under-Card (Physical Glass Layer 2) */}
+              {/* Stacked Under-Card (Physical Glass Layer 2) - kept cleanly inside container bounds */}
               <div
-                className="absolute inset-x-2 sm:inset-x-4 top-1.5 bottom-0 rounded-2xl sm:rounded-3xl border border-white/15 dark:border-white/12 bg-[var(--surface-card)]/75 dark:bg-[rgba(32,38,52,0.68)] backdrop-blur-xl shadow-xl pointer-events-none transition-transform duration-200 overflow-hidden"
+                className="absolute inset-x-2 sm:inset-x-4 top-1.5 bottom-1 z-0 rounded-2xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-xl pointer-events-none transition-transform duration-200 overflow-hidden"
                 style={{
-                  transform: `translateY(${Math.max(5, 10 - Math.abs(dragOffset.x) * 0.03)}px) scale(${Math.min(1, 0.96 + Math.abs(dragOffset.x) * 0.0003)})`,
+                  transform: `translateY(${Math.max(2, 5 - Math.abs(dragOffset.x) * 0.02)}px) scale(${Math.min(1, 0.96 + Math.abs(dragOffset.x) * 0.0003)})`,
                   opacity: Math.min(0.95, 0.6 + Math.abs(dragOffset.x) * 0.0025),
                 }}
                 aria-hidden="true"
@@ -998,61 +1453,63 @@ export function ReviewMode({
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/20 to-transparent" />
               </div>
 
-              <AnimatePresence mode="wait">
-                <motion.div
-                  ref={cardContainerRef}
-                  key={`${current.id}-${shownAt}`}
-                  className="relative w-full h-full max-h-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none z-10 will-change-transform transform-gpu"
-                  data-swipeable-card="true"
-                  style={{
-                    touchAction: 'none',
-                    rotate: Math.min(Math.max(dragOffset.x * 0.035, -15), 15),
-                    y: Math.abs(dragOffset.x) * 0.08,
-                  }}
-                  initial={{ opacity: 0, y: 16, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -12, scale: 0.98, transition: { duration: 0.12 } }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                  drag
-                  dragListener={false}
-                  dragControls={dragControls}
-                  dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
-                  dragElastic={0.65}
-                  onPointerDown={(e) => {
-                    const target = e.target as HTMLElement;
-                    if (
-                      e.pointerType === 'mouse' &&
-                      target.closest(
-                        '[data-selectable-text="true"], .select-text, input, textarea, button, a, [role="button"]',
-                      )
-                    ) {
-                      return;
-                    }
-                    dragControls.start(e);
-                  }}
-                  onDragStart={() => {
-                    isDragging.current = true;
-                  }}
-                  onDrag={(_, info) => {
-                    const clampedX = Math.min(Math.max(info.offset.x, -220), 220);
-                    const clampedY = Math.min(Math.max(info.offset.y, -180), 180);
-                    setDragOffset({ x: clampedX, y: clampedY });
-                  }}
-                  onDragEnd={(_, info) => {
-                    setDragOffset({ x: 0, y: 0 });
-                    setTimeout(() => {
-                      isDragging.current = false;
-                    }, 100);
-
-                    const rating = resolveSwipeRating(info.offset.x, info.offset.y, 80, info.velocity?.x);
-                    if (rating) {
-                      if (!revealed) {
-                        reveal();
-                      }
-                      rate(rating);
-                    }
-                  }}
-                >
+              <motion.div
+                ref={cardContainerRef}
+                key={`${current.id}-${shownAt}`}
+                className="relative w-full h-full max-h-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none z-10"
+                data-swipeable-card="true"
+                style={{
+                  touchAction: 'none',
+                }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.14 }}
+                drag={false}
+                dragSnapToOrigin
+                dragMomentum={false}
+                dragListener={false}
+                dragControls={dragControls}
+                dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+                dragElastic={0.65}
+                onKeyDownCapture={(e) => {
+                  if (e.key === ' ' || e.code === 'Space' || e.key === 'Enter') {
+                    isDragging.current = false;
+                    lastDragAt.current = 0;
+                  }
+                }}
+                onPointerDown={(e) => {
+                  const target = e.target as HTMLElement | null;
+                  const blockedInteractive = target?.closest(
+                    'input, textarea, select, button, a, [role="button"]:not([class*="preserve-3d"])',
+                  );
+                  const blockedMouseText =
+                    e.pointerType === 'mouse' && target?.closest('[data-selectable-text="true"], .select-text');
+                  if (blockedInteractive || blockedMouseText) {
+                    return;
+                  }
+                  if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
+                  if (snapResetTimerRef.current) {
+                    clearTimeout(snapResetTimerRef.current);
+                    snapResetTimerRef.current = null;
+                  }
+                  if (cardContainerRef.current) {
+                    cardContainerRef.current.style.transition = 'none';
+                    cardContainerRef.current.style.transform = '';
+                  }
+                  activePointerRef.current = {
+                    id: e.pointerId,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    lastX: e.clientX,
+                    lastY: e.clientY,
+                  };
+                }}
+                onPointerCancel={() => {
+                  resetCardPosition(false);
+                  isDragging.current = false;
+                  lastDragAt.current = 0;
+                }}
+              >
                   {/* Centralized selection toolbar in FlipCard: Copy text and Copied! bridge */}
 
                   {/* Floating luminous feedback badges while dragging */}
@@ -1076,15 +1533,15 @@ export function ReviewMode({
                       )}
                     </>
                   )}
-                  {revealed && Math.abs(dragOffset.x) <= 30 && (
+                  {Math.abs(dragOffset.x) <= 30 && (
                     <>
                       {dragOffset.y < -40 && (
-                        <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-review)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
+                        <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-emerald-700/95 text-white border border-white/20 font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
                           <span>Easy (4)</span>
                         </div>
                       )}
                       {dragOffset.y > 40 && (
-                        <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[var(--state-learning)] text-white font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
+                        <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-amber-700/95 text-white border border-white/20 font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
                           <span>Hard (2)</span>
                         </div>
                       )}
@@ -1094,30 +1551,30 @@ export function ReviewMode({
                   <FlipCard
                     flipped={revealed}
                     onFlip={() => {
-                      if (!isDragging.current) setRevealed((r) => !r);
+                      if (!isDragging.current && Date.now() - lastDragAt.current > 120) {
+                        setRevealed((r) => !r);
+                      }
                     }}
                     onToggleHighlight={handleToggleHighlight}
                     front={
                       <FaceContent
                         label={
                           isReverse ? (
-                            <span className="rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider">
-                              Reverse Prompt
+                            <span className="inline-flex items-center justify-center h-6 rounded-full bg-purple-500/20 text-purple-950 dark:text-purple-200 border border-purple-600/40 px-2.5 text-[11px] font-semibold uppercase tracking-wider leading-none">
+                              Definition
                             </span>
                           ) : (
-                            <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase', STATE_BADGE[current.state])}>
-                              {STATE_LABEL[current.state]}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="inline-flex items-center justify-center h-6 rounded-full bg-[var(--surface-subtle)] px-2.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider leading-none">
+                                Question
+                              </span>
+                              <span className={cx('inline-flex items-center justify-center h-6 rounded-full px-2.5 text-[11px] font-semibold tracking-wider uppercase leading-none', STATE_BADGE[current.state])}>
+                                {STATE_LABEL[current.state]}
+                              </span>
+                            </div>
                           )
                         }
-                        topRight={
-                          <CardTools
-                            starred={!!current.starred}
-                            onStar={toggleStar}
-                            onSpeak={readAloud}
-                            onEdit={() => setEditing(true)}
-                          />
-                        }
+                        topRight={undefined}
                         text={faceContent?.prompt ?? current.front}
                         imageUrl={isReverse ? getCardDefinitionImage(current) : undefined}
                         isAnswer={isReverse}
@@ -1163,11 +1620,11 @@ export function ReviewMode({
                       <FaceContent
                         label={
                           isReverse ? (
-                            <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
-                              Original Question
+                            <span className="inline-flex items-center justify-center h-6 rounded-full bg-[var(--surface-subtle)] px-2.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider leading-none">
+                              Term (Recall)
                             </span>
                           ) : (
-                            <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider">
+                            <span className="inline-flex items-center justify-center h-6 rounded-full bg-[var(--surface-subtle)] px-2.5 text-[11px] font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] uppercase tracking-wider leading-none">
                               Answer
                             </span>
                           )
@@ -1182,13 +1639,17 @@ export function ReviewMode({
                           />
                         }
                         top={
-                          <p
-                            data-selectable-text="true"
-                            className="line-clamp-2 text-center text-xs font-medium text-[var(--text-secondary)] border-b border-[var(--border-subtle)] pb-2 px-6 select-text cursor-text"
-                            style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
-                          >
-                            {faceContent?.prompt ?? current.front}
-                          </p>
+                          !isReverse ? (
+                            <div className="w-full border-b border-[var(--border-subtle)] pb-2.5 px-3 sm:px-6 mb-1">
+                              <p
+                                data-selectable-text="true"
+                                className="text-center text-xs font-medium text-[var(--text-secondary)] select-text cursor-text leading-relaxed break-words"
+                                style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
+                              >
+                                {faceContent?.prompt ?? current.front}
+                              </p>
+                            </div>
+                          ) : undefined
                         }
                         text={faceContent?.answer ?? current.back}
                         imageUrl={!isReverse ? getCardDefinitionImage(current) : undefined}
@@ -1196,33 +1657,44 @@ export function ReviewMode({
                         footer={
                           <div className="space-y-2">
                             {isTypeIn && (
-                              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 p-2.5 text-left text-xs space-y-1">
+                              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 p-3 text-left text-xs space-y-1.5">
                                 <div className="flex items-center justify-between">
                                   <span className="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px]">
                                     Your Typed Answer
                                   </span>
                                   {(() => {
-                                    const targetAnswer = isClozeText(current.front)
-                                      ? (extractClozeDeletions(current.front)[0]?.answer ?? (faceContent?.answer ?? current.back))
-                                      : (faceContent?.answer ?? current.back);
-                                    const comp = compareAnswer(typedAnswer, targetAnswer);
-                                    if (comp.isExactMatch) {
+                                    if (!typedAnswer.trim()) {
                                       return (
-                                        <span className="inline-flex items-center gap-1 font-bold text-[var(--state-review)] bg-[var(--state-review-subtle)] px-2 py-0.5 rounded border border-[var(--state-review)]/30 text-[11px]">
-                                          Exact match! 🎯
+                                        <span className="text-[11px] text-[var(--text-secondary)] font-medium">
+                                          No answer typed
                                         </span>
                                       );
                                     }
-                                    if (comp.isCloseMatch) {
+                                    if (!writtenResult) return null;
+                                    if (writtenResult.status === 'correct') {
                                       return (
-                                        <span className="inline-flex items-center gap-1 font-bold text-[var(--state-learning)] bg-[var(--state-learning-subtle)] px-2 py-0.5 rounded border border-[var(--state-learning)]/30 text-[11px]">
-                                          Close ({Math.round(comp.similarityScore * 100)}%) ⚡
+                                        <span className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/30 text-[11px]">
+                                          Correct! 🎯
+                                        </span>
+                                      );
+                                    }
+                                    if (writtenResult.status === 'close') {
+                                      return (
+                                        <span className="inline-flex items-center gap-1 font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/30 text-[11px]">
+                                          Close enough ⚡
+                                        </span>
+                                      );
+                                    }
+                                    if (writtenResult.status === 'partial') {
+                                      return (
+                                        <span className="inline-flex items-center gap-1 font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/30 text-[11px]">
+                                          Partially correct ({Math.round(writtenResult.earnedRatio * 100)}%) ⚖️
                                         </span>
                                       );
                                     }
                                     return (
                                       <span className="inline-flex items-center gap-1 font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/30 text-[11px]">
-                                        Check answer ✍️
+                                        Incorrect ✍️
                                       </span>
                                     );
                                   })()}
@@ -1230,10 +1702,27 @@ export function ReviewMode({
                                 <p className="font-mono text-xs text-[var(--text-primary)] break-words">
                                   {typedAnswer || <em className="text-[var(--text-secondary)]">No answer typed</em>}
                                 </p>
+                                {writtenResult?.feedbackText && (
+                                  <div className="text-xs text-amber-300 font-medium pt-0.5">
+                                    {writtenResult.feedbackText}
+                                  </div>
+                                )}
+                                <div className="pt-2 border-t border-[var(--border-subtle)]/70">
+                                  <span className="block font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider text-[10px] mb-0.5">
+                                    Expected Answer
+                                  </span>
+                                  <div className="text-xs text-[var(--text-primary)] break-words">
+                                    <FormattedCardText text={targetAnswer} />
+                                  </div>
+                                </div>
                               </div>
                             )}
-                            <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
-                              <span>{`Ease: ${Math.round(current.easeFactor * 100)}%`}</span>
+                            <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-secondary)] px-2">
+                              {activeScheduler === 'fsrs' ? (
+                                <span>{`Stability: ${current.fsrs?.stability ? `${current.fsrs.stability}d` : `${current.interval}d`} · Difficulty: ${current.fsrs?.difficulty ? current.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(current.easeFactor).toFixed(1)}`}</span>
+                              ) : (
+                                <span>{`Ease: ${Math.round(current.easeFactor * 100)}%`}</span>
+                              )}
                               <span>{`Interval: ${current.interval}d`}</span>
                               <span>{`Reps: ${current.reps}`}</span>
                             </div>
@@ -1242,17 +1731,44 @@ export function ReviewMode({
                       />
                     }
                   />
+
+                  {gradeConsequence && (
+                    <div
+                      data-testid="review-grade-consequence"
+                      className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center gap-1.5 sm:gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] backdrop-blur-md px-3.5 sm:px-5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-[var(--text-primary)] shadow-md animate-in fade-in max-w-[92%] whitespace-nowrap truncate"
+                    >
+                      <span>
+                        <span className="sm:hidden">Int: </span>
+                        <span className="hidden sm:inline">Interval: </span>
+                        {gradeConsequence.prevInterval}d → {gradeConsequence.nextInterval}d
+                      </span>
+                      {activeScheduler === 'fsrs' ? (
+                        <>
+                          <span className="text-[var(--text-muted)]">·</span>
+                          <span>
+                            <span className="sm:hidden">Stab: </span>
+                            <span className="hidden sm:inline">Stability: </span>
+                            {gradeConsequence.prevStability ? `${gradeConsequence.prevStability}d` : `${gradeConsequence.prevInterval}d`} → {gradeConsequence.nextStability ? `${gradeConsequence.nextStability}d` : `${gradeConsequence.nextInterval}d`}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[var(--text-muted)]">·</span>
+                          <span>Ease {gradeConsequence.prevEase}% → {gradeConsequence.nextEase}%</span>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </motion.div>
-              </AnimatePresence>
               </div>
             </div>
 
             {/* 3. Docked Action Bar: grouped directly below the card on desktop */}
             <div
-              className="shrink-0 w-full max-w-[620px] mx-auto px-4 pt-1 pb-3 sm:pb-2 md:pb-0 mt-0 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors flex flex-col items-center justify-center max-sm:w-full"
-              style={{ paddingBottom: 'calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem)' }}
+              className="relative z-20 shrink-0 w-full max-w-[620px] mx-auto px-4 pt-1 sm:pt-2 max-sm:mt-auto sm:mt-5 md:mt-6 max-sm:mb-2 sm:mb-2 bg-[var(--surface-base)]/90 backdrop-blur-md sm:bg-transparent sm:backdrop-blur-none transition-colors flex flex-col items-center justify-center max-sm:w-full"
+              style={{ paddingBottom: 'calc(var(--safe-bottom, 0px) + 0.375rem)' }}
             >
-              <AnimatePresence mode="wait">
+              <AnimatePresence mode="sync">
                 {!revealed ? (
                   <motion.div
                     key="unrevealed"
@@ -1260,28 +1776,40 @@ export function ReviewMode({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -8 }}
                     transition={{ duration: 0.15 }}
-                    className="flex items-center justify-center gap-3 w-full max-w-xl mx-auto"
+                    className="flex items-center justify-center gap-2 sm:gap-3 w-full max-w-xl mx-auto"
                   >
-                    {undoStack.current.length > 0 && (
-                      <button
-                        className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
-                        onClick={undo}
-                        title="Undo last rating (U or Z)"
-                        aria-label="Undo last rating"
-                      >
-                        <Undo2 className="h-4 w-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={undoStack.current.length === 0}
+                      onClick={undo}
+                      className={cx(
+                        'menu-item-interactive btn-ghost !h-11 !w-11 sm:!h-12 sm:!w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] flex items-center justify-center transition-colors touch-manipulation shadow-md',
+                        undoStack.current.length > 0
+                          ? 'hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer'
+                          : 'opacity-30 cursor-not-allowed pointer-events-none text-[var(--text-muted)]',
+                      )}
+                      title={undoStack.current.length > 0 ? "Undo last rating (U or Z)" : "Nothing to undo"}
+                      aria-label="Undo last rating"
+                    >
+                      <AnimatedMenuIcon icon={Undo2} type="undo" className="h-4 w-4" />
+                    </button>
 
                     <button
-                      className="w-full max-w-[380px] min-h-[46px] h-12 text-sm sm:text-base font-bold shadow-md flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] border border-white/10 dark:border-white/10"
+                      className="menu-item-interactive w-full max-w-[380px] min-h-[46px] h-12 text-sm sm:text-base font-bold shadow-md flex items-center justify-center gap-2 rounded-full transition-all active:scale-[0.98] touch-manipulation cursor-pointer bg-[var(--accent)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] border border-white/10 dark:border-white/10"
                       onClick={reveal}
                     >
-                      <Eye className="h-4 w-4" />
+                      <AnimatedMenuIcon icon={Eye} type="eye" className="h-4 w-4" />
                       <span>Show Answer</span>
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-current/15 border border-current/25 text-current shadow-xs ml-2 hidden sm:inline-flex">
-                        Space
-                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSkip}
+                      className="menu-item-interactive btn-ghost !h-11 !w-11 sm:!h-12 sm:!w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
+                      title="Skip card to end of session (S)"
+                      aria-label="Skip card to end of session"
+                    >
+                      <AnimatedMenuIcon icon={SkipForward} type="skip" className="h-4 w-4" />
                     </button>
                   </motion.div>
                 ) : (
@@ -1291,45 +1819,75 @@ export function ReviewMode({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -8 }}
                     transition={{ duration: 0.15 }}
-                    className="flex items-center gap-2 sm:gap-3 w-full max-w-xl mx-auto"
+                    className="flex flex-col items-center gap-2 w-full max-w-xl mx-auto"
                   >
-                    {undoStack.current.length > 0 && (
+                    {isTypeIn && suggestedRating && (
+                      <div className="text-center text-[11px] text-[var(--text-secondary)]">
+                        Suggested: <strong className="text-emerald-400 font-bold">{RATING_LABELS[suggestedRating]}</strong> · Press Enter or choose any grade
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2 sm:gap-3 w-full">
                       <button
-                        className="btn-ghost !h-12 !w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
+                        type="button"
+                        disabled={undoStack.current.length === 0}
                         onClick={undo}
-                        title="Undo last rating (U or Z)"
+                        className={cx(
+                          'menu-item-interactive btn-ghost !h-11 !w-11 sm:!h-12 sm:!w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] flex items-center justify-center transition-colors touch-manipulation shadow-md',
+                          undoStack.current.length > 0
+                            ? 'hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer'
+                            : 'opacity-30 cursor-not-allowed pointer-events-none text-[var(--text-muted)]',
+                        )}
+                        title={undoStack.current.length > 0 ? "Undo last rating (U or Z)" : "Nothing to undo"}
                         aria-label="Undo last rating"
                       >
-                        <Undo2 className="h-4 w-4" />
+                        <AnimatedMenuIcon icon={Undo2} type="undo" className="h-4 w-4" />
                       </button>
-                    )}
 
-                    <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
-                      {([1, 2, 3, 4] as Rating[]).map((r) => (
-                        <button
-                          key={r}
-                          onClick={() => rate(r)}
-                          className={cx(
-                            'relative group flex flex-col items-center justify-center rounded-2xl py-2 sm:py-3 px-1.5 sm:px-3 font-semibold transition-all duration-150 active:scale-95 shadow-sm min-h-[58px] sm:min-h-[64px] touch-manipulation cursor-pointer backdrop-blur-[12px]',
-                            RATING_STYLES[r].btn,
-                            RATING_STYLES[r].hoverRing,
-                          )}
-                        >
+                      <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
+                        {([1, 2, 3, 4] as Rating[]).map((r) => (
+                          <button
+                            key={r}
+                            onClick={() => rate(r)}
+                            className={cx(
+                              'relative group flex flex-col items-center justify-center rounded-2xl py-2 sm:py-3 px-1.5 sm:px-3 font-semibold transition-all duration-150 active:scale-95 shadow-sm min-h-[58px] sm:min-h-[64px] touch-manipulation cursor-pointer backdrop-blur-[12px]',
+                              RATING_STYLES[r].btn,
+                              RATING_STYLES[r].hoverRing,
+                              isTypeIn && suggestedRating === r && 'ring-2 ring-emerald-500/80 shadow-md',
+                            )}
+                          >
                           <div className="flex flex-col items-center leading-tight">
                             <span className="text-xs sm:text-sm font-bold font-mono tabular-nums tracking-tight">
                               {labels?.[r] ?? (r === 1 ? '1m' : r === 2 ? '5m' : r === 3 ? '1d' : '4d')}
                             </span>
-                            <span className="text-[11px] sm:text-xs font-semibold mt-0.5 opacity-90">
+                            <span className="text-[11px] sm:text-xs font-bold mt-0.5 opacity-95">
                               {RATING_LABELS[r]}
                             </span>
                           </div>
-                          <span className={cx(kbdHintClass, 'absolute top-1.5 right-1.5 !border-current/25 !bg-current/10 !text-current !text-[9px] !px-1 !py-0 font-mono font-bold hidden sm:inline-flex')}>
+                          <span
+                            className={cx(
+                              'hidden sm:inline-flex absolute top-1.5 right-1.5 items-center justify-center text-[9px] sm:text-[10px] font-mono font-bold px-1.5 py-0.5 rounded leading-none select-none',
+                              RATING_STYLES[r].badge,
+                            )}
+                            title={`Rating key: ${r}`}
+                            aria-hidden="true"
+                          >
                             {r}
                           </span>
                         </button>
                       ))}
                     </div>
-                  </motion.div>
+
+                    <button
+                      type="button"
+                      onClick={handleSkip}
+                      className="menu-item-interactive btn-ghost !h-11 !w-11 sm:!h-12 sm:!w-12 shrink-0 !rounded-full !p-0 border border-white/10 dark:border-white/10 bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors touch-manipulation cursor-pointer shadow-md"
+                      title="Skip card to end of session (S)"
+                      aria-label="Skip card to end of session"
+                    >
+                      <AnimatedMenuIcon icon={SkipForward} type="skip" className="h-4 w-4" />
+                    </button>
+                  </div>
+                </motion.div>
                 )}
               </AnimatePresence>
             </div>
@@ -1343,7 +1901,10 @@ export function ReviewMode({
               cardFilter={cardFilter}
               onSetCardFilter={setCardFilter}
               onSwitchMode={onSwitchMode}
+              parentFolderId={parentFolderId}
+              onExitToFolder={onExitToFolder}
               onUndo={undoStack.current.length ? undo : undefined}
+              onResume={handleResumeAfterExtend}
             />
           </div>
         )}
@@ -1355,7 +1916,12 @@ export function ReviewMode({
         deckName={deck.name}
         onClose={() => setEditing(false)}
         onSave={(patch) => {
-          if (current) store.updateCard(deck.id, current.id, patch);
+          if (current) {
+            store.updateCard(deck.id, current.id, patch);
+            if (patch.hidden) {
+              setCurrentId(null);
+            }
+          }
           setEditing(false);
           toast.push('Card updated');
         }}
@@ -1383,6 +1949,74 @@ export function ReviewMode({
         deck={deck}
         folderName={parentFolder?.name}
       />
+
+      {showExitModal && (
+        <Modal
+          open={showExitModal}
+          onClose={() => setShowExitModal(false)}
+          title="Review Session Summary"
+          subtitle="Your progress and ratings are saved."
+          footer={
+            <div className="flex items-center justify-between w-full flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShowExitModal(false)}
+                className="btn-secondary !h-11 sm:!h-9 !px-3 text-xs cursor-pointer"
+              >
+                Keep Reviewing
+              </button>
+              <div className="flex items-center gap-2">
+                {parentFolder && (
+                  <button
+                    type="button"
+                    data-testid="review-confirm-exit-library-btn"
+                    onClick={() => {
+                      setShowExitModal(false);
+                      onSwitchMode('library');
+                    }}
+                    className="btn-secondary !h-11 sm:!h-9 !px-3 text-xs cursor-pointer"
+                  >
+                    All Decks
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="review-confirm-exit-btn"
+                  onClick={() => {
+                    setShowExitModal(false);
+                    if (parentFolder) {
+                      if (onExitToFolder) onExitToFolder();
+                      else onSwitchMode('folder');
+                    } else {
+                      onSwitchMode('library');
+                    }
+                  }}
+                  className="btn-primary !h-11 sm:!h-9 !px-4 text-xs font-semibold cursor-pointer"
+                >
+                  {parentFolder ? `Exit to ${parentFolder.name}` : 'Exit to Dashboard'}
+                </button>
+              </div>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2.5 text-center">
+                <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Reviewed</div>
+                <div className="text-sm font-bold text-[var(--text-primary)] tabular-nums">{session.reviewed}</div>
+              </div>
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2.5 text-center">
+                <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Again (Lapses)</div>
+                <div className="text-sm font-bold text-rose-400 tabular-nums">{session.counts[1]}</div>
+              </div>
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2.5 text-center">
+                <div className="text-[10px] font-semibold uppercase text-[var(--text-muted)]">Due Tomorrow</div>
+                <div className="text-sm font-bold text-sky-400 tabular-nums">{countCardsDueTomorrow(deck, now)}</div>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -1408,15 +2042,15 @@ function CardTools({
     <>
       {onGemini && (
         <button
-          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all active:scale-95 shadow-xs text-sky-600 hover:text-sky-700 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 dark:text-sky-300 dark:hover:text-sky-200 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-400/30"
+          className="btn-ai"
           onClick={stop(onGemini)}
           aria-label="Explain with Gemini (G)"
           title="Explain with Gemini (G)"
         >
-          <Sparkles className="h-3.5 w-3.5 text-sky-500 dark:text-sky-300" />
+          <Sparkles className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Explain with Gemini</span>
           <span className="sm:hidden">Explain</span>
-          <span className="kbd !border-current/30 !bg-current/10 !text-current !text-[10px] !px-1 !py-0 font-bold ml-0.5">
+          <span className="kbd hidden sm:inline-flex">
             G
           </span>
         </button>
@@ -1449,18 +2083,25 @@ function CompletionScreen({
   cardFilter = 'all',
   onSetCardFilter,
   onSwitchMode,
+  parentFolderId,
+  onExitToFolder,
   onUndo,
+  onResume,
 }: {
   deck: Deck;
   session: Session;
   now: number;
   cardFilter?: CardFilter;
   onSetCardFilter?: (f: CardFilter) => void;
-  onSwitchMode: (m: StudyMode | 'library') => void;
+  onSwitchMode: (m: StudyMode | 'library' | 'folder') => void;
+  parentFolderId?: string | null;
+  onExitToFolder?: () => void;
   onUndo?: () => void;
+  onResume?: (kind: 'new' | 'review', amount: number) => void;
 }) {
   const store = useStore();
-  const parentFolder = deck.folderId ? store.folders.find((f) => f.id === deck.folderId) : undefined;
+  const resolvedFolderId = deck.folderId || parentFolderId;
+  const parentFolder = resolvedFolderId ? store.folders.find((f) => f.id === resolvedFolderId) : undefined;
   const allDecksInFolder = parentFolder ? store.decks.filter((d) => d.folderId === parentFolder.id) : undefined;
   const counts = getDeckCounts(deck, { folder: parentFolder, allDecksInFolder, now });
   const learnedCount = counts.learning + counts.review;
@@ -1469,7 +2110,6 @@ function CompletionScreen({
   const total = session.reviewed;
   const correct = (session.counts[3] ?? 0) + (session.counts[4] ?? 0);
   const accuracy = total ? Math.round((correct / total) * 100) : 0;
-  const elapsed = now - session.start;
   const newWaiting = counts.new === 0 && counts.newTotal > 0 ? counts.newTotal : 0;
   const reviewsWaiting = reviewLeft === 0 ? counts.reviewDueTotal : 0;
 
@@ -1493,7 +2133,7 @@ function CompletionScreen({
       className="panel relative w-full overflow-hidden px-6 py-10 text-center sm:px-10 border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-card"
     >
       <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-subtle)] text-[var(--accent)] border border-[var(--accent)]/20 shadow-2xs">
-        <Sparkles className="h-7 w-7" />
+        {counts.started === 0 && newWaiting > 0 ? <Layers className="h-7 w-7" /> : <Sparkles className="h-7 w-7" />}
       </div>
       <h2 className="font-serif text-2xl font-bold tracking-tight sm:text-3xl text-[var(--text-primary)]">
         {cardFilter === 'learned' && counts.new > 0
@@ -1503,14 +2143,20 @@ function CompletionScreen({
           : counts.learning > 0
           ? `Session paused - ${counts.learning} ${counts.learning === 1 ? 'card' : 'cards'} still learning`
           : total > 0
-          ? 'Session complete'
-          : 'All caught up'}
+          ? 'Queue complete · Session complete'
+          : newWaiting > 0
+          ? (counts.started === 0 ? 'New set ready to study' : 'Daily limit reached')
+          : 'Queue complete · All caught up'}
       </h2>
-      <p className="mt-2 text-sm text-[var(--text-secondary)]">
+      <p className="mt-2 text-sm text-[var(--text-secondary)] max-w-lg mx-auto">
         {cardFilter === 'learned' && counts.new > 0 ? (
           `You recapped all learned cards. You have ${counts.new} ${counts.new === 1 ? 'new card' : 'new cards'} ready to study.`
         ) : cardFilter === 'new' && learnedCount > 0 ? (
           `You completed all new cards. You have ${learnedCount} ${learnedCount === 1 ? 'learned card' : 'learned cards'} due for review.`
+        ) : newWaiting > 0 && total === 0 ? (
+          counts.started === 0
+            ? `You haven't started this set yet (${newWaiting} new ${newWaiting === 1 ? 'card' : 'cards'} waiting). Daily limit for this course was reached.`
+            : `Daily limit reached for this course (${newWaiting} new ${newWaiting === 1 ? 'card' : 'cards'} waiting).`
         ) : next ? (
           <>
             Next card due <span className="font-semibold font-mono text-[var(--text-primary)]">{formatUntil(next, now)}</span>
@@ -1546,9 +2192,9 @@ function CompletionScreen({
         <>
           <div className="mx-auto mt-8 grid max-w-xl grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat icon={<BookOpen className="h-4 w-4" />} label="Reviewed" value={String(total)} />
+            <Stat icon={<Clock className="h-4 w-4" />} label="Again" value={String(session.counts[1] ?? 0)} />
+            <Stat icon={<Clock className="h-4 w-4" />} label="Due Tomorrow" value={String(countCardsDueTomorrow(deck, now))} />
             <Stat icon={<Target className="h-4 w-4" />} label="Accuracy" value={`${accuracy}%`} />
-            <Stat icon={<Clock className="h-4 w-4" />} label="Time" value={formatDuration(elapsed)} />
-            <Stat icon={<Timer className="h-4 w-4" />} label="Per card" value={`${(elapsed / 1000 / total).toFixed(1)}s`} />
           </div>
           <div className="mx-auto mt-6 max-w-xl">
             <div className="flex h-2.5 overflow-hidden rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)]">
@@ -1580,19 +2226,42 @@ function CompletionScreen({
 
       {(newWaiting > 0 || reviewsWaiting > 0) && (
         <div className="mx-auto mt-8 max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--accent-subtle)] p-4 text-sm">
-          <p className="font-semibold text-[var(--accent)]">Daily limit reached</p>
+          <p className="font-semibold text-[var(--accent)]">
+            {counts.started === 0 && newWaiting > 0 ? 'Ready to Start Studying' : 'Daily limit reached'}
+          </p>
           <p className="mt-1 text-[var(--text-secondary)]">
             {newWaiting > 0 && `${newWaiting} new card${newWaiting === 1 ? '' : 's'} waiting. `}
             {reviewsWaiting > 0 && `${reviewsWaiting} review${reviewsWaiting === 1 ? '' : 's'} over the limit.`}
           </p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
             {newWaiting > 0 && (
-              <button className="btn-secondary !py-2 text-xs" onClick={() => store.extendLimits(deck.id, 'new', 10)}>
-                <Plus className="h-4 w-4" /> Study 10 more new cards
-              </button>
+              <>
+                <button
+                  type="button"
+                  data-testid="study-more-new-cards-btn"
+                  className="btn-primary !py-2 px-4 text-xs font-semibold cursor-pointer shadow-xs"
+                  onClick={() => (onResume ? onResume('new', Math.min(10, newWaiting)) : store.extendLimits(deck.id, 'new', Math.min(10, newWaiting)))}
+                >
+                  <Plus className="h-4 w-4" /> Study {Math.min(10, newWaiting)} new {Math.min(10, newWaiting) === 1 ? 'card' : 'cards'}
+                </button>
+                {newWaiting > 10 && (
+                  <button
+                    type="button"
+                    data-testid="study-all-new-cards-btn"
+                    className="btn-secondary !py-2 px-4 text-xs font-semibold cursor-pointer"
+                    onClick={() => (onResume ? onResume('new', newWaiting) : store.extendLimits(deck.id, 'new', newWaiting))}
+                  >
+                    <Layers className="h-4 w-4" /> Study all {newWaiting} new cards
+                  </button>
+                )}
+              </>
             )}
             {reviewsWaiting > 0 && (
-              <button className="btn-secondary !py-2 text-xs" onClick={() => store.extendLimits(deck.id, 'review', 50)}>
+              <button
+                type="button"
+                className="btn-secondary !py-2 text-xs cursor-pointer"
+                onClick={() => (onResume ? onResume('review', 50) : store.extendLimits(deck.id, 'review', 50))}
+              >
                 <Plus className="h-4 w-4" /> 50 more reviews
               </button>
             )}
@@ -1601,7 +2270,21 @@ function CompletionScreen({
       )}
 
       <div className="mt-8 flex flex-wrap justify-center gap-2">
-        <button className="btn-primary cursor-pointer" onClick={() => onSwitchMode('library')}>
+        {parentFolder && (
+          <button
+            className="btn-primary cursor-pointer flex items-center gap-1.5"
+            onClick={() => {
+              if (onExitToFolder) onExitToFolder();
+              else onSwitchMode('folder');
+            }}
+          >
+            <Folder className="h-4 w-4" /> Back to {parentFolder.name}
+          </button>
+        )}
+        <button
+          className={cx(parentFolder ? 'btn-secondary' : 'btn-primary', 'cursor-pointer flex items-center gap-1.5')}
+          onClick={() => onSwitchMode('library')}
+        >
           <Library className="h-4 w-4" /> All decks
         </button>
         <button className="btn-secondary cursor-pointer" onClick={() => onSwitchMode('flashcards')}>

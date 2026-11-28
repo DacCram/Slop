@@ -178,4 +178,57 @@ describe('StudySourceSelector Component', () => {
 
     expect(container.querySelector('[role="listbox"]')).toBeNull();
   });
+
+  it('filters sets when selecting a folder pill and allows search filtering', () => {
+    act(() => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            StoreProvider,
+            null,
+            createElement(StudySourceSelector, {
+              currentDeckId: 'd-1',
+              currentDeckName: 'Variance Analysis',
+              onSelectSource: vi.fn(),
+            }),
+          ),
+        ),
+      );
+    });
+
+    const trigger = container.querySelector('button[aria-label="Change study source set or folder"]') as HTMLButtonElement;
+    act(() => {
+      trigger.click();
+    });
+
+    const listbox = container.querySelector('[role="listbox"]') as HTMLElement;
+    expect(listbox).not.toBeNull();
+
+    // Click the AC116 folder pill
+    const folderPills = Array.from(listbox.querySelectorAll('button')).filter((b) =>
+      b.textContent?.includes('AC116 Management Accounting'),
+    );
+    expect(folderPills.length).toBeGreaterThan(0);
+
+    act(() => {
+      folderPills[0].click();
+    });
+
+    // In AC116, Variance Analysis is shown and IFRS 15 is filtered out
+    expect(listbox.textContent).toContain('Variance Analysis');
+    expect(listbox.textContent).not.toContain('IFRS 15');
+
+    // Type in search box
+    const searchInput = listbox.querySelector('input[aria-label="Search study sources"]') as HTMLInputElement;
+    expect(searchInput).not.toBeNull();
+
+    act(() => {
+      searchInput.value = 'Variance';
+      searchInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    expect(listbox.textContent).toContain('Variance Analysis');
+  });
 });

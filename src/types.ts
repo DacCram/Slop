@@ -3,20 +3,67 @@ export type CardState = 'new' | 'learning' | 'review';
 /** 1 = Again, 2 = Hard, 3 = Good, 4 = Easy */
 export type Rating = 1 | 2 | 3 | 4;
 
+export type FsrsState = 'New' | 'Learning' | 'Review' | 'Relearning';
+
+export interface CardFsrsData {
+  stability: number;
+  difficulty: number;
+  state: FsrsState;
+  lapses: number;
+  reps: number;
+  lastReview?: number;
+  due: number;
+  scheduledDays: number;
+  learningSteps?: number;
+}
+
+export interface CardSm2Data {
+  reps: number;
+  interval: number;
+  easeFactor: number;
+  dueDate: string;
+  state: 'new' | 'learning' | 'review';
+  lapses: number;
+  step?: number;
+  dueAt?: number;
+  relearning?: boolean;
+  lastReviewed?: number;
+}
+
 export interface ReviewLogEntry {
+  /** Optional unique identifier for immutable review log rows */
+  id?: string;
+  /** Card id this review was performed on */
+  cardId?: string;
+  /** Deck id if known */
+  deckId?: string;
   /** Timestamp (ms) of the review */
   t: number;
-  /** Rating given */
+  /** Rating given: 1=Again, 2=Hard, 3=Good, 4=Easy */
   r: Rating;
-  /** Interval (days) after the review */
+  /** Interval (days) scheduled AFTER the review */
   ivl: number;
   /** Ease factor after the review */
   ef: number;
   /** Card state before the review */
-  s: CardState;
+  s: CardState | 'relearning';
+  /** Interval (days) scheduled BEFORE the review */
+  lastIvl?: number;
+  /** Elapsed days since last review */
+  elapsedDays?: number;
+  /** Card state AFTER the review */
+  stateAfter?: CardState | 'relearning';
+  /** FSRS stability after review (if FSRS active) */
+  stability?: number;
+  /** FSRS difficulty after review (if FSRS active) */
+  difficulty?: number;
+  /** Scheduled days / interval */
+  scheduledDays?: number;
+  /** Scheduler in use at review time */
+  scheduler?: 'sm2' | 'fsrs';
 }
 
-/** Core SM-2 card model (as specified) + a few Anki-style extensions for learning steps. */
+/** Core SM-2 card model (as specified) + Anki/FSRS extensions. */
 export interface SRSCard {
   id: string;
   front: string;
@@ -33,6 +80,12 @@ export interface SRSCard {
   starred?: boolean;
   /** When true, hidden from review/learn queues but remains searchable */
   hidden?: boolean;
+
+  // ---- Scheduler-specific isolated states (Section 1 Step 3) ----
+  /** FSRS memory state (stability, difficulty, state, lapses, reps, due, etc.) */
+  fsrs?: CardFsrsData;
+  /** SM-2 isolated state (ease, interval, reps, lapses, dueDate) preserved across scheduler switches */
+  sm2?: CardSm2Data;
 
   // ---- Extensions ----
   /** Index into the (re)learning steps while state === 'learning' */
@@ -54,8 +107,14 @@ export interface SRSCard {
   questionImageUrl?: string;
   createdAt?: number;
   lastReviewed?: number;
+  lastReview?: number;
+  stability?: number;
+  difficulty?: number;
+  resetAt?: number;
   history?: ReviewLogEntry[];
 }
+
+export type GlobalSchedulerMode = 'fsrs' | 'sm2' | 'per-deck';
 
 export interface DeckSettings {
   newPerDay: number;
@@ -64,6 +123,8 @@ export interface DeckSettings {
   scheduler?: 'sm2' | 'fsrs';
   /** Optional target retention for FSRS in [0.75, 0.97] (defaults to 0.90) */
   desiredRetention?: number;
+  /** Whether this deck explicitly overrides the global scheduler setting */
+  overrideGlobal?: boolean;
 }
 
 export interface DailyCounters {
@@ -85,6 +146,7 @@ export interface MatchScore {
 export interface FolderSettings {
   newPerDay?: number;
   examDate?: string;
+  deckOrder?: string[];
 }
 
 export interface Folder {
@@ -95,6 +157,11 @@ export interface Folder {
   deckIds: string[];
   createdAt: string;
   settings?: FolderSettings;
+  examCountdown?: {
+    examName?: string;
+    targetDate?: string;
+    selectedDeckIds?: string[];
+  };
 }
 
 export interface Deck {
@@ -111,6 +178,8 @@ export interface Deck {
   settings: DeckSettings;
   daily: DailyCounters;
   matchScores: MatchScore[];
+  isTemporaryExamSet?: boolean;
+  expiresAfterDate?: string;
 }
 
 export interface AppStats {
@@ -125,7 +194,7 @@ export interface AppData {
   stats: AppStats;
 }
 
-export type StudyMode = 'review' | 'learn' | 'flashcards' | 'test' | 'blocks' | 'roadster' | 'falling' | 'match' | 'browse' | 'quick-learn' | 'typerush' | 'oddoneout';
+export type StudyMode = 'review' | 'learn' | 'flashcards' | 'test' | 'blocks' | 'roadster' | 'falling' | 'match' | 'browse' | 'quick-learn' | 'typerush' | 'bouncematch' | 'silversurfer' | 'surf';
 
 export type AppNavView = 'home' | 'library' | 'global-srs' | 'deck';
 

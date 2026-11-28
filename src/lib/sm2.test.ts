@@ -61,6 +61,15 @@ describe('sm2Ease (canonical SM-2 formula)', () => {
     expect(graduatedGood.interval).toBe(1);
     expect(graduatedGood.easeFactor).toBe(2.3);
   });
+
+  it('Again and Hard on a card in learning phase reduce ease factor (Section 4.5)', () => {
+    const learningCard = card({ state: 'learning', reps: 0, easeFactor: 2.5 });
+    const againCard = schedule(learningCard, 1, NOW);
+    expect(againCard.easeFactor).toBe(2.3);
+
+    const hardCard = schedule(learningCard, 2, NOW);
+    expect(hardCard.easeFactor).toBe(2.36);
+  });
 });
 
 describe('learning phase', () => {

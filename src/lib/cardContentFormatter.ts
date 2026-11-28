@@ -105,7 +105,9 @@ export function splitInlineNumberedList(line: string): InlineNumberedSplit | nul
       for (let k = 0; k < chain.length; k++) {
         const start = chain[k].contentStart;
         const end = k + 1 < chain.length ? chain[k + 1].markerStart : trimmed.length;
-        const itemText = trimmed.slice(start, end).trim();
+        let itemText = trimmed.slice(start, end).trim();
+        // Clean trailing whitespace before punctuation (e.g. "principal ;" -> "principal;") and duplicate semicolons
+        itemText = itemText.replace(/\s+([;,.\u2014\u2013\-])$/, '$1').replace(/;{2,}$/, ';');
         if (!itemText) {
           valid = false;
           break;

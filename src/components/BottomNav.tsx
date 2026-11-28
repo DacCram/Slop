@@ -1,11 +1,13 @@
-import { Home, Library, Sparkles, Plus, Search, Menu, BarChart3, Zap, Gamepad2 } from 'lucide-react';
+import { Home, Library, Brain, Plus, Search, Menu, BarChart3, Zap, Gamepad2 } from 'lucide-react';
+import { haptic } from '../lib/haptics';
 import { cx } from '../lib/util';
+import { AnimatedMenuIcon } from './AnimatedMenuIcon';
 
 interface BottomNavProps {
-  currentView: 'home' | 'library' | 'global-srs' | 'deck' | 'stats';
+  currentView: 'home' | 'library' | 'global-srs' | 'deck' | 'stats' | 'todo';
   isGamesActive?: boolean;
   isMatchActive?: boolean;
-  onNavigate: (view: 'home' | 'library' | 'global-srs' | 'stats') => void;
+  onNavigate: (view: 'home' | 'library' | 'global-srs' | 'stats' | 'todo') => void;
   onOpenGames?: () => void;
   onOpenMatch?: () => void;
   onQuickImport?: () => void;
@@ -31,131 +33,170 @@ export function BottomNav({
   return (
     <nav
       aria-label="Bottom Navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 backdrop-blur-xl px-2 py-1.5 safe-bottom-padded transition-colors"
+      className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bottom-nav-surface px-1.5 pt-1 pb-0.5 safe-bottom-padded transition-colors"
     >
       {/* 1. Home */}
       <button
-        onClick={() => onNavigate('home')}
+        onClick={() => {
+          haptic('selection');
+          onNavigate('home');
+        }}
+        aria-current={currentView === 'home' ? 'page' : undefined}
+        data-active={currentView === 'home' ? 'true' : undefined}
         className={cx(
-          'flex flex-col items-center justify-center min-h-[44px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+          'menu-item-interactive flex flex-col items-center justify-center min-h-[38px] min-w-[48px] py-0.5 px-1.5 rounded-full transition duration-150 active:scale-95 touch-manipulation cursor-pointer',
           currentView === 'home'
             ? 'text-[var(--accent-primary)] font-bold'
             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
         )}
         aria-label="Home"
       >
-        <Home className="h-5 w-5" />
-        <span className="text-[10px] mt-0.5 tracking-tight">Home</span>
+        <AnimatedMenuIcon icon={Home} type="home" className="h-[18px] w-[18px]" />
+        <span className="text-[10px] leading-none mt-0.5 tracking-tight">Home</span>
       </button>
 
       {/* 2. Library */}
       <button
-        onClick={() => onNavigate('library')}
+        onClick={() => {
+          haptic('selection');
+          onNavigate('library');
+        }}
+        aria-current={currentView === 'library' ? 'page' : undefined}
+        data-active={currentView === 'library' ? 'true' : undefined}
         className={cx(
-          'flex flex-col items-center justify-center min-h-[44px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+          'menu-item-interactive flex flex-col items-center justify-center min-h-[38px] min-w-[48px] py-0.5 px-1.5 rounded-full transition duration-150 active:scale-95 touch-manipulation cursor-pointer',
           currentView === 'library'
             ? 'text-[var(--accent-primary)] font-bold'
             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
         )}
         aria-label="Library"
       >
-        <Library className="h-5 w-5" />
-        <span className="text-[10px] mt-0.5 tracking-tight">Library</span>
+        <AnimatedMenuIcon icon={Library} type="library" className="h-[18px] w-[18px]" />
+        <span className="text-[10px] leading-none mt-0.5 tracking-tight">Library</span>
       </button>
 
-      {/* 3. Global SRS Review */}
+      {/* 3. Global SRS Review (Matching desktop Brain icon) */}
       <button
-        onClick={() => onNavigate('global-srs')}
+        onClick={() => {
+          haptic('selection');
+          onNavigate('global-srs');
+        }}
+        aria-current={currentView === 'global-srs' ? 'page' : undefined}
+        data-active={currentView === 'global-srs' ? 'true' : undefined}
         className={cx(
-          'relative flex flex-col items-center justify-center min-h-[44px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+          'menu-item-interactive relative flex flex-col items-center justify-center min-h-[38px] min-w-[48px] py-0.5 px-1.5 rounded-full transition duration-150 active:scale-95 touch-manipulation cursor-pointer',
           currentView === 'global-srs'
             ? 'text-[var(--accent-primary)] font-bold'
             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
         )}
         aria-label={`Study Due Cards (${dueCount} due)`}
       >
-        <div className="relative flex items-center justify-center">
-          <Sparkles className="h-5 w-5" />
+        <div className="relative inline-flex items-center justify-center pt-0.5 px-2">
+          <AnimatedMenuIcon icon={Brain} type="brain" className="h-[18px] w-[18px]" />
           {dueCount > 0 && (
-            <span className="absolute -top-1.5 -right-3.5 min-w-[16px] h-3.5 px-1 text-[9px] font-bold leading-none flex items-center justify-center rounded-full bg-[var(--accent)] text-[#0a0c10] text-[var(--accent-foreground)] font-mono shadow-sm border-2 border-[#11151e] z-10 pointer-events-none whitespace-nowrap">
+            <span className="absolute -top-1 -right-1 min-w-[16px] h-3.5 px-1 text-[9px] font-bold leading-none flex items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] font-mono shadow-sm border border-[var(--surface-base)] z-10 pointer-events-none whitespace-nowrap">
               {dueCount > 99 ? '99+' : dueCount}
             </span>
           )}
         </div>
-        <span className="text-[10px] mt-0.5 tracking-tight">Study</span>
+        <span className="text-[10px] leading-none mt-0.5 tracking-tight">Study</span>
       </button>
 
       {/* 4. Games Hub (or fallback Match / Stats / Search / Import) */}
       {onOpenGames ? (
         <button
-          onClick={onOpenGames}
+          onClick={() => {
+            haptic('selection');
+            onOpenGames();
+          }}
+          aria-current={isGamesActive ? 'page' : undefined}
+          data-active={isGamesActive ? 'true' : undefined}
           className={cx(
-            'flex flex-col items-center justify-center min-h-[44px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+            'menu-item-interactive flex flex-col items-center justify-center min-h-[38px] min-w-[48px] py-0.5 px-1.5 rounded-full transition duration-150 active:scale-95 touch-manipulation cursor-pointer',
             isGamesActive
               ? 'text-[var(--accent-primary)] font-bold'
               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
           )}
           aria-label="Games Hub"
         >
-          <Gamepad2 className="h-5 w-5" />
-          <span className="text-[10px] mt-0.5 tracking-tight">Games</span>
+          <AnimatedMenuIcon icon={Gamepad2} type="gamepad" className="h-[18px] w-[18px]" />
+          <span className="text-[10px] leading-none mt-0.5 tracking-tight">Games</span>
         </button>
       ) : onOpenMatch ? (
         <button
-          onClick={onOpenMatch}
+          onClick={() => {
+            haptic('selection');
+            onOpenMatch();
+          }}
+          aria-current={isMatchActive ? 'page' : undefined}
+          data-active={isMatchActive ? 'true' : undefined}
           className={cx(
-            'flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+            'menu-item-interactive flex flex-col items-center justify-center min-h-[38px] min-w-[48px] py-0.5 px-1.5 rounded-xl transition duration-150 active:scale-95 touch-manipulation cursor-pointer',
             isMatchActive
               ? 'text-[var(--accent-primary)] font-bold'
               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
           )}
-          aria-label="Match Game"
+          aria-label="Match"
         >
-          <Zap className="h-5 w-5" />
-          <span className="text-[10px] mt-0.5 tracking-tight">Match</span>
+          <AnimatedMenuIcon icon={Zap} type="zap" className="h-[18px] w-[18px]" />
+          <span className="text-[10px] leading-none mt-0.5 tracking-tight">Match</span>
         </button>
       ) : onOpenStats ? (
         <button
-          onClick={onOpenStats}
+          onClick={() => {
+            haptic('selection');
+            onOpenStats();
+          }}
+          aria-current={currentView === 'stats' ? 'page' : undefined}
+          data-active={currentView === 'stats' ? 'true' : undefined}
           className={cx(
-            'flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl transition duration-150 active:scale-95 touch-manipulation',
+            'menu-item-interactive flex flex-col items-center justify-center min-h-[38px] min-w-[48px] py-0.5 px-1.5 rounded-xl transition duration-150 active:scale-95 touch-manipulation cursor-pointer',
             currentView === 'stats'
               ? 'text-[var(--accent-primary)] font-bold'
               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
           )}
           aria-label="Stats & Activity"
         >
-          <BarChart3 className="h-5 w-5" />
-          <span className="text-[10px] mt-0.5 tracking-tight">Stats</span>
+          <AnimatedMenuIcon icon={BarChart3} type="gauge" className="h-[18px] w-[18px]" />
+          <span className="text-[10px] leading-none mt-0.5 tracking-tight">Stats</span>
         </button>
       ) : onOpenSearch ? (
         <button
-          onClick={onOpenSearch}
-          className="flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation"
+          onClick={() => {
+            haptic('selection');
+            onOpenSearch();
+          }}
+          className="menu-item-interactive flex flex-col items-center justify-center min-h-[38px] min-w-[48px] py-0.5 px-1.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation cursor-pointer"
           aria-label="Search decks & cards"
         >
-          <Search className="h-5 w-5" />
-          <span className="text-[10px] mt-0.5 tracking-tight">Search</span>
+          <AnimatedMenuIcon icon={Search} type="search" className="h-[18px] w-[18px]" />
+          <span className="text-[10px] leading-none mt-0.5 tracking-tight">Search</span>
         </button>
       ) : (
         <button
-          onClick={onQuickImport}
-          className="flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation"
+          onClick={() => {
+            haptic('selection');
+            onQuickImport?.();
+          }}
+          className="menu-item-interactive flex flex-col items-center justify-center min-h-[38px] min-w-[48px] py-0.5 px-1.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation cursor-pointer"
           aria-label="Import or create"
         >
-          <Plus className="h-5 w-5" />
-          <span className="text-[10px] mt-0.5 tracking-tight">Import</span>
+          <AnimatedMenuIcon icon={Plus} type="plus" className="h-[18px] w-[18px]" />
+          <span className="text-[10px] leading-none mt-0.5 tracking-tight">Import</span>
         </button>
       )}
 
       {/* 5. Mobile Sidebar Menu */}
       <button
-        onClick={onToggleSidebar}
-        className="flex flex-col items-center justify-center min-h-[48px] min-w-[56px] py-1 px-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation"
+        onClick={() => {
+          haptic('light');
+          onToggleSidebar();
+        }}
+        className="menu-item-interactive flex flex-col items-center justify-center min-h-[38px] min-w-[48px] py-0.5 px-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition duration-150 active:scale-95 touch-manipulation cursor-pointer"
         aria-label="Open sidebar menu"
       >
-        <Menu className="h-5 w-5" />
-        <span className="text-[10px] mt-0.5 tracking-tight">Menu</span>
+        <AnimatedMenuIcon icon={Menu} type="dots" className="h-[18px] w-[18px]" />
+        <span className="text-[10px] leading-none mt-0.5 tracking-tight">Menu</span>
       </button>
     </nav>
   );

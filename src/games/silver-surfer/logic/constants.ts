@@ -12,6 +12,27 @@ export const LANE_WIDTH = 3.6;
 export const laneX = (lane: number): number => (lane - CENTER_LANE) * LANE_WIDTH;
 export const ROAD_HALF_WIDTH = (LANE_COUNT * LANE_WIDTH) / 2 + 0.6; // includes shoulders
 
+export type CameraMode = 'chase' | 'wide' | 'low';
+export interface StarbasePadEvent {
+  kind: 'launch' | 'booster_catch' | 'ship_land';
+  padName: string;
+  label: string;
+  relDist: number;
+}
+
+export const SIGN_GANTRY = {
+  panelBottomY: 7.8,
+  panelTopY: 10.4,
+  trussBottomY: 10.0,
+  trussTopY: 11.0,
+  postTopY: 11.1,
+  leftMinX: -9.02,
+  leftMaxX: -0.68,
+  rightMinX: 0.68,
+  rightMaxX: 9.02,
+  trussHalfX: 10.2,
+} as const;
+
 export const PLAYER = {
   width: 1.9,
   height: 1.25,
@@ -20,19 +41,19 @@ export const PLAYER = {
 
 export const PHYS = {
   gravity: 26,
-  hopVelocity: 10.5, // Space tap: peak about 2.1 m, about 0.8 s in the air
-  laneChangeTime: 0.16, // seconds to snap one lane
-  flyClimb: 9, // m/s upward while thrusting below the ceiling
-  flyCeiling: 9.5, // hover altitude while thrusting
-  glideFall: 4.2, // max fall speed after the thrusters cut out (safe glide)
-  diveFall: 16, // S / Down while airborne
+  hopVelocity: 11.8, // Space tap: readable arc (~2.68 m peak), about 0.9 s in the air
+  laneChangeTime: 0.115, // seconds to snap one lane (Subway Surfers feel)
+  flyClimb: 14.5, // m/s upward while thrusting below the ceiling
+  flyCeiling: 17.5, // hover altitude while thrusting (clears raised highway gantries cleanly)
+  glideFall: 5.2, // max fall speed after the thrusters cut out (safe glide)
+  diveFall: 32, // S / Down / mobile swipe-down slam
 };
 
 export const SPEED = {
-  start: 26, // m/s
-  max: 40,
-  accel: 0.12, // m/s gained per second of driving
-  boost: 1.3, // W / Up / Shift multiplier
+  start: 22, // m/s
+  max: 60,
+  accel: 0.78, // m/s gained per second of driving (keeps building smoothly)
+  boost: 1.55, // W / Up / Shift multiplier
 };
 
 /** AIR: one meter. Drains ONLY while thrusting. Full tank = 6.5 s of flight. */
@@ -60,7 +81,8 @@ export const MULTIPLIER_2X_SECONDS = 12;
 export const TRAFFIC_SPEED = 12; // m/s
 export const FLYING_SPEED = 15; // m/s
 export type GroundType = 'sedan' | 'pickup' | 'taxi' | 'van' | 'box_truck' | 'car_carrier';
-export type VehicleType = GroundType | 'flying_car';
+export type VehicleType = GroundType | 'flying_car' | 'starship';
+export type PowerupKind = 'jetpack' | 'sneakers' | 'magnet' | 'hoverboard' | 'mystery';
 
 export const VEHICLE: Record<VehicleType, { w: number; h: number; d: number; name: string }> = {
   sedan: { w: 2.0, h: 1.5, d: 4.6, name: 'sedan' },
@@ -69,16 +91,84 @@ export const VEHICLE: Record<VehicleType, { w: number; h: number; d: number; nam
   van: { w: 2.2, h: 2.4, d: 5.2, name: 'van' },
   box_truck: { w: 2.5, h: 3.5, d: 8.5, name: 'box truck' },
   car_carrier: { w: 2.6, h: 3.9, d: 12, name: 'car carrier' },
-  flying_car: { w: 2.0, h: 1.2, d: 4.4, name: 'flying car' },
+  flying_car: { w: 2.0, h: 1.45, d: 4.5, name: 'flying car' },
+  starship: { w: 4.8, h: 2.1, d: 11.4, name: 'a bellyflop Starship' },
 };
-export const GROUND_TYPES: GroundType[] = ['sedan', 'sedan', 'taxi', 'pickup', 'van', 'box_truck', 'car_carrier'];
-export const FLYING_ALTITUDES = [7.6, 8.6, 9.6];
+export const GROUND_TYPES: GroundType[] = [
+  'sedan', 'sedan', 'sedan', 'sedan', 'sedan',
+  'van', 'van', 'van', 'van',
+  'pickup', 'pickup', 'pickup',
+  'taxi', 'taxi',
+  'box_truck',
+  'car_carrier',
+];
+export const FLYING_ALTITUDES = [12.4, 14.6, 16.5, 17.2];
+export const STARSHIP_ALTITUDES = [11.8, 13.6, 15.2] as const;
+export const STARSHIP_FLOOR = 11.3;
 
-export const BOLT_RADIUS = 1.3;
+export const AIR_CANISTER = {
+  radius: 1.85,
+  refill: 40,
+  firstZ: 145,
+  minGap: 115,
+  maxGap: 185,
+  groundY: 1.05,
+} as const;
+
+export const ROADSTER_PAINTS = [
+  { id: 'pearl', label: 'Pearl White', hex: '#eef0f3', metalness: 0.16 },
+  { id: 'red', label: 'Ultra Red', hex: '#b8151f', metalness: 0.36 },
+  { id: 'grey', label: 'Stealth Grey', hex: '#4d535e', metalness: 0.42 },
+  { id: 'silver', label: 'Quicksilver', hex: '#aeb4bd', metalness: 0.5 },
+  { id: 'black', label: 'Obsidian Black', hex: '#1a1d24', metalness: 0.34 },
+] as const;
+export type RoadsterPaintId = (typeof ROADSTER_PAINTS)[number]['id'];
+
+export const BOLT_RADIUS = 1.4;
 export const BOLT_SPACING = 3.6;
-export const BOLT_Y = 0.9;
-export const DISC2X_RADIUS = 2.3;
-export const DISC2X_Y = 3.6;
+export const BOLT_Y = 0.65;
+export const DISC2X_RADIUS = 2.4;
+export const DISC2X_Y = 1.65;
+
+export const POWERUP = {
+  radius: 1.85,
+  y: 1.25,
+  firstZ: 310,
+  minGap: 320,
+  maxGap: 480,
+  jetpackSeconds: 7.5,
+  jetpackAltitude: 21.5,
+  jetpackSpeedMult: 1.85,
+  sneakersSeconds: 12,
+  sneakersHopVelocity: 17.8,
+  magnetSeconds: 12,
+  magnetRange: 18,
+  magnetPullSpeed: 52,
+  hoverboardSeconds: 15,
+  hoverboardBreakInvuln: 2.5,
+  hoverboardMaxCharges: 3,
+  mysteryBonusPoints: 250,
+} as const;
+
+export const ORBITAL_RING = {
+  radius: 2.35,
+  airRefill: 30,
+  points: 120,
+  overdriveSeconds: 2.4,
+  firstZ: 215,
+  minGap: 210,
+  maxGap: 320,
+  minY: 12.6,
+  maxY: 16.2,
+} as const;
+
+export const STUNT_REWARDS = {
+  roofBounceAir: 12,
+  gantryVaultAir: 10,
+  skyRollAir: 15,
+  skyRollMinY: 6.0,
+  starshipLaunchOverdrive: 1.5,
+} as const;
 
 export const REVIVE_INVULN = 3.0;
 
@@ -89,8 +179,18 @@ export const SIGN_TEXTS: ReadonlyArray<{ line1: string; line2: string; arrow: 'u
   { line1: 'Merge?', line2: 'Just fly', arrow: 'up' },
   { line1: 'Honking', line2: 'Does nothing', arrow: null },
   { line1: 'Speed limit', line2: 'Yes', arrow: null },
+  { line1: 'Gravity', line2: 'Optional', arrow: 'up' },
 ];
-export const SIGN_SPACING = 260;
+export const STARBASE_SIGN_TEXTS: ReadonlyArray<{ line1: string; line2: string; arrow: 'up' | 'down' | null }> = [
+  { line1: 'Mechazilla pad', line2: 'Catch zone', arrow: 'up' },
+  { line1: 'Starbase TX', line2: 'Orbital hwy 4', arrow: null },
+  { line1: 'Bellyflop zone', line2: 'Watch skies', arrow: 'up' },
+  { line1: 'Max Q ahead', line2: 'Keep thrusting', arrow: 'up' },
+  { line1: 'Stage zero', line2: 'No stopping', arrow: 'down' },
+  { line1: 'Raptor test', line2: 'Ear pro reqd', arrow: null },
+  { line1: 'Gravity', line2: 'Optional', arrow: 'up' },
+];
+export const SIGN_SPACING = 155;
 
 export const GAME_OVER_HEADLINES = ['TOTAL LOSS', 'END OF THE LINE', 'WRECKED', 'FENDER BENDER'] as const;
 export const GAME_OVER_QUIPS = [

@@ -8,11 +8,12 @@
  * 4. Prunes backups beyond 7 days to maintain a rolling 7-day backup loop.
  */
 
-import { buildSnapshot, verifySnapshot } from '../src/lib/backup/snapshot';
-import { evaluateDriveRetention } from '../src/lib/backup/retention';
+import { buildSnapshot, serializeSnapshot, verifySnapshot } from '../src/lib/backup/snapshot';
+import { pruneDriveBackupFolder } from '../src/lib/backup/driveApi';
+import { srsToday } from '../src/lib/date';
 import { exportToCsv } from '../src/lib/import';
-import type { D1Database, WorkerEnv } from './types';
-import { getUserMeta } from './d1Store';
+import type { WorkerEnv } from './types';
+import { getUserMeta, setUserMetaBatch } from './d1Store';
 
 const DRIVE_FOLDER_NAME = 'Flashcard Backups';
 const DRIVE_API_ROOT = 'https://www.googleapis.com';
@@ -155,23 +156,9 @@ async function uploadToDrive(
 }
 
 /**
- * Deletes a file from Google Drive in the worker runtime.
- */
-async function deleteDriveFile(
-  accessToken: string,
-  fileId: string,
-  fetchFn: typeof fetch = fetch,
-): Promise<boolean> {
-  const res = await fetchFn(`${DRIVE_API_ROOT}/drive/v3/files/${fileId}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  return res.ok || res.status === 404;
-}
-
-/**
- * Applies 7-day rolling retention pruning to Google Drive backups:
- * Retains max 7 days of daily backups, replacing Day 1's backup in a loop.
+ * Applies the 10-day rolling retention policy to Google Drive backups:
+ * retains the 10 most recent daily backups, deleting older snapshots, their
+ * associated deck CSVs, and orphaned CSVs (paginating across all files).
  */
 export async function pruneWorkerDriveRetention(
   accessToken: string,
@@ -180,59 +167,7 @@ export async function pruneWorkerDriveRetention(
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
   try {
-    const query = encodeURIComponent(
-      `'${folderId}' in parents and trashed = false`,
-    );
-    const url = `${DRIVE_API_ROOT}/drive/v3/files?q=${query}&fields=files(id,name,mimeType,createdTime,appProperties)&orderBy=createdTime desc`;
-
-    const res = await fetchFn(url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-
-    if (!res.ok) return;
-
-    const data = (await res.json()) as {
-      files?: Array<{
-        id: string;
-        name: string;
-        mimeType: string;
-        createdTime: string;
-        appProperties?: Record<string, string>;
-      }>;
-    };
-
-    const allFiles = data.files ?? [];
-    const jsonFiles = allFiles.filter(
-      (f) => f.mimeType === 'application/json' || f.name.endsWith('.json'),
-    );
-
-    if (jsonFiles.length === 0) return;
-
-    const snapshotMetas = jsonFiles.map((f) => {
-      const props = f.appProperties ?? {};
-      const createdAt = props.createdAt ? Number(props.createdAt) : new Date(f.createdTime).getTime();
-      return {
-        id: f.id,
-        fileId: f.id,
-        snapshotId: props.snapshotId,
-        createdAt,
-      };
-    });
-
-    const plan = evaluateDriveRetention(snapshotMetas, { now });
-
-    for (const snap of plan.delete as typeof snapshotMetas) {
-      await deleteDriveFile(accessToken, snap.fileId, fetchFn);
-
-      if (snap.snapshotId) {
-        const associatedCsvs = allFiles.filter(
-          (f) => f.id !== snap.fileId && f.appProperties?.snapshotId === snap.snapshotId,
-        );
-        for (const csv of associatedCsvs) {
-          await deleteDriveFile(accessToken, csv.id, fetchFn);
-        }
-      }
-    }
+    await pruneDriveBackupFolder(fetchFn, DRIVE_API_ROOT, accessToken, folderId, { now });
   } catch {
     // Non-fatal: pruning failure must never fail the completed backup write
   }
@@ -281,16 +216,6 @@ export async function runGoogleDriveBackupForUser(
       updatedAt: f.updated_at,
     }));
 
-    const decks = (decksRes.results || []).map((d) => ({
-      id: d.id,
-      folderId: d.folder_id ?? undefined,
-      name: d.name,
-      description: d.description ?? undefined,
-      settings: d.settings_json ? JSON.parse(d.settings_json) : { newPerDay: 20, reviewsPerDay: 50 },
-      createdAt: Number(d.created_at) || Date.now(),
-      updatedAt: d.updated_at,
-    }));
-
     const cards = (cardsRes.results || []).map((c) => ({
       id: c.id,
       deckId: c.deck_id,
@@ -309,13 +234,33 @@ export async function runGoogleDriveBackupForUser(
       updatedAt: c.updated_at,
     }));
 
+    const decks = (decksRes.results || []).map((d) => {
+      const deckCards = cards.filter((c) => c.deckId === d.id);
+      return {
+        id: d.id,
+        folderId: d.folder_id ?? undefined,
+        name: d.name,
+        description: d.description ?? undefined,
+        cards: deckCards,
+        matchScores: [],
+        settings: d.settings_json ? JSON.parse(d.settings_json) : { newPerDay: 20, reviewsPerDay: 50 },
+        createdAt: Number(d.created_at) || Date.now(),
+        updatedAt: d.updated_at,
+      };
+    });
+
+    const foldersWithDecks = folders.map((f) => ({
+      ...f,
+      deckIds: decks.filter((d) => d.folderId === f.id).map((d) => d.id),
+    }));
+
     const appData = {
+      version: 1,
       decks,
-      folders,
+      folders: foldersWithDecks,
       cards,
-      reviewLogs: [],
-      dailyStats: [],
-      appSettings: {},
+      stats: { days: {} },
+      settings: {},
     };
 
     const snapshot = buildSnapshot(appData as any);
@@ -324,8 +269,8 @@ export async function runGoogleDriveBackupForUser(
     }
 
     const folderId = await getOrCreateDriveFolder(tokenInfo.accessToken, fetchFn);
-    const dateStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const snapFileName = `snap_${dateStr}.json`;
+    const dateStr = new Date(snapshot.createdAt).toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const snapFileName = `recall-backup-${dateStr}.json`;
 
     // Upload canonical JSON snapshot
     const fileId = await uploadToDrive(
@@ -333,19 +278,21 @@ export async function runGoogleDriveBackupForUser(
       folderId,
       snapFileName,
       'application/json',
-      JSON.stringify(snapshot, null, 2),
+      serializeSnapshot(snapshot),
       fetchFn,
       {
         snapshotId: snapshot.id,
+        checksum: snapshot.checksum,
+        deckCount: String(decks.length),
+        cardCount: String(cards.length),
         createdAt: String(snapshot.createdAt),
       },
     );
 
     // Upload CSV for each deck
     for (const deck of decks) {
-      const deckCards = cards.filter((c) => c.deckId === deck.id);
-      if (deckCards.length > 0) {
-        const csvContent = exportToCsv(deckCards);
+      if (deck.cards.length > 0) {
+        const csvContent = exportToCsv(deck.cards as any);
         const safeName = deck.name.replace(/[/\\?%*:|"<>]/g, '_');
         await uploadToDrive(
           tokenInfo.accessToken,
@@ -362,8 +309,8 @@ export async function runGoogleDriveBackupForUser(
       }
     }
 
-    // 7-day rolling retention pruning:
-    // Retains max 7 days of daily backups, replacing Day 1's backup in a loop.
+    // 10-day rolling retention pruning:
+    // Retains the 10 most recent daily backups, deleting older days in a rolling loop.
     await pruneWorkerDriveRetention(
       tokenInfo.accessToken,
       folderId,
@@ -371,9 +318,42 @@ export async function runGoogleDriveBackupForUser(
       fetchFn,
     );
 
+    await setUserMetaBatch(
+      env.DB,
+      userId,
+      {
+        last_drive_backup_day: srsToday(snapshot.createdAt),
+        last_drive_backup_at: String(snapshot.createdAt),
+      },
+      snapshot.createdAt,
+    ).catch(() => {});
+
     return { success: true, snapshotId: fileId };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Runs a Google Drive backup for `userId` only if today's study-day backup
+ * has not yet been written (and the user has a stored refresh token).
+ */
+export async function maybeRunDailyDriveBackupForUser(
+  env: WorkerEnv,
+  userId: string,
+  fetchFn: typeof fetch = fetch,
+  preloadedMeta?: Map<string, string>,
+): Promise<void> {
+  try {
+    if (preloadedMeta && !preloadedMeta.has('google_refresh_token')) return;
+    const today = srsToday();
+    const lastDay = preloadedMeta
+      ? (preloadedMeta.get('last_drive_backup_day') ?? null)
+      : await getUserMeta(env.DB, userId, 'last_drive_backup_day');
+    if (lastDay === today) return;
+    await runGoogleDriveBackupForUser(env, userId, fetchFn);
+  } catch {
+    // Non-fatal background hook
   }
 }
 
