@@ -50,7 +50,22 @@ jobs:
         run: flutter analyze
 
       - name: Test
-        run: flutter test --timeout 30s -r expanded
+        run: |
+          python3 - <<'PY'
+          import subprocess, sys
+          p = subprocess.Popen(
+              ["flutter", "test", "--concurrency=1", "--timeout", "20s", "-r", "expanded"],
+              stdout=sys.stdout,
+              stderr=sys.stderr,
+          )
+          try:
+              rc = p.wait(timeout=120)
+              sys.exit(rc)
+          except subprocess.TimeoutExpired:
+              p.kill()
+              print("TEST SUITE TIMED OUT AFTER 120s", flush=True)
+              sys.exit(1)
+          PY
 
       - name: Build unsigned iOS app
         run: |
