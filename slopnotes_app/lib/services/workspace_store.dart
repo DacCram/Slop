@@ -188,7 +188,7 @@ class WorkspaceStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _seedStarterWorkspace() async {
+  Future<void> _seedStarterWorkspace({bool persist = true}) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final nbId = 'nb_starter';
     final secId = 'sec_starter';
@@ -228,7 +228,17 @@ class WorkspaceStore extends ChangeNotifier {
         paperTone: PaperTone.warmCream,
       ),
     );
-    await _persistIndex();
+    if (persist) {
+      await _persistIndex();
+    }
+  }
+
+  /// Synchronous in-memory seed for widget tests (avoids disk I/O in FakeAsync).
+  void seedInMemoryForTest() {
+    if (_notebooks.isEmpty) {
+      _seedStarterWorkspace(persist: false);
+    }
+    _loaded = true;
   }
 
   String _pickDistinctColor() {

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slopnotes_spike/models/workspace.dart';
@@ -20,23 +18,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final tmp = Directory.systemTemp.createTempSync('slop_ui_test_');
-    addTearDown(() {
-      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-    });
-
-    final settings = SettingsStore(rootDirectory: tmp);
-    final ws = WorkspaceStore(rootDirectory: tmp);
-    final previews = PreviewStore(rootDirectory: tmp);
-    final todos = TodoStore(rootDirectory: tmp);
-
-    debugPrint('UI_TEST: 1 before runAsync');
-    await tester.runAsync(() async {
-      await settings.load();
-      await ws.load();
-      await todos.load();
-    });
-    debugPrint('UI_TEST: 2 after runAsync');
+    final settings = SettingsStore();
+    final ws = WorkspaceStore()..seedInMemoryForTest();
+    final previews = PreviewStore();
+    final todos = TodoStore();
 
     final tokens = SlopTokens.resolve(
       surfaceMode: SlopSurfaceMode.fuchsia,
@@ -45,7 +30,6 @@ void main() {
       fontMode: SlopFontMode.defaultFont,
     );
 
-    debugPrint('UI_TEST: 3 before pumpWidget');
     await tester.pumpWidget(
       MaterialApp(
         theme: tokens.toThemeData(),
@@ -62,7 +46,6 @@ void main() {
         ),
       ),
     );
-    debugPrint('UI_TEST: 4 after pumpWidget');
 
     expect(find.text('SlopNotes'), findsOneWidget);
     expect(find.text('Notebooks'), findsOneWidget);
