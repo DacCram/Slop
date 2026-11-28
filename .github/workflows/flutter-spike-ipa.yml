@@ -8,6 +8,7 @@ on:
     paths:
       - 'slopnotes_app/**'
       - '.github/workflows/flutter-spike-ipa.yml'
+      # sidestore/source.json is intentionally excluded so [skip ci] source commits never loop.
   workflow_dispatch:
 
 concurrency:
@@ -22,6 +23,8 @@ jobs:
     name: Build unsigned iPad IPA
     runs-on: macos-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: slopnotes_app
@@ -52,7 +55,7 @@ jobs:
       - name: Build unsigned iOS app
         run: |
           flutter build ios --release --no-codesign \
-            --build-name 0.2.0 \
+            --build-name "0.1.${{ github.run_number }}" \
             --build-number "${{ github.run_number }}" \
             --dart-define=BUILD_NUMBER="${{ github.run_number }}" \
             --dart-define=BUILD_SHA="${{ github.sha }}"
@@ -72,6 +75,8 @@ jobs:
           )
           {
             echo "name=$IPA_NAME"
+            echo "version=0.1.${{ github.run_number }}"
+            echo "build=${{ github.run_number }}"
             echo "commit=${{ github.sha }}"
             echo "run=${{ github.run_number }}"
             echo "flutter=3.50.1"
@@ -88,16 +93,248 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  publish-sidestore:
+    name: Publish GitHub Release & SideStore Source
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Download IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: slopnotes-phase2-unsigned-ipa-${{ github.run_number }}
+          path: dist-ipa
+
+      - name: Inspect IPA, create GitHub Release, update & verify SideStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          IPA_NAME="SlopNotes-unsigned-${GITHUB_RUN_NUMBER}.ipa"
+          IPA_PATH="dist-ipa/${IPA_NAME}"
+          test -f "$IPA_PATH"
+
+          TAG="slopnotes-build-${GITHUB_RUN_NUMBER}"
+          RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          ASSET_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${IPA_NAME}"
+
+          # 1. Inspect IPA size, sha256, Info.plist and entitlements; guard bundle ID.
+          python3 - <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import os
+          import plistlib
+          import zipfile
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          run_num = os.environ["GITHUB_RUN_NUMBER"]
+          ref_name = os.environ["GITHUB_REF_NAME"]
+          ipa_name = f"SlopNotes-unsigned-{run_num}.ipa"
+          ipa_path = os.path.join("dist-ipa", ipa_name)
+          tag = f"slopnotes-build-{run_num}"
+          download_url = f"https://github.com/{repo}/releases/download/{tag}/{ipa_name}"
+
+          with open(ipa_path, "rb") as f:
+              data = f.read()
+          ipa_size = len(data)
+          ipa_sha256 = hashlib.sha256(data).hexdigest().lower()
+
+          with zipfile.ZipFile(ipa_path, "r") as zf:
+              info_bytes = zf.read("Payload/Runner.app/Info.plist")
+              info = plistlib.loads(info_bytes)
+              entitlements = []
+              for candidate in (
+                  "Payload/Runner.app/archived-expanded-entitlements.xcent",
+                  "Payload/Runner.app/Runner.entitlements",
+              ):
+                  if candidate in zf.namelist():
+                      ent_data = plistlib.loads(zf.read(candidate))
+                      if isinstance(ent_data, dict):
+                          entitlements = sorted(ent_data.keys())
+                      break
+
+          bundle_id = str(info["CFBundleIdentifier"])
+          version = str(info["CFBundleShortVersionString"])
+          build_version = str(info["CFBundleVersion"])
+          min_os = str(info.get("MinimumOSVersion", "15.0"))
+
+          expected_version = f"0.1.{run_num}"
+          if version != expected_version:
+              raise SystemExit(f"Expected Info.plist CFBundleShortVersionString={expected_version}, got {version}")
+          if build_version != str(run_num):
+              raise SystemExit(f"Expected Info.plist CFBundleVersion={run_num}, got {build_version}")
+
+          privacy = {
+              k: str(v)
+              for k, v in sorted(info.items())
+              if isinstance(k, str) and k.startswith("NS") and k.endswith("UsageDescription")
+          }
+
+          source_path = os.path.join("sidestore", "source.json")
+          if os.path.exists(source_path):
+              with open(source_path, "r", encoding="utf-8") as f:
+                  source = json.load(f)
+          else:
+              source = {}
+
+          prev_apps = source.get("apps") or []
+          if prev_apps and isinstance(prev_apps[0], dict):
+              prev_bundle = prev_apps[0].get("bundleIdentifier")
+              if prev_bundle and prev_bundle != bundle_id:
+                  raise SystemExit(
+                      f"Bundle identifier mismatch! Previous={prev_bundle}, IPA={bundle_id}. Failing to protect existing iPad app data."
+                  )
+              prev_versions = prev_apps[0].get("versions") or []
+          else:
+              prev_versions = []
+
+          icon_url = f"https://raw.githubusercontent.com/{repo}/{ref_name}/slopnotes_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png"
+          source_url = f"https://raw.githubusercontent.com/{repo}/{ref_name}/sidestore/source.json"
+
+          new_entry = {
+              "version": version,
+              "buildVersion": build_version,
+              "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "size": ipa_size,
+              "sha256": ipa_sha256,
+              "minOSVersion": min_os,
+              "downloadURL": download_url,
+              "localizedDescription": f"SlopNotes {version} (build {build_version}) · commit {sha[:7]} ({sha}) · workflow run #{run_num}.",
+          }
+
+          filtered = [v for v in prev_versions if isinstance(v, dict) and v.get("version") != version]
+          updated_versions = [new_entry, *filtered][:20]
+
+          source = {
+              "name": "SlopNotes",
+              "identifier": "com.slopnotes.sidestore",
+              "sourceURL": source_url,
+              "subtitle": "Native iPad note-taking & PDF ink studio",
+              "description": "SideStore update source for SlopNotes iPad builds.",
+              "iconURL": icon_url,
+              "apps": [
+                  {
+                      "name": "SlopNotes",
+                      "bundleIdentifier": bundle_id,
+                      "developerName": "Ishaan Pandey",
+                      "subtitle": "Continuous PDF & ink studio for iPad",
+                      "localizedDescription": "SlopNotes Phase 2 native iPad app: continuous PDF/PPTX/DOCX/XLSX printouts with writing margins, OneNote-like Apple Pencil ink, chapters-only Contents, accounting templates, search, PDF export with ink, and local-first autosave.",
+                      "iconURL": icon_url,
+                      "tintColor": "#F43F5E",
+                      "appPermissions": {
+                          "entitlements": entitlements,
+                          "privacy": privacy,
+                      },
+                      "versions": updated_versions,
+                  }
+              ],
+          }
+
+          os.makedirs("sidestore", exist_ok=True)
+          with open(source_path, "w", encoding="utf-8") as f:
+              json.dump(source, f, indent=2)
+              f.write("\n")
+
+          with open("/tmp/ipa_meta.json", "w", encoding="utf-8") as f:
+              json.dump(
+                  {
+                      "bundle_id": bundle_id,
+                      "version": version,
+                      "build_version": build_version,
+                      "size": ipa_size,
+                      "sha256": ipa_sha256,
+                      "download_url": download_url,
+                  },
+                  f,
+              )
+          PY
+
+          # 2. Create or update GitHub Release and upload IPA asset.
+          NOTES="SlopNotes unsigned IPA build 0.1.${GITHUB_RUN_NUMBER} (commit \`${GITHUB_SHA}\`, run #${GITHUB_RUN_NUMBER})."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "SlopNotes 0.1.${GITHUB_RUN_NUMBER}" --notes "$NOTES"
+            gh release upload "$TAG" "$IPA_PATH" --clobber
+          else
+            gh release create "$TAG" "$IPA_PATH" \
+              --target "$GITHUB_SHA" \
+              --title "SlopNotes 0.1.${GITHUB_RUN_NUMBER}" \
+              --notes "$NOTES"
+          fi
+
+          # 3. Verify source JSON parses, downloadURL returns HTTP 200, and size/sha256/version match IPA.
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import urllib.request
+
+          with open("/tmp/ipa_meta.json", "r", encoding="utf-8") as f:
+              meta = json.load(f)
+          with open("sidestore/source.json", "r", encoding="utf-8") as f:
+              source = json.load(f)
+
+          app = source["apps"][0]
+          latest = app["versions"][0]
+          assert app["bundleIdentifier"] == meta["bundle_id"], "bundleIdentifier mismatch"
+          assert latest["version"] == meta["version"], "version mismatch"
+          assert latest["buildVersion"] == meta["build_version"], "buildVersion mismatch"
+          assert latest["size"] == meta["size"], "size mismatch"
+          assert latest["sha256"] == meta["sha256"], "sha256 mismatch"
+
+          req = urllib.request.Request(latest["downloadURL"], method="GET")
+          with urllib.request.urlopen(req, timeout=60) as resp:
+              if resp.status != 200:
+                  raise SystemExit(f"Expected HTTP 200 for downloadURL, got {resp.status}")
+              dl_bytes = resp.read()
+          if len(dl_bytes) != meta["size"]:
+              raise SystemExit(f"Downloaded size mismatch: {len(dl_bytes)} != {meta['size']}")
+          dl_sha = hashlib.sha256(dl_bytes).hexdigest().lower()
+          if dl_sha != meta["sha256"]:
+              raise SystemExit(f"Downloaded sha256 mismatch: {dl_sha} != {meta['sha256']}")
+          print(f"Verified SideStore source + live IPA asset: {latest['version']} ({meta['size']} bytes, sha256={meta['sha256']})")
+          PY
+
+      - name: Commit sidestore/source.json if changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git status --porcelain sidestore/source.json | grep -q .; then
+            git add sidestore/source.json
+            git commit -m "chore(sidestore): update source for build ${{ github.run_number }} [skip ci]"
+            git pull --rebase origin "${{ github.ref_name }}" || true
+            git push origin "HEAD:${{ github.ref_name }}"
+          else
+            echo "sidestore/source.json unchanged; skipping commit."
+          fi
+
       - name: Write job summary
         run: |
           {
-            echo "### SlopNotes Phase 2 iPad IPA"
+            echo "### SlopNotes Phase 2 iPad IPA & SideStore Source"
             echo ""
             echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Version: \`0.1.${{ github.run_number }}\` (build \`${{ github.run_number }}\`)"
             echo "- Artifact: \`slopnotes-phase2-unsigned-ipa-${{ github.run_number }}\`"
-            echo "- IPA: \`SlopNotes-unsigned-${{ github.run_number }}.ipa\`"
+            echo "- Release: https://github.com/${{ github.repository }}/releases/tag/slopnotes-build-${{ github.run_number }}"
+            echo "- IPA Asset: https://github.com/${{ github.repository }}/releases/download/slopnotes-build-${{ github.run_number }}/SlopNotes-unsigned-${{ github.run_number }}.ipa"
+            echo "- SideStore Source: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/sidestore/source.json"
             echo "- Signing: none (SideStore signs on device)"
             echo ""
-            echo "An IPA artifact is not a device pass. The real-iPad gate still"
-            echo "requires screenshot parity plus AC113, AC116 and Law printout checks."
+            echo "An IPA artifact or SideStore source update is not a device pass."
+            echo "Verify SideStore on iPad shows the update and installs over the existing app without losing app data, plus the AC113/AC116/Law printout checks."
           } >> "$GITHUB_STEP_SUMMARY"

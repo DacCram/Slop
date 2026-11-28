@@ -1,0 +1,24 @@
+{
+  "name": "SlopNotes",
+  "identifier": "com.slopnotes.sidestore",
+  "sourceURL": "https://raw.githubusercontent.com/DacCram/Slop/phase2/core-app/sidestore/source.json",
+  "subtitle": "Native iPad note-taking & PDF ink studio",
+  "description": "SideStore update source for SlopNotes iPad builds.",
+  "iconURL": "https://raw.githubusercontent.com/DacCram/Slop/phase2/core-app/slopnotes_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png",
+  "apps": [
+    {
+      "name": "SlopNotes",
+      "bundleIdentifier": "com.slopnotes.spike",
+      "developerName": "Ishaan Pandey",
+      "subtitle": "Continuous PDF & ink studio for iPad",
+      "localizedDescription": "SlopNotes Phase 2 native iPad app: continuous PDF/PPTX/DOCX/XLSX printouts with writing margins, OneNote-like Apple Pencil ink, chapters-only Contents, accounting templates, search, PDF export with ink, and local-first autosave.",
+      "iconURL": "https://raw.githubusercontent.com/DacCram/Slop/phase2/core-app/slopnotes_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png",
+      "tintColor": "#F43F5E",
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      },
+      "versions": []
+    }
+  ]
+}
