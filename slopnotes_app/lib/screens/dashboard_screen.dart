@@ -810,12 +810,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         tokens: tokens,
         borderRadius: 20,
         padding: EdgeInsets.zero,
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border(left: BorderSide(color: nbColor, width: 4)),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          padding: const EdgeInsets.all(14),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: nbColor, width: 4)),
+            ),
+            padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -965,6 +966,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
