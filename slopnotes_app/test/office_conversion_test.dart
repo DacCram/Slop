@@ -99,7 +99,7 @@ void main() {
       fileName: 'report.docx',
     );
     expect(res.isFallback, isTrue);
-    expect(res.canRetry, isFalse);
+    expect(res.canRetry, isTrue);
     expect(res.label, 'Fallback preview only');
     expect(res.canonicalPath, isNull);
     expect(await storage.exists(res.originalPath!), isTrue);

@@ -32,7 +32,7 @@ class ConversionResult {
 
   bool get isServerPdf => mode == ConversionMode.serverPdf;
   bool get isFallback => mode == ConversionMode.clientFallback;
-  bool get canRetry => mode == ConversionMode.failed;
+  bool get canRetry => mode != ConversionMode.serverPdf;
 
   /// Shown in the editor whenever the local OOXML renderer is used.
   String get label => isServerPdf

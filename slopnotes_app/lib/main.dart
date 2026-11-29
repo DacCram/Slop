@@ -67,6 +67,11 @@ class _SlopNotesAppState extends State<SlopNotesApp>
   late final PreviewStore _previewStore;
   late final TodoStore _todoStore;
   late final SyncEngine _syncEngine;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+
+  /// Dialogs opened from app-level callbacks must use the Navigator below
+  /// `MaterialApp`; the `BuildContext` above it has no Navigator ancestor.
+  BuildContext? get _dialogContext => _navigatorKey.currentContext;
 
   OfficeConversionService get _converter => OfficeConversionService(
         storage: _workspaceStore.storage,
@@ -228,8 +233,10 @@ class _SlopNotesAppState extends State<SlopNotesApp>
         _migrationDialogShown = true;
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           if (!mounted) return;
+          final dialogContext = _dialogContext;
+          if (dialogContext == null) return;
           await showMigrationWizard(
-            context: context,
+            context: dialogContext,
             tokens: SlopTokens.resolve(
               surfaceMode: _settingsStore.settings.surfaceMode,
               shadeIndex: _settingsStore.settings.shadeIndex,
@@ -361,9 +368,11 @@ class _SlopNotesAppState extends State<SlopNotesApp>
     _openPage(pg);
   }
 
-  void _openCommandPalette(BuildContext context, SlopTokens tokens) {
+  void _openCommandPalette(SlopTokens tokens) {
+    final dialogContext = _dialogContext;
+    if (dialogContext == null) return;
     showCommandPalette(
-      context: context,
+      context: dialogContext,
       tokens: tokens,
       workspace: _workspaceStore,
       onOpenPage: _openPage,
@@ -404,15 +413,16 @@ class _SlopNotesAppState extends State<SlopNotesApp>
             SingleActivator(key, meta: isApple, control: !isApple);
 
         return MaterialApp(
+          navigatorKey: _navigatorKey,
           title: 'SlopNotes',
           debugShowCheckedModeBanner: false,
           theme: tokens.toThemeData(),
           home: CallbackShortcuts(
             bindings: <ShortcutActivator, VoidCallback>{
               modKey(LogicalKeyboardKey.keyK): () =>
-                  _openCommandPalette(context, tokens),
+                  _openCommandPalette(tokens),
               modKey(LogicalKeyboardKey.keyF): () =>
-                  _openCommandPalette(context, tokens),
+                  _openCommandPalette(tokens),
               modKey(LogicalKeyboardKey.keyN): _createQuickNoteFromAnywhere,
             },
             child: _SlopNotesRouter(
@@ -437,8 +447,10 @@ class _SlopNotesAppState extends State<SlopNotesApp>
               },
             onImportDocument: _importNewDocument,
             onOpenMigration: () async {
+              final dialogContext = _dialogContext;
+              if (dialogContext == null) return;
               await showMigrationWizard(
-                context: context,
+                context: dialogContext,
                 tokens: tokens,
                 workspace: _workspaceStore,
                 settingsStore: _settingsStore,
