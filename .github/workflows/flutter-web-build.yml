@@ -1,0 +1,50 @@
+name: Flutter Web Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Build number to embed in the web bundle
+        required: true
+        default: '0'
+      build_sha:
+        description: Commit SHA to embed in the web bundle
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build release Flutter web bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: slopnotes_app
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Build web
+        run: >-
+          flutter build web --release
+          --dart-define=BUILD_NUMBER=${{ inputs.build_number }}
+          --dart-define=BUILD_SHA=${{ inputs.build_sha }}
+
+      - name: Upload web bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: slopnotes-web-${{ inputs.build_number }}
+          path: slopnotes_app/build/web
+          if-no-files-found: error
