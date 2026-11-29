@@ -295,3 +295,28 @@ Cloudflare dashboard equivalent:
 2. Find deployment **`9b2b7743-681a-4414-bc0c-6168555cb7c7`** (`https://9b2b7743.slopnotes.pages.dev`, branch `main`, source `33fe6fe8faff7a4fd7133bb9d178f1b6f163608d`).
 3. Open its **⋮** menu and choose **Alias to production** (or **Rollback to this deployment**), then confirm.
 4. Recheck the live asset and version as described above.
+
+## 29 Nov 2026 — import blocker fix preview (production unchanged)
+
+### Scope and deployment
+
+- Branch `fix/notes-preview-import-blockers`: `d3b0640` commits the previously uncommitted source of preview `a89e4f6c` (`2.4.0-261129.t4i7`) unchanged; `b3f4f35` is the fix.
+- Preview-only deployment: **`ead65d56-cb70-4a86-be36-169a42fb8fdf`** (`https://ead65d56.slopnotes.pages.dev`, alias `https://preview-import-blockers-2611.slopnotes.pages.dev`), branch `preview-import-blockers-261129`, commit `b3f4f35`, `commit_dirty: false`, asset `assets/index-Cfz6-mPM.js`, version **`2.4.0-261129.5r85`**.
+- Production alias was **not** changed: Cloudflare `canonical_deployment.id` is still **`fe84cbf5-e3fb-4631-9323-41c48d46ddec`** (`2.4.0-261126.mmg9`, `assets/index-Bzk-WApR.js`), checked before and after the preview deploy. No Worker, D1, Flutter or Slopcards deployment was made.
+
+### Fixes
+
+- PDF printout fit: non-OneNote pages with one page-shaped photo were cropped to the photo (`image-placement`), so the tile squeezed the whole page into the photo's box. AC116 pages 16 and 33 lost their right-edge text and table. Pages now stay full-page unless there is (almost) no text outside the photo.
+- PPTX fallback: table-cell paragraphs and Symbol-font bullets were stripped, flattening "Date and time / Location / Seminar group / Module tutor". Cells keep paragraphs, bullets and merges and fit their frame.
+- Labels: signed-out imports say "on-device fallback (sign in to try server conversion)"; signed-in imports that reach `/api/convert` without a PDF say "server converter unavailable". `CONVERTER_URL` is still unset, so server conversion remains untested.
+- DOCX: the Seminar 5 sample keeps both "Other expenses" rows on every render path; no row loss could be reproduced. Tests lock it in.
+
+### Verification
+
+- `npm run typecheck` passed; `npm run test:notes` passed `25 files / 129 tests`; `npm run build:notes` passed.
+- Fresh Chrome profile against `https://ead65d56.slopnotes.pages.dev/`, service workers blocked: `12/12` — version/asset, layout stable after reload, visible pen/highlighter after release, tool switch and reload, blank T-Account, To-dos overlay (0 task-sync requests, 0 replays), AC116 PDF 43/43 full-page with pages 16/33 filling their tiles, PPTX 36 slides with separate bullets and honest fallback/Retry labels, DOCX expense rows and Contents 0/0, XLSX rows and Contents 0/0, PDF export, no page or console errors.
+- The same harness against `a89e4f6c` failed the PDF and PPTX checks, matching the reported blockers.
+
+### Rollback
+
+- Production was never moved, so no rollback is needed for this preview. If this build is later promoted, the immediate rollback target is **`fe84cbf5-e3fb-4631-9323-41c48d46ddec`** (`2.4.0-261126.mmg9`): call the Pages rollback API for that deployment (same command as above with the `fe84cbf5-e3fb-4631-9323-41c48d46ddec` id), then confirm `https://slopnotes.pages.dev/` serves `assets/index-Bzk-WApR.js`.
