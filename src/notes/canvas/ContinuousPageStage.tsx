@@ -660,8 +660,6 @@ const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
         top: `${item.y}px`,
         width: `${item.width}px`,
         height: `${item.height}px`,
-        touchAction: 'none',
-        overscrollBehavior: 'none',
       }}
       className="pointer-events-none absolute z-[1] bg-transparent"
     >
@@ -675,8 +673,6 @@ const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
           width: `${item.contentWidth}px`,
           height: `${item.contentHeight}px`,
           filter: darkPaper ? 'invert(0.92) hue-rotate(180deg)' : undefined,
-          touchAction: 'none',
-          overscrollBehavior: 'none',
         }}
         className="absolute block rounded-sm bg-white shadow-sm ring-1 ring-black/10"
       />
@@ -692,8 +688,6 @@ const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
             width: `${Math.max(2, (bounds.uMax - bounds.uMin) * item.contentWidth)}px`,
             height: `${Math.max(2, (bounds.vMax - bounds.vMin) * item.contentHeight)}px`,
             filter: darkPaper ? 'invert(0.92) hue-rotate(180deg)' : undefined,
-            touchAction: 'none',
-            overscrollBehavior: 'none',
           }}
           className="pointer-events-none absolute z-[2] block select-none"
         />
@@ -3451,8 +3445,6 @@ export const ContinuousPageStage = React.forwardRef<
           transform: `translate3d(${transform.tx}px, ${transform.ty}px, 0) scale(${transform.scale})`,
           transformOrigin: '0 0',
           willChange: 'transform',
-          touchAction: 'none',
-          overscrollBehavior: 'none',
         }}
         className="relative z-[5] overflow-visible"
       >
