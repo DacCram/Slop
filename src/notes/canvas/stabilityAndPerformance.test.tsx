@@ -337,7 +337,7 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     expect(latestPage.strokes.length).not.toBe(0);
   });
 
-  it('restores newer page.lastViewport and clamps wheel pan into viewport bounds', async () => {
+  it('restores newer page.lastViewport and keeps wheel scrolling from the restored position', async () => {
     writePageViewport('pg_vp_test', {
       tx: 304,
       ty: -500,
@@ -374,7 +374,8 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     const stageWorld = stage.querySelector('[data-stage-world="true"]') as HTMLElement;
     expect(stageWorld.style.transform).toContain('-12000px');
 
-    // Wheel scrolling clamps into the viewport-sized pan bounds instead of staying at the deep saved offset.
+    // Wheel scrolling continues from the restored deep offset. It used to clamp to one
+    // screen height (ty >= -648), throwing the reader back to page 1 of a long printout.
     act(() => {
       stage.dispatchEvent(
         new WheelEvent('wheel', {
@@ -388,8 +389,7 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     });
     const match = stageWorld.style.transform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px/);
     expect(match).not.toBeNull();
-    expect(Number(match![2])).toBeGreaterThanOrEqual(-(768 - 120));
-    expect(Number(match![2])).toBeLessThan(-500);
+    expect(Number(match![2])).toBe(-12000 - 20);
   });
 
   it('serializes savePageRecord writes so the latest edit always wins', async () => {

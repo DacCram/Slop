@@ -593,6 +593,27 @@ const AutoGrowTextBox = React.memo(function AutoGrowTextBox({
   );
 });
 
+/**
+ * Pan bounds for fling momentum and wheel scrolling. The page may move until
+ * its far edge sits 120px inside the viewport (plus a small overscroll at the
+ * start). Bounds come from the document's world size; the viewport is only a
+ * floor so short pages behave as before.
+ */
+export function clampStagePan(
+  tx: number,
+  ty: number,
+  scale: number,
+  world: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { tx: number; ty: number } {
+  const spanW = Math.max(world.width * scale, viewport.width * scale);
+  const spanH = Math.max(world.height * scale, viewport.height * scale);
+  return {
+    tx: Math.min(240, Math.max(-(spanW - 120), tx)),
+    ty: Math.min(180, Math.max(-(spanH - 120), ty)),
+  };
+}
+
 const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
   item,
   darkPaper,
@@ -1653,10 +1674,16 @@ export const ContinuousPageStage = React.forwardRef<
           setTransform(transformRef.current);
           return;
         }
-        const vs = viewportSizeRef.current;
         const cur = transformRef.current;
-        const nextTx = Math.min(240, Math.max(-(vs.width * cur.scale - 120), cur.tx + vx * dt));
-        const nextTy = Math.min(180, Math.max(-(vs.height * cur.scale - 120), cur.ty + vy * dt));
+        // Bound by the document (world) size, not the screen: a fast swipe on a
+        // long printout must be able to travel past the first screenful.
+        const { tx: nextTx, ty: nextTy } = clampStagePan(
+          cur.tx + vx * dt,
+          cur.ty + vy * dt,
+          cur.scale,
+          worldDimsRef.current,
+          viewportSizeRef.current,
+        );
         if (nextTx === cur.tx) vx = 0;
         if (nextTy === cur.ty) vy = 0;
         applyLiveTransform({ ...cur, tx: nextTx, ty: nextTy });
@@ -3352,8 +3379,13 @@ export const ContinuousPageStage = React.forwardRef<
         cancelMomentum();
         applyLiveTransform((prev) => ({
           ...prev,
-          tx: Math.min(240, Math.max(-(viewportSizeRef.current.width * prev.scale - 120), prev.tx - e.deltaX)),
-          ty: Math.min(180, Math.max(-(viewportSizeRef.current.height * prev.scale - 120), prev.ty - e.deltaY)),
+          ...clampStagePan(
+            prev.tx - e.deltaX,
+            prev.ty - e.deltaY,
+            prev.scale,
+            worldDimsRef.current,
+            viewportSizeRef.current,
+          ),
         }));
       }
     };
