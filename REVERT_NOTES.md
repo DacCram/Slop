@@ -320,3 +320,12 @@ Cloudflare dashboard equivalent:
 ### Rollback
 
 - Production was never moved, so no rollback is needed for this preview. If this build is later promoted, the immediate rollback target is **`fe84cbf5-e3fb-4631-9323-41c48d46ddec`** (`2.4.0-261126.mmg9`): call the Pages rollback API for that deployment (same command as above with the `fe84cbf5-e3fb-4631-9323-41c48d46ddec` id), then confirm `https://slopnotes.pages.dev/` serves `assets/index-Bzk-WApR.js`.
+
+## 29 Nov 2026 — iPad fast-swipe fix preview (production unchanged)
+
+- Commit `2682fa0` on `fix/notes-preview-import-blockers`. Preview-only deployment **`18401923-6e69-453c-9af5-8a81d7b5e683`** (`https://18401923.slopnotes.pages.dev`, alias `https://preview-ipad-fling-261129.slopnotes.pages.dev`), branch `preview-ipad-fling-261129`, `commit_dirty: false`, asset `assets/index-R63EyBAF.js`, version **`2.4.0-261129.9bd3`**.
+- Fix: fling momentum and wheel scrolling clamped to one screen height, so a quick swipe on a long PDF printout snapped back to page 2. Both now bound by the document's world size (`clampStagePan`).
+- Emulated iPad (touch, 1024x1366) on the real `AC113 ARF Course notes to be used in class.pdf`: on `ead65d56` every flick settled back at ty -1246 (pages 2-3); on `18401923` four flicks advanced to pages 3-4, 5-6, 7-8, 9-10.
+- Checks: typecheck passed; `test:notes` `26 files / 131 tests`; `build:notes` passed; fresh-profile regression `12/12`.
+- Audit samples (`Downloads/audit-samples/sample.*`): the app renders each file's actual content. The source PDF draws the "First paragraph" line from x=555.6pt on a 595.3pt page and contains no table; the source PPTX slide 1 body is one paragraph; the source DOCX table has no Expenses row. Not changed pending a decision.
+- Production alias still **`fe84cbf5-e3fb-4631-9323-41c48d46ddec`** (`2.4.0-261126.mmg9`, `index-Bzk-WApR.js`), the immediate rollback target.
