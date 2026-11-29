@@ -13,11 +13,11 @@ export function resolveEffectivePressure(
   hasSeenHardwarePressure: boolean,
 ): number {
   if (pointerType === 'pen' && hasSeenHardwarePressure) {
-    const normalized = clamp(rawPressure / 0.85, 0.08, 1);
+    const normalized = clamp(rawPressure / 0.85, 0.04, 1);
     return Math.pow(normalized, 0.72);
   }
   const normalizedVel = clamp(velocityPxPerMs / 2.2, 0, 1);
-  return 0.72 - normalizedVel * 0.22;
+  return 0.82 - normalizedVel * 0.48;
 }
 
 export interface RawPointerSample {
@@ -49,8 +49,8 @@ export class StrokePointSmoother {
     alphaPressure?: number;
   }) {
     this.minDistance = options?.minDistance ?? 0.35;
-    this.alphaPos = options?.alphaPos ?? 0.66;
-    this.alphaPressure = options?.alphaPressure ?? 0.32;
+    this.alphaPos = options?.alphaPos ?? 0.62;
+    this.alphaPressure = options?.alphaPressure ?? 0.45;
   }
 
   get hasHardwarePressure(): boolean {
@@ -76,8 +76,8 @@ export class StrokePointSmoother {
     if (!this.lastOut || !this.lastRaw) {
       const p0 =
         sample.pointerType === 'pen' && sample.pressure > 0 && Math.abs(sample.pressure - 0.5) > 0.002
-          ? Math.pow(clamp(sample.pressure / 0.85, 0.08, 1), 0.72)
-          : 0.65;
+          ? Math.pow(clamp(sample.pressure / 0.85, 0.04, 1), 0.72)
+          : 0.62;
       const pt: InkPoint = {
         x: sample.x,
         y: sample.y,

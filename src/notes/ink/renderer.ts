@@ -1,10 +1,5 @@
-import { buildStrokeOutline, resolveStrokeRenderColor, type StrokeOutline } from './geometry';
-import type { InkStroke, PaperTemplate, PenTool } from './types';
-
-const outlineCache = new WeakMap<
-  InkStroke,
-  { size: number; tool: PenTool; outline: StrokeOutline }
->();
+import { buildStrokeOutline, resolveStrokeRenderColor } from './geometry';
+import type { InkStroke, PaperTemplate } from './types';
 
 let cachedGraphiteCanvas: HTMLCanvasElement | null = null;
 
@@ -49,58 +44,7 @@ export function drawStroke(
   const oy = options?.offsetY ?? 0;
   const color = resolveStrokeRenderColor(stroke.color, stroke.tool, darkPaper);
 
-  if (stroke.tool === 'highlighter') {
-    const pts = stroke.points;
-    if (pts.length === 0) return;
-    ctx.save();
-    if (ox !== 0 || oy !== 0) {
-      ctx.translate(ox, oy);
-    }
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = Math.max(2, stroke.size);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    if (pts.length === 1) {
-      ctx.beginPath();
-      ctx.arc(pts[0].x, pts[0].y, Math.max(1, stroke.size * 0.5), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      return;
-    }
-
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    if (pts.length === 2) {
-      ctx.lineTo(pts[1].x, pts[1].y);
-    } else {
-      for (let i = 1; i < pts.length - 1; i++) {
-        const mx = (pts[i].x + pts[i + 1].x) * 0.5;
-        const my = (pts[i].y + pts[i + 1].y) * 0.5;
-        ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
-      }
-      const last = pts[pts.length - 1];
-      ctx.lineTo(last.x, last.y);
-    }
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  let outline: StrokeOutline;
-  if (stroke.id !== 'live') {
-    const cached = outlineCache.get(stroke);
-    if (cached && cached.size === stroke.size && cached.tool === stroke.tool) {
-      outline = cached.outline;
-    } else {
-      outline = buildStrokeOutline(stroke.points, stroke.tool, stroke.size);
-      outlineCache.set(stroke, { size: stroke.size, tool: stroke.tool, outline });
-    }
-  } else {
-    outline = buildStrokeOutline(stroke.points, stroke.tool, stroke.size);
-  }
+  const outline = buildStrokeOutline(stroke.points, stroke.tool, stroke.size);
 
   ctx.save();
   if (ox !== 0 || oy !== 0) {
@@ -108,7 +52,9 @@ export function drawStroke(
   }
 
   let alpha = stroke.opacity;
-  if (stroke.tool === 'pencil') {
+  if (stroke.tool === 'highlighter') {
+    alpha = 1;
+  } else if (stroke.tool === 'pencil') {
     const avgTilt =
       stroke.points.reduce((acc, pt) => acc + Math.hypot(pt.tx, pt.ty), 0) /
       Math.max(1, stroke.points.length);
@@ -148,7 +94,7 @@ export function drawStroke(
   const endCenterY = (lastL.y + lastR.y) * 0.5;
   const endRadius = Math.hypot(lastL.x - lastR.x, lastL.y - lastR.y) * 0.5;
   const endAngle = Math.atan2(lastL.y - endCenterY, lastL.x - endCenterX);
-  if (endRadius > 0.1) {
+  if (endRadius > 0.1 && stroke.tool !== 'highlighter') {
     ctx.arc(endCenterX, endCenterY, endRadius, endAngle, endAngle + Math.PI, true);
   } else {
     ctx.lineTo(lastR.x, lastR.y);
@@ -165,7 +111,7 @@ export function drawStroke(
   const startCenterY = (left[0].y + right[0].y) * 0.5;
   const startRadius = Math.hypot(left[0].x - right[0].x, left[0].y - right[0].y) * 0.5;
   const startAngle = Math.atan2(right[0].y - startCenterY, right[0].x - startCenterX);
-  if (startRadius > 0.1) {
+  if (startRadius > 0.1 && stroke.tool !== 'highlighter') {
     ctx.arc(startCenterX, startCenterY, startRadius, startAngle, startAngle + Math.PI, true);
   } else {
     ctx.closePath();
@@ -179,12 +125,6 @@ export function drawStroke(
       ctx.fillStyle = pattern;
       ctx.fill();
     }
-  } else {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 0.28;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.stroke();
   }
   ctx.restore();
 }

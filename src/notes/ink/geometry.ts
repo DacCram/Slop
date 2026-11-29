@@ -56,30 +56,23 @@ export function computePointRadius(
     return half;
   }
 
+  const taperLen = Math.min(10, totalLength * 0.24);
+  let taper = 1;
+  if (taperLen > 0.5) {
+    const startT = clamp(distanceAlong / taperLen, 0.55, 1);
+    const endT = clamp((totalLength - distanceAlong) / taperLen, 0.42, 1);
+    taper = Math.min(startT, endT);
+  }
+
   if (tool === 'pencil') {
-    const taperLen = Math.min(10, totalLength * 0.24);
-    let taper = 1;
-    if (taperLen > 0.5) {
-      const startT = clamp(distanceAlong / taperLen, 0.55, 1);
-      const endT = clamp((totalLength - distanceAlong) / taperLen, 0.42, 1);
-      taper = Math.min(startT, endT);
-    }
     const pressureScale = 0.45 + p * 0.7;
     const tiltMag = clamp(Math.hypot(point.tx, point.ty) / 60, 0, 1);
     const tiltMultiplier = 1 + tiltMag * 1.4;
-    return Math.max(0.35, half * pressureScale * tiltMultiplier * taper);
+    return Math.max(0.35, half * pressureScale * tiltMultiplier);
   }
 
-  // OneNote-style confident, full-bodied solid pen ink with crisp rounded caps
-  const taperLen = Math.min(3, totalLength * 0.08);
-  let taper = 1;
-  if (taperLen > 0.5) {
-    const startT = clamp(distanceAlong / taperLen, 0.94, 1);
-    const endT = clamp((totalLength - distanceAlong) / taperLen, 0.92, 1);
-    taper = Math.min(startT, endT);
-  }
-  const pressureScale = 0.88 + Math.pow(p, 0.7) * 0.34;
-  return Math.max(0.5, half * pressureScale * taper);
+  const pressureScale = 0.38 + Math.pow(p, 0.8) * 1.17;
+  return Math.max(0.35, half * pressureScale * taper);
 }
 
 /**
@@ -135,11 +128,8 @@ export function buildStrokeOutline(
     const curr = smoothPts[i];
     const prev1 = smoothPts[Math.max(0, i - 1)];
     const next1 = smoothPts[Math.min(smoothPts.length - 1, i + 1)];
-    const prev2 = smoothPts[Math.max(0, i - 2)];
-    const next2 = smoothPts[Math.min(smoothPts.length - 1, i + 2)];
-
-    let dx = (next1.x - prev1.x) + 0.5 * (next2.x - prev2.x);
-    let dy = (next1.y - prev1.y) + 0.5 * (next2.y - prev2.y);
+    let dx = next1.x - prev1.x;
+    let dy = next1.y - prev1.y;
     const len = Math.hypot(dx, dy);
     if (len < 1e-5) {
       dx = 1;
@@ -207,7 +197,7 @@ export function hitTestStroke(
   const pts = stroke?.points;
   if (!Array.isArray(pts) || pts.length === 0) return false;
   const bbox = getSafeBBox(stroke);
-  const r = eraserRadius + (stroke.size || 2) * 0.6;
+  const r = eraserRadius + stroke.size * 0.6;
   if (
     x < bbox.minX - r ||
     x > bbox.maxX + r ||
@@ -245,7 +235,7 @@ export function hitTestStrokeSegment(
   const pts = stroke?.points;
   if (!Array.isArray(pts) || pts.length === 0) return false;
   const bbox = getSafeBBox(stroke);
-  const r = eraserRadius + (stroke.size || 2) * 0.6;
+  const r = eraserRadius + stroke.size * 0.6;
   const segMinX = Math.min(ax, bx) - r;
   const segMaxX = Math.max(ax, bx) + r;
   const segMinY = Math.min(ay, by) - r;
@@ -291,7 +281,7 @@ export function splitStrokeByEraser(
     return [stroke];
   }
 
-  const r = eraserRadius + (stroke.size || 2) * 0.45;
+  const r = eraserRadius + stroke.size * 0.45;
   const rSq = r * r;
 
   if (pts.length === 1) {
@@ -379,18 +369,11 @@ export function splitStrokeByEraserSegment(
   return fragments;
 }
 
-export function computeSafeBackingScale(
-  pageWidth: number,
-  pageHeight: number,
-  zoom: number,
-  dpr: number,
-): number {
-  const safeW = Math.max(1, pageWidth);
-  const safeH = Math.max(1, pageHeight);
-  const desired = Math.min(Math.max(1, zoom * Math.max(1, dpr)), 4);
-  const maxDimScale = Math.min(4096 / safeW, 4096 / safeH);
-  const maxAreaScale = Math.sqrt(12_000_000 / (safeW * safeH));
-  return Math.max(0.5, Math.min(desired, maxDimScale, maxAreaScale));
+export function computeSafeBackingScale(pageWidth: number, pageHeight: number): number {
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  const clampedDpr = Math.min(3, Math.max(2, dpr));
+  const area = Math.max(1, pageWidth * pageHeight);
+  return Math.max(1, Math.min(clampedDpr, Math.sqrt(12_000_000 / area)));
 }
 
 function parseHexRgb(hex: string): { r: number; g: number; b: number } | null {

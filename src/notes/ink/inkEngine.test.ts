@@ -43,10 +43,14 @@ describe('Ink Engine - Filter, Curves & Pressure', () => {
   it('uses responsive hardware pressure for pen and velocity fallback for mouse', () => {
     const light = resolveEffectivePressure(0.15, 'pen', 1.0, true);
     const firm = resolveEffectivePressure(0.8, 'pen', 1.0, true);
+    expect(light).toBeCloseTo(0.287, 3);
+    expect(firm).toBeCloseTo(0.957, 3);
     expect(firm).toBeGreaterThan(light);
 
     const slowMouse = resolveEffectivePressure(0.5, 'mouse', 0.05, false);
     const fastMouse = resolveEffectivePressure(0.5, 'mouse', 2.0, false);
+    expect(slowMouse).toBeCloseTo(0.809, 3);
+    expect(fastMouse).toBeCloseTo(0.384, 3);
     expect(slowMouse).toBeGreaterThan(fastMouse);
   });
 
@@ -69,7 +73,7 @@ describe('Ink Engine - Filter, Curves & Pressure', () => {
       pointerType: 'pen',
     });
     expect(p1).not.toBeNull();
-    expect(p1!.x).toBeGreaterThan(110);
+    expect(p1!.x).toBeCloseTo(112.4, 3);
   });
 });
 
@@ -171,22 +175,21 @@ describe('Ink Engine - Geometry, Shapes, Lasso & Dark Paper', () => {
     const duped = duplicateSelectedStrokes(recolored, new Set(['s1']));
     expect(duped.all.length).toBe(2);
     expect(buildStrokeOutline(samplePoints, 'pen', 3).left.length).toBeGreaterThan(2);
-    expect(computeSafeBackingScale(1680, 1024, 3, 2) * 1680).toBeLessThanOrEqual(4096);
+    const safeScale = computeSafeBackingScale(1680, 1024);
+    expect(safeScale).toBeGreaterThanOrEqual(1);
+    expect(safeScale).toBeLessThanOrEqual(3);
+    expect(safeScale).toBeLessThanOrEqual(Math.sqrt(12_000_000 / (1680 * 1024)));
   });
 
-  it('renders OneNote-style full-bodied pen ink at light pressure and endpoints', () => {
+  it('renders pre-cutoff pressure-reactive pen ink with entry and exit taper', () => {
     const baseSize = 4;
-    const half = baseSize / 2;
     const lightPt: InkPoint = { x: 20, y: 20, p: 0.15, tx: 0, ty: 0, t: 10 };
-    const rLight = computePointRadius(lightPt, 'pen', baseSize, 40, 80);
-    const rStart = computePointRadius(lightPt, 'pen', baseSize, 0, 80);
-    const rEnd = computePointRadius(lightPt, 'pen', baseSize, 80, 80);
-    expect(rLight).toBeGreaterThanOrEqual(half * 0.85);
-    expect(rStart).toBeGreaterThanOrEqual(half * 0.72);
-    expect(rEnd).toBeGreaterThanOrEqual(half * 0.72);
+    expect(computePointRadius(lightPt, 'pen', baseSize, 40, 80)).toBeCloseTo(1.273, 3);
+    expect(computePointRadius(lightPt, 'pen', baseSize, 0, 80)).toBeCloseTo(0.700, 3);
+    expect(computePointRadius(lightPt, 'pen', baseSize, 80, 80)).toBeCloseTo(0.535, 3);
   });
 
-  it('renders highlighter via smooth rounded stroke() without pinching or end cutoffs', () => {
+  it('renders highlighter as a filled ribbon with flat caps at full opacity', () => {
     const ctx = {
       save: vi.fn(),
       restore: vi.fn(),
@@ -195,6 +198,7 @@ describe('Ink Engine - Geometry, Shapes, Lasso & Dark Paper', () => {
       moveTo: vi.fn(),
       lineTo: vi.fn(),
       quadraticCurveTo: vi.fn(),
+      closePath: vi.fn(),
       stroke: vi.fn(),
       fill: vi.fn(),
       arc: vi.fn(),
@@ -210,7 +214,7 @@ describe('Ink Engine - Geometry, Shapes, Lasso & Dark Paper', () => {
       tool: 'highlighter',
       color: '#FFF200',
       size: 20,
-      opacity: 1,
+      opacity: 0.6,
       points: [
         { x: 10, y: 20, p: 0.5, tx: 0, ty: 0, t: 1 },
         { x: 60, y: 22, p: 0.5, tx: 0, ty: 0, t: 16 },
@@ -220,10 +224,9 @@ describe('Ink Engine - Geometry, Shapes, Lasso & Dark Paper', () => {
       bbox: { minX: 0, minY: 0, maxX: 130, maxY: 40 },
     };
     drawStroke(ctx as unknown as CanvasRenderingContext2D, hlStroke);
-    expect(ctx.lineCap).toBe('round');
-    expect(ctx.lineJoin).toBe('round');
-    expect(ctx.lineWidth).toBe(20);
-    expect(ctx.stroke).toHaveBeenCalledTimes(1);
-    expect(ctx.fill).not.toHaveBeenCalled();
+    expect(ctx.globalAlpha).toBe(1);
+    expect(ctx.arc).not.toHaveBeenCalled();
+    expect(ctx.fill).toHaveBeenCalledTimes(1);
+    expect(ctx.stroke).not.toHaveBeenCalled();
   });
 });
