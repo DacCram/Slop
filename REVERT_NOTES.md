@@ -329,3 +329,11 @@ Cloudflare dashboard equivalent:
 - Checks: typecheck passed; `test:notes` `26 files / 131 tests`; `build:notes` passed; fresh-profile regression `12/12`.
 - Audit samples (`Downloads/audit-samples/sample.*`): the app renders each file's actual content. The source PDF draws the "First paragraph" line from x=555.6pt on a 595.3pt page and contains no table; the source PPTX slide 1 body is one paragraph; the source DOCX table has no Expenses row. Not changed pending a decision.
 - Production alias still **`fe84cbf5-e3fb-4631-9323-41c48d46ddec`** (`2.4.0-261126.mmg9`, `index-Bzk-WApR.js`), the immediate rollback target.
+
+## 29 Nov 2026 — production deploy of 2.4.0-261129.9bd3 (user-approved)
+
+- Deployed the audited preview bundle unchanged (`dist-notes` from commit `2682fa0`, asset `assets/index-R63EyBAF.js`, version **`2.4.0-261129.9bd3`**) with `wrangler pages deploy --branch main`. No Worker, D1, Flutter or Slopcards deploy.
+- New production: **`065f7d18-193c-4e9c-837c-8b273353082c`** (`https://065f7d18.slopnotes.pages.dev`), created `2026-11-29T21:31:27Z`; Cloudflare `canonical_deployment.id` confirmed.
+- Previous production / **immediate rollback target: `fe84cbf5-e3fb-4631-9323-41c48d46ddec`** (`2.4.0-261126.mmg9`, `assets/index-Bzk-WApR.js`). To roll back, POST `.../pages/projects/slopnotes/deployments/fe84cbf5-e3fb-4631-9323-41c48d46ddec/rollback` (same command pattern as above), then confirm `https://slopnotes.pages.dev/` serves `index-Bzk-WApR.js`.
+- Fresh-profile verification on `https://slopnotes.pages.dev/`: regression `12/12`, audit-samples-v2 `5/5`, emulated iPad fast flicks on the AC113 PDF advanced to pages 2-4, 5-6, 7-8, 9-10 with no snap-back.
+- Returning users may see the old bundle for a navigation or two while the service worker updates; no site-data clearing is needed.
