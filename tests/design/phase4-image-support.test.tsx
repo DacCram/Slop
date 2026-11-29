@@ -70,14 +70,14 @@ describe('Phase 4: Full Image Support in Both Editors & Card Faces + Deck Title 
       });
 
       const img = container.querySelector('img[alt="Card visual reference"]') as HTMLImageElement;
-      expect(container.querySelector('[role="dialog"][aria-label="Image preview"]')).toBeNull();
+      expect(document.querySelector('[role="dialog"][aria-label="Image preview"]')).toBeNull();
 
       // Click image to open Lightbox
       act(() => {
         img.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       });
 
-      const lightbox = container.querySelector('[role="dialog"][aria-label="Image preview"]');
+      const lightbox = document.querySelector('[role="dialog"][aria-label="Image preview"]');
       expect(lightbox).not.toBeNull();
       const fullImg = lightbox?.querySelector('img[alt="Full resolution visual reference"]') as HTMLImageElement;
       expect(fullImg).not.toBeNull();
@@ -88,7 +88,7 @@ describe('Phase 4: Full Image Support in Both Editors & Card Faces + Deck Title 
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       });
 
-      expect(container.querySelector('[role="dialog"][aria-label="Image preview"]')).toBeNull();
+      expect(document.querySelector('[role="dialog"][aria-label="Image preview"]')).toBeNull();
     });
 
     it('clicking the close button dismisses the Lightbox modal', () => {
@@ -107,14 +107,14 @@ describe('Phase 4: Full Image Support in Both Editors & Card Faces + Deck Title 
         img.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       });
 
-      const closeBtn = container.querySelector('button[aria-label="Close image preview"]') as HTMLButtonElement;
+      const closeBtn = document.querySelector('button[aria-label="Close image preview"]') as HTMLButtonElement;
       expect(closeBtn).not.toBeNull();
 
       act(() => {
         closeBtn.click();
       });
 
-      expect(container.querySelector('[role="dialog"][aria-label="Image preview"]')).toBeNull();
+      expect(document.querySelector('[role="dialog"][aria-label="Image preview"]')).toBeNull();
     });
   });
 

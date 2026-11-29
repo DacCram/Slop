@@ -31,6 +31,7 @@ import type { Deck, Folder, ParsedCard, SRSCard } from '../types';
 import { useStore } from '../store/StoreContext';
 import { useToast } from '../store/ToastContext';
 import { useScrollAffordance } from '../lib/useScrollAffordance';
+import { CardTextWithImage } from '../components/CardMedia';
 import { FormattedCardText } from '../components/FormattedCardText';
 import { AutoResizeTextarea } from '../components/AutoResizeTextarea';
 import { Modal } from '../components/Modal';
@@ -508,9 +509,9 @@ export function DeckEditorView({
       {/* 1. Header & Controls */}
       {/* ---------------------------------------------------------------------------------- */}
       <div className="panel p-4 sm:p-6 space-y-5">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           {/* Left: Exit breadcrumb, session revert, undelete & inline editable title */}
-          <div className="space-y-2 flex-1 min-w-0">
+          <div className="space-y-2 flex-[1_1_440px] min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 onClick={onDone}
@@ -558,7 +559,7 @@ export function DeckEditorView({
                     e.currentTarget.blur();
                   }
                 }}
-                className="min-w-0 w-full sm:min-w-[280px] md:min-w-[360px] sm:min-w-[360px] max-w-xl flex-1 font-sans text-xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] bg-transparent border-b border-transparent hover:border-[var(--border-subtle)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 focus:outline-none transition min-h-[44px] sm:min-h-0 py-1.5 sm:py-0.5 rounded-sm"
+                className="min-w-0 w-full sm:min-w-[280px] sm:min-w-[360px] max-w-xl flex-1 truncate font-sans text-xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] bg-transparent border-b border-transparent hover:border-[var(--border-subtle)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20 focus:outline-none transition min-h-[44px] sm:min-h-0 py-1.5 sm:py-0.5 rounded-sm"
                 placeholder="Deck Title..."
                 aria-label="Deck title"
               />
@@ -566,7 +567,7 @@ export function DeckEditorView({
           </div>
 
           {/* Right: Actions */}
-          <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <div className="flex items-center gap-2 flex-wrap">
             {/* Course Folder Dropdown */}
             <div className="relative">
               <select
@@ -1630,16 +1631,12 @@ function CardEditorRow({
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 block mb-1.5">
                 Answer Back
               </span>
-              <FormattedCardText text={back} isAnswer={true} />
-              {(card.answerImageUrl || card.imageUrl || card.questionImageUrl) && (
-                <div className="mt-2 flex justify-center">
-                  <img
-                    src={card.answerImageUrl || card.imageUrl || card.questionImageUrl}
-                    alt="Card preview"
-                    className="max-h-36 rounded-lg object-contain border border-[var(--border-subtle)]"
-                  />
-                </div>
-              )}
+              <CardTextWithImage
+                variant="compact"
+                textLength={back.length}
+                imageUrl={card.answerImageUrl || card.imageUrl || card.questionImageUrl}
+                text={<FormattedCardText text={back} isAnswer={true} />}
+              />
             </div>
           </div>
         </div>

@@ -89,7 +89,7 @@ describe('Step 5 & Step 6: History Navigation, BottomNav Stats Tab, and Retina B
     expect(onOpenMatch).toHaveBeenCalledTimes(1);
   });
 
-  it('renders active folder pill in LibraryView with high-contrast text-[var(--accent-foreground)]', () => {
+  it('highlights and expands the active course shelf in LibraryView', () => {
     const container = document.createElement('div');
     const root = createRoot(container);
 
@@ -133,13 +133,12 @@ describe('Step 5 & Step 6: History Navigation, BottomNav Stats Tab, and Retina B
       );
     });
 
-    // The active pill for AC116 must have text-[var(--accent-foreground)] and not hardcoded text-white
-    const activePill = Array.from(container.querySelectorAll('button')).find(
-      (b) => b.className.includes('rounded-full') && b.textContent?.includes('AC116'),
-    );
-    expect(activePill).toBeTruthy();
-    expect(activePill?.className).toContain('text-[var(--accent-foreground)]');
-    expect(activePill?.className).not.toContain('text-white');
+    // Arriving with an active course highlights and expands that course shelf
+    const course = container.querySelector('[data-testid="library-course-folder-ac116"]') as HTMLElement;
+    expect(course).toBeTruthy();
+    expect(course.className).toContain('border-[var(--accent)]');
+    expect(course.textContent).toContain('Accounting Fundamentals');
+    act(() => root.unmount());
   });
 
   it('correctly maps URL hashes and state bidirectionally (computeHash & parseHash)', () => {

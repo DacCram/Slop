@@ -30,7 +30,9 @@ import { FaceContent, FlipCard, getCardDefinitionImage } from '../components/Fli
 import { toggleKeyTermHighlight } from '../components/FormattedCardText';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
-import { previewLabels, RATING_LABELS } from '../lib/sm2';
+import { previewGradeLabel, previewLabels, RATING_LABELS } from '../lib/sm2';
+import { GradeScale } from '../components/GradeScale';
+import { useFeatureEnabled } from '../hooks/useFeatureEnabled';
 import { getDeckScheduler, sm2EaseToFsrsDifficulty } from '../lib/fsrs';
 import { getFolderCounts, getQueueCounts, findNextQueueItem } from '../lib/counts';
 import { haptic } from '../lib/haptics';
@@ -570,12 +572,18 @@ export function GlobalReviewMode({
   }, []);
 
   // Answer card helper - ONLY switches to next card AFTER rating/categorizing
+  const gradeSliderOn = useFeatureEnabled('gradeSlider');
+  const gradeSubmitRef = useRef<(() => void) | null>(null);
+  const registerGradeSubmit = useCallback((fn: (() => void) | null) => {
+    gradeSubmitRef.current = fn;
+  }, []);
+
   const handleAnswer = useCallback(
-    (rating: Rating, force = false) => {
+    (rating: Rating, force = false, grade?: number) => {
       if (!currentItem || (!flipped && !force)) return;
       haptic(rating === 1 ? 'warning' : rating === 2 ? 'light' : rating === 4 ? 'success' : 'medium');
       const t = Date.now();
-      const res = store.answerCard(currentItem.deck.id, currentItem.card.id, rating, t);
+      const res = store.answerCard(currentItem.deck.id, currentItem.card.id, rating, t, grade);
       if (res) {
         setHistoryTokens((prev) => [{ token: res.token, rating }, ...prev]);
         setSessionReviewed((c) => c + 1);
@@ -734,6 +742,7 @@ export function GlobalReviewMode({
     if (k === 'Enter') {
       e.preventDefault();
       if (!flipped) setFlipped(true);
+      else if (gradeSliderOn && gradeSubmitRef.current) gradeSubmitRef.current();
       else handleAnswer(3);
       return;
     }
@@ -770,6 +779,18 @@ export function GlobalReviewMode({
       desiredRetention: currentItem.deck.settings.desiredRetention,
     });
   }, [currentItem, now]);
+
+  const previewForGrade = useCallback(
+    (g: number) =>
+      currentItem
+        ? previewGradeLabel(currentItem.card, g, Date.now(), {
+            deckId: currentItem.deck.id,
+            scheduler: currentItem.deck.settings.scheduler,
+            desiredRetention: currentItem.deck.settings.desiredRetention,
+          })
+        : '',
+    [currentItem],
+  );
 
   const activeFolder = useMemo(() => {
     if (isAllSelected || selectedFolderIds.length !== 1) return null;
@@ -1762,6 +1783,15 @@ export function GlobalReviewMode({
                   <AnimatedMenuIcon icon={Undo2} type="undo" className="h-4 w-4" />
                 </button>
 
+                {gradeSliderOn ? (
+                  <GradeScale
+                    key={currentItem?.card.id ?? 'none'}
+                    labels={intervals}
+                    previewFor={previewForGrade}
+                    registerSubmit={registerGradeSubmit}
+                    onRate={(r, g) => handleAnswer(r, false, g)}
+                  />
+                ) : (
                 <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
                   {([1, 2, 3, 4] as Rating[]).map((r) => (
                     <button
@@ -1794,6 +1824,7 @@ export function GlobalReviewMode({
                     </button>
                   ))}
                 </div>
+                )}
 
                 <button
                   type="button"

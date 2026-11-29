@@ -3,7 +3,9 @@ import { LayoutGroup, motion } from 'framer-motion';
 import { ChevronDown, Sparkles, X } from 'lucide-react';
 import type { Deck, Folder, StudyMode } from '../types';
 import { useToast } from '../store/ToastContext';
-import { srsToday } from '../lib/date';
+import { addDays, srsToday } from '../lib/date';
+import { useHotkeys } from '../hooks/useHotkeys';
+import { readSetting, writeSetting } from '../lib/repo';
 import { cx } from '../lib/util';
 import {
   getTaskNotificationPermission,
@@ -59,6 +61,9 @@ export interface TodoModeProps {
 
 type StatusFilter = 'open' | 'overdue' | 'done' | 'all';
 type SortMode = 'manual' | 'due' | 'priority';
+type GroupMode = 'label' | 'date';
+
+const GROUP_SETTING_KEY = 'slopcards.todo.groupBy';
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: 'open', label: 'Open' },
@@ -73,6 +78,46 @@ const SORT_OPTIONS: ReadonlyArray<{ value: SortMode; label: string }> = [
   { value: 'priority', label: 'Priority' },
 ];
 
+const GROUP_OPTIONS: ReadonlyArray<{ value: GroupMode; label: string }> = [
+  { value: 'label', label: 'Group by label' },
+  { value: 'date', label: 'Group by date' },
+];
+
+/** Small Apple-style activity ring showing today's completion. */
+function TodayRing({ done, total }: { done: number; total: number }) {
+  const r = 13;
+  const c = 2 * Math.PI * r;
+  const pct = total > 0 ? Math.min(1, done / total) : 0;
+  const complete = total > 0 && done >= total;
+  return (
+    <div
+      data-testid="todo-today-ring"
+      title={total > 0 ? `${done} of ${total} done today` : 'Nothing due today'}
+      className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)]/70 py-1 pl-1 pr-3 backdrop-blur-md"
+    >
+      <svg viewBox="0 0 32 32" className="h-7 w-7 -rotate-90" aria-hidden>
+        <circle cx="16" cy="16" r={r} fill="none" stroke="var(--border-subtle)" strokeWidth="3.5" />
+        <circle
+          cx="16"
+          cy="16"
+          r={r}
+          fill="none"
+          stroke={complete ? 'rgb(16 185 129)' : 'var(--accent)'}
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - pct)}
+          style={{ transition: 'stroke-dashoffset 400ms cubic-bezier(0.22,1,0.36,1)' }}
+        />
+      </svg>
+      <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+        <span className="font-semibold text-[var(--text-primary)]">{done}</span>/{total}
+        <span className="hidden sm:inline"> today</span>
+      </span>
+    </div>
+  );
+}
+
 export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
   const toast = useToast();
   const { tasks, shifts, labels, syncNow } = useTasks();
@@ -82,6 +127,33 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
   const [sortBy, setSortBy] = useState<SortMode>('manual');
   const [completedOpen, setCompletedOpen] = useState(false);
+  const [groupBy, setGroupByState] = useState<GroupMode>(() =>
+    readSetting(GROUP_SETTING_KEY) === 'date' ? 'date' : 'label',
+  );
+  const setGroupBy = (next: GroupMode) => {
+    setGroupByState(next);
+    writeSetting(GROUP_SETTING_KEY, next);
+  };
+  const [composerFocusSignal, setComposerFocusSignal] = useState(0);
+  const stickyRef = useRef<HTMLDivElement>(null);
+  const [stickyHeight, setStickyHeight] = useState(112);
+
+  useEffect(() => {
+    const el = stickyRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setStickyHeight(el.offsetHeight));
+    ro.observe(el);
+    setStickyHeight(el.offsetHeight);
+    return () => ro.disconnect();
+  }, []);
+
+  useHotkeys((e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'n' || e.key === 'N' || e.key === '/') {
+      e.preventDefault();
+      setComposerFocusSignal((n) => n + 1);
+    }
+  });
 
   // Inline label header rename
   const [editingLabelId, setEditingLabelId] = useState<string | null>(null);
@@ -154,7 +226,11 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
       if (!t.space) unlabeled++;
       else byLabel[t.space] = (byLabel[t.space] ?? 0) + 1;
     }
+    const doneToday = tasks.filter((t) => t.done && t.completedDay === todayStr).length;
+    const dueTodayOpen = open.filter((t) => Boolean(t.dueDate) && (t.dueDate as string) <= todayStr).length;
     return {
+      doneToday,
+      todayTotal: doneToday + dueTodayOpen,
       today: open.filter((t) => !t.dueDate || t.dueDate <= todayStr).length,
       all: open.length,
       unlabeled,
@@ -359,6 +435,30 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
     return { unlabeled: [...unlabeled, ...orphan], labelGroups };
   }, [groupedView, activeTasks, groupedOverdue, labels]);
 
+  const dateSections = useMemo(() => {
+    if (!groupedView || groupBy !== 'date') return null;
+    const tomorrow = addDays(todayStr, 1);
+    const weekEnd = addDays(todayStr, 7);
+    const buckets: Array<{ id: string; title: string; tone?: string; tasks: TodoTask[] }> = [
+      { id: 'overdue', title: 'Overdue', tone: 'text-rose-500', tasks: [] },
+      { id: 'today', title: 'Today', tone: 'text-[var(--accent)]', tasks: [] },
+      { id: 'tomorrow', title: 'Tomorrow', tasks: [] },
+      { id: 'week', title: 'Next 7 days', tasks: [] },
+      { id: 'later', title: 'Later', tasks: [] },
+      { id: 'someday', title: 'No date', tasks: [] },
+    ];
+    const byId = Object.fromEntries(buckets.map((b) => [b.id, b]));
+    for (const t of activeTasks) {
+      if (!t.done && isTaskOverdue(t)) byId.overdue.tasks.push(t);
+      else if (!t.dueDate) byId.someday.tasks.push(t);
+      else if (t.dueDate <= todayStr) byId.today.tasks.push(t);
+      else if (t.dueDate === tomorrow) byId.tomorrow.tasks.push(t);
+      else if (t.dueDate <= weekEnd) byId.week.tasks.push(t);
+      else byId.later.tasks.push(t);
+    }
+    return buckets.filter((b) => b.tasks.length > 0);
+  }, [groupedView, groupBy, activeTasks, todayStr]);
+
   const commitLabelRename = (labelId: string, originalName: string) => {
     const trimmed = labelNameDraft.trim();
     if (trimmed && trimmed !== originalName) {
@@ -427,13 +527,24 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
   return (
     <div
       data-testid="todo-mode-view"
-      className="mx-auto w-full max-w-6xl md:h-full md:min-h-0 flex flex-col md:overflow-hidden gap-3"
+      className="mx-auto w-full max-w-6xl flex flex-col gap-3"
+      style={{ ['--todo-sticky-h' as string]: `${stickyHeight}px` }}
     >
+      {/* Sticky header block: stays pinned while the whole page scrolls, so the wheel works anywhere on screen */}
+      <div
+        ref={stickyRef}
+        data-testid="todo-sticky-header"
+        className="sticky top-0 z-30 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 pt-3 md:pt-5 pb-2 space-y-2.5 backdrop-blur-xl"
+        style={{ background: 'color-mix(in srgb, var(--bg-app) 94%, transparent)' }}
+      >
       {/* Row 1: Clean Header (To-Do List + Search (Ctrl+K) + Filters + Menu) */}
       <header className="flex items-center justify-between gap-3 shrink-0">
-        <h1 className="font-serif text-2xl sm:text-[28px] font-semibold tracking-tight text-[var(--text-primary)]">
-          To-Do List
-        </h1>
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="font-serif text-2xl sm:text-[28px] font-semibold tracking-tight text-[var(--text-primary)] truncate">
+            To-Do List
+          </h1>
+          <TodayRing done={counts.doneToday} total={counts.todayTotal} />
+        </div>
 
         <div className="flex items-center gap-1.5">
           <button
@@ -657,11 +768,20 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
             options={SORT_OPTIONS}
             ariaLabel="Sort"
           />
+          {groupedView && (
+            <GlassSelect
+              value={groupBy}
+              onChange={setGroupBy}
+              options={GROUP_OPTIONS}
+              ariaLabel="Group"
+            />
+          )}
         </div>
       )}
+      </div>
 
       {/* Main Responsive Workspace: Spacious 2-Column on Desktop (lg+), Single Column on Mobile */}
-      <div className="md:flex-1 md:min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_350px] xl:grid-cols-[minmax(0,1fr)_380px] gap-3 lg:gap-6">
+      <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_350px] xl:grid-cols-[minmax(0,1fr)_380px] gap-3 lg:gap-6 lg:items-start">
         {/* Mobile Composer + Banners */}
         <div className="lg:hidden shrink-0 space-y-2">
           <TaskComposer
@@ -669,6 +789,7 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
             labels={labels}
             decks={decks}
             layout="bar"
+            focusSignal={composerFocusSignal}
             onAddTask={handleAddTask}
             onOpenTemplates={() => setTemplatesOpen(true)}
           />
@@ -681,8 +802,8 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
           )}
         </div>
 
-        {/* Left / Primary Scrollable Task List */}
-        <div className="md:flex-1 md:min-h-0 flex flex-col gap-2.5 md:overflow-hidden">
+        {/* Left / Primary Task List (scrolls with the page) */}
+        <div className="min-w-0 flex flex-col gap-2.5">
           {deckReviewPrompt && (
             <div
               data-testid="deck-review-offer"
@@ -719,7 +840,7 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
             </div>
           )}
 
-          <div className="md:flex-1 md:min-h-0 md:overflow-y-auto md:overscroll-contain scrollbar-thin pr-0.5 space-y-3">
+          <div className="space-y-3">
             <LayoutGroup>
               {activeTasks.length === 0 && completedTasks.length === 0 ? (
                 <div className="py-12 text-center text-xs font-mono text-[var(--text-tertiary)]">
@@ -728,7 +849,21 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
               ) : (
                 <>
                   {activeTasks.length > 0 &&
-                    (groupedView && groupedSections ? (
+                    (dateSections ? (
+                      <div className="space-y-4" data-testid="todo-date-groups">
+                        {dateSections.map((section) => (
+                          <section key={section.id} className="space-y-1.5">
+                            <div className={cx('flex items-center justify-between px-1 text-[10px] font-mono uppercase tracking-wider', section.tone ?? 'text-[var(--text-tertiary)]')}>
+                              <span>{section.title}</span>
+                              <span className="tabular-nums opacity-70">{section.tasks.length}</span>
+                            </div>
+                            <div className="space-y-1.5">
+                              {section.tasks.map((t) => renderTaskRow(t, true))}
+                            </div>
+                          </section>
+                        ))}
+                      </div>
+                    ) : groupedView && groupedSections ? (
                       <div className="space-y-3">
                         {groupedOverdue.length > 0 && (
                           <section className="space-y-1.5">
@@ -841,12 +976,19 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
         </div>
 
         {/* Right Desktop Rail: Always-Open Liquid Glass Task Composer + Shifts */}
-        <aside className="hidden lg:flex lg:flex-col lg:gap-3 lg:min-h-0 lg:overflow-y-auto scrollbar-thin">
+        <aside
+          className="hidden lg:flex lg:flex-col lg:gap-3 lg:sticky lg:overflow-y-auto scrollbar-thin pb-2"
+          style={{
+            top: 'calc(var(--todo-sticky-h, 112px) + 0.25rem)',
+            maxHeight: 'calc(100dvh - var(--todo-sticky-h, 112px) - 6rem)',
+          }}
+        >
           <TaskComposer
             defaultSpace={defaultComposerSpace}
             labels={labels}
             decks={decks}
             layout="rail"
+            focusSignal={composerFocusSignal}
             onAddTask={handleAddTask}
             onOpenTemplates={() => setTemplatesOpen(true)}
           />

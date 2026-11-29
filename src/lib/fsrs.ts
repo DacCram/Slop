@@ -615,6 +615,118 @@ export function scheduleFsrs(
 }
 
 // =========================================================================================
+// Experimental fine-grained grading (grading slider)
+// =========================================================================================
+
+export const MIN_GRADE = 1;
+export const MAX_GRADE = 4;
+
+/** Clamp a slider grade to [1, 4] at one-decimal resolution. */
+export function clampGrade(grade: number): number {
+  if (!Number.isFinite(grade)) return 3;
+  return Math.min(MAX_GRADE, Math.max(MIN_GRADE, Math.round(grade * 10) / 10));
+}
+
+/** True when a slider grade sits on (or within 0.05 of) one of the four standard ratings. */
+export function isWholeGrade(grade: number): boolean {
+  return Math.abs(grade - Math.round(grade)) < 0.05;
+}
+
+/** Nearest standard rating for a fractional grade (what gets logged as r). */
+export function nearestRating(grade: number): Rating {
+  return Math.min(4, Math.max(1, Math.round(clampGrade(grade)))) as Rating;
+}
+
+/**
+ * Schedules a card from a fractional grade in [1, 4] by interpolating between the two
+ * neighbouring FSRS outcomes:
+ *   - stability is blended geometrically (FSRS stability is multiplicative), difficulty linearly
+ *   - the card follows the nearest whole rating's state transition (lapse vs pass, learning steps)
+ *   - when that outcome is a day-scale review, the interval is re-derived from the blended
+ *     stability and kept between the two neighbours, so 3.5 genuinely lands between Good and Easy
+ * The review log keeps r as the nearest whole rating (so the optimiser and stats are unaffected)
+ * and records the exact value in grade.
+ */
+export function scheduleFsrsGrade(
+  card: SRSCard,
+  grade: number,
+  now: number = Date.now(),
+  desiredRetention: number = DEFAULT_DESIRED_RETENTION,
+  customWeights?: readonly number[] | null,
+): SRSCard {
+  const g = clampGrade(grade);
+  if (isWholeGrade(g)) {
+    return scheduleFsrs(card, nearestRating(g), now, desiredRetention, customWeights);
+  }
+
+  const lo = Math.floor(g) as Rating;
+  const hi = Math.ceil(g) as Rating;
+  const w = g - lo;
+
+  const low = scheduleFsrs(card, lo, now, desiredRetention, customWeights);
+  const high = scheduleFsrs(card, hi, now, desiredRetention, customWeights);
+  const base = w < 0.5 ? low : high;
+  if (!low.fsrs || !high.fsrs || !base.fsrs) return base;
+
+  const blendLog = (a: number, b: number) =>
+    a > 0 && b > 0 ? Math.exp(Math.log(a) * (1 - w) + Math.log(b) * w) : a * (1 - w) + b * w;
+  const stability = round2(blendLog(low.fsrs.stability, high.fsrs.stability));
+  const difficulty = round2(low.fsrs.difficulty * (1 - w) + high.fsrs.difficulty * w);
+
+  let nextFsrs: CardFsrsData = { ...base.fsrs, stability, difficulty };
+  let interval = base.interval;
+  let dueDate = base.dueDate;
+
+  if (base.fsrs.state === 'Review') {
+    const f = createFsrsInstance(desiredRetention, customWeights);
+    const lowDays = low.fsrs.state === 'Review' ? low.fsrs.scheduledDays : 1;
+    const highDays = high.fsrs.state === 'Review' ? high.fsrs.scheduledDays : lowDays;
+    const minDays = Math.max(1, Math.min(lowDays, highDays));
+    const maxDays = Math.max(lowDays, highDays, minDays);
+    interval = Math.min(maxDays, Math.max(minDays, f.next_interval(stability, 0)));
+    const dueMs = now + interval * 86_400_000;
+    dueDate = toDateStr(new Date(dueMs));
+    nextFsrs = { ...nextFsrs, scheduledDays: interval, due: dueMs };
+  }
+
+  const history = [...(base.history ?? [])];
+  const last = history[history.length - 1];
+  if (last && last.t === now) {
+    history[history.length - 1] = {
+      ...last,
+      r: nearestRating(g),
+      grade: g,
+      ivl: interval,
+      stability,
+      difficulty,
+      scheduledDays: nextFsrs.scheduledDays,
+    };
+  }
+
+  return {
+    ...base,
+    fsrs: nextFsrs,
+    interval,
+    dueDate,
+    history,
+  };
+}
+
+/** Next-interval label for a fractional grade under FSRS (used by the grading slider preview). */
+export function fsrsGradePreviewLabel(
+  card: SRSCard,
+  grade: number,
+  now: number = Date.now(),
+  desiredRetention: number = DEFAULT_DESIRED_RETENTION,
+): string {
+  const next = scheduleFsrsGrade(card, grade, now, desiredRetention);
+  if (next.state === 'learning' && next.dueAt) {
+    return formatMinutes(Math.max(1, (next.dueAt - now) / 60_000));
+  }
+  return formatDays(Math.max(1, next.interval));
+}
+
+// =========================================================================================
 // Scheduler Diagnostics (Section 1 Step 6)
 // =========================================================================================
 

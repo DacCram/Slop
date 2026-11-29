@@ -13,7 +13,8 @@ export type FeatureKey =
   | 'srsOptions'
   | 'tags'
   | 'linkGameResults'
-  | 'studyStopwatch';
+  | 'studyStopwatch'
+  | 'gradeSlider';
 
 export interface FeatureSettings {
   journalRenderer: boolean;
@@ -24,6 +25,7 @@ export interface FeatureSettings {
   tags: boolean;
   linkGameResults: boolean;
   studyStopwatch: boolean;
+  gradeSlider: boolean;
 }
 
 export const FEATURE_STORAGE_KEYS: Record<FeatureKey, string> = {
@@ -35,6 +37,7 @@ export const FEATURE_STORAGE_KEYS: Record<FeatureKey, string> = {
   tags: 'recall.feature.tags',
   linkGameResults: 'recall.feature.game_priority',
   studyStopwatch: 'recall.feature.study_stopwatch',
+  gradeSlider: 'recall.feature.grade_slider',
 };
 
 export const FEATURE_METADATA: Record<
@@ -81,6 +84,12 @@ export const FEATURE_METADATA: Record<
     description: 'Show a focus-aware session stopwatch in study mode headers that automatically pauses when you switch tabs.',
     defaultVal: true,
   },
+  gradeSlider: {
+    label: 'Grading Slider (FSRS Experiment)',
+    description:
+      'Replace the four grade buttons with a scale. Again, Hard, Good and Easy stay as stops (keys 1 to 4 still work), and you can drag between them to grade a recall more precisely. FSRS decks blend the neighbouring outcomes; SM-2 decks use the nearest grade.',
+    defaultVal: false,
+  },
 };
 
 function parseBooleanSetting(raw: string | null, defaultVal: boolean): boolean {
@@ -114,5 +123,6 @@ export function getFeatureSettings(): FeatureSettings {
     tags: isFeatureEnabled('tags'),
     linkGameResults: isFeatureEnabled('linkGameResults'),
     studyStopwatch: isFeatureEnabled('studyStopwatch'),
+    gradeSlider: isFeatureEnabled('gradeSlider'),
   };
 }

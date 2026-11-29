@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useMotionValue, useTransform, type MotionValue } from 'framer-motion';
-import { X } from 'lucide-react';
 import { FormattedCardText } from './FormattedCardText';
+import { CardTextWithImage } from './CardMedia';
 import { haptic } from '../lib/haptics';
 import { cx } from '../lib/util';
 
@@ -335,22 +335,9 @@ export function FaceContent({
   topRight,
   footer,
 }: FaceContentProps) {
-  const [lightboxOpen, setLightboxOpen] = useState(false);
   // Images on flashcards belong strictly to the Definition / Answer (Back) side.
   // When isAnswer is explicitly false (Question / Term side), suppress image rendering.
   const displayImageUrl = isAnswer === false ? undefined : imageUrl;
-
-  useEffect(() => {
-    if (!lightboxOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setLightboxOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxOpen]);
 
   return (
     <div className="flex h-full max-h-full min-h-0 flex-col p-4 sm:p-7 md:p-8 justify-between overflow-hidden">
@@ -375,66 +362,24 @@ export function FaceContent({
           if (e.detail > 1) e.preventDefault();
         }}
       >
-        <div className="w-full min-h-full flex flex-col items-center my-auto text-center select-none py-1">
-          <div
-            data-selectable-text="true"
-            className="inline-block w-fit max-w-full mx-auto select-text cursor-text text-center my-auto pt-1 pb-1.5"
-            style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
-          >
-            <FormattedCardText text={text} isAnswer={Boolean(isAnswer)} />
-          </div>
-          {displayImageUrl && (
-            <div className="my-2 w-full flex justify-center select-none">
-              <img
-                src={displayImageUrl}
-                alt="Card visual reference"
-                className="max-h-[220px] rounded-xl border border-[var(--border-subtle)] object-contain bg-black/20 my-2 cursor-zoom-in transition-transform duration-200 hover:scale-[1.02]"
-                loading="lazy"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setLightboxOpen(true);
-                }}
-              />
+        <CardTextWithImage
+          imageUrl={displayImageUrl}
+          textLength={text.length}
+          text={
+            <div
+              data-selectable-text="true"
+              className="inline-block w-fit max-w-full mx-auto select-text cursor-text text-center pt-1 pb-1.5"
+              style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
+            >
+              <FormattedCardText text={text} isAnswer={Boolean(isAnswer)} />
             </div>
-          )}
-        </div>
+          }
+        />
       </div>
 
       {footer ? (
         <div className="mt-auto shrink-0 pt-2">{footer}</div>
       ) : null}
-
-      {/* Full-resolution Lightbox Modal */}
-      {lightboxOpen && displayImageUrl && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Image preview"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150 cursor-zoom-out"
-          onClick={(e) => {
-            e.stopPropagation();
-            setLightboxOpen(false);
-          }}
-        >
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setLightboxOpen(false);
-            }}
-            className="absolute top-4 right-4 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2.5 sm:p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer z-10"
-            aria-label="Close image preview"
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <img
-            src={displayImageUrl}
-            alt="Full resolution visual reference"
-            className="max-h-[90vh] max-w-[90vw] object-contain rounded-xl shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      )}
     </div>
   );
 }

@@ -1,11 +1,15 @@
 import type { CardState, DailyCounters, Deck, Rating, ReviewLogEntry, SRSCard } from '../types';
 import { addDays, dayStartTimestamp, formatDays, formatMinutes, srsToday, toDateStr } from './date';
 import {
+  fsrsGradePreviewLabel,
   fsrsPreviewLabels,
   fsrsReviewIntervals,
   getDeckDesiredRetention,
   getDeckScheduler,
+  isWholeGrade,
+  nearestRating,
   scheduleFsrs,
+  scheduleFsrsGrade,
   type SchedulerType,
 } from './fsrs';
 
@@ -150,6 +154,27 @@ function toLearning(c: SRSCard, step: number, delayMin: number, now: number, tod
 }
 
 /** Pure function: returns the card after answering with `rating` at time `now`. */
+/**
+ * Schedules from an experimental fractional grade in [1, 4]. FSRS decks interpolate between the
+ * neighbouring outcomes; SM-2 decks (whose maths has no fractional form) use the nearest rating.
+ */
+export function scheduleGrade(card: SRSCard, grade: number, now: number = Date.now(), options?: ScheduleOptions): SRSCard {
+  const resolved = resolveScheduleOptions(options);
+  if (resolved.scheduler === 'fsrs') {
+    return scheduleFsrsGrade(card, grade, now, resolved.desiredRetention);
+  }
+  return schedule(card, nearestRating(grade), now, options);
+}
+
+/** Interval preview label for a fractional grade (falls back to the nearest rating under SM-2). */
+export function previewGradeLabel(card: SRSCard, grade: number, now: number = Date.now(), options?: ScheduleOptions): string {
+  const resolved = resolveScheduleOptions(options);
+  if (resolved.scheduler === 'fsrs' && !isWholeGrade(grade)) {
+    return fsrsGradePreviewLabel(card, grade, now, resolved.desiredRetention);
+  }
+  return previewLabels(card, now, options)[nearestRating(grade)];
+}
+
 export function schedule(card: SRSCard, rating: Rating, now: number = Date.now(), options?: ScheduleOptions): SRSCard {
   const resolved = resolveScheduleOptions(options);
   if (resolved.scheduler === 'fsrs') {

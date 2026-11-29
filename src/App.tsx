@@ -1414,7 +1414,7 @@ export default function App() {
             decks={store.decks}
             folders={store.folders}
             activeDeck={activeDeck}
-            activeFolderId={activeFolderId}
+            activeFolderId={currentNavView === 'home' ? activeFolderId : null}
             mode={mode}
             themeMode={themeState.mode}
             themePreset={themeState.preset}
@@ -1652,7 +1652,7 @@ export default function App() {
             className={cx(
               'relative flex-1 min-h-0 overflow-x-hidden px-4 sm:px-6 lg:px-8 bg-[var(--bg-app)]',
               !activeDeck && currentNavView === 'todo'
-                ? 'overflow-y-auto pt-3 pb-24 scrollbar-thin md:overflow-hidden md:flex md:flex-col md:py-4'
+                ? 'overflow-y-auto pt-0 pb-24 md:pb-10 scrollbar-thin'
                 : 'overflow-y-auto pt-3 pb-12 md:pt-5 md:pb-10 scrollbar-thin',
               !activeDeck && currentNavView === 'home' && 'lg:py-4 lg:pb-12',
             )}
@@ -1765,10 +1765,7 @@ export default function App() {
             <AnimatePresence mode="popLayout">
               <motion.div
                 key={viewKey}
-                className={cx(
-                  'w-full',
-                  !activeDeck && currentNavView === 'todo' && 'md:flex-1 md:min-h-0 md:flex md:flex-col',
-                )}
+                className="w-full"
                 initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
@@ -1797,6 +1794,10 @@ export default function App() {
                     activeFolderId={activeFolderId}
                     onOpen={openDeck}
                     onSelectFolder={setActiveFolderId}
+                    onOpenCourse={(folderId) => {
+                      setActiveFolderId(folderId);
+                      setCurrentNavView('home');
+                    }}
                     onNewFolder={() => {
                       setEditingFolder(null);
                       setFolderModalOpen(true);

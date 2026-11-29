@@ -150,92 +150,55 @@ describe('Phase 5: Liquid Glass Study Library, Course Bento Shelf and Stacked De
     return defaultProps;
   }
 
-  it('renders Course Bento Shelf Strip with circular SVG progress rings and due pills', () => {
+  it('renders course shelves with circular SVG progress rings and a course study pill', () => {
     const props = renderLibrary();
 
-    // Look for course bento shelf
-    expect(container.textContent).toContain('Courses');
+    expect(container.textContent).toContain('Your courses');
     expect(container.textContent).toContain('AC116');
     expect(container.textContent).toContain('Law and Business');
+    expect(container.querySelectorAll('svg circle').length).toBeGreaterThan(0);
 
-    // Look for svg circular progress ring
-    const svgs = container.querySelectorAll('svg');
-    expect(svgs.length).toBeGreaterThan(0);
-
-    // AC116 has 1 due review card, so it should display a due pill
-    const ac116Card = Array.from(container.querySelectorAll('button')).find((btn) =>
-      btn.textContent?.includes('AC116'),
-    );
-    expect(ac116Card).toBeDefined();
-    expect(ac116Card?.textContent).toContain('1 due');
-
-    // Clicking AC116 triggers onSelectFolder
+    const studyPill = container.querySelector('[data-testid="library-course-study-folder-ac116"]') as HTMLButtonElement;
+    expect(studyPill).toBeTruthy();
     act(() => {
-      ac116Card?.click();
+      studyPill.click();
     });
-    expect(props.onSelectFolder).toHaveBeenCalledWith('folder-ac116');
+    expect(props.onOpen).toHaveBeenCalledWith('folder:folder-ac116', 'review');
   });
 
-  it('renders Inset Glass Well on Deck Cards with NEW, LEARN, DUE breakdown', () => {
+  it('shows each set with its card, new and due counts', () => {
     renderLibrary();
-
-    expect(container.textContent).toContain('NEW');
-    expect(container.textContent).toContain('LEARN');
-    expect(container.textContent).toContain('DUE');
-
-    // Deck 1 has 0 new, 1 learning, 1 due
-    // Deck 2 has 2 new, 0 learning, 0 due
     expect(container.textContent).toContain('Financial Accounting Concepts');
     expect(container.textContent).toContain('Business Law Foundations');
+    expect(container.textContent).toMatch(/\d+ new/);
+    expect(container.textContent).toMatch(/\d+ due/);
   });
 
-  it('guarantees unstarted decks have 0% progress bar (never 100% blue bar)', () => {
+  it('guarantees unstarted sets show an empty progress ring (never a full one)', () => {
     renderLibrary();
-
-    // Find the card for Business Law Foundations (unstarted)
-    const deckHeaders = Array.from(container.querySelectorAll('h3')).filter((h) =>
-      h.textContent?.includes('Business Law Foundations'),
-    );
-    expect(deckHeaders.length).toBe(1);
-
-    const deckCard = deckHeaders[0].closest('div[tabindex="0"]') as HTMLElement;
-    expect(deckCard).not.toBeNull();
-
-    // Find progress bar inside unstarted deck card
-    const progressBarTrack = deckCard.querySelector('.rounded-full.bg-\\[var\\(--surface-inset\\)\\]');
-    expect(progressBarTrack).not.toBeNull();
-
-    // Neither learnedBar nor learningBar should be present inside the unstarted deck track
-    const progressFillSegments = progressBarTrack?.children;
-    expect(progressFillSegments?.length).toBe(0);
-
-    // Mastery readout should be 0%
-    expect(deckCard.textContent).toContain('0%');
+    const row = Array.from(container.querySelectorAll('[data-testid^="library-set-"]')).find((li) =>
+      li.textContent?.includes('Business Law Foundations'),
+    ) as HTMLElement;
+    expect(row).toBeTruthy();
+    const arcs = row.querySelectorAll('svg circle');
+    const progressArc = arcs[arcs.length - 1] as SVGCircleElement;
+    const dash = Number(progressArc.getAttribute('stroke-dasharray'));
+    const offset = Number(progressArc.getAttribute('stroke-dashoffset'));
+    expect(dash).toBeGreaterThan(0);
+    expect(offset).toBeCloseTo(dash, 3);
   });
 
-  it('renders translucent liquid glass action buttons on deck cards', () => {
+  it('offers flashcards, match and edit as glass circles in the set action sheet', () => {
     const props = renderLibrary();
-
-    // Check action buttons
-    const studyBtns = Array.from(container.querySelectorAll('button')).filter((btn) =>
-      btn.textContent?.includes('Study'),
-    );
-    expect(studyBtns.length).toBeGreaterThan(0);
-
-    const flashcardsBtn = container.querySelector('button[aria-label="Casual Flashcards"]') as HTMLButtonElement;
-    expect(flashcardsBtn).toBeTruthy();
-
-    const matchBtn = container.querySelector('button[aria-label="Match Game"]') as HTMLButtonElement;
-    expect(matchBtn).toBeTruthy();
-
-    const browseBtn = (container.querySelector('button[aria-label="Cards"]') ||
-      container.querySelector('button[aria-label="Cards / Edit"]') ||
-      container.querySelector('button[aria-label="Edit"]')) as HTMLButtonElement;
-    expect(browseBtn).toBeTruthy();
-
-    // Clicking flashcards button opens flashcards mode
+    const more = container.querySelector('[data-testid="library-set-more-deck-1"]') as HTMLButtonElement;
+    expect(more.className).toContain('rounded-full');
     act(() => {
-      flashcardsBtn.click();
+      more.click();
+    });
+    expect(document.querySelector('[data-testid="library-sheet-match"]')).toBeTruthy();
+    expect(document.querySelector('[data-testid="library-sheet-edit"]')).toBeTruthy();
+    act(() => {
+      (document.querySelector('[data-testid="library-sheet-flashcards"]') as HTMLButtonElement).click();
     });
     expect(props.onOpen).toHaveBeenCalledWith('deck-1', 'flashcards');
   });

@@ -37,7 +37,9 @@ import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { Modal } from '../components/Modal';
 import { checkWrittenAnswer, cleanQuestionTerm } from '../lib/studyQuestions';
-import { isReviewDue, limitsLeft, dailyFor, nextDueAt, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
+import { isReviewDue, limitsLeft, dailyFor, nextDueAt, previewGradeLabel, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
+import { GradeScale } from '../components/GradeScale';
+import { useFeatureEnabled } from '../hooks/useFeatureEnabled';
 import { getDeckScheduler, sm2EaseToFsrsDifficulty } from '../lib/fsrs';
 import { getDeckCounts, pickNextDeckCard } from '../lib/counts';
 import { formatUntil, srsToday } from '../lib/date';
@@ -625,18 +627,31 @@ export function ReviewMode({
   );
   const learnedCount = (counts.learning || 0) + (counts.review || 0);
   const allTotal = (counts.new || 0) + learnedCount;
-  const labels = useMemo(() => {
+  const previewOpts = useMemo(() => {
     if (!current) return null;
     const ownerDeck =
       deck.id === 'all' || deck.id.startsWith('folder:') || deck.id.startsWith('virtual:') || deck.id.startsWith('combined:')
         ? store.decks.find((d) => d.cards.some((c) => c.id === current.id)) ?? deck
         : deck;
-    return previewLabels(current, Date.now(), {
+    return {
       deckId: ownerDeck.id,
       scheduler: ownerDeck.settings.scheduler,
       desiredRetention: ownerDeck.settings.desiredRetention,
-    });
+    };
   }, [current, deck, store.decks]);
+  const labels = useMemo(() => {
+    if (!current || !previewOpts) return null;
+    return previewLabels(current, Date.now(), previewOpts);
+  }, [current, previewOpts]);
+  const gradeSliderOn = useFeatureEnabled('gradeSlider');
+  const gradeSubmitRef = useRef<(() => void) | null>(null);
+  const registerGradeSubmit = useCallback((fn: (() => void) | null) => {
+    gradeSubmitRef.current = fn;
+  }, []);
+  const previewForGrade = useCallback(
+    (g: number) => (current && previewOpts ? previewGradeLabel(current, g, Date.now(), previewOpts) : ''),
+    [current, previewOpts],
+  );
 
   const reveal = useCallback(() => {
     flushPendingAdvance();
@@ -645,12 +660,12 @@ export function ReviewMode({
   }, [flushPendingAdvance]);
 
   const rate = useCallback(
-    (r: Rating, force = false, immediate = false) => {
+    (r: Rating, force = false, immediate = false, grade?: number) => {
       flushPendingAdvance();
       if (!current || (!revealed && !force)) return;
       haptic(r === 1 ? 'warning' : r === 2 ? 'light' : r === 4 ? 'success' : 'medium');
       const t = Date.now();
-      const res = store.answerCard(deck.id, current.id, r, t);
+      const res = store.answerCard(deck.id, current.id, r, t, grade);
       if (!res) return;
       undoStack.current = [...undoStack.current.slice(-49), { token: res.token, rating: r }];
       const nextReviewed = session.reviewed + 1;
@@ -983,6 +998,7 @@ export function ReviewMode({
     if (k === 'Enter') {
       e.preventDefault();
       if (!revealed) setRevealed(true);
+      else if (gradeSliderOn && gradeSubmitRef.current) gradeSubmitRef.current();
       else rate(suggestedRating ?? 3);
       return;
     }
@@ -1132,10 +1148,14 @@ export function ReviewMode({
             </div>
 
             {/* Right: Stopwatch, Card Counter & Focus Mode */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5 sm:flex-1 justify-end min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 justify-end shrink-0 lg:flex-1 lg:min-w-max">
               <StudyStopwatch paused={!current} compact />
-              <span className="hidden sm:inline-flex text-xs font-mono font-medium text-[var(--text-secondary)] px-2 sm:px-2.5 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap">
-                <span>{remaining} remaining in queue</span>
+              <span
+                className="hidden sm:inline-flex text-xs font-mono font-medium text-[var(--text-secondary)] px-2.5 py-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap"
+                title={`${remaining} remaining in queue`}
+              >
+                <span className="xl:hidden">{remaining} left</span>
+                <span className="hidden xl:inline">{remaining} remaining in queue</span>
               </span>
 
               {/* Focus Mode Button */}
@@ -1717,14 +1737,17 @@ export function ReviewMode({
                                 </div>
                               </div>
                             )}
-                            <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-secondary)] px-2">
+                            <div className="flex items-center justify-between gap-2 whitespace-nowrap text-[10px] sm:text-[11px] font-mono text-[var(--text-secondary)] px-2">
                               {activeScheduler === 'fsrs' ? (
-                                <span>{`Stability: ${current.fsrs?.stability ? `${current.fsrs.stability}d` : `${current.interval}d`} · Difficulty: ${current.fsrs?.difficulty ? current.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(current.easeFactor).toFixed(1)}`}</span>
+                                <span title="Stability · Difficulty">
+                                  <span className="sm:hidden">{`S ${current.fsrs?.stability ? `${current.fsrs.stability}d` : `${current.interval}d`} · D ${current.fsrs?.difficulty ? current.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(current.easeFactor).toFixed(1)}`}</span>
+                                  <span className="hidden sm:inline">{`Stability: ${current.fsrs?.stability ? `${current.fsrs.stability}d` : `${current.interval}d`} · Difficulty: ${current.fsrs?.difficulty ? current.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(current.easeFactor).toFixed(1)}`}</span>
+                                </span>
                               ) : (
                                 <span>{`Ease: ${Math.round(current.easeFactor * 100)}%`}</span>
                               )}
-                              <span>{`Interval: ${current.interval}d`}</span>
-                              <span>{`Reps: ${current.reps}`}</span>
+                              <span><span className="hidden sm:inline">Interval: </span><span className="sm:hidden">Ivl </span>{`${current.interval}d`}</span>
+                              <span><span className="hidden sm:inline">Reps: </span>{current.reps}<span className="sm:hidden"> reps</span></span>
                             </div>
                           </div>
                         }
@@ -1843,6 +1866,16 @@ export function ReviewMode({
                         <AnimatedMenuIcon icon={Undo2} type="undo" className="h-4 w-4" />
                       </button>
 
+                      {gradeSliderOn ? (
+                        <GradeScale
+                          key={current?.id ?? 'none'}
+                          labels={labels}
+                          previewFor={previewForGrade}
+                          initial={isTypeIn ? suggestedRating : null}
+                          registerSubmit={registerGradeSubmit}
+                          onRate={(r, g) => rate(r, false, false, g)}
+                        />
+                      ) : (
                       <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
                         {([1, 2, 3, 4] as Rating[]).map((r) => (
                           <button
@@ -1876,6 +1909,7 @@ export function ReviewMode({
                         </button>
                       ))}
                     </div>
+                      )}
 
                     <button
                       type="button"

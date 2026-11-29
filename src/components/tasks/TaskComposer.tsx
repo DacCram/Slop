@@ -3,6 +3,7 @@ import type { Deck } from '../../types';
 import { srsToday } from '../../lib/date';
 import { cx } from '../../lib/util';
 import { parseQuickTaskInput } from '../../lib/tasks/quickParse';
+import { formatDueLabel, formatRecurrenceLabel } from '../../lib/tasks/recurrence';
 import type { AddTaskInput } from '../../lib/tasks/taskStore';
 import type {
   TaskLabel,
@@ -20,6 +21,8 @@ interface TaskComposerProps {
   labels: TaskLabel[];
   decks: Deck[];
   layout?: 'rail' | 'bar';
+  /** Increment to move keyboard focus into the title field (e.g. "N" hotkey). */
+  focusSignal?: number;
   onAddTask: (input: AddTaskInput) => void;
   onOpenTemplates: () => void;
 }
@@ -44,6 +47,7 @@ export function TaskComposer({
   labels,
   decks,
   layout = 'bar',
+  focusSignal = 0,
   onAddTask,
   onOpenTemplates,
 }: TaskComposerProps) {
@@ -58,10 +62,31 @@ export function TaskComposer({
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [linkedDeckId, setLinkedDeckId] = useState<string>('');
   const titleRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [barExpanded, setBarExpanded] = useState(false);
 
   useEffect(() => {
     setSpace(defaultSpace);
   }, [defaultSpace]);
+
+  useEffect(() => {
+    if (!focusSignal) return;
+    const el = titleRef.current;
+    // Only the visible composer (rail on desktop, bar on mobile) takes focus.
+    if (el && el.offsetParent !== null) {
+      el.focus();
+      if (layout === 'bar') setBarExpanded(true);
+    }
+  }, [focusSignal, layout]);
+
+  // The bar collapses back to a single line once focus leaves it with nothing typed.
+  const handleBarBlur = (e: React.FocusEvent<HTMLFormElement>) => {
+    const next = e.relatedTarget as Node | null;
+    if (next && formRef.current?.contains(next)) return;
+    // Portal menus (selects, date pickers) render outside the form; keep open while one is active.
+    if (next instanceof HTMLElement && next.closest('[role="listbox"], [role="dialog"], [data-glass-popover]')) return;
+    if (!title.trim() && !details.trim()) setBarExpanded(false);
+  };
 
   const reset = () => {
     setTitle('');
@@ -104,7 +129,41 @@ export function TaskComposer({
     });
 
     reset();
+    if (layout === 'bar') titleRef.current?.focus();
   };
+
+  // Live preview of what natural-language parsing picked up, so nothing is a surprise on Add.
+  const parsePreview = (() => {
+    const trimmed = title.trim();
+    if (!trimmed) return null;
+    const parsed = parseQuickTaskInput(trimmed, srsToday(), labels);
+    const bits: string[] = [];
+    if (parsed.dueDate && !dueDate) bits.push(formatDueLabel(parsed.dueDate, parsed.dueTime));
+    if (parsed.recurrence && !recurrence) bits.push(formatRecurrenceLabel(parsed.recurrence));
+    if (parsed.space && parsed.space !== space) {
+      bits.push(labels.find((l) => l.id === parsed.space)?.name ?? parsed.space);
+    }
+    if (parsed.priority && priority === 'medium') bits.push(`${parsed.priority} priority`);
+    if (bits.length === 0) return null;
+    return { title: parsed.title || trimmed, bits };
+  })();
+
+  const previewLine = parsePreview ? (
+    <div
+      data-testid="composer-parse-preview"
+      className="flex flex-wrap items-center gap-1 px-1 text-[10px] font-mono text-[var(--text-tertiary)]"
+    >
+      <span className="text-[var(--text-secondary)] truncate max-w-[60%]">{parsePreview.title}</span>
+      {parsePreview.bits.map((b) => (
+        <span
+          key={b}
+          className="inline-flex items-center rounded-full border border-[var(--accent)]/30 bg-[var(--accent-subtle)] px-1.5 py-px text-[var(--accent)]"
+        >
+          {b}
+        </span>
+      ))}
+    </div>
+  ) : null;
 
   const labelOptions = [
     { value: '', label: 'No label' },
@@ -206,10 +265,12 @@ export function TaskComposer({
           type="text"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Quick note or task... (e.g. Bins every thursday)"
+          placeholder="Add a task, e.g. Essay due fri 3pm"
           aria-label="New task title"
           className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)]/50 transition"
         />
+
+        {previewLine}
 
         <textarea
           rows={2}
@@ -234,9 +295,15 @@ export function TaskComposer({
     );
   }
 
+  const showBarOptions = barExpanded || Boolean(title.trim()) || showNotesInput;
+
   return (
     <form
+      ref={formRef}
       onSubmit={handleSubmit}
+      onFocus={() => setBarExpanded(true)}
+      onBlur={handleBarBlur}
+      data-expanded={showBarOptions ? 'true' : 'false'}
       className="rounded-2xl border border-[var(--border-subtle)] glass-surface p-2.5 space-y-2 transition-colors hover:border-[var(--border-strong)]"
     >
       <div className="flex items-center gap-2">
@@ -249,9 +316,11 @@ export function TaskComposer({
           type="text"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Quick note or task... (e.g. Bins every thursday)"
+          placeholder="Add a task..."
+          title="Natural language works: try 'Essay due fri 3pm' or 'Bins every thursday'"
           aria-label="New task title"
-          className="flex-1 min-w-0 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
+          enterKeyHint="done"
+          className="flex-1 min-w-0 bg-transparent text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
         />
 
         <button
@@ -296,11 +365,17 @@ export function TaskComposer({
           onChange={(e) => setDetails(e.target.value)}
           placeholder="Notes (optional)..."
           aria-label="New task notes"
-          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)]/50 resize-none"
+          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5 text-base sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)]/50 resize-none"
         />
       )}
 
-      {optionPills}
+      {previewLine}
+      {showBarOptions && optionPills}
+      {showBarOptions && !title.trim() && (
+        <p className="px-1 text-[10px] font-mono text-[var(--text-tertiary)]">
+          Tip: &quot;Essay due fri 3pm @uni !high&quot; fills in the date, label and priority.
+        </p>
+      )}
     </form>
   );
 }
