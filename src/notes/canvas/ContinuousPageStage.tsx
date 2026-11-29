@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { AccountingShapeLayer } from '../components/AccountingShapeLayer';
 import { VectorShapeLayer } from '../components/VectorShapeLayer';
 import { loadBlobRecord, readPageViewport, writePageViewport } from '../data/idbStore';
@@ -12,18 +12,6 @@ import type {
 import { loadDocxDocument, loadXlsxDocument } from '../docs/officeAndImageDocuments';
 import { loadPdfFromBuffer } from '../docs/pdfDocument';
 import { loadPptxFromBuffer } from '../docs/pptxDocument';
-import {
-  PRINTOUT_TILE_SIZE,
-  enqueueTileRender,
-  printoutTileCache,
-} from '../docs/printoutTileCache';
-import {
-  configureNativePencilKit,
-  isNativePencilKitAvailable,
-  subscribeNativePencilKitStrokes,
-  syncNativePencilKitTool,
-  syncNativePencilKitViewport,
-} from '../native/pencilKitBridge';
 import type { PrintoutDocument, PrintoutPageInfo } from '../docs/types';
 import { cleanupHandwritingStroke } from '../ink/cleanup';
 import {
@@ -36,11 +24,9 @@ import { StrokePointSmoother } from '../ink/filter';
 import {
   computeStrokeBBox,
   hitTestStroke,
-  hitTestStrokeSegment,
   resolveStrokeRenderColor,
-  splitStrokeByEraserSegment,
+  splitStrokeByEraser,
 } from '../ink/geometry';
-import { StrokeSpatialIndex } from '../ink/spatialIndex';
 import {
   computeGroupBBox,
   rotateStrokesAroundCenter,
@@ -69,20 +55,8 @@ import type {
   ViewportTransform,
 } from '../ink/types';
 import { CanvasRuler } from './CanvasRuler';
-import { PinchDebugOverlay } from './PinchDebugOverlay';
-import {
-  createWheelGestureState,
-  detectPinchEngine,
-  isIpadDevice,
-  recordWheelGestureSample,
-  shouldTriggerWheelMomentum,
-  shouldShowPinchDebugOverlay,
-  type PinchDebugEntry,
-  type PinchEngineKind,
-  type WheelGestureState,
-} from './pinchEngine';
 
-export { detectPinchEngine, type PinchEngineKind } from './pinchEngine';
+type SafariGestureEvent = Event & { clientX: number; clientY: number; scale: number };
 
 export interface ContinuousPageStageHandle {
   fitToWidth: () => void;
@@ -133,7 +107,6 @@ interface ContinuousPageStageProps {
   onViewportSettled?: () => void;
   onScrolledDownChange?: (scrolledDown: boolean) => void;
   zoomTarget?: { x: number; y: number } | null;
-  pinchEngineOverride?: PinchEngineKind;
 }
 
 interface PlacedPrintoutPage {
@@ -171,28 +144,19 @@ interface ActiveTouch {
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3.0;
 const PRINTOUT_LEFT_GUTTER = 240;
-const CANVAS_OVERSCAN = 140;
-
-function getPanBounds(
-  scale: number,
-  wd: { width: number; height: number },
-  hasPrintouts: boolean,
-) {
-  const maxTx = hasPrintouts
-    ? Math.round((PRINTOUT_LEFT_GUTTER + 48) * scale)
-    : Math.round(120 * Math.max(1, scale));
-  const minTx = -(wd.width * scale - 160);
-  const maxTy = Math.round(120 * Math.max(1, scale));
-  const minTy = -(wd.height * scale - 160);
-  return { minTx, maxTx, minTy, maxTy };
+function isIpadDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const platform = navigator.platform || '';
+  const maxTouchPoints = navigator.maxTouchPoints || 0;
+  return /iPad/i.test(ua) || ((platform === 'MacIntel' || /Macintosh/i.test(ua)) && maxTouchPoints > 1);
 }
 
 function getSupersampledDpr(viewportW: number, viewportH: number): number {
   const native = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  const target = Math.min(2, Math.max(1.25, native));
-  const area = Math.max(1, (viewportW + CANVAS_OVERSCAN * 2) * (viewportH + CANVAS_OVERSCAN * 2));
-  const maxSafe = Math.sqrt(6_000_000 / area);
-  return Math.max(1, Math.min(target, maxSafe));
+  const cap = Math.min(3, Math.max(2, native));
+  const area = Math.max(1, viewportW * viewportH);
+  return Math.max(1, Math.min(cap, Math.sqrt(12_000_000 / area)));
 }
 
 function defaultTransform(): ViewportTransform {
@@ -243,46 +207,35 @@ function drawViewportPaper(
   tx: number,
   ty: number,
   scale: number,
-  _worldWidth: number,
-  _worldHeight: number,
+  worldWidth: number,
+  worldHeight: number,
   template: PaperTemplate,
   darkPaper: boolean,
   dpr: number,
   options?: {
     paperColor?: string;
     lineColor?: string;
-    overscan?: number;
-    hasPrintouts?: boolean;
-    leftBoundaryX?: number;
   },
 ): void {
-  const overscan = options?.overscan ?? 0;
-  const canvasW = viewportW + overscan * 2;
-  const canvasH = viewportH + overscan * 2;
-  const pxW = Math.max(1, Math.round(canvasW * dpr));
-  const pxH = Math.max(1, Math.round(canvasH * dpr));
-  const dprX = pxW / Math.max(1, canvasW);
-  const dprY = pxH / Math.max(1, canvasH);
+  const pxW = Math.max(1, Math.round(viewportW * dpr));
+  const pxH = Math.max(1, Math.round(viewportH * dpr));
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, pxW, pxH);
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, tx * dpr, ty * dpr);
+  ctx.beginPath();
+  ctx.rect(0, 0, worldWidth, worldHeight);
+  ctx.clip();
+
   const bg = options?.paperColor ?? (darkPaper ? '#1A1A19' : '#FDFCF9');
   ctx.fillStyle = darkPaper ? '#1A1A19' : bg;
-  ctx.fillRect(0, 0, pxW, pxH);
+  ctx.fillRect(0, 0, worldWidth, worldHeight);
 
-  ctx.setTransform(
-    dprX * scale,
-    0,
-    0,
-    dprY * scale,
-    (tx + overscan) * dprX,
-    (ty + overscan) * dprY,
-  );
-
-  const visLeft = -(tx + overscan) / scale;
-  const visRight = (canvasW - (tx + overscan)) / scale;
-  const visTop = -(ty + overscan) / scale;
-  const visBottom = (canvasH - (ty + overscan)) / scale;
+  const visLeft = Math.max(0, -tx / scale);
+  const visRight = Math.min(worldWidth, (viewportW - tx) / scale);
+  const visTop = Math.max(0, -ty / scale);
+  const visBottom = Math.min(worldHeight, (viewportH - ty) / scale);
 
   const lineColor =
     options?.lineColor ??
@@ -293,7 +246,7 @@ function drawViewportPaper(
     ctx.strokeStyle = lineColor;
     ctx.lineWidth = 1 / scale;
     ctx.beginPath();
-    const firstY = 76 + Math.floor((visTop - 76) / 28) * 28;
+    const firstY = visTop <= 76 ? 76 : 76 + Math.ceil((visTop - 76) / 28) * 28;
     for (let wy = firstY; wy <= visBottom; wy += 28) {
       ctx.moveTo(visLeft, wy);
       ctx.lineTo(visRight, wy);
@@ -311,12 +264,12 @@ function drawViewportPaper(
     ctx.strokeStyle = lineColor;
     ctx.lineWidth = 1 / scale;
     ctx.beginPath();
-    const firstX = Math.floor(visLeft / 24) * 24;
+    const firstX = Math.max(24, Math.ceil(visLeft / 24) * 24);
     for (let x = firstX; x <= visRight; x += 24) {
       ctx.moveTo(x, visTop);
       ctx.lineTo(x, visBottom);
     }
-    const firstY = Math.floor(visTop / 24) * 24;
+    const firstY = Math.max(24, Math.ceil(visTop / 24) * 24);
     for (let wy = firstY; wy <= visBottom; wy += 24) {
       ctx.moveTo(visLeft, wy);
       ctx.lineTo(visRight, wy);
@@ -324,29 +277,15 @@ function drawViewportPaper(
     ctx.stroke();
   } else if (template === 'dotted') {
     ctx.fillStyle = darkPaper ? 'rgba(245, 243, 238, 0.2)' : 'rgba(28, 27, 25, 0.2)';
-    const firstX = Math.floor(visLeft / 24) * 24;
-    const firstY = Math.floor(visTop / 24) * 24;
+    const firstX = Math.max(24, Math.ceil(visLeft / 24) * 24);
+    const firstY = Math.max(24, Math.ceil(visTop / 24) * 24);
     const radius = 1.15;
-    ctx.beginPath();
     for (let wy = firstY; wy <= visBottom; wy += 24) {
-      for (let x = firstX; x <= visRight; x += 24) {
-        ctx.moveTo(x + radius, wy);
+      for (let x = firstX; x < Math.min(worldWidth - 16, visRight); x += 24) {
+        ctx.beginPath();
         ctx.arc(x, wy, radius, 0, Math.PI * 2);
+        ctx.fill();
       }
-    }
-    ctx.fill();
-  }
-
-  if (options?.hasPrintouts && typeof options.leftBoundaryX === 'number') {
-    const bx = options.leftBoundaryX;
-    if (bx >= visLeft && bx <= visRight) {
-      ctx.strokeStyle = darkPaper ? 'rgba(245, 243, 238, 0.14)' : 'rgba(28, 27, 25, 0.11)';
-      ctx.lineWidth = 1 / scale;
-      ctx.setLineDash([4 / scale, 6 / scale]);
-      ctx.beginPath();
-      ctx.moveTo(bx, Math.max(0, visTop));
-      ctx.lineTo(bx, visBottom);
-      ctx.stroke();
     }
   }
 
@@ -653,282 +592,36 @@ const AutoGrowTextBox = React.memo(function AutoGrowTextBox({
   );
 });
 
-function computePrintoutTileDimensions(
-  contentWidth: number,
-  contentHeight: number,
-  scaleFactor: number,
-  maxDim: number,
-): { fullW: number; fullH: number } {
-  let fullW = Math.max(1, Math.round(contentWidth * scaleFactor));
-  let fullH = Math.max(1, Math.round(contentHeight * scaleFactor));
-  const cap = Math.min(maxDim / fullW, maxDim / fullH, 1);
-  if (cap < 1) {
-    fullW = Math.max(1, Math.round(fullW * cap));
-    fullH = Math.max(1, Math.round(fullH * cap));
-  }
-  return { fullW, fullH };
-}
-
 const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
   item,
   darkPaper,
   backingScale,
-  viewportWorldRect,
-  isPinching,
   onRendered,
 }: {
   item: PlacedPrintoutPage;
   darkPaper: boolean;
   backingScale: number;
-  viewportWorldRect: { minX: number; minY: number; maxX: number; maxY: number };
-  isPinching: boolean;
   onRendered?: (key: string) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const annCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const onRenderedRef = useRef(onRendered);
   onRenderedRef.current = onRendered;
-  const lastRenderedSigRef = useRef<string | null>(null);
-  const lastAnnRenderedSigRef = useRef<string | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const cacheDocKey = item.doc.cacheKey ?? item.doc.id;
-    const baseKey = `${cacheDocKey}:p${item.pageIdx}:base:${darkPaper ? 1 : 0}`;
-    const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 2;
-    const baseScale = Math.max(1.5, dpr);
-    const { fullW: baseW, fullH: baseH } = computePrintoutTileDimensions(
-      item.contentWidth,
-      item.contentHeight,
-      baseScale,
-      2048,
-    );
-    const tierScale = backingScale <= 2.15 ? 2 : Number(backingScale.toFixed(1));
-
-    // Immediate cached blit on scroll-back or active pinch (<1ms, zero flash)
-    const cachedBase = printoutTileCache.getTile(baseKey);
-    if (cachedBase && lastRenderedSigRef.current === null) {
-      if (canvas.width !== cachedBase.width) canvas.width = cachedBase.width;
-      if (canvas.height !== cachedBase.height) canvas.height = cachedBase.height;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.drawImage(cachedBase.source, 0, 0, cachedBase.width, cachedBase.height);
-        ctx.restore();
-      }
-      if (tierScale <= 2) {
-        lastRenderedSigRef.current = `${item.doc.id}:${item.pageIdx}:${darkPaper ? 1 : 0}:${tierScale}`;
-        onRenderedRef.current?.(item.key);
-        return;
-      }
-    }
-
-    // Never trigger heavy PDF re-renders mid-pinch: keep scaling the existing bitmap smoothly
-    if (isPinching && lastRenderedSigRef.current !== null) return;
-
-    // Determine viewport-intersecting spatial tile keys if zoomed in and doc supports renderTile
-    const useSpatialTiles = tierScale > 2.15 && typeof item.doc.renderTile === 'function';
-    let visTileSig = '';
-    const visTileCells: Array<{ row: number; col: number; x: number; y: number; w: number; h: number }> = [];
-    let fullPixelW = baseW;
-    let fullPixelH = baseH;
-
-    if (useSpatialTiles) {
-      const dims = computePrintoutTileDimensions(
-        item.contentWidth,
-        item.contentHeight,
-        tierScale,
-        3200,
-      );
-      fullPixelW = dims.fullW;
-      fullPixelH = dims.fullH;
-
-      const relMinX = Math.max(0, (viewportWorldRect.minX - item.contentX) / Math.max(1, item.contentWidth));
-      const relMaxX = Math.min(1, (viewportWorldRect.maxX - item.contentX) / Math.max(1, item.contentWidth));
-      const relMinY = Math.max(0, (viewportWorldRect.minY - item.contentY) / Math.max(1, item.contentHeight));
-      const relMaxY = Math.min(1, (viewportWorldRect.maxY - item.contentY) / Math.max(1, item.contentHeight));
-
-      if (relMaxX > relMinX && relMaxY > relMinY) {
-        const maxColBound = Math.max(0, Math.floor((fullPixelW - 1) / PRINTOUT_TILE_SIZE));
-        const maxRowBound = Math.max(0, Math.floor((fullPixelH - 1) / PRINTOUT_TILE_SIZE));
-        const minCol = Math.max(0, Math.floor((relMinX * fullPixelW) / PRINTOUT_TILE_SIZE) - 1);
-        const maxCol = Math.min(
-          maxColBound,
-          Math.floor((relMaxX * fullPixelW) / PRINTOUT_TILE_SIZE) + 1,
-        );
-        const minRow = Math.max(0, Math.floor((relMinY * fullPixelH) / PRINTOUT_TILE_SIZE) - 1);
-        const maxRow = Math.min(
-          maxRowBound,
-          Math.floor((relMaxY * fullPixelH) / PRINTOUT_TILE_SIZE) + 1,
-        );
-        for (let r = minRow; r <= maxRow; r++) {
-          for (let c = minCol; c <= maxCol; c++) {
-            const x = c * PRINTOUT_TILE_SIZE;
-            const y = r * PRINTOUT_TILE_SIZE;
-            const w = Math.min(PRINTOUT_TILE_SIZE, fullPixelW - x);
-            const h = Math.min(PRINTOUT_TILE_SIZE, fullPixelH - y);
-            if (w > 0 && h > 0) {
-              visTileCells.push({ row: r, col: c, x, y, w, h });
-            }
-          }
-        }
-        visTileSig = `${minRow}-${maxRow}:${minCol}-${maxCol}`;
-      }
-    }
-
-    const sig = `${item.doc.id}:${item.pageIdx}:${darkPaper ? 1 : 0}:${tierScale}:${visTileSig}`;
-    if (lastRenderedSigRef.current === sig) return;
-    lastRenderedSigRef.current = sig;
-
-    const controller = new AbortController();
-
-    if (useSpatialTiles && visTileCells.length > 0 && item.doc.renderTile) {
-      if (canvas.width !== fullPixelW) canvas.width = fullPixelW;
-      if (canvas.height !== fullPixelH) canvas.height = fullPixelH;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        if (cachedBase) {
-          ctx.drawImage(cachedBase.source, 0, 0, fullPixelW, fullPixelH);
-        } else {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, fullPixelW, fullPixelH);
-        }
-        ctx.restore();
-      }
-      if (!cachedBase) {
-        // Ensure a full-page underlay is rendered and cached so panning never exposes blank areas
-        void enqueueTileRender({
-          key: baseKey,
-          priority: 'visible',
-          signal: controller.signal,
-          task: async () => {
-            if (controller.signal.aborted) return;
-            const baseRes = await item.doc.renderTile!(item.pageIdx, baseW, baseH, undefined, {
-              darkPaper,
-            });
-            if (!baseRes || controller.signal.aborted) {
-              if (baseRes && typeof ImageBitmap !== 'undefined' && baseRes.source instanceof ImageBitmap) {
-                baseRes.source.close();
-              }
-              return;
-            }
-            printoutTileCache.setTile(baseKey, baseRes.source, baseRes.width, baseRes.height);
-          },
-        });
-      }
-      for (const cell of visTileCells) {
-        const tileKey = `${cacheDocKey}:p${item.pageIdx}:z${tierScale}:r${cell.row}c${cell.col}:${darkPaper ? 1 : 0}`;
-        const cachedTile = printoutTileCache.getTile(tileKey);
-        if (cachedTile && ctx) {
-          ctx.save();
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.drawImage(cachedTile.source, cell.x, cell.y, cell.w, cell.h);
-          ctx.restore();
-          continue;
-        }
-        void enqueueTileRender({
-          key: tileKey,
-          priority: 'visible',
-          signal: controller.signal,
-          task: async () => {
-            if (controller.signal.aborted) return;
-            const res = await item.doc.renderTile!(
-              item.pageIdx,
-              fullPixelW,
-              fullPixelH,
-              { x: cell.x, y: cell.y, width: cell.w, height: cell.h },
-              { darkPaper },
-            );
-            if (!res || controller.signal.aborted) {
-              if (res && typeof ImageBitmap !== 'undefined' && res.source instanceof ImageBitmap) {
-                res.source.close();
-              }
-              return;
-            }
-            const stored = printoutTileCache.setTile(tileKey, res.source, res.width, res.height);
-            const curCtx = canvasRef.current?.getContext('2d');
-            if (curCtx && !controller.signal.aborted) {
-              curCtx.save();
-              curCtx.setTransform(1, 0, 0, 1, 0, 0);
-              curCtx.drawImage(stored.source, cell.x, cell.y, cell.w, cell.h);
-              curCtx.restore();
-            }
-          },
-        }).then(() => {
-          if (!controller.signal.aborted) onRenderedRef.current?.(item.key);
-        });
-      }
-    } else if (typeof item.doc.renderTile === 'function') {
-      void enqueueTileRender({
-        key: baseKey,
-        priority: 'visible',
-        signal: controller.signal,
-        task: async () => {
-          if (controller.signal.aborted) return;
-          const res = await item.doc.renderTile!(item.pageIdx, baseW, baseH, undefined, {
-            darkPaper,
-          });
-          if (!res || controller.signal.aborted) {
-            if (res && typeof ImageBitmap !== 'undefined' && res.source instanceof ImageBitmap) {
-              res.source.close();
-            }
-            return;
-          }
-          const stored = printoutTileCache.setTile(baseKey, res.source, res.width, res.height);
-          const curCanvas = canvasRef.current;
-          if (!curCanvas || controller.signal.aborted) return;
-          if (curCanvas.width !== res.width) curCanvas.width = res.width;
-          if (curCanvas.height !== res.height) curCanvas.height = res.height;
-          const ctx = curCanvas.getContext('2d');
-          if (ctx) {
-            ctx.save();
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.drawImage(stored.source, 0, 0, res.width, res.height);
-            ctx.restore();
-          }
-          onRenderedRef.current?.(item.key);
-        },
-      }).catch(() => {
-        if (!controller.signal.aborted) {
-          lastRenderedSigRef.current = null;
-        }
-      });
-    } else {
-      void item.doc
-        .renderPage(item.pageIdx, canvas, tierScale, { darkPaper })
-        .then(() => {
-          if (!controller.signal.aborted) onRenderedRef.current?.(item.key);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) {
-            lastRenderedSigRef.current = null;
-          }
-        });
-    }
-
+    let cancelled = false;
+    void item.doc
+      .renderPage(item.pageIdx, canvas, backingScale, { darkPaper })
+      .then(() => {
+        if (!cancelled) onRenderedRef.current?.(item.key);
+      })
+      .catch(() => {});
     return () => {
-      controller.abort();
+      cancelled = true;
     };
-  }, [
-    item.doc,
-    item.pageIdx,
-    item.key,
-    item.contentX,
-    item.contentY,
-    item.contentWidth,
-    item.contentHeight,
-    darkPaper,
-    backingScale,
-    viewportWorldRect.minX,
-    viewportWorldRect.minY,
-    viewportWorldRect.maxX,
-    viewportWorldRect.maxY,
-    isPinching,
-  ]);
+  }, [item.doc, item.pageIdx, item.key, darkPaper, backingScale]);
 
   const relContentX = item.contentX - item.x;
   const relContentY = item.contentY - item.y;
@@ -942,10 +635,6 @@ const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
   useEffect(() => {
     const annCanvas = annCanvasRef.current;
     if (!annCanvas || !annDoc || annPageIdx === undefined || !bounds) return;
-    const sig = `${annDoc.id}:${annPageIdx}:${boundsKey}:${item.contentWidth}:${darkPaper ? 1 : 0}:${backingScale}`;
-    if (lastAnnRenderedSigRef.current === sig) return;
-    lastAnnRenderedSigRef.current = sig;
-    let cancelled = false;
     const annInfo = annDoc.getPageInfo(annPageIdx);
     const annDisplayW = Math.max(2, (bounds.uMax - bounds.uMin) * item.contentWidth);
     const annBackingScale = Math.min(
@@ -957,31 +646,8 @@ const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
         darkPaper,
         transparentBackground: true,
       })
-      .catch(() => {
-        if (!cancelled) {
-          lastAnnRenderedSigRef.current = null;
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
+      .catch(() => {});
   }, [annDoc, annPageIdx, bounds, boundsKey, item.contentWidth, darkPaper, backingScale]);
-
-  // Release WebKit GPU backing buffers immediately when tile virtualizes out of view
-  useEffect(() => {
-    const mainC = canvasRef.current;
-    const annC = annCanvasRef.current;
-    return () => {
-      if (mainC) {
-        mainC.width = 0;
-        mainC.height = 0;
-      }
-      if (annC) {
-        annC.width = 0;
-        annC.height = 0;
-      }
-    };
-  }, []);
 
   return (
     <div
@@ -1105,7 +771,6 @@ export const ContinuousPageStage = React.forwardRef<
     onViewportSettled,
     onScrolledDownChange,
     zoomTarget,
-    pinchEngineOverride,
   },
   ref,
 ) {
@@ -1149,67 +814,32 @@ export const ContinuousPageStage = React.forwardRef<
     pageRef.current = page;
   }
   const resolvedStrokesRef = useRef<InkStroke[]>([]);
-  const prevResolvedStrokesMapRef = useRef<Map<string, InkStroke>>(new Map());
-  const prevPlacedRectsForIndexRef = useRef<PlacedPageRect[] | null>(null);
-  const spatialIndexRef = useRef<StrokeSpatialIndex>(new StrokeSpatialIndex());
   const erasingWorkingStrokesRef = useRef<InkStroke[] | null>(null);
-  const erasingWorkingMapRef = useRef<Map<string, InkStroke> | null>(null);
-  const lastEraserFlushTsRef = useRef<number>(0);
-  const pendingDirtyDiffRef = useRef<{ rect: { minX: number; minY: number; maxX: number; maxY: number }; ink: boolean; hl: boolean; sig: string } | null>(null);
   const erasingDirtyRef = useRef(false);
-  const lastPaintedSigRef = useRef<string>('');
-  const dirtyErasedRectRef = useRef<{ minX: number; minY: number; maxX: number; maxY: number } | null>(null);
-  const dirtyErasedLayersRef = useRef<{ ink: boolean; hl: boolean }>({ ink: false, hl: false });
-  const eraserLastWorldPtRef = useRef<{ x: number; y: number } | null>(null);
-  const pendingEraserPtsRef = useRef<Array<{ x: number; y: number }>>([]);
   const eraserModeRef = useRef<'eraser-stroke' | 'eraser-pixel'>('eraser-stroke');
-  const eraserRadiusRef = useRef<number>(14);
-  const eraserRafRef = useRef<number | null>(null);
   const liveOverlayRafRef = useRef<number | null>(null);
   const liveCtxRef = useRef<CanvasRenderingContext2D | null>(null);
-  const liveOverlayDirtyRectRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
-  const pendingEraserCursorRef = useRef<{ x: number; y: number; r: number } | undefined>(undefined);
-  const predictedPtsRef = useRef<InkPoint[]>([]);
-  const stylusTouchEndWatchdogRef = useRef<number | null>(null);
-  const activeStylusTouchIdsRef = useRef<Set<number>>(new Set());
-  const isPinchGestureActiveRef = useRef(false);
-  const wheelPinchSettleTimerRef = useRef<number | null>(null);
-  const pinchEngine = useMemo<PinchEngineKind>(
-    () => pinchEngineOverride ?? detectPinchEngine(),
-    [pinchEngineOverride],
-  );
-  const showPinchDebug = useMemo(() => shouldShowPinchDebugOverlay(), []);
-  const [pinchDebugEntries, setPinchDebugEntries] = useState<PinchDebugEntry[]>([]);
-  const [pinchDebugVvScale, setPinchDebugVvScale] = useState<number>(() =>
-    typeof window !== 'undefined' ? window.visualViewport?.scale ?? 1 : 1,
-  );
-  const [pinchDebugPointers, setPinchDebugPointers] = useState(0);
-  const pinchDebugBufferRef = useRef<PinchDebugEntry[]>([]);
-  const pinchDebugSeqRef = useRef(0);
-  const pinchDebugRafRef = useRef<number | null>(null);
-  const pinchDebugLastTypeTsRef = useRef<Record<string, number>>({});
-  const isPenDownRef = useRef(false);
-  const lastStylusActivityTsRef = useRef(0);
+  const activePointerIdRef = useRef<number | null>(null);
+  const lastStylusTouchTsRef = useRef(0);
   const lastPointerClientRef = useRef<{ x: number; y: number } | null>(null);
   const canvasRenderedTransformRef = useRef<ViewportTransform>(transform);
-  const isZoomingRef = useRef(false);
-  const isViewportMovingRef = useRef(false);
-  const zoomSettleTimerRef = useRef<number | null>(null);
-  const viewportSettleTimerRef = useRef<number | null>(null);
+  const activeScaleTransformRef = useRef(false);
+  const scaleCommitTimerRef = useRef<number | null>(null);
+  const stylusTouchIdRef = useRef<number | null>(null);
+  const pinchStateRef = useRef<{ dist: number; cx: number; cy: number } | null>(null);
+  const lastWheelZoomTsRef = useRef(0);
+  const gestureAnchorRef = useRef<{
+    startScale: number;
+    startTx: number;
+    startTy: number;
+    mx: number;
+    my: number;
+  } | null>(null);
   const scrollTrackRef = useRef<HTMLDivElement | null>(null);
   const scrollThumbRef = useRef<HTMLDivElement | null>(null);
   const scrollBarFadeTimerRef = useRef<number | null>(null);
   const scrollBarDraggingRef = useRef(false);
   const momentumRafRef = useRef<number | null>(null);
-  const wheelMomentumTimerRef = useRef<number | null>(null);
-  const wheelVelocityRef = useRef<{ vx: number; vy: number; lastTime: number }>({
-    vx: 0,
-    vy: 0,
-    lastTime: 0,
-  });
-  const wheelGestureRef = useRef<WheelGestureState>(createWheelGestureState());
-  const paperPaintSigRef = useRef<string>('');
-  const strokesOnlyRepaintRef = useRef<boolean>(false);
   const scrollAnimRafRef = useRef<number | null>(null);
   const renderRafRef = useRef<number | null>(null);
   const commitThrottleTimerRef = useRef<number | null>(null);
@@ -1269,41 +899,21 @@ export const ContinuousPageStage = React.forwardRef<
       window.cancelAnimationFrame(liveOverlayRafRef.current);
       liveOverlayRafRef.current = null;
     }
-    pendingEraserCursorRef.current = undefined;
-    predictedPtsRef.current = [];
     const c = liveCanvasRef.current;
-    if (!c) {
-      liveOverlayDirtyRectRef.current = null;
-      return;
-    }
+    if (!c) return;
     const ctx = liveCtxRef.current ?? c.getContext('2d');
     if (!ctx) return;
     liveCtxRef.current = ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, c.width, c.height);
-    liveOverlayDirtyRectRef.current = null;
   }, []);
 
   const resetAllPointerLocks = useCallback(() => {
-    isPenDownRef.current = false;
     activePointerIdRef.current = null;
-    activePenSourceRef.current = 'none';
-    activeStylusFallbackTouchIdRef.current = null;
-    activeFingerDrawTouchIdRef.current = null;
-    activeStylusTouchIdsRef.current.clear();
+    stylusTouchIdRef.current = null;
     activeModeRef.current = 'none';
-    erasingWorkingMapRef.current = null;
     erasingWorkingStrokesRef.current = null;
     erasingDirtyRef.current = false;
-    pendingEraserPtsRef.current = [];
-    eraserLastWorldPtRef.current = null;
-    dirtyErasedRectRef.current = null;
-    dirtyErasedLayersRef.current = { ink: false, hl: false };
-    lastLivePointMetaRef.current = null;
-    if (eraserRafRef.current !== null) {
-      window.cancelAnimationFrame(eraserRafRef.current);
-      eraserRafRef.current = null;
-    }
     clearLiveOverlay();
   }, [clearLiveOverlay]);
 
@@ -1315,7 +925,7 @@ export const ContinuousPageStage = React.forwardRef<
     [scheduleViewportSettled],
   );
   useEffect(() => {
-    const prevPageId = loadedPageIdRef.current;
+      const prevPageId = loadedPageIdRef.current;
     if (prevPageId && prevPageId !== page.id) {
       flushViewportNow(prevPageId, transformRef.current);
     }
@@ -1352,16 +962,12 @@ export const ContinuousPageStage = React.forwardRef<
       document.removeEventListener('visibilitychange', onVis);
       onFlush();
       if (settledTimerRef.current) window.clearTimeout(settledTimerRef.current);
-      if (zoomSettleTimerRef.current) window.clearTimeout(zoomSettleTimerRef.current);
-      if (viewportSettleTimerRef.current) window.clearTimeout(viewportSettleTimerRef.current);
+      if (scaleCommitTimerRef.current) window.clearTimeout(scaleCommitTimerRef.current);
       if (scrollBarFadeTimerRef.current) window.clearTimeout(scrollBarFadeTimerRef.current);
       if (momentumRafRef.current) window.cancelAnimationFrame(momentumRafRef.current);
       if (scrollAnimRafRef.current) window.cancelAnimationFrame(scrollAnimRafRef.current);
       if (renderRafRef.current) window.cancelAnimationFrame(renderRafRef.current);
-      if (eraserRafRef.current) window.cancelAnimationFrame(eraserRafRef.current);
       if (liveOverlayRafRef.current) window.cancelAnimationFrame(liveOverlayRafRef.current);
-      if (stylusTouchEndWatchdogRef.current) window.clearTimeout(stylusTouchEndWatchdogRef.current);
-      if (wheelPinchSettleTimerRef.current) window.clearTimeout(wheelPinchSettleTimerRef.current);
       if (commitThrottleTimerRef.current) window.clearTimeout(commitThrottleTimerRef.current);
     };
   }, [flushViewportNow]);
@@ -1822,85 +1428,22 @@ export const ContinuousPageStage = React.forwardRef<
     }
   }, []);
 
-  const paintStrokesDirtyRect = useCallback(
-    (
-      rect: { minX: number; minY: number; maxX: number; maxY: number },
-      layers: { ink: boolean; hl: boolean },
-      activeIds?: ReadonlySet<string> | ReadonlyMap<string, InkStroke>,
-    ) => {
-      const rt = canvasRenderedTransformRef.current;
-      const vs = viewportSizeRef.current;
-      const cw = vs.width + CANVAS_OVERSCAN * 2;
-      const ch = vs.height + CANVAS_OVERSCAN * 2;
-      const candidates = spatialIndexRef.current.queryRectOrdered(
-        rect.minX,
-        rect.minY,
-        rect.maxX,
-        rect.maxY,
-      );
-
-      const repaintLayer = (canvas: HTMLCanvasElement | null, isHl: boolean) => {
-        if (!canvas || canvas.width <= 0 || canvas.height <= 0) return;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        const dprX = canvas.width / Math.max(1, cw);
-        const dprY = canvas.height / Math.max(1, ch);
-        ctx.save();
-        ctx.setTransform(
-          dprX * rt.scale,
-          0,
-          0,
-          dprY * rt.scale,
-          (rt.tx + CANVAS_OVERSCAN) * dprX,
-          (rt.ty + CANVAS_OVERSCAN) * dprY,
-        );
-        ctx.beginPath();
-        ctx.rect(rect.minX, rect.minY, rect.maxX - rect.minX, rect.maxY - rect.minY);
-        ctx.clip();
-        ctx.clearRect(rect.minX, rect.minY, rect.maxX - rect.minX, rect.maxY - rect.minY);
-        for (const s of candidates) {
-          if (activeIds && !activeIds.has(s.id)) continue;
-          if (isHl ? s.tool !== 'highlighter' : s.tool === 'highlighter') continue;
-          drawStroke(ctx, s, { darkPaper });
-        }
-        ctx.restore();
-      };
-
-      if (layers.hl) repaintLayer(highlighterCanvasRef.current, true);
-      if (layers.ink) repaintLayer(inkCanvasRef.current, false);
-    },
-    [darkPaper],
-  );
-
   const paintCanvasesNow = useCallback(() => {
     const t = transformRef.current;
     const vs = viewportSizeRef.current;
     const wd = worldDimsRef.current;
     const curPage = pageRef.current;
     const dpr = getSupersampledDpr(vs.width, vs.height);
-    const cw = vs.width + CANVAS_OVERSCAN * 2;
-    const ch = vs.height + CANVAS_OVERSCAN * 2;
-    const pw = Math.max(1, Math.round(cw * dpr));
-    const ph = Math.max(1, Math.round(ch * dpr));
-    const dprX = pw / Math.max(1, cw);
-    const dprY = ph / Math.max(1, ch);
-
-    const strokesOnly = strokesOnlyRepaintRef.current;
-    strokesOnlyRepaintRef.current = false;
-
-    const activeStrokes = erasingWorkingStrokesRef.current ?? resolvedStrokesRef.current;
-    const lastStrokeId = activeStrokes.length > 0 ? activeStrokes[activeStrokes.length - 1].id : '';
-    const strokeSig = `${t.tx.toFixed(2)}:${t.ty.toFixed(2)}:${t.scale.toFixed(4)}:${pw}x${ph}:${darkPaper ? 1 : 0}:${activeStrokes.length}:${lastStrokeId}:${erasingWorkingStrokesRef.current ? 'e' : 'n'}`;
+    const pw = Math.max(1, Math.round(vs.width * dpr));
+    const ph = Math.max(1, Math.round(vs.height * dpr));
 
     canvasRenderedTransformRef.current = { ...t };
-    if (paperCanvasRef.current) paperCanvasRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-    if (highlighterCanvasRef.current) highlighterCanvasRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-    if (inkCanvasRef.current) inkCanvasRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+    if (paperCanvasRef.current) paperCanvasRef.current.style.transform = '';
+    if (highlighterCanvasRef.current) highlighterCanvasRef.current.style.transform = '';
+    if (inkCanvasRef.current) inkCanvasRef.current.style.transform = '';
 
-    const paperSig = `${t.tx.toFixed(2)}:${t.ty.toFixed(2)}:${t.scale.toFixed(4)}:${vs.width}x${vs.height}:${curPage.paperTemplate}:${curPage.paperColor ?? ''}:${curPage.lineColor ?? ''}:${darkPaper ? 1 : 0}:${curPage.printouts.length > 0 ? 1 : 0}`;
     const paperC = paperCanvasRef.current;
-    if (paperC && !strokesOnly && paperPaintSigRef.current !== paperSig) {
-      paperPaintSigRef.current = paperSig;
+    if (paperC) {
       if (paperC.width !== pw) paperC.width = pw;
       if (paperC.height !== ph) paperC.height = ph;
       const pCtx = paperC.getContext('2d');
@@ -1920,28 +1463,18 @@ export const ContinuousPageStage = React.forwardRef<
           {
             paperColor: curPage.paperColor,
             lineColor: curPage.lineColor,
-            overscan: CANVAS_OVERSCAN,
-            hasPrintouts: curPage.printouts.length > 0,
-            leftBoundaryX: -PRINTOUT_LEFT_GUTTER,
           },
         );
       }
     }
 
-    if (lastPaintedSigRef.current === strokeSig) {
-      return;
-    }
-    lastPaintedSigRef.current = strokeSig;
+    const activeStrokes = erasingWorkingStrokesRef.current ?? resolvedStrokesRef.current;
+    const visMinX = -t.tx / Math.max(0.01, t.scale) - 40;
+    const visMaxX = (vs.width - t.tx) / Math.max(0.01, t.scale) + 40;
+    const visMinY = -t.ty / Math.max(0.01, t.scale) - 40;
+    const visMaxY = (vs.height - t.ty) / Math.max(0.01, t.scale) + 40;
 
-    const visMinX = -(t.tx + CANVAS_OVERSCAN) / t.scale - 40;
-    const visMaxX = (cw - (t.tx + CANVAS_OVERSCAN)) / t.scale + 40;
-    const visMinY = -(t.ty + CANVAS_OVERSCAN) / t.scale - 40;
-    const visMaxY = (ch - (t.ty + CANVAS_OVERSCAN)) / t.scale + 40;
-    const visibleStrokes = erasingWorkingStrokesRef.current
-      ? activeStrokes
-      : spatialIndexRef.current.queryRectOrdered(visMinX, visMinY, visMaxX, visMaxY);
-
-    const paintStrokeCanvas = (canvas: HTMLCanvasElement | null, isHl: boolean) => {
+    const paintLayer = (canvas: HTMLCanvasElement | null, isHl: boolean) => {
       if (!canvas) return;
       if (canvas.width !== pw) canvas.width = pw;
       if (canvas.height !== ph) canvas.height = ph;
@@ -1950,69 +1483,28 @@ export const ContinuousPageStage = React.forwardRef<
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, pw, ph);
-      ctx.setTransform(
-        dprX * t.scale,
-        0,
-        0,
-        dprY * t.scale,
-        (t.tx + CANVAS_OVERSCAN) * dprX,
-        (t.ty + CANVAS_OVERSCAN) * dprY,
-      );
-      for (const s of visibleStrokes) {
-        if (isHl ? s.tool !== 'highlighter' : s.tool === 'highlighter') continue;
+      ctx.setTransform(dpr * t.scale, 0, 0, dpr * t.scale, t.tx * dpr, t.ty * dpr);
+      for (const stroke of activeStrokes) {
+        if (isHl ? stroke.tool !== 'highlighter' : stroke.tool === 'highlighter') continue;
         if (
-          s.bbox.maxX < visMinX ||
-          s.bbox.minX > visMaxX ||
-          s.bbox.maxY < visMinY ||
-          s.bbox.minY > visMaxY
+          stroke.bbox.maxX < visMinX ||
+          stroke.bbox.minX > visMaxX ||
+          stroke.bbox.maxY < visMinY ||
+          stroke.bbox.minY > visMaxY
         ) {
           continue;
         }
-        drawStroke(ctx, s, { darkPaper });
+        drawStroke(ctx, stroke, { darkPaper });
       }
       ctx.restore();
     };
 
-    paintStrokeCanvas(highlighterCanvasRef.current, true);
-    paintStrokeCanvas(inkCanvasRef.current, false);
+    paintLayer(highlighterCanvasRef.current, true);
+    paintLayer(inkCanvasRef.current, false);
   }, [darkPaper]);
-
-  const paintSingleStrokeImmediately = useCallback(
-    (stroke: InkStroke, nextCount: number) => {
-      const targetCanvas =
-        stroke.tool === 'highlighter' ? highlighterCanvasRef.current : inkCanvasRef.current;
-      if (!targetCanvas) return;
-      const ctx = targetCanvas.getContext('2d');
-      if (!ctx) return;
-      const vs = viewportSizeRef.current;
-      const cw = vs.width + CANVAS_OVERSCAN * 2;
-      const ch = vs.height + CANVAS_OVERSCAN * 2;
-      if (targetCanvas.width <= 0 || targetCanvas.height <= 0) return;
-      const dprX = targetCanvas.width / Math.max(1, cw);
-      const dprY = targetCanvas.height / Math.max(1, ch);
-      const rt = canvasRenderedTransformRef.current;
-      ctx.save();
-      ctx.setTransform(
-        dprX * rt.scale,
-        0,
-        0,
-        dprY * rt.scale,
-        (rt.tx + CANVAS_OVERSCAN) * dprX,
-        (rt.ty + CANVAS_OVERSCAN) * dprY,
-      );
-      drawStroke(ctx, stroke, { darkPaper });
-      ctx.restore();
-
-      const pw = targetCanvas.width;
-      const ph = targetCanvas.height;
-      lastPaintedSigRef.current = `${rt.tx.toFixed(2)}:${rt.ty.toFixed(2)}:${rt.scale.toFixed(4)}:${pw}x${ph}:${darkPaper ? 1 : 0}:${nextCount}:${stroke.id}:n`;
-    },
-    [darkPaper],
-  );
 
   const renderViewportNow = useCallback(() => {
     const t = transformRef.current;
-
     if (stageWorldRef.current) {
       stageWorldRef.current.style.transform = `translate3d(${t.tx}px, ${t.ty}px, 0) scale(${t.scale})`;
     }
@@ -2027,33 +1519,20 @@ export const ContinuousPageStage = React.forwardRef<
         textLayerRef.current.style.transform = '';
       }
     }
-    if (containerRef.current) {
-      containerRef.current.dataset.zoom = t.scale.toFixed(2);
-    }
-
+    if (containerRef.current) containerRef.current.dataset.zoom = t.scale.toFixed(2);
     const worldY = Math.max(0, (76 - t.ty) / Math.max(0.1, t.scale));
     const isScrolled = worldY > 360;
     if (isScrolled !== scrolledDownRef.current) {
       scrolledDownRef.current = isScrolled;
       onScrolledDownChangeRef.current?.(isScrolled);
     }
+    updateVerticalScrollbar(t, activeScaleTransformRef.current);
 
-    updateVerticalScrollbar(t, isViewportMovingRef.current || isZoomingRef.current);
-
-    if (isPinchGestureActiveRef.current || isZoomingRef.current || isViewportMovingRef.current) {
+    if (activeScaleTransformRef.current) {
       const rt = canvasRenderedTransformRef.current;
       const sRatio = t.scale / Math.max(0.01, rt.scale);
       const dx = t.tx - rt.tx * sRatio;
       const dy = t.ty - rt.ty * sRatio;
-      // During an active pinch gesture, NEVER repaint full canvases mid-pinch: scale existing GPU layer smoothly first.
-      if (
-        !isPinchGestureActiveRef.current &&
-        !isZoomingRef.current &&
-        (Math.abs(dx) > CANVAS_OVERSCAN * 0.72 || Math.abs(dy) > CANVAS_OVERSCAN * 0.72)
-      ) {
-        paintCanvasesNow();
-        return;
-      }
       const gpuDelta =
         Math.abs(sRatio - 1) > 0.0005
           ? `translate3d(${dx}px, ${dy}px, 0) scale(${sRatio})`
@@ -2085,18 +1564,27 @@ export const ContinuousPageStage = React.forwardRef<
       const scaleChanged = Math.abs(next.scale - prev.scale) > 0.0001;
       transformRef.current = next;
 
+      if (scaleChanged && !opts?.immediateCommit) {
+        activeScaleTransformRef.current = true;
+        if (scaleCommitTimerRef.current !== null) window.clearTimeout(scaleCommitTimerRef.current);
+        scaleCommitTimerRef.current = window.setTimeout(() => {
+          scaleCommitTimerRef.current = null;
+          activeScaleTransformRef.current = false;
+          paintCanvasesNow();
+          lastCommitTsRef.current = performance.now();
+          setTransform(transformRef.current);
+        }, 110);
+        scheduleRenderFrame();
+        return;
+      }
+
       if (opts?.immediateCommit) {
-        isZoomingRef.current = false;
-        isViewportMovingRef.current = false;
-        if (zoomSettleTimerRef.current) {
-          window.clearTimeout(zoomSettleTimerRef.current);
-          zoomSettleTimerRef.current = null;
+        activeScaleTransformRef.current = false;
+        if (scaleCommitTimerRef.current !== null) {
+          window.clearTimeout(scaleCommitTimerRef.current);
+          scaleCommitTimerRef.current = null;
         }
-        if (viewportSettleTimerRef.current) {
-          window.clearTimeout(viewportSettleTimerRef.current);
-          viewportSettleTimerRef.current = null;
-        }
-        if (commitThrottleTimerRef.current) {
+        if (commitThrottleTimerRef.current !== null) {
           window.clearTimeout(commitThrottleTimerRef.current);
           commitThrottleTimerRef.current = null;
         }
@@ -2106,64 +1594,23 @@ export const ContinuousPageStage = React.forwardRef<
         return;
       }
 
-      isViewportMovingRef.current = true;
-      if (scaleChanged) {
-        isZoomingRef.current = true;
-        if (zoomSettleTimerRef.current) window.clearTimeout(zoomSettleTimerRef.current);
-        if (!isPinchGestureActiveRef.current) {
-          zoomSettleTimerRef.current = window.setTimeout(() => {
-            zoomSettleTimerRef.current = null;
-            if (isPinchGestureActiveRef.current) return;
-            isZoomingRef.current = false;
-            isViewportMovingRef.current = false;
-            paintCanvasesNow();
-            lastCommitTsRef.current = performance.now();
-            setTransform(transformRef.current);
-          }, 95);
-        }
-      }
-
-      if (viewportSettleTimerRef.current) window.clearTimeout(viewportSettleTimerRef.current);
-      if (!isPinchGestureActiveRef.current) {
-        viewportSettleTimerRef.current = window.setTimeout(() => {
-          viewportSettleTimerRef.current = null;
-          if (isPinchGestureActiveRef.current) return;
-          isViewportMovingRef.current = false;
-          if (!isZoomingRef.current) {
-            paintCanvasesNow();
-            lastCommitTsRef.current = performance.now();
-            setTransform(transformRef.current);
-          }
-        }, 110);
-      }
-
       scheduleRenderFrame();
-
-      if (!scaleChanged && placedPagesRef.current.length > 0) {
-        const vsH = viewportSizeRef.current.height;
-        const visTop = Math.max(0, -next.ty / next.scale - vsH * 0.65);
-        const visBot = (-next.ty + vsH) / next.scale + vsH * 0.65;
-        let nextKeys = '';
-        for (const p of placedPagesRef.current) {
-          if (p.y + p.height >= visTop && p.y <= visBot) {
-            nextKeys += p.key + '|';
-          }
-        }
-        if (nextKeys !== visibleTileKeysRef.current) {
-          visibleTileKeysRef.current = nextKeys;
-          lastCommitTsRef.current = performance.now();
-          setTransform(next);
-        }
+      const now = performance.now();
+      if (now - lastCommitTsRef.current >= 100) {
+        lastCommitTsRef.current = now;
+        setTransform(next);
       }
+      if (commitThrottleTimerRef.current !== null) window.clearTimeout(commitThrottleTimerRef.current);
+      commitThrottleTimerRef.current = window.setTimeout(() => {
+        commitThrottleTimerRef.current = null;
+        lastCommitTsRef.current = performance.now();
+        setTransform(transformRef.current);
+      }, 90);
     },
     [scheduleRenderFrame, paintCanvasesNow],
   );
 
   const cancelMomentum = useCallback(() => {
-    if (wheelMomentumTimerRef.current !== null) {
-      window.clearTimeout(wheelMomentumTimerRef.current);
-      wheelMomentumTimerRef.current = null;
-    }
     if (momentumRafRef.current !== null) {
       window.cancelAnimationFrame(momentumRafRef.current);
       momentumRafRef.current = null;
@@ -2177,41 +1624,32 @@ export const ContinuousPageStage = React.forwardRef<
   const startMomentum = useCallback(
     (initVx: number, initVy: number) => {
       cancelMomentum();
-      const speed = Math.hypot(initVx, initVy);
-      const boost = speed > 0.55 ? Math.min(1.5, 1 + (speed - 0.55) * 0.28) : 1.0;
-      let vx = Math.max(-9.5, Math.min(9.5, initVx * boost));
-      let vy = Math.max(-9.5, Math.min(9.5, initVy * boost));
+      let vx = Math.max(-5, Math.min(5, initVx));
+      let vy = Math.max(-5, Math.min(5, initVy));
       let lastTs = performance.now();
-
       const step = (now: number) => {
         const dt = Math.min(32, Math.max(1, now - lastTs));
         lastTs = now;
-        const decay = Math.pow(0.972, dt / 16.67);
+        const decay = Math.pow(0.95, dt / 16.67);
         vx *= decay;
         vy *= decay;
-
-        if (Math.hypot(vx, vy) < 0.018) {
+        if (Math.hypot(vx, vy) < 0.025) {
           momentumRafRef.current = null;
-          isViewportMovingRef.current = false;
-          paintCanvasesNow();
           setTransform(transformRef.current);
           return;
         }
-
-        const wd = worldDimsRef.current;
+        const vs = viewportSizeRef.current;
         const cur = transformRef.current;
-        const bounds = getPanBounds(cur.scale, wd, pageRef.current.printouts.length > 0);
-        const nextTx = Math.min(bounds.maxTx, Math.max(bounds.minTx, cur.tx + vx * dt));
-        const nextTy = Math.min(bounds.maxTy, Math.max(bounds.minTy, cur.ty + vy * dt));
+        const nextTx = Math.min(240, Math.max(-(vs.width * cur.scale - 120), cur.tx + vx * dt));
+        const nextTy = Math.min(180, Math.max(-(vs.height * cur.scale - 120), cur.ty + vy * dt));
         if (nextTx === cur.tx) vx = 0;
         if (nextTy === cur.ty) vy = 0;
         applyLiveTransform({ ...cur, tx: nextTx, ty: nextTy });
         momentumRafRef.current = window.requestAnimationFrame(step);
       };
-
       momentumRafRef.current = window.requestAnimationFrame(step);
     },
-    [cancelMomentum, applyLiveTransform, paintCanvasesNow],
+    [cancelMomentum, applyLiveTransform],
   );
 
   useEffect(() => {
@@ -2278,14 +1716,10 @@ export const ContinuousPageStage = React.forwardRef<
               MAX_ZOOM,
               Math.max(MIN_ZOOM, Number((prev.scale + delta).toFixed(2))),
             );
-            const bounds = getPanBounds(
-              next,
-              worldDimsRef.current,
-              pageRef.current.printouts.length > 0,
-            );
+            const wd = worldDimsRef.current;
             return {
-              tx: Math.max(bounds.minTx, Math.min(bounds.maxTx, prev.tx)),
-              ty: Math.max(bounds.minTy, Math.min(bounds.maxTy, prev.ty)),
+              tx: Math.max(-(wd.width * next - 160), Math.min(240, prev.tx)),
+              ty: Math.max(-(wd.height * next - 160), Math.min(180, prev.ty)),
               scale: next,
             };
           },
@@ -2349,7 +1783,7 @@ export const ContinuousPageStage = React.forwardRef<
       },
       getPlacedPages: () => placedPageRectsRef.current,
       captureViewportPreview: () => {
-        if (isPenDownRef.current || activeModeRef.current !== 'none' || isViewportMovingRef.current) {
+        if (activeModeRef.current !== 'none') {
           return null;
         }
         const el = containerRef.current;
@@ -2803,39 +2237,22 @@ export const ContinuousPageStage = React.forwardRef<
     onZoomChange(transform.scale);
   }, [transform.scale, onZoomChange]);
 
-  const [pdfBackingScale, setPdfBackingScale] = useState(() => {
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 2;
-    return Math.min(4, Math.max(3, Math.ceil(dpr * 1.5)));
-  });
+  const [pdfBackingScale, setPdfBackingScale] = useState(() =>
+    Math.min(6, Math.max(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 2)),
+  );
   useEffect(() => {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 2;
-    const lowTier = Math.min(4, Math.max(3, Math.ceil(dpr * 1.5)));
-    const highTier = Math.min(4.5, Math.max(4, dpr * 2));
-    const t = window.setTimeout(() => {
-      if (isZoomingRef.current) return;
-      setPdfBackingScale((prev) => {
-        if (transform.scale > 1.85 && prev < highTier) return highTier;
-        if (transform.scale < 1.55 && prev > lowTier) return lowTier;
-        return prev;
-      });
-    }, 220);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => {
+      const next = Math.max(2, dpr) * Math.max(1, transform.scale);
+      setPdfBackingScale(Math.min(6, Number(next.toFixed(2))));
+    }, 260);
+    return () => window.clearTimeout(timer);
   }, [transform.scale]);
 
-  // Visible world Y range for printout tile virtualization + nearby idle preload
+  // Visible world Y range for printout page virtualization
   const visTopWorld = Math.max(0, -transform.ty / transform.scale - viewportSize.height * 0.35);
   const visBottomWorld =
     (-transform.ty + viewportSize.height) / transform.scale + viewportSize.height * 0.35;
-  const viewportWorldRect = useMemo(
-    () => ({
-      minX: -transform.tx / Math.max(0.1, transform.scale),
-      minY: -transform.ty / Math.max(0.1, transform.scale),
-      maxX: (-transform.tx + viewportSize.width) / Math.max(0.1, transform.scale),
-      maxY: (-transform.ty + viewportSize.height) / Math.max(0.1, transform.scale),
-    }),
-    [transform.tx, transform.ty, transform.scale, viewportSize.width, viewportSize.height],
-  );
-
   const visiblePrintoutTiles = useMemo(() => {
     const filtered = placedPages.filter(
       (p) => p.y + p.height >= visTopWorld && p.y <= visBottomWorld,
@@ -2843,69 +2260,6 @@ export const ContinuousPageStage = React.forwardRef<
     visibleTileKeysRef.current = filtered.map((p) => p.key).join('|');
     return filtered;
   }, [placedPages, visTopWorld, visBottomWorld]);
-
-  // Preload 1-2 nearby pages at idle & release distant page proxies + distant tiles
-  useEffect(() => {
-    if (placedPages.length === 0 || visiblePrintoutTiles.length === 0) return;
-    const firstVisIdx = placedPages.findIndex((p) => p.key === visiblePrintoutTiles[0].key);
-    const lastVisIdx = placedPages.findIndex(
-      (p) => p.key === visiblePrintoutTiles[visiblePrintoutTiles.length - 1].key,
-    );
-    if (firstVisIdx < 0 || lastVisIdx < 0) return;
-
-    const controller = new AbortController();
-    const preloadIndices: number[] = [];
-    for (let offset = 1; offset <= 2; offset++) {
-      if (lastVisIdx + offset < placedPages.length) preloadIndices.push(lastVisIdx + offset);
-      if (firstVisIdx - offset >= 0) preloadIndices.push(firstVisIdx - offset);
-    }
-
-    for (const idx of preloadIndices) {
-      const target = placedPages[idx];
-      if (!target || typeof target.doc.renderTile !== 'function') continue;
-      const cacheDocKey = target.doc.cacheKey ?? target.doc.id;
-      const baseKey = `${cacheDocKey}:p${target.pageIdx}:base:${darkPaper ? 1 : 0}`;
-      if (printoutTileCache.hasTile(baseKey)) continue;
-      const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 2;
-      const { fullW: baseW, fullH: baseH } = computePrintoutTileDimensions(
-        target.contentWidth,
-        target.contentHeight,
-        Math.max(1.5, dpr),
-        2048,
-      );
-      void enqueueTileRender({
-        key: baseKey,
-        priority: 'preload',
-        signal: controller.signal,
-        task: async () => {
-          if (controller.signal.aborted) return;
-          const res = await target.doc.renderTile!(target.pageIdx, baseW, baseH, undefined, {
-            darkPaper,
-          });
-          if (!res || controller.signal.aborted) {
-            if (res && typeof ImageBitmap !== 'undefined' && res.source instanceof ImageBitmap) {
-              res.source.close();
-            }
-            return;
-          }
-          printoutTileCache.setTile(baseKey, res.source, res.width, res.height);
-        },
-      });
-    }
-
-    // Release distant PDFPageProxy instances (> ±3 pages from visible range)
-    const keepMin = Math.max(0, firstVisIdx - 3);
-    const keepMax = Math.min(placedPages.length - 1, lastVisIdx + 3);
-    for (let i = 0; i < placedPages.length; i++) {
-      if (i < keepMin || i > keepMax) {
-        placedPages[i].doc.releasePage?.(placedPages[i].pageIdx);
-      }
-    }
-
-    return () => {
-      controller.abort();
-    };
-  }, [placedPages, visiblePrintoutTiles, darkPaper]);
 
   const resolvedStrokeCacheRef = useRef(
     new WeakMap<InkStroke, { rectsRef: PlacedPageRect[]; resolved: InkStroke }>(),
@@ -2930,97 +2284,6 @@ export const ContinuousPageStage = React.forwardRef<
   );
 
   resolvedStrokesRef.current = resolvedStrokes;
-  useMemo(() => {
-    const prevMap = prevResolvedStrokesMapRef.current;
-    const rectsChanged = prevPlacedRectsForIndexRef.current !== placedPageRects;
-    const nextMap = new Map<string, InkStroke>();
-    for (const s of resolvedStrokes) nextMap.set(s.id, s);
-
-    if (rectsChanged || prevMap.size === 0) {
-      spatialIndexRef.current.build(resolvedStrokes);
-      prevPlacedRectsForIndexRef.current = placedPageRects;
-      prevResolvedStrokesMapRef.current = nextMap;
-      return;
-    }
-
-    const removed: InkStroke[] = [];
-    const added: InkStroke[] = [];
-    for (const [id, oldS] of prevMap) {
-      const curS = nextMap.get(id);
-      if (!curS) {
-        removed.push(oldS);
-        spatialIndexRef.current.remove(oldS);
-      } else if (curS !== oldS) {
-        removed.push(oldS);
-        added.push(curS);
-        spatialIndexRef.current.remove(oldS);
-        spatialIndexRef.current.add(curS);
-      }
-    }
-    for (const [id, curS] of nextMap) {
-      if (!prevMap.has(id)) {
-        added.push(curS);
-        spatialIndexRef.current.add(curS);
-      }
-    }
-    prevResolvedStrokesMapRef.current = nextMap;
-
-    // If only a small set of strokes changed (undo/redo/delete/recolor) at the same rendered transform,
-    // repaint just the dirty union bbox instead of the entire viewport canvas.
-    const diffCount = removed.length + added.length;
-    if (
-      diffCount > 0 &&
-      diffCount <= 25 &&
-      lastPaintedSigRef.current !== '' &&
-      !erasingWorkingStrokesRef.current
-    ) {
-      const rt = canvasRenderedTransformRef.current;
-      const t = transformRef.current;
-      if (
-        Math.abs(rt.tx - t.tx) < 0.01 &&
-        Math.abs(rt.ty - t.ty) < 0.01 &&
-        Math.abs(rt.scale - t.scale) < 0.0001
-      ) {
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        let ink = false;
-        let hl = false;
-        for (const s of [...removed, ...added]) {
-          const pad = Math.max(8, (s.size || 2) * 2 + 6);
-          if (s.bbox) {
-            minX = Math.min(minX, s.bbox.minX - pad);
-            minY = Math.min(minY, s.bbox.minY - pad);
-            maxX = Math.max(maxX, s.bbox.maxX + pad);
-            maxY = Math.max(maxY, s.bbox.maxY + pad);
-          }
-          if (s.tool === 'highlighter') hl = true;
-          else ink = true;
-        }
-        if (Number.isFinite(minX)) {
-          const pw = inkCanvasRef.current?.width ?? 0;
-          const ph = inkCanvasRef.current?.height ?? 0;
-          const lastStrokeId =
-            resolvedStrokes.length > 0 ? resolvedStrokes[resolvedStrokes.length - 1].id : '';
-          pendingDirtyDiffRef.current = {
-            rect: { minX, minY, maxX, maxY },
-            ink,
-            hl,
-            sig: `${t.tx.toFixed(2)}:${t.ty.toFixed(2)}:${t.scale.toFixed(4)}:${pw}x${ph}:${darkPaper ? 1 : 0}:${resolvedStrokes.length}:${lastStrokeId}:n`,
-          };
-        }
-      }
-    }
-  }, [resolvedStrokes, placedPageRects, darkPaper]);
-
-  useLayoutEffect(() => {
-    const diff = pendingDirtyDiffRef.current;
-    if (!diff) return;
-    pendingDirtyDiffRef.current = null;
-    paintStrokesDirtyRect(diff.rect, { ink: diff.ink, hl: diff.hl });
-    lastPaintedSigRef.current = diff.sig;
-  }, [resolvedStrokes, paintStrokesDirtyRect]);
 
   useEffect(() => {
     scheduleRenderFrame();
@@ -3042,11 +2305,6 @@ export const ContinuousPageStage = React.forwardRef<
   const livePtsRef = useRef<InkPoint[]>([]);
   const lassoPtsRef = useRef<Point2D[]>([]);
   const activeModeRef = useRef<'none' | 'ink' | 'eraser' | 'lasso' | 'pan'>('none');
-  const activePenSourceRef = useRef<'none' | 'pointer' | 'touch'>('none');
-  const activeStylusFallbackTouchIdRef = useRef<number | null>(null);
-  const activeFingerDrawTouchIdRef = useRef<number | null>(null);
-  const activePointerIdRef = useRef<number | null>(null);
-  const lastLivePointMetaRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const snappedShapeRef = useRef<{ shapeKind: InkStroke['shapeKind']; points: InkPoint[] } | null>(null);
   const lastSigPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -3077,8 +2335,6 @@ export const ContinuousPageStage = React.forwardRef<
 
   // Direct finger touch tracking for pan / 2-3 finger tap & exclusive pointer-pinch tracking
   const directTouchesRef = useRef<Map<number, ActiveTouch>>(new Map());
-  const activePinchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const pointerPinchStateRef = useRef<{ dist: number; cx: number; cy: number } | null>(null);
   const panStateRef = useRef<{ x: number; y: number } | null>(null);
   const gestureStartRef = useRef<{ time: number; maxCount: number; moved: boolean }>({
     time: 0,
@@ -3114,80 +2370,6 @@ export const ContinuousPageStage = React.forwardRef<
     }
   }, [activeTool, clearLiveOverlay, resetAllPointerLocks]);
 
-  // Native iPadOS Capacitor PKCanvasView bridge (no-op on web/PWA/desktop)
-  useEffect(() => {
-    if (!isNativePencilKitAvailable()) return;
-    const rect = containerRef.current?.getBoundingClientRect();
-    void configureNativePencilKit({
-      enabled: true,
-      fingerDrawing,
-      stageRect: {
-        x: rect?.left ?? 0,
-        y: rect?.top ?? 0,
-        width: rect?.width ?? viewportSizeRef.current.width,
-        height: rect?.height ?? viewportSizeRef.current.height,
-      },
-    });
-    const unsub = subscribeNativePencilKitStrokes((incoming) => {
-      const baseStroke: InkStroke = {
-        id: `stk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        tool: incoming.tool,
-        color: incoming.color,
-        size: incoming.size,
-        opacity: incoming.opacity,
-        points: incoming.points,
-        createdAt: Date.now(),
-        bbox: computeStrokeBBox(incoming.points, Math.max(4, incoming.size)),
-      };
-      const stroke = attachNormalizedCoordinates(baseStroke, placedPageRectsRef.current);
-      const resolved =
-        placedPageRectsRef.current.length > 0
-          ? resolveStrokeToPageRect(stroke, placedPageRectsRef.current)
-          : stroke;
-      const nextResolved = [...resolvedStrokesRef.current, resolved];
-      resolvedStrokesRef.current = nextResolved;
-      prevResolvedStrokesMapRef.current.set(resolved.id, resolved);
-      spatialIndexRef.current.add(resolved);
-      paintSingleStrokeImmediately(resolved, nextResolved.length);
-      strokesOnlyRepaintRef.current = true;
-      commitPageMutation(
-        (cur) => ({ ...cur, strokes: [...cur.strokes, stroke] }),
-        { undoable: true },
-      );
-    });
-    return () => {
-      unsub();
-      void configureNativePencilKit({
-        enabled: false,
-        fingerDrawing: false,
-        stageRect: { x: 0, y: 0, width: 0, height: 0 },
-      });
-    };
-  }, [fingerDrawing, commitPageMutation, paintSingleStrokeImmediately]);
-
-  useEffect(() => {
-    if (!isNativePencilKitAvailable()) return;
-    void syncNativePencilKitTool({
-      tool: activeTool,
-      color: activeColor,
-      size: activeSize,
-      opacity: activeOpacity,
-    });
-  }, [activeTool, activeColor, activeSize, activeOpacity]);
-
-  useEffect(() => {
-    if (!isNativePencilKitAvailable()) return;
-    const rect = containerRef.current?.getBoundingClientRect();
-    void syncNativePencilKitViewport({
-      tx: transform.tx,
-      ty: transform.ty,
-      scale: transform.scale,
-      stageRect: rect
-        ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
-        : undefined,
-    });
-  }, [transform.tx, transform.ty, transform.scale, viewportSize]);
-
   const drawLiveOverlay = useCallback(
     (eraserCursor?: { x: number; y: number; r: number }) => {
       const c = liveCanvasRef.current;
@@ -3197,44 +2379,22 @@ export const ContinuousPageStage = React.forwardRef<
       const h = viewportSize.height;
       const pw = Math.max(1, Math.round(w * dpr));
       const ph = Math.max(1, Math.round(h * dpr));
-      const dprX = pw / Math.max(1, w);
-      const dprY = ph / Math.max(1, h);
-      if (c.width !== pw) {
-        c.width = pw;
-        liveCtxRef.current = null;
-        liveOverlayDirtyRectRef.current = null;
-      }
-      if (c.height !== ph) {
-        c.height = ph;
-        liveCtxRef.current = null;
-        liveOverlayDirtyRectRef.current = null;
-      }
-
+      if (c.width !== pw) c.width = pw;
+      if (c.height !== ph) c.height = ph;
       const ctx = liveCtxRef.current ?? c.getContext('2d');
       if (!ctx) return;
       liveCtxRef.current = ctx;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, pw, ph);
+      if (activeModeRef.current === 'none') return;
 
-      const prevDirty = liveOverlayDirtyRectRef.current;
-      if (prevDirty && prevDirty.w > 0 && prevDirty.h > 0) {
-        ctx.clearRect(prevDirty.x, prevDirty.y, prevDirty.w, prevDirty.h);
-      } else {
-        ctx.clearRect(0, 0, pw, ph);
-      }
-
-      if (activeModeRef.current === 'none') {
-        liveOverlayDirtyRectRef.current = null;
-        pendingEraserCursorRef.current = undefined;
-        return;
-      }
-
+      const dprX = pw / Math.max(1, w);
+      const dprY = ph / Math.max(1, h);
       const { tx, ty, scale } = transformRef.current;
       ctx.setTransform(dprX * scale, 0, 0, dprY * scale, tx * dprX, ty * dprY);
 
       if (activeModeRef.current === 'ink' && livePtsRef.current.length > 0) {
-        const basePts = snappedShapeRef.current?.points ?? livePtsRef.current;
-        const pred = !snappedShapeRef.current ? predictedPtsRef.current : [];
-        const pts = pred.length > 0 ? [...basePts, ...pred] : basePts;
+        const pts = snappedShapeRef.current?.points ?? livePtsRef.current;
         const tool = (activeTool === 'highlighter' ? 'highlighter' : 'pen') as PenTool;
         if (tool === 'highlighter') {
           ctx.save();
@@ -3256,24 +2416,6 @@ export const ContinuousPageStage = React.forwardRef<
           { darkPaper },
         );
         if (tool === 'highlighter') ctx.restore();
-
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        for (const pt of pts) {
-          if (pt.x < minX) minX = pt.x;
-          if (pt.y < minY) minY = pt.y;
-          if (pt.x > maxX) maxX = pt.x;
-          if (pt.y > maxY) maxY = pt.y;
-        }
-        const padW = Math.max(12, activeSize * 2 + 8);
-        const sx0 = Math.max(0, Math.floor((minX - padW) * scale * dprX + tx * dprX));
-        const sy0 = Math.max(0, Math.floor((minY - padW) * scale * dprY + ty * dprY));
-        const sx1 = Math.min(pw, Math.ceil((maxX + padW) * scale * dprX + tx * dprX));
-        const sy1 = Math.min(ph, Math.ceil((maxY + padW) * scale * dprY + ty * dprY));
-        liveOverlayDirtyRectRef.current =
-          sx1 > sx0 && sy1 > sy0 ? { x: sx0, y: sy0, w: sx1 - sx0, h: sy1 - sy0 } : null;
       } else if (activeModeRef.current === 'lasso' && lassoPtsRef.current.length > 1) {
         ctx.save();
         ctx.strokeStyle = '#D97757';
@@ -3290,14 +2432,13 @@ export const ContinuousPageStage = React.forwardRef<
             Math.abs(p1.y - p0.y),
           );
         } else {
-          lassoPtsRef.current.forEach((pt, idx) =>
-            idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y),
+          lassoPtsRef.current.forEach((pt, i) =>
+            i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y),
           );
           ctx.closePath();
         }
         ctx.stroke();
         ctx.restore();
-        liveOverlayDirtyRectRef.current = null;
       } else if (
         activeModeRef.current === 'eraser' &&
         eraserModeRef.current === 'eraser-pixel' &&
@@ -3312,17 +2453,6 @@ export const ContinuousPageStage = React.forwardRef<
         ctx.fill();
         ctx.stroke();
         ctx.restore();
-        const padPx = Math.ceil((eraserCursor.r * scale + 6) * Math.max(dprX, dprY));
-        const cx = Math.round((eraserCursor.x * scale + tx) * dprX);
-        const cy = Math.round((eraserCursor.y * scale + ty) * dprY);
-        const sx0 = Math.max(0, cx - padPx);
-        const sy0 = Math.max(0, cy - padPx);
-        const sx1 = Math.min(pw, cx + padPx);
-        const sy1 = Math.min(ph, cy + padPx);
-        liveOverlayDirtyRectRef.current =
-          sx1 > sx0 && sy1 > sy0 ? { x: sx0, y: sy0, w: sx1 - sx0, h: sy1 - sy0 } : null;
-      } else {
-        liveOverlayDirtyRectRef.current = null;
       }
     },
     [viewportSize, activeTool, activeColor, activeSize, activeOpacity, darkPaper],
@@ -3330,175 +2460,39 @@ export const ContinuousPageStage = React.forwardRef<
 
   const scheduleLiveOverlayDraw = useCallback(
     (eraserCursor?: { x: number; y: number; r: number }) => {
-      pendingEraserCursorRef.current = eraserCursor;
       if (liveOverlayRafRef.current !== null) return;
       liveOverlayRafRef.current = window.requestAnimationFrame(() => {
         liveOverlayRafRef.current = null;
-        drawLiveOverlay(pendingEraserCursorRef.current);
+        drawLiveOverlay(eraserCursor);
       });
     },
     [drawLiveOverlay],
   );
 
-  const flushPendingEraserPoints = useCallback(
-    (mode: 'eraser-stroke' | 'eraser-pixel') => {
-      if (eraserRafRef.current !== null) {
-        window.cancelAnimationFrame(eraserRafRef.current);
-        eraserRafRef.current = null;
+  const eraseAtPoint = useCallback(
+    (x: number, y: number, mode: 'eraser-stroke' | 'eraser-pixel') => {
+      const r = Math.max(6, activeSize);
+      const strokes = erasingWorkingStrokesRef.current ?? resolvedStrokesRef.current;
+      const next: InkStroke[] = [];
+      let changed = false;
+      for (const stroke of strokes) {
+        if (!hitTestStroke(stroke, x, y, r)) {
+          next.push(stroke);
+          continue;
+        }
+        changed = true;
+        if (mode === 'eraser-pixel') {
+          next.push(...splitStrokeByEraser(stroke, x, y, r).slice(0, 16));
+        }
       }
-      const pts = pendingEraserPtsRef.current;
-      if (pts.length === 0) return;
-      pendingEraserPtsRef.current = [];
-
-      try {
-        lastEraserFlushTsRef.current = performance.now();
-        const r = eraserRadiusRef.current;
-        let map = erasingWorkingMapRef.current;
-        if (!map) {
-          map = new Map<string, InkStroke>();
-          for (const s of resolvedStrokesRef.current) {
-            map.set(s.id, s);
-          }
-          erasingWorkingMapRef.current = map;
-        }
-
-        let dirty = false;
-        let prevPt = eraserLastWorldPtRef.current ?? pts[0];
-
-        // Compute union swept bounding box of all queued eraser points to query spatial index once
-        let qMinX = prevPt.x;
-        let qMaxX = prevPt.x;
-        let qMinY = prevPt.y;
-        let qMaxY = prevPt.y;
-        for (const p of pts) {
-          if (p.x < qMinX) qMinX = p.x;
-          if (p.x > qMaxX) qMaxX = p.x;
-          if (p.y < qMinY) qMinY = p.y;
-          if (p.y > qMaxY) qMaxY = p.y;
-        }
-        const pad = r + 32;
-        const candidates = spatialIndexRef.current.queryRect(
-          qMinX - pad,
-          qMinY - pad,
-          qMaxX + pad,
-          qMaxY + pad,
-        );
-        const candidateById = new Map<string, InkStroke>();
-        for (const c of candidates) {
-          if (map.has(c.id)) {
-            candidateById.set(c.id, map.get(c.id)!);
-          }
-        }
-
-        const expandDirty = (s: InkStroke) => {
-          const b =
-            s.bbox &&
-            Number.isFinite(s.bbox.minX) &&
-            Number.isFinite(s.bbox.minY) &&
-            Number.isFinite(s.bbox.maxX) &&
-            Number.isFinite(s.bbox.maxY)
-              ? s.bbox
-              : computeStrokeBBox(
-                  Array.isArray(s.points) ? s.points : [],
-                  Math.max(4, s.size || 2),
-                );
-          const m = r + (s.size || 2) + 8;
-          const prevD = dirtyErasedRectRef.current;
-          dirtyErasedRectRef.current = prevD
-            ? {
-                minX: Math.min(prevD.minX, b.minX - m),
-                minY: Math.min(prevD.minY, b.minY - m),
-                maxX: Math.max(prevD.maxX, b.maxX + m),
-                maxY: Math.max(prevD.maxY, b.maxY + m),
-              }
-            : { minX: b.minX - m, minY: b.minY - m, maxX: b.maxX + m, maxY: b.maxY + m };
-          if (s.tool === 'highlighter') dirtyErasedLayersRef.current.hl = true;
-          else dirtyErasedLayersRef.current.ink = true;
-        };
-
-        // O(hits): only iterate over spatial-index candidates, never all strokes on page
-        for (const currPt of pts) {
-          if (candidateById.size === 0) {
-            prevPt = currPt;
-            continue;
-          }
-          const toCheck = Array.from(candidateById.values());
-          for (const s of toCheck) {
-            if (!map.has(s.id)) {
-              candidateById.delete(s.id);
-              continue;
-            }
-            if (hitTestStrokeSegment(s, prevPt.x, prevPt.y, currPt.x, currPt.y, r)) {
-              dirty = true;
-              expandDirty(s);
-              map.delete(s.id);
-              candidateById.delete(s.id);
-              spatialIndexRef.current.removeById(s.id);
-              if (mode === 'eraser-pixel') {
-                const split = splitStrokeByEraserSegment(
-                  s,
-                  prevPt.x,
-                  prevPt.y,
-                  currPt.x,
-                  currPt.y,
-                  r,
-                );
-                for (const frag of split.slice(0, 16)) {
-                  map.set(frag.id, frag);
-                  spatialIndexRef.current.add(frag);
-                  candidateById.set(frag.id, frag);
-                }
-              }
-            }
-          }
-          prevPt = currPt;
-        }
-
-        eraserLastWorldPtRef.current = pts[pts.length - 1];
-        if (dirty) {
-          erasingDirtyRef.current = true;
-          if (dirtyErasedRectRef.current) {
-            paintStrokesDirtyRect(
-              dirtyErasedRectRef.current,
-              dirtyErasedLayersRef.current,
-              map,
-            );
-            dirtyErasedRectRef.current = null;
-            dirtyErasedLayersRef.current = { ink: false, hl: false };
-            lastPaintedSigRef.current = '';
-          } else {
-            strokesOnlyRepaintRef.current = true;
-            scheduleRenderFrame();
-          }
-        }
-      } catch (err) {
-        console.error('[SlopNotes] Eraser error recovered:', err);
-        resetAllPointerLocks();
+      if (changed) {
+        erasingWorkingStrokesRef.current = next;
+        erasingDirtyRef.current = true;
+        scheduleRenderFrame();
       }
+      if (mode === 'eraser-pixel') scheduleLiveOverlayDraw({ x, y, r });
     },
-    [paintStrokesDirtyRect, scheduleRenderFrame, resetAllPointerLocks],
-  );
-
-  const enqueueEraserPoint = useCallback(
-    (wx: number, wy: number, _mode: 'eraser-stroke' | 'eraser-pixel', skipDraw = false) => {
-      pendingEraserPtsRef.current.push({ x: wx, y: wy });
-      if (!skipDraw) {
-        const now = performance.now();
-        if (now - lastEraserFlushTsRef.current >= 12) {
-          // Erase synchronously on pointermove (up to ~83Hz) so ink disappears immediately under pen while held
-          flushPendingEraserPoints(eraserModeRef.current);
-        } else if (eraserRafRef.current === null) {
-          eraserRafRef.current = window.requestAnimationFrame(() => {
-            eraserRafRef.current = null;
-            flushPendingEraserPoints(eraserModeRef.current);
-          });
-        }
-        if (eraserModeRef.current === 'eraser-pixel') {
-          scheduleLiveOverlayDraw({ x: wx, y: wy, r: eraserRadiusRef.current });
-        }
-      }
-    },
-    [flushPendingEraserPoints, scheduleLiveOverlayDraw],
+    [activeSize, scheduleRenderFrame, scheduleLiveOverlayDraw],
   );
 
   const beginInkSession = useCallback(
@@ -3510,9 +2504,8 @@ export const ContinuousPageStage = React.forwardRef<
       tiltY: number,
       pointerType: string,
       t: number,
-      toolOverride?: ToolKind,
     ): boolean => {
-      const effectiveTool = toolOverride ?? activeTool;
+      const effectiveTool = activeTool;
       const rawPt = clientToWorld(clientX, clientY);
       rulerEdgeRef.current = undefined;
       const snapped = snapPointToRuler(rawPt.x, rawPt.y, ruler);
@@ -3561,18 +2554,10 @@ export const ContinuousPageStage = React.forwardRef<
           ? Math.max(8, activeSize)
           : Math.max(14, activeSize * 3);
         eraserModeRef.current = effectiveTool;
-        eraserRadiusRef.current = effectiveRadius;
         activeModeRef.current = 'eraser';
-        const map = new Map<string, InkStroke>();
-        for (const s of resolvedStrokesRef.current) map.set(s.id, s);
-        erasingWorkingMapRef.current = map;
-        erasingWorkingStrokesRef.current = null;
+        erasingWorkingStrokesRef.current = [...resolvedStrokesRef.current];
         erasingDirtyRef.current = false;
-        eraserLastWorldPtRef.current = { x: rawPt.x, y: rawPt.y };
-        pendingEraserPtsRef.current = [{ x: rawPt.x, y: rawPt.y }];
-        dirtyErasedRectRef.current = null;
-        dirtyErasedLayersRef.current = { ink: false, hl: false };
-        flushPendingEraserPoints(effectiveTool);
+        eraseAtPoint(rawPt.x, rawPt.y, effectiveTool);
         if (effectiveTool === 'eraser-pixel') {
           drawLiveOverlay({ x: rawPt.x, y: rawPt.y, r: effectiveRadius });
         } else {
@@ -3601,7 +2586,6 @@ export const ContinuousPageStage = React.forwardRef<
       const clampedStartX = Math.max(minWritableX, snapped.x);
       const clampedStartY = Math.max(0, snapped.y);
       lastSigPosRef.current = { x: clampedStartX, y: clampedStartY };
-      lastLivePointMetaRef.current = { x: clampedStartX, y: clampedStartY, t: performance.now() };
       if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
 
       const pt = smootherRef.current.push(
@@ -3618,7 +2602,7 @@ export const ContinuousPageStage = React.forwardRef<
       ruler,
       darkPaper,
       clientToWorld,
-      flushPendingEraserPoints,
+      eraseAtPoint,
       drawLiveOverlay,
       commitPageMutation,
       onTapAudioStroke,
@@ -3635,26 +2619,7 @@ export const ContinuousPageStage = React.forwardRef<
         window.cancelAnimationFrame(liveOverlayRafRef.current);
         liveOverlayRafRef.current = null;
       }
-      if (stylusTouchEndWatchdogRef.current !== null) {
-        window.clearTimeout(stylusTouchEndWatchdogRef.current);
-        stylusTouchEndWatchdogRef.current = null;
-      }
       const mode = activeModeRef.current;
-      if (mode === 'eraser' && !cancelled) {
-        flushPendingEraserPoints(eraserModeRef.current);
-      } else if (eraserRafRef.current !== null) {
-        window.cancelAnimationFrame(eraserRafRef.current);
-        eraserRafRef.current = null;
-      }
-      pendingEraserPtsRef.current = [];
-      pendingEraserCursorRef.current = undefined;
-      predictedPtsRef.current = [];
-      eraserLastWorldPtRef.current = null;
-      dirtyErasedRectRef.current = null;
-      dirtyErasedLayersRef.current = { ink: false, hl: false };
-      lastLivePointMetaRef.current = null;
-
-      activeStylusTouchIdsRef.current.clear();
       activeModeRef.current = 'none';
       clearLiveOverlay();
 
@@ -3664,44 +2629,24 @@ export const ContinuousPageStage = React.forwardRef<
         snappedShapeRef.current = null;
         erasingWorkingStrokesRef.current = null;
         erasingDirtyRef.current = false;
-        if (mode === 'eraser') {
-          spatialIndexRef.current.build(resolvedStrokesRef.current);
-        }
-        lastPaintedSigRef.current = '';
         scheduleRenderFrame();
         return;
       }
 
       if (mode === 'eraser') {
-        const finalMap = erasingWorkingMapRef.current;
+        const working = erasingWorkingStrokesRef.current;
         const dirty = erasingDirtyRef.current;
-        try {
-          if (dirty && finalMap) {
-            const finalWorking = Array.from(finalMap.values());
-            const origById = new Map(pageRef.current.strokes.map((o) => [o.id, o]));
-            const committed = finalWorking.map((s) => {
-              const orig = origById.get(s.id);
-              if (orig && orig.points.length === s.points.length) return orig;
-              return attachNormalizedCoordinates(s, placedPageRectsRef.current);
-            });
-            // Sync resolvedStrokesRef & prevResolvedStrokesMapRef so dirty-rect repaint is preserved without a redundant full repaint
-            resolvedStrokesRef.current = finalWorking;
-            const nextMap = new Map<string, InkStroke>();
-            for (const s of finalWorking) nextMap.set(s.id, s);
-            prevResolvedStrokesMapRef.current = nextMap;
-            const rt = canvasRenderedTransformRef.current;
-            const inkC = inkCanvasRef.current;
-            if (inkC && inkC.width > 0 && inkC.height > 0) {
-              const lastId = finalWorking.length > 0 ? finalWorking[finalWorking.length - 1].id : '';
-              lastPaintedSigRef.current = `${rt.tx.toFixed(2)}:${rt.ty.toFixed(2)}:${rt.scale.toFixed(4)}:${inkC.width}x${inkC.height}:${darkPaper ? 1 : 0}:${finalWorking.length}:${lastId}:n`;
-            } else {
-              lastPaintedSigRef.current = '';
-            }
-            strokesOnlyRepaintRef.current = true;
-            commitPageMutation((cur) => ({ ...cur, strokes: committed }), { undoable: true });
-          }
-        } finally {
-          resetAllPointerLocks();
+        erasingWorkingStrokesRef.current = null;
+        erasingDirtyRef.current = false;
+        if (dirty && working) {
+          const origById = new Map(pageRef.current.strokes.map((s) => [s.id, s]));
+          const committed = working.map((s) => {
+            const orig = origById.get(s.id);
+            return orig && orig.points.length === s.points.length ? orig : s;
+          });
+          resolvedStrokesRef.current = working;
+          commitPageMutation((cur) => ({ ...cur, strokes: committed }), { undoable: true });
+          scheduleRenderFrame();
         }
         return;
       }
@@ -3737,11 +2682,7 @@ export const ContinuousPageStage = React.forwardRef<
             const tbIds = selectTextBoxesByRect(pageRef.current.textBoxes, rect);
             onSelectionChange(ids, tbIds);
           } else {
-            const ids = selectStrokesByFreeformWithTolerance(
-              resolvedStrokesRef.current,
-              pts,
-              8,
-            );
+            const ids = selectStrokesByFreeformWithTolerance(resolvedStrokesRef.current, pts, 8);
             const tbIds = selectTextBoxesByPolygon(pageRef.current.textBoxes, pts);
             onSelectionChange(ids, tbIds);
           }
@@ -3756,12 +2697,10 @@ export const ContinuousPageStage = React.forwardRef<
         snappedShapeRef.current = null;
         if (rawPts.length === 0) return;
 
-        // Scribble-to-erase check
         if (scribbleEraseEnabled && !shapeKind && activeTool !== 'highlighter') {
           const erasedIds = detectScribbleToErase(rawPts, resolvedStrokesRef.current);
           if (erasedIds.length > 0) {
             const removeSet = new Set(erasedIds);
-            lastPaintedSigRef.current = '';
             commitPageMutation(
               (cur) => ({
                 ...cur,
@@ -3777,7 +2716,6 @@ export const ContinuousPageStage = React.forwardRef<
           handwritingCleanup && !shapeKind && activeTool !== 'highlighter'
             ? cleanupHandwritingStroke(rawPts)
             : rawPts;
-
         const tool = (activeTool === 'highlighter' ? 'highlighter' : 'pen') as PenTool;
         const baseStroke: InkStroke = {
           id: `stk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -3799,10 +2737,7 @@ export const ContinuousPageStage = React.forwardRef<
             : stroke;
         const nextResolved = [...resolvedStrokesRef.current, resolved];
         resolvedStrokesRef.current = nextResolved;
-        prevResolvedStrokesMapRef.current.set(resolved.id, resolved);
-        spatialIndexRef.current.add(resolved);
-        paintSingleStrokeImmediately(resolved, nextResolved.length);
-        strokesOnlyRepaintRef.current = true;
+        scheduleRenderFrame();
         commitPageMutation(
           (cur) => ({ ...cur, strokes: [...cur.strokes, stroke] }),
           { undoable: true },
@@ -3823,19 +2758,15 @@ export const ContinuousPageStage = React.forwardRef<
       activeColor,
       activeSize,
       activeOpacity,
-      darkPaper,
       scribbleEraseEnabled,
       handwritingCleanup,
       activeAudioClipId,
       activeAudioStartedAt,
       clearLiveOverlay,
-      resetAllPointerLocks,
-      flushPendingEraserPoints,
       commitPageMutation,
       onSelectionChange,
       zoomTarget,
       onAutoAdvanceZoomTarget,
-      paintSingleStrokeImmediately,
       scheduleRenderFrame,
     ],
   );
@@ -3849,21 +2780,15 @@ export const ContinuousPageStage = React.forwardRef<
       tiltY: number,
       pointerType: string,
       t: number,
-      skipDraw = false,
     ) => {
       const rawPt = clientToWorld(clientX, clientY);
       if (activeModeRef.current === 'eraser') {
-        enqueueEraserPoint(
-          rawPt.x,
-          rawPt.y,
-          eraserModeRef.current,
-          skipDraw,
-        );
+        eraseAtPoint(rawPt.x, rawPt.y, eraserModeRef.current);
         return;
       }
       if (activeModeRef.current === 'lasso') {
         lassoPtsRef.current.push({ x: rawPt.x, y: rawPt.y });
-        if (!skipDraw) scheduleLiveOverlayDraw();
+        scheduleLiveOverlayDraw();
         return;
       }
       if (activeModeRef.current !== 'ink') return;
@@ -3873,19 +2798,6 @@ export const ContinuousPageStage = React.forwardRef<
       const minWritableX = pageRef.current.printouts.length > 0 ? -PRINTOUT_LEFT_GUTTER : 0;
       const targetX = Math.max(minWritableX, snapped.x);
       const targetY = Math.max(0, snapped.y);
-
-      // Discontinuity guard: never bridge a large time+space jump into one connected line
-      const nowPerf = performance.now();
-      const lastMeta = lastLivePointMetaRef.current;
-      if (livePtsRef.current.length > 0 && lastMeta) {
-        const dt = nowPerf - lastMeta.t;
-        const dist = Math.hypot(targetX - lastMeta.x, targetY - lastMeta.y);
-        if (dt > 250 && dist > 60) {
-          endInkSession(false);
-          beginInkSession(clientX, clientY, pressure, tiltX, tiltY, pointerType, t);
-          return;
-        }
-      }
 
       const pt = smootherRef.current.push({
         x: targetX,
@@ -3898,7 +2810,6 @@ export const ContinuousPageStage = React.forwardRef<
       });
       if (pt) {
         livePtsRef.current.push(pt);
-        lastLivePointMetaRef.current = { x: pt.x, y: pt.y, t: nowPerf };
         const lastSig = lastSigPosRef.current;
         const movedDist = lastSig ? Math.hypot(pt.x - lastSig.x, pt.y - lastSig.y) : 999;
         if (movedDist > 5) {
@@ -3919,7 +2830,7 @@ export const ContinuousPageStage = React.forwardRef<
             }, 400);
           }
         }
-        if (!skipDraw) scheduleLiveOverlayDraw();
+        scheduleLiveOverlayDraw();
       }
     },
     [
@@ -3927,7 +2838,7 @@ export const ContinuousPageStage = React.forwardRef<
       ruler,
       shapeSnapEnabled,
       clientToWorld,
-      enqueueEraserPoint,
+      eraseAtPoint,
       beginInkSession,
       endInkSession,
       drawLiveOverlay,
@@ -3970,88 +2881,13 @@ export const ContinuousPageStage = React.forwardRef<
     onSelectAccountingShape,
   };
 
-  const pushPinchDebugEntry = useCallback(
-    (
-      entry: Omit<PinchDebugEntry, 'id' | 't' | 'vvScale' | 'pageZoom'>,
-      throttleMs = 0,
-    ) => {
-      if (!showPinchDebug) return;
-      const now = performance.now();
-      if (throttleMs > 0) {
-        const last = pinchDebugLastTypeTsRef.current[entry.type] ?? 0;
-        if (now - last < throttleMs) return;
-      }
-      pinchDebugLastTypeTsRef.current[entry.type] = now;
-      const vvScale =
-        typeof window !== 'undefined' ? window.visualViewport?.scale ?? 1 : 1;
-      const next: PinchDebugEntry = {
-        ...entry,
-        id: ++pinchDebugSeqRef.current,
-        t: now,
-        vvScale,
-        pageZoom: transformRef.current.scale,
-      };
-      pinchDebugBufferRef.current = [next, ...pinchDebugBufferRef.current].slice(0, 24);
-      if (pinchDebugRafRef.current === null) {
-        pinchDebugRafRef.current = window.requestAnimationFrame(() => {
-          pinchDebugRafRef.current = null;
-          setPinchDebugEntries(pinchDebugBufferRef.current);
-          setPinchDebugVvScale(
-            typeof window !== 'undefined' ? window.visualViewport?.scale ?? 1 : 1,
-          );
-          setPinchDebugPointers(activePinchPointersRef.current.size);
-        });
-      }
-    },
-    [showPinchDebug],
-  );
-
-  // Monitor visualViewport.scale changes for the temporary iPad debug overlay
-  useEffect(() => {
-    if (!showPinchDebug || typeof window === 'undefined') return;
-    const vv = window.visualViewport;
-    if (!vv) return;
-    let lastLoggedScale = vv.scale ?? 1;
-    const onVvEvent = (ev: Event) => {
-      const nextScale = vv.scale ?? 1;
-      setPinchDebugVvScale(nextScale);
-      if (Math.abs(nextScale - lastLoggedScale) > 0.001) {
-        lastLoggedScale = nextScale;
-        pushPinchDebugEntry({
-          type: `vv:${ev.type}`,
-          pointerCount: activePinchPointersRef.current.size,
-          ctrlKey: false,
-          metaKey: false,
-          gestureScale: null,
-          deltaY: null,
-          prevented: false,
-          appliedBy: 'none',
-        });
-      }
-    };
-    vv.addEventListener('resize', onVvEvent);
-    vv.addEventListener('scroll', onVvEvent);
-    return () => {
-      vv.removeEventListener('resize', onVvEvent);
-      vv.removeEventListener('scroll', onVvEvent);
-      if (pinchDebugRafRef.current !== null) {
-        window.cancelAnimationFrame(pinchDebugRafRef.current);
-        pinchDebugRafRef.current = null;
-      }
-    };
-  }, [showPinchDebug, pushPinchDebugEntry]);
-
-  // Platform-exclusive pinch engine + TouchEvent pan/palm-rejection + wheel handler
-  // Note: Apple Pencil / stylus ink is handled exclusively by PointerEvent (pointerType === 'pen')
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const engine = pinchEngine;
-    const STYLUS_PALM_REJECT_MS = 450;
 
+    const current = () => interactionRefs.current;
     const getTouchType = (t: Touch): 'stylus' | 'direct' =>
       (t as Touch & { touchType?: string }).touchType === 'stylus' ? 'stylus' : 'direct';
-
     const toTilt = (t: Touch): { tx: number; ty: number } => {
       const ext = t as Touch & { altitudeAngle?: number; azimuthAngle?: number };
       if (typeof ext.altitudeAngle === 'number' && typeof ext.azimuthAngle === 'number') {
@@ -4063,139 +2899,71 @@ export const ContinuousPageStage = React.forwardRef<
       }
       return { tx: 0, ty: 0 };
     };
-
-    const isStylusPalmRejectionActive = (): boolean => {
-      const elapsed = performance.now() - lastStylusActivityTsRef.current;
-      if (isPenDownRef.current && elapsed > 2000) {
-        isPenDownRef.current = false;
-      }
-      return isPenDownRef.current || elapsed < STYLUS_PALM_REJECT_MS;
-    };
-
-    const isInteractiveChild = (target: EventTarget | null, isStylus = false): boolean => {
-      if (!(target instanceof Element)) return false;
-      if (
-        isStylus &&
-        target.closest('[data-accounting-shape="true"]') &&
-        !target.closest('[data-accounting-toolbar="true"]')
-      ) {
-        return false;
-      }
-      return Boolean(
-        target.closest(
-          'textarea, input, button, select, [data-no-canvas-touch="true"], [data-popover-root="true"], [data-modal-backdrop="true"]',
-        ),
-      );
-    };
-
-    const isModalBackdrop = (target: EventTarget | null): boolean =>
+    const isInteractiveTarget = (target: EventTarget | null): boolean =>
       target instanceof Element &&
-      Boolean(target.closest('[data-modal-backdrop="true"], [data-pinch-debug-overlay="true"]'));
-
-    const settlePinchZoom = () => {
-      isPinchGestureActiveRef.current = false;
-      if (wheelPinchSettleTimerRef.current) {
-        window.clearTimeout(wheelPinchSettleTimerRef.current);
-        wheelPinchSettleTimerRef.current = null;
-      }
-      if (isZoomingRef.current || isViewportMovingRef.current) {
-        if (zoomSettleTimerRef.current) {
-          window.clearTimeout(zoomSettleTimerRef.current);
-          zoomSettleTimerRef.current = null;
-        }
-        if (viewportSettleTimerRef.current) {
-          window.clearTimeout(viewportSettleTimerRef.current);
-          viewportSettleTimerRef.current = null;
-        }
-        isZoomingRef.current = false;
-        isViewportMovingRef.current = false;
-        paintCanvasesNow();
-        setTransform(transformRef.current);
-      }
+      !!target.closest(
+        'textarea, input, button, select, [data-no-canvas-touch="true"], [data-popover-root="true"], [data-modal-backdrop="true"]',
+      );
+    const stagePoint = (clientX: number, clientY: number) => {
+      const rect = el.getBoundingClientRect();
+      return { mx: clientX - rect.left, my: clientY - rect.top };
     };
 
     const onTouchStart = (e: TouchEvent) => {
-      const hasStylus = Array.from(e.changedTouches).some((t) => getTouchType(t) === 'stylus');
-      if (isInteractiveChild(e.target, hasStylus)) return;
+      if (isInteractiveTarget(e.target)) return;
       e.preventDefault();
       cancelMomentum();
-      const ir = interactionRefs.current;
-      let startedCanvasAction = false;
-
+      const ir = current();
+      ir.onCanvasInteractionStart?.();
+      ir.onSelectVectorShape?.(null);
+      ir.onSelectAccountingShape?.(null);
       for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        const tType = getTouchType(t);
-        if (tType === 'stylus') {
-          // Stylus strokes are handled exclusively by PointerEvent (pointerType === 'pen');
-          // track active stylus contact IDs & cancel any resting-palm pan here.
-          activeStylusTouchIdsRef.current.add(t.identifier);
-          lastStylusActivityTsRef.current = performance.now();
-          panStateRef.current = null;
-          setIsPanning(false);
-          continue;
-        }
-
-        const palmBlocked = isStylusPalmRejectionActive();
-        const allowFingerDraw =
-          !palmBlocked &&
-          ir.fingerDrawing &&
+        const touch = e.changedTouches[i];
+        const type = getTouchType(touch);
+        if (type === 'stylus') lastStylusTouchTsRef.current = performance.now();
+        if (
           ir.activeTool !== 'pan' &&
-          directTouchesRef.current.size === 0;
-
-        if (allowFingerDraw) {
-          if (!startedCanvasAction) {
-            startedCanvasAction = true;
-            ir.onCanvasInteractionStart?.();
-            ir.onSelectVectorShape?.(null);
-            ir.onSelectAccountingShape?.(null);
-          }
-          if (activeFingerDrawTouchIdRef.current !== null) {
-            ir.endInkSession(false);
-          }
-          activeFingerDrawTouchIdRef.current = t.identifier;
+          (type === 'stylus' || (ir.fingerDrawing && directTouchesRef.current.size === 0))
+        ) {
+          if (stylusTouchIdRef.current !== null) ir.endInkSession(false);
+          stylusTouchIdRef.current = touch.identifier;
+          const tilt = toTilt(touch);
           ir.beginInkSession(
-            t.clientX,
-            t.clientY,
-            t.force || 0.5,
-            0,
-            0,
-            'touch',
+            touch.clientX,
+            touch.clientY,
+            touch.force || 0.5,
+            tilt.tx,
+            tilt.ty,
+            type === 'stylus' ? 'pen' : 'touch',
             e.timeStamp || performance.now(),
           );
         } else {
           if (directTouchesRef.current.size === 0) {
-            gestureStartRef.current = {
-              time: performance.now(),
-              maxCount: 1,
-              moved: false,
-            };
-            if (!palmBlocked) {
-              if (!startedCanvasAction) {
-                startedCanvasAction = true;
-                ir.onCanvasInteractionStart?.();
-                ir.onSelectVectorShape?.(null);
-                ir.onSelectAccountingShape?.(null);
-              }
-              panStateRef.current = { x: t.clientX, y: t.clientY };
-              panVelocityRef.current = { vx: 0, vy: 0, lastTime: performance.now() };
-              setIsPanning(true);
-            } else {
-              panStateRef.current = null;
-            }
+            gestureStartRef.current = { time: performance.now(), maxCount: 1, moved: false };
+            panStateRef.current = { x: touch.clientX, y: touch.clientY };
+            panVelocityRef.current = { vx: 0, vy: 0, lastTime: performance.now() };
+            pinchStateRef.current = null;
+            setIsPanning(true);
           }
-          directTouchesRef.current.set(t.identifier, {
-            id: t.identifier,
-            x: t.clientX,
-            y: t.clientY,
-            startX: t.clientX,
-            startY: t.clientY,
+          directTouchesRef.current.set(touch.identifier, {
+            id: touch.identifier,
+            x: touch.clientX,
+            y: touch.clientY,
+            startX: touch.clientX,
+            startY: touch.clientY,
             isStylus: false,
           });
           gestureStartRef.current.maxCount = Math.max(
             gestureStartRef.current.maxCount,
             directTouchesRef.current.size,
           );
-          if (directTouchesRef.current.size >= 2) {
+          if (directTouchesRef.current.size === 2) {
+            const touches = Array.from(directTouchesRef.current.values());
+            pinchStateRef.current = {
+              dist: Math.hypot(touches[1].x - touches[0].x, touches[1].y - touches[0].y),
+              cx: (touches[0].x + touches[1].x) * 0.5,
+              cy: (touches[0].y + touches[1].y) * 0.5,
+            };
             panStateRef.current = null;
           }
         }
@@ -4203,122 +2971,66 @@ export const ContinuousPageStage = React.forwardRef<
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (
-        activeStylusFallbackTouchIdRef.current === null &&
-        activeFingerDrawTouchIdRef.current === null &&
-        directTouchesRef.current.size === 0 &&
-        isInteractiveChild(e.target)
-      ) {
+      if (stylusTouchIdRef.current === null && directTouchesRef.current.size === 0 && isInteractiveTarget(e.target)) {
         return;
       }
       e.preventDefault();
-      const ir = interactionRefs.current;
+      const ir = current();
       for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        const tType = getTouchType(t);
-        if (tType === 'stylus') {
-          lastStylusActivityTsRef.current = performance.now();
-          // Deduped fallback: if WebKit dropped PointerEvents for this stylus contact, drive ink via TouchEvent
-          if (activePenSourceRef.current === 'pointer') {
-            continue;
-          }
-          if (
-            activePenSourceRef.current === 'none' &&
-            activePointerIdRef.current === null &&
-            ir.activeTool !== 'pan' &&
-            ir.activeTool !== 'text'
-          ) {
-            isPenDownRef.current = true;
-            activePenSourceRef.current = 'touch';
-            activeStylusFallbackTouchIdRef.current = t.identifier;
-            panStateRef.current = null;
-            setIsPanning(false);
-            activePinchPointersRef.current.clear();
-            pointerPinchStateRef.current = null;
-            cancelMomentum();
-            ir.onCanvasInteractionStart?.();
-            ir.onSelectVectorShape?.(null);
-            ir.onSelectAccountingShape?.(null);
-            const { tx, ty } = toTilt(t);
-            ir.beginInkSession(
-              t.clientX,
-              t.clientY,
-              t.force || 0.5,
-              tx,
-              ty,
-              'pen',
-              e.timeStamp || performance.now(),
-            );
-            continue;
-          }
-          if (
-            activePenSourceRef.current === 'touch' &&
-            activeStylusFallbackTouchIdRef.current === t.identifier
-          ) {
-            const { tx, ty } = toTilt(t);
-            ir.moveInkSession(
-              t.clientX,
-              t.clientY,
-              t.force || 0.5,
-              tx,
-              ty,
-              'pen',
-              e.timeStamp || performance.now(),
-            );
-          }
-          continue;
-        }
-        if (activeFingerDrawTouchIdRef.current === t.identifier) {
+        const touch = e.changedTouches[i];
+        if (stylusTouchIdRef.current === touch.identifier) {
+          const type = getTouchType(touch);
+          if (type === 'stylus') lastStylusTouchTsRef.current = performance.now();
+          const tilt = toTilt(touch);
           ir.moveInkSession(
-            t.clientX,
-            t.clientY,
-            t.force || 0.5,
-            0,
-            0,
-            'touch',
+            touch.clientX,
+            touch.clientY,
+            touch.force || 0.5,
+            tilt.tx,
+            tilt.ty,
+            type === 'stylus' ? 'pen' : 'touch',
             e.timeStamp || performance.now(),
           );
-        } else if (directTouchesRef.current.has(t.identifier)) {
-          const info = directTouchesRef.current.get(t.identifier)!;
-          info.x = t.clientX;
-          info.y = t.clientY;
-          if (Math.hypot(info.x - info.startX, info.y - info.startY) > 14) {
+        } else if (directTouchesRef.current.has(touch.identifier)) {
+          const tracked = directTouchesRef.current.get(touch.identifier)!;
+          tracked.x = touch.clientX;
+          tracked.y = touch.clientY;
+          if (Math.hypot(tracked.x - tracked.startX, tracked.y - tracked.startY) > 14) {
             gestureStartRef.current.moved = true;
           }
-
-          if (isStylusPalmRejectionActive()) {
-            // Hand/palm resting or sliding while Apple Pencil is writing — never pan or jitter
-            panStateRef.current = null;
-            continue;
-          }
-
-          if (
-            directTouchesRef.current.size === 1 &&
-            activePinchPointersRef.current.size < 2 &&
-            panStateRef.current
-          ) {
+          if (stylusTouchIdRef.current !== null && directTouchesRef.current.size === 1) continue;
+          if (directTouchesRef.current.size === 1 && panStateRef.current) {
             const now = performance.now();
-            const dx = t.clientX - panStateRef.current.x;
-            const dy = t.clientY - panStateRef.current.y;
+            const dx = touch.clientX - panStateRef.current.x;
+            const dy = touch.clientY - panStateRef.current.y;
             const dt = Math.max(1, now - panVelocityRef.current.lastTime);
-            const instVx = dx / dt;
-            const instVy = dy / dt;
             panVelocityRef.current = {
-              vx: panVelocityRef.current.vx * 0.35 + instVx * 0.65,
-              vy: panVelocityRef.current.vy * 0.35 + instVy * 0.65,
+              vx: panVelocityRef.current.vx * 0.45 + (dx / dt) * 0.55,
+              vy: panVelocityRef.current.vy * 0.45 + (dy / dt) * 0.55,
               lastTime: now,
             };
-            panStateRef.current = { x: t.clientX, y: t.clientY };
+            panStateRef.current = { x: touch.clientX, y: touch.clientY };
+            applyLiveTransform((prev) => ({ ...prev, tx: prev.tx + dx, ty: prev.ty + dy }));
+          } else if (directTouchesRef.current.size === 2 && pinchStateRef.current) {
+            const touches = Array.from(directTouchesRef.current.values());
+            const dist = Math.hypot(touches[1].x - touches[0].x, touches[1].y - touches[0].y);
+            const cx = (touches[0].x + touches[1].x) * 0.5;
+            const cy = (touches[0].y + touches[1].y) * 0.5;
+            const prevPinch = pinchStateRef.current;
+            const rect = el.getBoundingClientRect();
+            const mx = cx - rect.left;
+            const my = cy - rect.top;
+            const dxMid = cx - prevPinch.cx;
+            const dyMid = cy - prevPinch.cy;
+            const ratio = prevPinch.dist > 5 ? dist / prevPinch.dist : 1;
+            pinchStateRef.current = { dist, cx, cy };
             applyLiveTransform((prev) => {
-              const bounds = getPanBounds(
-                prev.scale,
-                worldDimsRef.current,
-                pageRef.current.printouts.length > 0,
-              );
+              const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.scale * ratio));
+              const factor = scale / prev.scale;
               return {
-                ...prev,
-                tx: Math.min(bounds.maxTx, Math.max(bounds.minTx, prev.tx + dx)),
-                ty: Math.min(bounds.maxTy, Math.max(bounds.minTy, prev.ty + dy)),
+                tx: mx - (mx - prev.tx) * factor + dxMid,
+                ty: my - (my - prev.ty) * factor + dyMid,
+                scale,
               };
             });
           }
@@ -4326,500 +3038,189 @@ export const ContinuousPageStage = React.forwardRef<
       }
     };
 
-    const onTouchEndOrCancel = (e: TouchEvent) => {
-      if (
-        activeStylusFallbackTouchIdRef.current === null &&
-        activeFingerDrawTouchIdRef.current === null &&
-        directTouchesRef.current.size === 0 &&
-        isInteractiveChild(e.target)
-      ) {
+    const onTouchEnd = (e: TouchEvent) => {
+      if (stylusTouchIdRef.current === null && directTouchesRef.current.size === 0 && isInteractiveTarget(e.target)) {
         return;
       }
       e.preventDefault();
-      const ir = interactionRefs.current;
-      if (e.touches.length === 0) {
-        activeStylusTouchIdsRef.current.clear();
-      }
+      const ir = current();
       for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        activeStylusTouchIdsRef.current.delete(t.identifier);
-        if (getTouchType(t) === 'stylus') {
-          lastStylusActivityTsRef.current = performance.now();
-          if (
-            activePenSourceRef.current === 'touch' &&
-            activeStylusFallbackTouchIdRef.current === t.identifier
-          ) {
-            isPenDownRef.current = false;
-            activePenSourceRef.current = 'none';
-            activeStylusFallbackTouchIdRef.current = null;
-            const shouldDiscard =
-              e.type === 'touchcancel' &&
-              !(activeModeRef.current === 'ink' && livePtsRef.current.length >= 2);
-            ir.endInkSession(shouldDiscard);
-          } else if (
-            activePenSourceRef.current === 'pointer' &&
-            activeModeRef.current !== 'none'
-          ) {
-            // Watchdog: if WebKit drops pointerup after stylus touchend, commit cleanly within 50ms
-            if (stylusTouchEndWatchdogRef.current !== null) {
-              window.clearTimeout(stylusTouchEndWatchdogRef.current);
-            }
-            stylusTouchEndWatchdogRef.current = window.setTimeout(() => {
-              stylusTouchEndWatchdogRef.current = null;
-              if (activePenSourceRef.current === 'pointer' && activeModeRef.current !== 'none') {
-                isPenDownRef.current = false;
-                activePenSourceRef.current = 'none';
-                activePointerIdRef.current = null;
-                interactionRefs.current.endInkSession(false);
-              }
-            }, 50);
-          }
-          continue;
-        }
-        if (activeFingerDrawTouchIdRef.current === t.identifier) {
-          activeFingerDrawTouchIdRef.current = null;
-          ir.endInkSession(e.type === 'touchcancel' && livePtsRef.current.length < 2);
-        } else if (directTouchesRef.current.has(t.identifier)) {
-          directTouchesRef.current.delete(t.identifier);
+        const touch = e.changedTouches[i];
+        if (stylusTouchIdRef.current === touch.identifier) {
+          stylusTouchIdRef.current = null;
+          if (getTouchType(touch) === 'stylus') lastStylusTouchTsRef.current = performance.now();
+          ir.endInkSession(e.type === 'touchcancel');
+        } else if (directTouchesRef.current.has(touch.identifier)) {
+          directTouchesRef.current.delete(touch.identifier);
           if (directTouchesRef.current.size === 1) {
-            const rem = Array.from(directTouchesRef.current.values())[0];
-            panStateRef.current = isStylusPalmRejectionActive() ? null : { x: rem.x, y: rem.y };
+            const remaining = Array.from(directTouchesRef.current.values())[0];
+            panStateRef.current = { x: remaining.x, y: remaining.y };
             panVelocityRef.current = { vx: 0, vy: 0, lastTime: performance.now() };
+            pinchStateRef.current = null;
           } else if (directTouchesRef.current.size === 0) {
             const elapsed = performance.now() - gestureStartRef.current.time;
-            if (!isStylusPalmRejectionActive()) {
-              if (!gestureStartRef.current.moved && e.type !== 'touchcancel') {
-                if (gestureStartRef.current.maxCount === 2 && elapsed < 280) ir.onUndo();
-                else if (gestureStartRef.current.maxCount >= 3 && elapsed < 320) ir.onRedo();
-              } else if (
-                e.type !== 'touchcancel' &&
-                gestureStartRef.current.maxCount === 1 &&
-                performance.now() - panVelocityRef.current.lastTime < 90 &&
-                Math.hypot(panVelocityRef.current.vx, panVelocityRef.current.vy) > 0.14
-              ) {
-                startMomentum(panVelocityRef.current.vx, panVelocityRef.current.vy);
-              }
+            if (!gestureStartRef.current.moved && e.type !== 'touchcancel') {
+              if (gestureStartRef.current.maxCount === 2 && elapsed < 280) ir.onUndo?.();
+              else if (gestureStartRef.current.maxCount >= 3 && elapsed < 320) ir.onRedo?.();
+            } else if (
+              e.type !== 'touchcancel' &&
+              gestureStartRef.current.maxCount === 1 &&
+              performance.now() - panVelocityRef.current.lastTime < 90 &&
+              Math.hypot(panVelocityRef.current.vx, panVelocityRef.current.vy) > 0.14
+            ) {
+              startMomentum(panVelocityRef.current.vx, panVelocityRef.current.vy);
             }
             panStateRef.current = null;
+            pinchStateRef.current = null;
             setIsPanning(false);
-            settlePinchZoom();
+            if (activeScaleTransformRef.current) {
+              if (scaleCommitTimerRef.current !== null) {
+                window.clearTimeout(scaleCommitTimerRef.current);
+                scaleCommitTimerRef.current = null;
+              }
+              activeScaleTransformRef.current = false;
+              paintCanvasesNow();
+              setTransform(transformRef.current);
+            }
           }
         }
       }
-    };
-
-    // Block native multi-touch browser zoom on Safari without applying duplicate TouchEvent pinch math
-    const onDocumentMultiTouchPrevent = (e: TouchEvent) => {
-      if (e.touches.length < 2) return;
-      e.preventDefault();
-      pushPinchDebugEntry(
-        {
-          type: e.type,
-          pointerCount: e.touches.length,
-          ctrlKey: false,
-          metaKey: false,
-          gestureScale: null,
-          deltaY: null,
-          prevented: true,
-          appliedBy: 'none',
-        },
-        e.type === 'touchmove' ? 60 : 0,
-      );
-    };
-
-    let gestureAnchor: {
-      startScale: number;
-      startTx: number;
-      startTy: number;
-      mx: number;
-      my: number;
-    } | null = null;
-    let gestureRejectedForTouch = false;
-
-    const canApplyGestureForEngine = (target: EventTarget | null): boolean => {
-      if (isModalBackdrop(target)) return false;
-      if (engine === 'macos-safari-gesture') return true;
-      if (engine === 'ios-pointer') {
-        return (
-          !gestureRejectedForTouch &&
-          activePinchPointersRef.current.size === 0 &&
-          directTouchesRef.current.size === 0
-        );
-      }
-      return false;
-    };
-
-    const resolveFocalPoint = (
-      clientX?: number,
-      clientY?: number,
-      pageX?: number,
-      pageY?: number,
-    ) => {
-      const rect = el.getBoundingClientRect();
-      const ptr = lastPointerClientRef.current;
-      const hasClient =
-        typeof clientX === 'number' &&
-        typeof clientY === 'number' &&
-        Number.isFinite(clientX) &&
-        Number.isFinite(clientY) &&
-        (clientX !== 0 || clientY !== 0);
-      const hasPage =
-        typeof pageX === 'number' &&
-        typeof pageY === 'number' &&
-        Number.isFinite(pageX) &&
-        Number.isFinite(pageY) &&
-        (pageX !== 0 || pageY !== 0);
-      const rawX = hasClient
-        ? clientX
-        : hasPage
-          ? pageX - window.scrollX
-          : ptr?.x;
-      const rawY = hasClient
-        ? clientY
-        : hasPage
-          ? pageY - window.scrollY
-          : ptr?.y;
-      const mx =
-        typeof rawX === 'number' && Number.isFinite(rawX) ? rawX - rect.left : rect.width * 0.5;
-      const my =
-        typeof rawY === 'number' && Number.isFinite(rawY) ? rawY - rect.top : rect.height * 0.5;
-      return { mx, my };
     };
 
     const onGestureStart = (e: Event) => {
-      e.preventDefault();
-      const ge = e as Event & {
-        scale?: number;
-        clientX?: number;
-        clientY?: number;
-        pageX?: number;
-        pageY?: number;
-      };
-      const gScale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
-      if (
-        engine === 'ios-pointer' &&
-        (activePinchPointersRef.current.size > 0 || directTouchesRef.current.size > 0)
-      ) {
-        gestureRejectedForTouch = true;
-        gestureAnchor = null;
-      } else {
-        gestureRejectedForTouch = false;
+      const ge = e as SafariGestureEvent;
+      ge.preventDefault();
+      ge.stopPropagation();
+      if (directTouchesRef.current.size >= 2) return;
+      cancelMomentum();
+      const { mx, my } = stagePoint(ge.clientX, ge.clientY);
+      const t = transformRef.current;
+      gestureAnchorRef.current = { startScale: t.scale, startTx: t.tx, startTy: t.ty, mx, my };
+    };
+    const onGestureChange = (e: Event) => {
+      const ge = e as SafariGestureEvent;
+      ge.preventDefault();
+      ge.stopPropagation();
+      if (directTouchesRef.current.size >= 2 || performance.now() - lastWheelZoomTsRef.current < 80) return;
+      const scaleFactor = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
+      if (!gestureAnchorRef.current) {
+        const { mx, my } = stagePoint(ge.clientX, ge.clientY);
+        const t = transformRef.current;
+        gestureAnchorRef.current = { startScale: t.scale, startTx: t.tx, startTy: t.ty, mx, my };
       }
-      const canApply = canApplyGestureForEngine(e.target);
-      if (canApply) {
-        isPinchGestureActiveRef.current = true;
-        cancelMomentum();
-        const { mx, my } = resolveFocalPoint(ge.clientX, ge.clientY, ge.pageX, ge.pageY);
-        const cur = transformRef.current;
-        gestureAnchor = {
-          startScale: cur.scale,
-          startTx: cur.tx,
-          startTy: cur.ty,
-          mx,
-          my,
+      const anchor = gestureAnchorRef.current;
+      applyLiveTransform(() => {
+        const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, anchor.startScale * scaleFactor));
+        const factor = scale / anchor.startScale;
+        return {
+          tx: anchor.mx - (anchor.mx - anchor.startTx) * factor,
+          ty: anchor.my - (anchor.my - anchor.startTy) * factor,
+          scale,
         };
-      }
-      pushPinchDebugEntry({
-        type: 'gesturestart',
-        pointerCount: activePinchPointersRef.current.size,
-        ctrlKey: false,
-        metaKey: false,
-        gestureScale: gScale,
-        deltaY: null,
-        prevented: true,
-        appliedBy: canApply ? engine : 'none',
       });
     };
-
-    const onGestureChange = (e: Event) => {
-      e.preventDefault();
-      const ge = e as Event & {
-        scale?: number;
-        clientX?: number;
-        clientY?: number;
-        pageX?: number;
-        pageY?: number;
-      };
-      const gScale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
-      const canApply = canApplyGestureForEngine(e.target);
-      if (canApply) {
-        if (!gestureAnchor) {
-          const { mx, my } = resolveFocalPoint(ge.clientX, ge.clientY, ge.pageX, ge.pageY);
-          const cur = transformRef.current;
-          gestureAnchor = { startScale: cur.scale, startTx: cur.tx, startTy: cur.ty, mx, my };
-        }
-        const nextScale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, gestureAnchor.startScale * gScale));
-        const r = nextScale / gestureAnchor.startScale;
-        applyLiveTransform({
-          tx: gestureAnchor.mx - (gestureAnchor.mx - gestureAnchor.startTx) * r,
-          ty: gestureAnchor.my - (gestureAnchor.my - gestureAnchor.startTy) * r,
-          scale: nextScale,
-        });
-      }
-      pushPinchDebugEntry(
-        {
-          type: 'gesturechange',
-          pointerCount: activePinchPointersRef.current.size,
-          ctrlKey: false,
-          metaKey: false,
-          gestureScale: gScale,
-          deltaY: null,
-          prevented: true,
-          appliedBy: canApply ? engine : 'none',
-        },
-        50,
-      );
-    };
-
     const onGestureEnd = (e: Event) => {
       e.preventDefault();
-      const ge = e as Event & { scale?: number };
-      const gScale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
-      const hadGesture = gestureAnchor !== null;
-      gestureAnchor = null;
-      gestureRejectedForTouch = false;
-      if (hadGesture) {
-        settlePinchZoom();
+      e.stopPropagation();
+      gestureAnchorRef.current = null;
+      if (scaleCommitTimerRef.current !== null) {
+        window.clearTimeout(scaleCommitTimerRef.current);
+        scaleCommitTimerRef.current = null;
       }
-      pushPinchDebugEntry({
-        type: 'gestureend',
-        pointerCount: activePinchPointersRef.current.size,
-        ctrlKey: false,
-        metaKey: false,
-        gestureScale: gScale,
-        deltaY: null,
-        prevented: true,
-        appliedBy: hadGesture ? engine : 'none',
-      });
+      activeScaleTransformRef.current = false;
+      paintCanvasesNow();
+      setTransform(transformRef.current);
     };
-
-    const pointerPinchEnabled = engine === 'ios-pointer' || engine === 'wheel-ctrl';
-
-    const onDocumentPointerDown = (e: PointerEvent) => {
+    const onDocumentTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2) e.preventDefault();
+    };
+    const onTrackPointer = (e: PointerEvent) => {
       if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
         lastPointerClientRef.current = { x: e.clientX, y: e.clientY };
       }
-      if (e.pointerType === 'pen') {
-        lastStylusActivityTsRef.current = performance.now();
-        return;
-      }
-      if (
-        !pointerPinchEnabled ||
-        e.pointerType !== 'touch' ||
-        isStylusPalmRejectionActive() ||
-        isModalBackdrop(e.target)
-      ) {
-        return;
-      }
-      activePinchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (activePinchPointersRef.current.size === 2) {
-        isPinchGestureActiveRef.current = true;
-        const pts = Array.from(activePinchPointersRef.current.values());
-        pointerPinchStateRef.current = {
-          dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
-          cx: (pts[0].x + pts[1].x) * 0.5,
-          cy: (pts[0].y + pts[1].y) * 0.5,
-        };
-        gestureAnchor = null;
-        gestureRejectedForTouch = true;
-        cancelMomentum();
-        panStateRef.current = null;
-      }
-      pushPinchDebugEntry({
-        type: 'pointerdown',
-        pointerCount: activePinchPointersRef.current.size,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        gestureScale: null,
-        deltaY: null,
-        prevented: false,
-        appliedBy: activePinchPointersRef.current.size === 2 ? engine : 'none',
-      });
     };
 
-    const onDocumentPointerMove = (e: PointerEvent) => {
-      if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
-        lastPointerClientRef.current = { x: e.clientX, y: e.clientY };
-      }
-      if (e.pointerType === 'pen') {
-        lastStylusActivityTsRef.current = performance.now();
-        return;
-      }
-      if (
-        !pointerPinchEnabled ||
-        e.pointerType !== 'touch' ||
-        isStylusPalmRejectionActive() ||
-        !activePinchPointersRef.current.has(e.pointerId)
-      ) {
-        return;
-      }
-      activePinchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (activePinchPointersRef.current.size === 2 && pointerPinchStateRef.current) {
-        const pts = Array.from(activePinchPointersRef.current.values());
-        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        const cx = (pts[0].x + pts[1].x) * 0.5;
-        const cy = (pts[0].y + pts[1].y) * 0.5;
-        const prevP = pointerPinchStateRef.current;
-        const rect = el.getBoundingClientRect();
-        const lcx = cx - rect.left;
-        const lcy = cy - rect.top;
-        const panDx = cx - prevP.cx;
-        const panDy = cy - prevP.cy;
-        const ratio = prevP.dist > 5 ? dist / prevP.dist : 1;
-        pointerPinchStateRef.current = { dist, cx, cy };
-        applyLiveTransform((prev) => {
-          const nextScale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.scale * ratio));
-          const actual = nextScale / prev.scale;
-          return {
-            tx: lcx - (lcx - prev.tx) * actual + panDx,
-            ty: lcy - (lcy - prev.ty) * actual + panDy,
-            scale: nextScale,
-          };
-        });
-        pushPinchDebugEntry(
-          {
-            type: 'pointermove',
-            pointerCount: activePinchPointersRef.current.size,
-            ctrlKey: e.ctrlKey,
-            metaKey: e.metaKey,
-            gestureScale: ratio,
-            deltaY: null,
-            prevented: false,
-            appliedBy: engine,
-          },
-          60,
-        );
-      }
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: false });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: false });
+    el.addEventListener('touchforcechange', ((e: Event) => onTouchMove(e as TouchEvent)) as EventListener, { passive: false });
+    document.addEventListener('touchmove', onDocumentTouchMove, { passive: false, capture: true });
+    document.addEventListener('gesturestart', onGestureStart, { passive: false, capture: true });
+    document.addEventListener('gesturechange', onGestureChange, { passive: false, capture: true });
+    document.addEventListener('gestureend', onGestureEnd, { passive: false, capture: true });
+    window.addEventListener('pointermove', onTrackPointer, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('touchforcechange', ((e: Event) => onTouchMove(e as TouchEvent)) as EventListener);
+      document.removeEventListener('touchmove', onDocumentTouchMove, { capture: true });
+      document.removeEventListener('gesturestart', onGestureStart, { capture: true });
+      document.removeEventListener('gesturechange', onGestureChange, { capture: true });
+      document.removeEventListener('gestureend', onGestureEnd, { capture: true });
+      window.removeEventListener('pointermove', onTrackPointer);
     };
+  }, [applyLiveTransform, cancelMomentum, startMomentum, paintCanvasesNow]);
 
-    const onDocumentPointerUpOrCancel = (e: PointerEvent) => {
-      if (!activePinchPointersRef.current.has(e.pointerId)) return;
-      activePinchPointersRef.current.delete(e.pointerId);
-      if (activePinchPointersRef.current.size < 2 && pointerPinchStateRef.current) {
-        pointerPinchStateRef.current = null;
-        settlePinchZoom();
+  const handlePointerDown: React.PointerEventHandler<HTMLDivElement> = (e) => {
+    if (
+      e.pointerType === 'touch' ||
+      (e.pointerType === 'pen' &&
+        (stylusTouchIdRef.current !== null ||
+          performance.now() - lastStylusTouchTsRef.current < 300)) ||
+      (e.target instanceof Element &&
+        e.target.closest(
+          '[data-popover-root="true"], [data-no-canvas-touch="true"], [data-modal-backdrop="true"]',
+        ))
+    ) {
+      return;
+    }
+    cancelMomentum();
+    onCanvasInteractionStart?.();
+    onSelectVectorShape?.(null);
+    onSelectAccountingShape?.(null);
+
+    const ipadTrackpadPan =
+      isIpadDevice() &&
+      e.pointerType === 'mouse' &&
+      (activeTool === 'pen' ||
+        activeTool === 'highlighter' ||
+        activeTool === 'eraser-stroke' ||
+        activeTool === 'eraser-pixel');
+    if (
+      e.button === 1 ||
+      spaceHeldRef.current ||
+      ipadTrackpadPan ||
+      (activeTool === 'pan' && e.button === 0)
+    ) {
+      activeModeRef.current = 'pan';
+      activePointerIdRef.current = e.pointerId;
+      panStateRef.current = { x: e.clientX, y: e.clientY };
+      panVelocityRef.current = { vx: 0, vy: 0, lastTime: performance.now() };
+      setIsPanning(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
       }
-      pushPinchDebugEntry({
-        type: e.type,
-        pointerCount: activePinchPointersRef.current.size,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        gestureScale: null,
-        deltaY: null,
-        prevented: false,
-        appliedBy: 'none',
-      });
-    };
+      return;
+    }
 
-    const onWindowBlur = () => {
-      activePinchPointersRef.current.clear();
-      if (pointerPinchStateRef.current || isPinchGestureActiveRef.current) {
-        pointerPinchStateRef.current = null;
-        settlePinchZoom();
-      }
-      if (activeModeRef.current === 'ink') {
-        interactionRefs.current.endInkSession(livePtsRef.current.length < 2);
-      } else if (activeModeRef.current === 'eraser') {
-        interactionRefs.current.endInkSession(false);
-      } else if (activeModeRef.current === 'lasso') {
-        interactionRefs.current.endInkSession(true);
-      } else if (activeModeRef.current === 'pan') {
-        panStateRef.current = null;
-        setIsPanning(false);
-      }
-      resetAllPointerLocks();
-    };
-
-    // Native DOM PointerEvent engine for mouse & Apple Pencil (zero React synthetic delay, no iOS setPointerCapture drop)
-    const onStagePointerDown = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
-      if (isInteractiveChild(e.target, e.pointerType === 'pen')) return;
-      const ir = interactionRefs.current;
-
-      if (stylusTouchEndWatchdogRef.current !== null) {
-        window.clearTimeout(stylusTouchEndWatchdogRef.current);
-        stylusTouchEndWatchdogRef.current = null;
-      }
-
-      if (e.pointerType === 'pen') {
-        lastStylusActivityTsRef.current = performance.now();
-        panStateRef.current = null;
-        setIsPanning(false);
-        activePinchPointersRef.current.clear();
-        pointerPinchStateRef.current = null;
-        if (activePenSourceRef.current === 'touch') {
-          const wPt = ir.clientToWorld(e.clientX, e.clientY);
-          const lastMeta = lastLivePointMetaRef.current;
-          const isContinuous =
-            lastMeta !== null &&
-            performance.now() - lastMeta.t < 80 &&
-            Math.hypot(wPt.x - lastMeta.x, wPt.y - lastMeta.y) < 45;
-          if (isContinuous && activeModeRef.current === 'ink') {
-            // Promote active TouchEvent fallback stroke seamlessly to PointerEvents
-            isPenDownRef.current = true;
-            activePenSourceRef.current = 'pointer';
-            activeStylusFallbackTouchIdRef.current = null;
-            activePointerIdRef.current = e.pointerId;
-            return;
-          }
-          activePenSourceRef.current = 'none';
-          activeStylusFallbackTouchIdRef.current = null;
-          ir.endInkSession(false);
-        }
-        if (activeModeRef.current !== 'none') {
-          ir.endInkSession(false);
-        }
-        activePointerIdRef.current = null;
-        activePenSourceRef.current = 'none';
-      }
-
-      cancelMomentum();
-      ir.onCanvasInteractionStart?.();
-      ir.onSelectVectorShape?.(null);
-      ir.onSelectAccountingShape?.(null);
-
-      const ipadTrackpadClick =
-        isIpadDevice() &&
-        e.pointerType === 'mouse' &&
-        (ir.activeTool === 'pen' ||
-          ir.activeTool === 'highlighter' ||
-          ir.activeTool === 'eraser-stroke' ||
-          ir.activeTool === 'eraser-pixel');
-
-      if (
-        e.button === 1 ||
-        spaceHeldRef.current ||
-        ipadTrackpadClick ||
-        (ir.activeTool === 'pan' && e.button === 0)
-      ) {
-        activeModeRef.current = 'pan';
-        activePointerIdRef.current = e.pointerId;
-        panStateRef.current = { x: e.clientX, y: e.clientY };
-        panVelocityRef.current = { vx: 0, vy: 0, lastTime: performance.now() };
-        setIsPanning(true);
-        return;
-      }
-
-      const isValidInkButton =
-        e.button === 0 ||
-        e.button === 5 ||
-        (e.pointerType === 'pen' && e.button === -1 && (e.pressure ?? 0) > 0);
-      if (!isValidInkButton) return;
-
-      let toolOverride: ToolKind | undefined;
+    if (e.button === 0 || e.button === 5) {
       if (e.pointerType === 'pen' && (e.buttons === 32 || e.button === 5)) {
-        const currentlyEraser =
-          ir.activeTool === 'eraser-stroke' || ir.activeTool === 'eraser-pixel';
-        toolOverride = currentlyEraser ? 'pen' : 'eraser-stroke';
-        ir.onTogglePenEraser?.();
-      }
-
-      if (e.pointerType === 'pen') {
-        isPenDownRef.current = true;
-        activePenSourceRef.current = 'pointer';
+        onTogglePenEraser?.();
       }
       activePointerIdRef.current = e.pointerId;
-      const started = ir.beginInkSession(
+      if (activeTool !== 'text') {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+      }
+      beginInkSession(
         e.clientX,
         e.clientY,
         e.pressure ?? 0.5,
@@ -4827,443 +3228,128 @@ export const ContinuousPageStage = React.forwardRef<
         e.tiltY ?? 0,
         e.pointerType,
         e.timeStamp || performance.now(),
-        toolOverride,
       );
-      if (!started) {
-        activePointerIdRef.current = null;
-        if (e.pointerType === 'pen') {
-          activePenSourceRef.current = 'none';
-          isPenDownRef.current = false;
-        }
-      }
-    };
+    }
+  };
 
-    const onWindowPointerMove = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
-      const ir = interactionRefs.current;
+  const handlePointerMove: React.PointerEventHandler<HTMLDivElement> = (e) => {
+    if (
+      e.pointerType === 'touch' ||
+      (e.pointerType === 'pen' &&
+        (stylusTouchIdRef.current !== null ||
+          performance.now() - lastStylusTouchTsRef.current < 300)) ||
+      activePointerIdRef.current !== e.pointerId
+    ) {
+      return;
+    }
+    if (activeModeRef.current === 'pan' && panStateRef.current) {
+      const now = performance.now();
+      const dx = e.clientX - panStateRef.current.x;
+      const dy = e.clientY - panStateRef.current.y;
+      const dt = Math.max(1, now - panVelocityRef.current.lastTime);
+      panVelocityRef.current = {
+        vx: panVelocityRef.current.vx * 0.45 + (dx / dt) * 0.55,
+        vy: panVelocityRef.current.vy * 0.45 + (dy / dt) * 0.55,
+        lastTime: now,
+      };
+      panStateRef.current = { x: e.clientX, y: e.clientY };
+      applyLiveTransform((prev) => ({ ...prev, tx: prev.tx + dx, ty: prev.ty + dy }));
+      return;
+    }
+    const native = e.nativeEvent;
+    const coalesced =
+      e.pointerType === 'pen' && typeof native.getCoalescedEvents === 'function'
+        ? native.getCoalescedEvents()
+        : null;
+    const events = coalesced && coalesced.length > 0 ? coalesced : [native];
+    for (const event of events) {
+      moveInkSession(
+        event.clientX,
+        event.clientY,
+        event.pressure ?? e.pressure ?? 0.5,
+        event.tiltX ?? e.tiltX ?? 0,
+        event.tiltY ?? e.tiltY ?? 0,
+        e.pointerType,
+        event.timeStamp || performance.now(),
+      );
+    }
+  };
 
-      if (e.pointerType === 'pen') {
-        lastStylusActivityTsRef.current = performance.now();
-        const penTouching =
-          (e.buttons & 1) !== 0 ||
-          (e.buttons & 32) !== 0 ||
-          (e.pressure ?? 0) > 0 ||
-          activeStylusTouchIdsRef.current.size > 0;
-        if (penTouching && stylusTouchEndWatchdogRef.current !== null) {
-          window.clearTimeout(stylusTouchEndWatchdogRef.current);
-          stylusTouchEndWatchdogRef.current = null;
-        }
-        // Hover / missed-pointerup lift detection: never drag ink/eraser/lasso while pen is hovering, even if pointerId changed
-        if (
-          !penTouching &&
-          (activeModeRef.current === 'ink' ||
-            activeModeRef.current === 'eraser' ||
-            activeModeRef.current === 'lasso')
-        ) {
-          isPenDownRef.current = false;
-          activePointerIdRef.current = null;
-          activePenSourceRef.current = 'none';
-          ir.endInkSession(false);
-          return;
-        }
-        // Missed-pointerdown auto-recovery
-        if (
-          activePointerIdRef.current === null &&
-          activePenSourceRef.current === 'none' &&
-          penTouching &&
-          e.target instanceof Node &&
-          el.contains(e.target) &&
-          !isInteractiveChild(e.target, true) &&
-          ir.activeTool !== 'pan' &&
-          ir.activeTool !== 'text'
-        ) {
-          isPenDownRef.current = true;
-          activePenSourceRef.current = 'pointer';
-          activePointerIdRef.current = e.pointerId;
-          panStateRef.current = null;
-          setIsPanning(false);
-          activePinchPointersRef.current.clear();
-          pointerPinchStateRef.current = null;
-          cancelMomentum();
-          ir.onCanvasInteractionStart?.();
-          ir.onSelectVectorShape?.(null);
-          ir.onSelectAccountingShape?.(null);
-          const started = ir.beginInkSession(
-            e.clientX,
-            e.clientY,
-            e.pressure ?? 0.5,
-            e.tiltX ?? 0,
-            e.tiltY ?? 0,
-            'pen',
-            e.timeStamp || performance.now(),
-          );
-          if (!started) {
-            isPenDownRef.current = false;
-            activePenSourceRef.current = 'none';
-            activePointerIdRef.current = null;
-          }
-          return;
-        }
-        // WebKit reassigned-pointerId continuity: adopt seamlessly for eraser/lasso, and for continuous ink
-        if (
-          (activeModeRef.current === 'eraser' || activeModeRef.current === 'lasso') &&
-          activePointerIdRef.current !== null &&
-          activePointerIdRef.current !== e.pointerId &&
-          penTouching
-        ) {
-          activePointerIdRef.current = e.pointerId;
-        } else if (
-          activeModeRef.current === 'ink' &&
-          activePointerIdRef.current !== null &&
-          activePointerIdRef.current !== e.pointerId &&
-          penTouching
-        ) {
-          const wPt = ir.clientToWorld(e.clientX, e.clientY);
-          const lastMeta = lastLivePointMetaRef.current;
-          const isContinuous =
-            lastMeta !== null &&
-            performance.now() - lastMeta.t < 80 &&
-            Math.hypot(wPt.x - lastMeta.x, wPt.y - lastMeta.y) < 45;
-          if (isContinuous) {
-            activePointerIdRef.current = e.pointerId;
-          } else {
-            ir.endInkSession(false);
-            activePointerIdRef.current = e.pointerId;
-            activePenSourceRef.current = 'pointer';
-            isPenDownRef.current = true;
-            const started = ir.beginInkSession(
-              e.clientX,
-              e.clientY,
-              e.pressure ?? 0.5,
-              e.tiltX ?? 0,
-              e.tiltY ?? 0,
-              'pen',
-              e.timeStamp || performance.now(),
-            );
-            if (!started) {
-              activePointerIdRef.current = null;
-              activePenSourceRef.current = 'none';
-              isPenDownRef.current = false;
-            }
-            return;
-          }
-        }
-      }
-
-      if (activePointerIdRef.current !== e.pointerId) return;
-      if (activeModeRef.current === 'pan' && panStateRef.current) {
-        const now = performance.now();
-        const dx = e.clientX - panStateRef.current.x;
-        const dy = e.clientY - panStateRef.current.y;
-        const dt = Math.max(1, now - panVelocityRef.current.lastTime);
-        panVelocityRef.current = {
-          vx: panVelocityRef.current.vx * 0.35 + (dx / dt) * 0.65,
-          vy: panVelocityRef.current.vy * 0.35 + (dy / dt) * 0.65,
-          lastTime: now,
-        };
-        panStateRef.current = { x: e.clientX, y: e.clientY };
-        applyLiveTransform((prev) => {
-          const bounds = getPanBounds(
-            prev.scale,
-            worldDimsRef.current,
-            pageRef.current.printouts.length > 0,
-          );
-          return {
-            ...prev,
-            tx: Math.min(bounds.maxTx, Math.max(bounds.minTx, prev.tx + dx)),
-            ty: Math.min(bounds.maxTy, Math.max(bounds.minTy, prev.ty + dy)),
-          };
-        });
-        return;
-      }
-
-      const rawCoalesced =
-        e.pointerType === 'pen' && typeof e.getCoalescedEvents === 'function'
-          ? e.getCoalescedEvents()
-          : null;
-      const validCoalesced = rawCoalesced
-        ? rawCoalesced.filter(
-            (s) =>
-              Number.isFinite(s.clientX) &&
-              Number.isFinite(s.clientY) &&
-              (s.clientX !== 0 || s.clientY !== 0),
-          )
-        : [];
-      const samples = validCoalesced.length > 0 ? validCoalesced : [e];
+  const handlePointerUp: React.PointerEventHandler<HTMLDivElement> = (e) => {
+    if (
+      e.pointerType === 'touch' ||
+      (e.pointerType === 'pen' &&
+        (stylusTouchIdRef.current !== null ||
+          performance.now() - lastStylusTouchTsRef.current < 300)) ||
+      activePointerIdRef.current !== e.pointerId
+    ) {
+      return;
+    }
+    activePointerIdRef.current = null;
+    if (activeModeRef.current === 'pan') {
+      activeModeRef.current = 'none';
+      panStateRef.current = null;
+      setIsPanning(false);
       if (
-        e.pointerType === 'pen' &&
-        activeModeRef.current === 'ink' &&
-        typeof (e as PointerEvent & { getPredictedEvents?: () => PointerEvent[] }).getPredictedEvents === 'function'
+        e.type !== 'pointercancel' &&
+        performance.now() - panVelocityRef.current.lastTime < 90 &&
+        Math.hypot(panVelocityRef.current.vx, panVelocityRef.current.vy) > 0.14
       ) {
-        const rawPred = (e as PointerEvent & { getPredictedEvents: () => PointerEvent[] }).getPredictedEvents();
-        const nextPred: InkPoint[] = [];
-        for (const p of rawPred) {
-          if (!Number.isFinite(p.clientX) || !Number.isFinite(p.clientY)) continue;
-          const wPt = ir.clientToWorld(p.clientX, p.clientY);
-          nextPred.push({
-            x: wPt.x,
-            y: wPt.y,
-            p: p.pressure ?? e.pressure ?? 0.5,
-            tx: p.tiltX ?? e.tiltX ?? 0,
-            ty: p.tiltY ?? e.tiltY ?? 0,
-            t: p.timeStamp || performance.now(),
-          });
-        }
-        predictedPtsRef.current = nextPred.slice(0, 3);
-      } else {
-        predictedPtsRef.current = [];
+        startMomentum(panVelocityRef.current.vx, panVelocityRef.current.vy);
       }
-      for (let idx = 0; idx < samples.length; idx++) {
-        const s = samples[idx];
-        ir.moveInkSession(
-          s.clientX,
-          s.clientY,
-          s.pressure ?? e.pressure ?? 0.5,
-          s.tiltX ?? e.tiltX ?? 0,
-          s.tiltY ?? e.tiltY ?? 0,
-          e.pointerType,
-          s.timeStamp || performance.now(),
-          idx < samples.length - 1,
-        );
-      }
-    };
+      return;
+    }
+    endInkSession(e.type === 'pointercancel');
+  };
 
-    const onWindowPointerUpOrCancel = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
-      const ir = interactionRefs.current;
-      if (e.pointerType === 'pen') {
-        isPenDownRef.current = false;
-        activeStylusTouchIdsRef.current.clear();
-        lastStylusActivityTsRef.current = performance.now();
-        if (stylusTouchEndWatchdogRef.current !== null) {
-          window.clearTimeout(stylusTouchEndWatchdogRef.current);
-          stylusTouchEndWatchdogRef.current = null;
-        }
-      }
-      const isActivePenFallbackUp =
-        e.pointerType === 'pen' &&
-        activePenSourceRef.current === 'pointer' &&
-        activeModeRef.current !== 'none';
-      if (activePointerIdRef.current !== e.pointerId && !isActivePenFallbackUp) return;
-      activePointerIdRef.current = null;
-      if (e.pointerType === 'pen') {
-        activePenSourceRef.current = 'none';
-      }
-      if (activeModeRef.current === 'pan') {
-        activeModeRef.current = 'none';
-        panStateRef.current = null;
-        setIsPanning(false);
-        ir.clearLiveOverlay();
-        if (
-          e.type !== 'pointercancel' &&
-          performance.now() - panVelocityRef.current.lastTime < 90 &&
-          Math.hypot(panVelocityRef.current.vx, panVelocityRef.current.vy) > 0.14
-        ) {
-          startMomentum(panVelocityRef.current.vx, panVelocityRef.current.vy);
-        }
-        return;
-      }
-      const shouldDiscard =
-        e.type === 'pointercancel' &&
-        !(activeModeRef.current === 'ink' && livePtsRef.current.length >= 2);
-      ir.endInkSession(shouldDiscard);
-    };
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
 
-    const onTrackMouse = (e: MouseEvent) => {
-      if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
-        lastPointerClientRef.current = { x: e.clientX, y: e.clientY };
-      }
-    };
-
-    const applyWheelZoom = (e: WheelEvent) => {
-      const rawDy =
-        e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-      const dy = Math.max(-120, Math.min(120, rawDy));
-      if (Math.abs(dy) <= 0.001) return;
-      const { mx, my } = resolveFocalPoint(e.clientX, e.clientY, e.pageX, e.pageY);
-      const factor = Math.exp(-dy * 0.01);
+    const zoomAt = (e: WheelEvent) => {
+      const rect = el.getBoundingClientRect();
+      const dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+      const factor = Math.exp(-dy * 8e-3);
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      lastWheelZoomTsRef.current = performance.now();
       cancelMomentum();
       applyLiveTransform((prev) => {
-        const nextScale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.scale * factor));
-        const r = nextScale / prev.scale;
+        const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.scale * factor));
+        const ratio = scale / prev.scale;
         return {
-          tx: mx - (mx - prev.tx) * r,
-          ty: my - (my - prev.ty) * r,
-          scale: nextScale,
+          tx: mx - (mx - prev.tx) * ratio,
+          ty: my - (my - prev.ty) * ratio,
+          scale,
         };
       });
     };
-
-    const onDocumentCtrlWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      if (isModalBackdrop(e.target)) return;
-      e.stopPropagation();
-      const canApplyWheel =
-        (engine === 'wheel-ctrl' || engine === 'ios-pointer') && gestureAnchor === null;
-      if (canApplyWheel) {
-        isPinchGestureActiveRef.current = true;
-        applyWheelZoom(e);
-        if (wheelPinchSettleTimerRef.current) {
-          window.clearTimeout(wheelPinchSettleTimerRef.current);
-        }
-        wheelPinchSettleTimerRef.current = window.setTimeout(() => {
-          wheelPinchSettleTimerRef.current = null;
-          settlePinchZoom();
-        }, 180);
-      }
-      pushPinchDebugEntry({
-        type: 'wheel(ctrl)',
-        pointerCount: activePinchPointersRef.current.size,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        gestureScale: null,
-        deltaY: e.deltaY,
-        prevented: true,
-        appliedBy: canApplyWheel ? engine : 'none',
-      });
-    };
-
     const onStageWheel = (e: WheelEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      // Ctrl/Meta wheel zoom is handled exclusively by onDocumentCtrlWheel in capture phase
-      if (e.ctrlKey || e.metaKey) return;
-      const unitScale = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? 400 : 1;
-      const dx = e.deltaX * unitScale;
-      const dy = e.deltaY * unitScale;
-      cancelMomentum();
-
-      const now = performance.now();
-      const rawDt = now - wheelVelocityRef.current.lastTime;
-      const isFreshSwipe = rawDt > 120;
-      const dt = isFreshSwipe ? 16 : Math.max(4, rawDt);
-      wheelGestureRef.current = recordWheelGestureSample(wheelGestureRef.current, {
-        deltaX: e.deltaX,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
-        now,
-      });
-
-      const instVx = -dx / dt;
-      const instVy = -dy / dt;
-      wheelVelocityRef.current = {
-        vx: isFreshSwipe ? instVx : wheelVelocityRef.current.vx * 0.35 + instVx * 0.65,
-        vy: isFreshSwipe ? instVy : wheelVelocityRef.current.vy * 0.35 + instVy * 0.65,
-        lastTime: now,
-      };
-
-      applyLiveTransform((prev) => {
-        const bounds = getPanBounds(
-          prev.scale,
-          worldDimsRef.current,
-          pageRef.current.printouts.length > 0,
-        );
-        return {
+      if (e.ctrlKey || e.metaKey) zoomAt(e);
+      else {
+        cancelMomentum();
+        applyLiveTransform((prev) => ({
           ...prev,
-          tx: Math.min(bounds.maxTx, Math.max(bounds.minTx, prev.tx - dx)),
-          ty: Math.min(bounds.maxTy, Math.max(bounds.minTy, prev.ty - dy)),
-        };
-      });
-
-      if (shouldTriggerWheelMomentum(wheelGestureRef.current)) {
-        wheelMomentumTimerRef.current = window.setTimeout(() => {
-          wheelMomentumTimerRef.current = null;
-          const v = wheelVelocityRef.current;
-          if (
-            performance.now() - v.lastTime < 100 &&
-            Math.hypot(v.vx, v.vy) > 0.14
-          ) {
-            startMomentum(v.vx, v.vy);
-          }
-        }, 38);
+          tx: Math.min(240, Math.max(-(viewportSizeRef.current.width * prev.scale - 120), prev.tx - e.deltaX)),
+          ty: Math.min(180, Math.max(-(viewportSizeRef.current.height * prev.scale - 120), prev.ty - e.deltaY)),
+        }));
       }
-
-      pushPinchDebugEntry(
-        {
-          type: 'wheel(pan)',
-          pointerCount: activePinchPointersRef.current.size,
-          ctrlKey: e.ctrlKey,
-          metaKey: e.metaKey,
-          gestureScale: null,
-          deltaY: e.deltaY,
-          prevented: true,
-          appliedBy: 'none',
-        },
-        80,
-      );
     };
-
-    el.addEventListener('pointerdown', onStagePointerDown);
-    window.addEventListener('pointermove', onWindowPointerMove);
-    window.addEventListener('pointerup', onWindowPointerUpOrCancel);
-    window.addEventListener('pointercancel', onWindowPointerUpOrCancel);
-    el.addEventListener('touchstart', onTouchStart, { passive: false });
-    el.addEventListener('touchmove', onTouchMove, { passive: false });
-    el.addEventListener('touchend', onTouchEndOrCancel, { passive: false });
-    el.addEventListener('touchcancel', onTouchEndOrCancel, { passive: false });
-    el.addEventListener('touchforcechange', onTouchMove as EventListener, { passive: false });
+    const onDocumentWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      if (e.target instanceof Element && e.target.closest('[data-modal-backdrop="true"]')) return;
+      e.preventDefault();
+      if (!el.contains(e.target as Node)) zoomAt(e);
+    };
     el.addEventListener('wheel', onStageWheel, { passive: false });
-    document.addEventListener('touchstart', onDocumentMultiTouchPrevent, {
-      passive: false,
-      capture: true,
-    });
-    document.addEventListener('touchmove', onDocumentMultiTouchPrevent, {
-      passive: false,
-      capture: true,
-    });
-    document.addEventListener('gesturestart', onGestureStart, { passive: false, capture: true });
-    document.addEventListener('gesturechange', onGestureChange, { passive: false, capture: true });
-    document.addEventListener('gestureend', onGestureEnd, { passive: false, capture: true });
-    document.addEventListener('wheel', onDocumentCtrlWheel, { passive: false, capture: true });
-    document.addEventListener('pointerdown', onDocumentPointerDown, { capture: true });
-    document.addEventListener('pointermove', onDocumentPointerMove, { capture: true });
-    document.addEventListener('pointerup', onDocumentPointerUpOrCancel, { capture: true });
-    document.addEventListener('pointercancel', onDocumentPointerUpOrCancel, { capture: true });
-    document.addEventListener('mousemove', onTrackMouse, { passive: true, capture: true });
-    window.addEventListener('blur', onWindowBlur);
-
+    document.addEventListener('wheel', onDocumentWheel, { passive: false, capture: true });
     return () => {
-      el.removeEventListener('pointerdown', onStagePointerDown);
-      window.removeEventListener('pointermove', onWindowPointerMove);
-      window.removeEventListener('pointerup', onWindowPointerUpOrCancel);
-      window.removeEventListener('pointercancel', onWindowPointerUpOrCancel);
-      el.removeEventListener('touchstart', onTouchStart);
-      el.removeEventListener('touchmove', onTouchMove);
-      el.removeEventListener('touchend', onTouchEndOrCancel);
-      el.removeEventListener('touchcancel', onTouchEndOrCancel);
-      el.removeEventListener('touchforcechange', onTouchMove as EventListener);
       el.removeEventListener('wheel', onStageWheel);
-      document.removeEventListener('touchstart', onDocumentMultiTouchPrevent, { capture: true });
-      document.removeEventListener('touchmove', onDocumentMultiTouchPrevent, { capture: true });
-      document.removeEventListener('gesturestart', onGestureStart, { capture: true });
-      document.removeEventListener('gesturechange', onGestureChange, { capture: true });
-      document.removeEventListener('gestureend', onGestureEnd, { capture: true });
-      document.removeEventListener('wheel', onDocumentCtrlWheel, { capture: true });
-      document.removeEventListener('pointerdown', onDocumentPointerDown, { capture: true });
-      document.removeEventListener('pointermove', onDocumentPointerMove, { capture: true });
-      document.removeEventListener('pointerup', onDocumentPointerUpOrCancel, { capture: true });
-      document.removeEventListener('pointercancel', onDocumentPointerUpOrCancel, { capture: true });
-      document.removeEventListener('mousemove', onTrackMouse, { capture: true });
-      window.removeEventListener('blur', onWindowBlur);
-      activePinchPointersRef.current.clear();
-      pointerPinchStateRef.current = null;
-      activePenSourceRef.current = 'none';
-      activeStylusFallbackTouchIdRef.current = null;
-      isPenDownRef.current = false;
-      if (wheelMomentumTimerRef.current !== null) {
-        window.clearTimeout(wheelMomentumTimerRef.current);
-        wheelMomentumTimerRef.current = null;
-      }
+      document.removeEventListener('wheel', onDocumentWheel, { capture: true });
     };
-  }, [
-    pinchEngine,
-    applyLiveTransform,
-    cancelMomentum,
-    startMomentum,
-    paintCanvasesNow,
-    pushPinchDebugEntry,
-  ]);
+  }, [applyLiveTransform, cancelMomentum]);
 
   // Keyboard pan & undo/redo
   useEffect(() => {
@@ -5324,10 +3410,13 @@ export const ContinuousPageStage = React.forwardRef<
     <div
       ref={containerRef}
       data-testid="continuous-page-stage"
-      data-pinch-engine={pinchEngine}
       data-stroke-count={page.strokes.length}
       data-last-shape={lastShapeLabel}
       data-zoom={transform.scale.toFixed(2)}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onContextMenu={(e) => e.preventDefault()}
       className={`lg-canvas-bg relative h-full w-full flex-1 overflow-hidden ${cursorClass}`}
       style={{
@@ -5345,14 +3434,10 @@ export const ContinuousPageStage = React.forwardRef<
         ref={paperCanvasRef}
         data-preview-layer="paper"
         style={{
-          left: `${-CANVAS_OVERSCAN}px`,
-          top: `${-CANVAS_OVERSCAN}px`,
-          width: `${viewportSize.width + CANVAS_OVERSCAN * 2}px`,
-          height: `${viewportSize.height + CANVAS_OVERSCAN * 2}px`,
-          transformOrigin: `${CANVAS_OVERSCAN}px ${CANVAS_OVERSCAN}px`,
+          width: `${viewportSize.width}px`,
+          height: `${viewportSize.height}px`,
+          transformOrigin: '0 0',
           willChange: 'transform',
-          touchAction: 'none',
-          overscrollBehavior: 'none',
         }}
         className="pointer-events-none absolute z-0 block"
       />
@@ -5379,8 +3464,6 @@ export const ContinuousPageStage = React.forwardRef<
             item={item}
             darkPaper={darkPaper}
             backingScale={pdfBackingScale}
-            viewportWorldRect={viewportWorldRect}
-            isPinching={isPinchGestureActiveRef.current}
             onRendered={handleTileRendered}
           />
         ))}
@@ -5805,16 +3888,12 @@ export const ContinuousPageStage = React.forwardRef<
         ref={highlighterCanvasRef}
         data-preview-layer="highlighter"
         style={{
-          left: `${-CANVAS_OVERSCAN}px`,
-          top: `${-CANVAS_OVERSCAN}px`,
-          width: `${viewportSize.width + CANVAS_OVERSCAN * 2}px`,
-          height: `${viewportSize.height + CANVAS_OVERSCAN * 2}px`,
+          width: `${viewportSize.width}px`,
+          height: `${viewportSize.height}px`,
           opacity: darkPaper ? 0.42 : 0.58,
           mixBlendMode: darkPaper ? 'screen' : 'multiply',
-          transformOrigin: `${CANVAS_OVERSCAN}px ${CANVAS_OVERSCAN}px`,
+          transformOrigin: '0 0',
           willChange: 'transform',
-          touchAction: 'none',
-          overscrollBehavior: 'none',
         }}
         className="pointer-events-none absolute z-[12] block"
       />
@@ -5824,14 +3903,10 @@ export const ContinuousPageStage = React.forwardRef<
         ref={inkCanvasRef}
         data-preview-layer="ink"
         style={{
-          left: `${-CANVAS_OVERSCAN}px`,
-          top: `${-CANVAS_OVERSCAN}px`,
-          width: `${viewportSize.width + CANVAS_OVERSCAN * 2}px`,
-          height: `${viewportSize.height + CANVAS_OVERSCAN * 2}px`,
-          transformOrigin: `${CANVAS_OVERSCAN}px ${CANVAS_OVERSCAN}px`,
+          width: `${viewportSize.width}px`,
+          height: `${viewportSize.height}px`,
+          transformOrigin: '0 0',
           willChange: 'transform',
-          touchAction: 'none',
-          overscrollBehavior: 'none',
         }}
         className="pointer-events-none absolute z-[18] block"
       />
@@ -5975,19 +4050,6 @@ export const ContinuousPageStage = React.forwardRef<
         />
       </div>
 
-      {showPinchDebug && (
-        <PinchDebugOverlay
-          engine={pinchEngine}
-          vvScale={pinchDebugVvScale}
-          pageZoom={transform.scale}
-          activePointers={pinchDebugPointers}
-          entries={pinchDebugEntries}
-          onClear={() => {
-            pinchDebugBufferRef.current = [];
-            setPinchDebugEntries([]);
-          }}
-        />
-      )}
     </div>
   );
 });
