@@ -234,6 +234,164 @@ class SyncEngine extends ChangeNotifier {
     }
   }
 
+  Future<({bool success, String? error})> _storeConnectedToken({
+    required String token,
+    required String email,
+  }) async {
+    if (token.trim().isEmpty) {
+      return (success: false, error: 'No token returned');
+    }
+    await settingsStore.update(
+      settingsStore.settings.copyWith(syncUserEmail: email.trim()),
+    );
+    await settingsStore.updateSecrets(notesAuthToken: token.trim());
+    _status = _status.copyWith(
+      state: SyncConnectionState.synced,
+      clearError: true,
+    );
+    notifyListeners();
+    return (success: true, error: null);
+  }
+
+  /// Exchanges a short-lived pairing code created by the signed-in website.
+  Future<({bool success, String? error})> connectWithPairingCode({
+    required String code,
+  }) async {
+    final base = _baseUrl();
+    if (base.isEmpty) {
+      return (success: false, error: 'Missing sync endpoint URL');
+    }
+    final client = httpClient ?? http.Client();
+    try {
+      final res = await client.post(
+        Uri.parse('$base/api/auth/pair/token'),
+        headers: const <String, String>{'Content-Type': 'application/json'},
+        body: jsonEncode(<String, String>{'code': code.trim().toUpperCase()}),
+      );
+      final data = jsonDecode(res.body) as Map?;
+      if (res.statusCode != 200) {
+        return (
+          success: false,
+          error: data?['error']?.toString() ?? 'HTTP ${res.statusCode}',
+        );
+      }
+      if (data?['status']?.toString() == 'pending') {
+        return (success: false, error: 'Waiting for approval on the website');
+      }
+      return await _storeConnectedToken(
+        token: data?['token']?.toString() ?? '',
+        email: data?['email']?.toString() ?? '',
+      );
+    } catch (e) {
+      return (success: false, error: e.toString());
+    } finally {
+      if (httpClient == null) client.close();
+    }
+  }
+
+  /// Starts the OAuth device flow. The user approves on the website while
+  /// signed in with Google; the app polls for the short-lived session token.
+  Future<
+      ({
+        bool success,
+        String? error,
+        String? deviceCode,
+        String? userCode,
+        String? verificationUrl,
+        int intervalSeconds,
+      })> startDeviceAuth() async {
+    final base = _baseUrl();
+    if (base.isEmpty) {
+      return (
+        success: false,
+        error: 'Missing sync endpoint URL',
+        deviceCode: null,
+        userCode: null,
+        verificationUrl: null,
+        intervalSeconds: 5,
+      );
+    }
+    final client = httpClient ?? http.Client();
+    try {
+      final res = await client.post(
+        Uri.parse('$base/api/auth/device/start'),
+        headers: const <String, String>{'Content-Type': 'application/json'},
+        body: '{}',
+      );
+      final data = jsonDecode(res.body) as Map?;
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return (
+          success: true,
+          error: null,
+          deviceCode: data?['deviceCode']?.toString(),
+          userCode: data?['userCode']?.toString(),
+          verificationUrl: data?['verificationUrl']?.toString(),
+          intervalSeconds: (data?['interval'] as num?)?.toInt() ?? 5,
+        );
+      }
+      return (
+        success: false,
+        error: data?['error']?.toString() ?? 'HTTP ${res.statusCode}',
+        deviceCode: null,
+        userCode: null,
+        verificationUrl: null,
+        intervalSeconds: 5,
+      );
+    } catch (e) {
+      return (
+        success: false,
+        error: e.toString(),
+        deviceCode: null,
+        userCode: null,
+        verificationUrl: null,
+        intervalSeconds: 5,
+      );
+    } finally {
+      if (httpClient == null) client.close();
+    }
+  }
+
+  Future<({bool success, bool pending, String? error})> pollDeviceAuth({
+    required String deviceCode,
+  }) async {
+    final base = _baseUrl();
+    if (base.isEmpty) {
+      return (success: false, pending: false, error: 'Missing sync endpoint URL');
+    }
+    final client = httpClient ?? http.Client();
+    try {
+      final res = await client.post(
+        Uri.parse('$base/api/auth/device/token'),
+        headers: const <String, String>{'Content-Type': 'application/json'},
+        body: jsonEncode(<String, String>{'deviceCode': deviceCode.trim()}),
+      );
+      final data = jsonDecode(res.body) as Map?;
+      if (res.statusCode == 200) {
+        final connected = await _storeConnectedToken(
+          token: data?['token']?.toString() ?? '',
+          email: data?['email']?.toString() ?? '',
+        );
+        return (
+          success: connected.success,
+          pending: false,
+          error: connected.error,
+        );
+      }
+      if (res.statusCode == 202) {
+        return (success: false, pending: true, error: null);
+      }
+      return (
+        success: false,
+        pending: false,
+        error: data?['error']?.toString() ?? 'HTTP ${res.statusCode}',
+      );
+    } catch (e) {
+      return (success: false, pending: false, error: e.toString());
+    } finally {
+      if (httpClient == null) client.close();
+    }
+  }
+
   Future<bool> syncNow({bool forcePull = false}) async {
     final token = settingsStore.notesAuthToken.trim();
     final base = _baseUrl();

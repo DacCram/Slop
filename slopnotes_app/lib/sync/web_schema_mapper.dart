@@ -166,13 +166,16 @@ class WebSchemaMapper {
           orElse: () => PrintoutKind.pdf,
         );
         final effectiveBlob = canonicalId ?? blobId ?? prId;
-        final ext = switch (kind) {
+        // A converted Office document renders from its canonical PDF. The
+        // original Office blob is kept separately for re-conversion/relink.
+        final officeExt = switch (kind) {
           PrintoutKind.pdf => '.pdf',
           PrintoutKind.pptx => '.pptx',
           PrintoutKind.docx => '.docx',
           PrintoutKind.xlsx => '.xlsx',
           PrintoutKind.image => '.png',
         };
+        final ext = canonicalId != null ? '.pdf' : officeExt;
         final relPath = 'documents/$effectiveBlob$ext';
 
         List<int>? pageRange;
@@ -232,6 +235,7 @@ class WebSchemaMapper {
           'width',
           'sourceImageInfo',
           'pageTransforms',
+          'originalOfficeBlobPath',
           'sourceOneNoteBlobId',
           'sourceOneNotePageRange',
           'lockedAnnotationPdfBlobId',
@@ -240,6 +244,9 @@ class WebSchemaMapper {
           'pageMap',
         ]) {
           if (map.containsKey(k)) webMeta[k] = map[k];
+        }
+        if (canonicalId != null && blobId != null && blobId.isNotEmpty) {
+          webMeta['originalOfficeBlobPath'] = 'documents/$blobId$officeExt';
         }
 
         printouts.add(

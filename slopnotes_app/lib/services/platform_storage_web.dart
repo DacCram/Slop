@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:web/web.dart' as web;
 
 import 'platform_storage.dart';
+import 'web_blob_store.dart';
 
 /// Web implementation of [PlatformStorage].
 ///
@@ -37,11 +38,21 @@ class WebPlatformStorage implements PlatformStorage {
     final key = _norm(relativePath);
     final cached = _memoryBlobs[key];
     if (cached != null) return cached;
+
+    // Large PDFs live in IndexedDB; localStorage is only the small-blob
+    // fallback for browsers where IndexedDB is unavailable.
+    final indexed = await WebBlobStore.instance.read(key);
+    if (indexed != null) {
+      _memoryBlobs[key] = indexed;
+      return indexed;
+    }
+
     final b64 = _storage.getItem('$_binPrefix$key');
     if (b64 == null || b64.isEmpty) return null;
     try {
       final decoded = Uint8List.fromList(base64Decode(b64));
       _memoryBlobs[key] = decoded;
+      await WebBlobStore.instance.write(key, decoded);
       return decoded;
     } catch (_) {
       return null;
@@ -52,6 +63,7 @@ class WebPlatformStorage implements PlatformStorage {
   Future<void> writeBytes(String relativePath, Uint8List bytes) async {
     final key = _norm(relativePath);
     _memoryBlobs[key] = bytes;
+    await WebBlobStore.instance.write(key, bytes);
     if (bytes.length <= _maxLocalStorageBytes) {
       try {
         _storage.setItem('$_binPrefix$key', base64Encode(bytes));
@@ -65,6 +77,7 @@ class WebPlatformStorage implements PlatformStorage {
   Future<bool> exists(String relativePath) async {
     final key = _norm(relativePath);
     if (_memoryBlobs.containsKey(key)) return true;
+    if (await WebBlobStore.instance.contains(key)) return true;
     return _storage.getItem('$_strPrefix$key') != null ||
         _storage.getItem('$_binPrefix$key') != null;
   }
@@ -73,6 +86,7 @@ class WebPlatformStorage implements PlatformStorage {
   Future<void> delete(String relativePath) async {
     final key = _norm(relativePath);
     _memoryBlobs.remove(key);
+    await WebBlobStore.instance.delete(key);
     _storage.removeItem('$_strPrefix$key');
     _storage.removeItem('$_binPrefix$key');
   }

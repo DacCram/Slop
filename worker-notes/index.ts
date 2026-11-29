@@ -6,6 +6,12 @@ import {
   handleGoogleAuthRedirect,
   handleGoogleAuthStatus,
   handleMasterSetupToken,
+  handleDeviceApprove,
+  handleDeviceStart,
+  handleDeviceToken,
+  handlePairApprove,
+  handlePairStart,
+  handlePairToken,
 } from './auth';
 import {
   getFreshNotesDriveToken,
@@ -257,6 +263,24 @@ export async function handleNotesWorkerRequest(
   }
   if (path === '/api/auth/setup-token' && request.method === 'POST') {
     return handleMasterSetupToken(request, env, cors);
+  }
+  if (path === '/api/auth/pair/start' && request.method === 'POST') {
+    return handlePairStart(request, env, cors);
+  }
+  if (path === '/api/auth/pair/approve' && request.method === 'POST') {
+    return handlePairApprove(request, env, cors);
+  }
+  if (path === '/api/auth/pair/token' && request.method === 'POST') {
+    return handlePairToken(request, env, cors);
+  }
+  if (path === '/api/auth/device/start' && request.method === 'POST') {
+    return handleDeviceStart(request, env, cors);
+  }
+  if (path === '/api/auth/device/approve' && request.method === 'POST') {
+    return handleDeviceApprove(request, env, cors);
+  }
+  if (path === '/api/auth/device/token' && request.method === 'POST') {
+    return handleDeviceToken(request, env, cors);
   }
   if (path === '/api/auth/drive-token' && request.method === 'GET') {
     const session = await authenticateRequest(request, env);
@@ -544,6 +568,10 @@ export async function handleNotesWorkerRequest(
 
   // Optional server-side Office -> PDF conversion proxy (falls back cleanly to client OOXML renderer)
   if (path === '/api/convert' && request.method === 'POST') {
+    const convertSession = await authenticateRequest(request, env);
+    if (!convertSession) {
+      return jsonResponse({ error: 'Sign in to convert documents' }, 401, cors);
+    }
     if (env.CONVERTER_URL) {
       try {
         const formData = await request.formData();
@@ -555,10 +583,19 @@ export async function handleNotesWorkerRequest(
           },
         );
         if (convRes.ok) {
-          return new Response(convRes.body, {
-            status: 200,
-            headers: { 'Content-Type': 'application/pdf', ...cors },
-          });
+          const converted = new Uint8Array(await convRes.arrayBuffer());
+          const looksLikePdf =
+            converted.length > 4 &&
+            converted[0] === 0x25 &&
+            converted[1] === 0x50 &&
+            converted[2] === 0x44 &&
+            converted[3] === 0x46;
+          if (looksLikePdf) {
+            return new Response(converted, {
+              status: 200,
+              headers: { 'Content-Type': 'application/pdf', ...cors },
+            });
+          }
         }
       } catch {
         // fall through to client-fallback response

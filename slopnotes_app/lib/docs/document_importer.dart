@@ -12,6 +12,7 @@ import '../services/native_bridge.dart';
 import '../services/platform_storage.dart';
 import 'docx_parser.dart';
 import 'outline_extractor.dart';
+import '../services/office_conversion_service.dart';
 import 'pptx_parser.dart';
 import 'xlsx_parser.dart';
 
@@ -19,10 +20,14 @@ class ImportedPrintoutResult {
   const ImportedPrintoutResult({
     required this.printout,
     required this.outline,
+    this.conversion,
   });
 
   final PagePrintout printout;
   final List<OutlineEntry> outline;
+
+  /// Present for Office imports: canonical PDF, client fallback or failed.
+  final ConversionResult? conversion;
 }
 
 class DocumentImporter {
@@ -47,6 +52,7 @@ class DocumentImporter {
     required String fileName,
     PlatformStorage? storage,
     String? nativeSourcePath,
+    OfficeConversionService? converter,
   }) async {
     final digest = sha256.convert(bytes).toString();
     final ext = p.extension(fileName).toLowerCase();
@@ -57,7 +63,39 @@ class DocumentImporter {
       await store.writeBytes(relPath, bytes);
     }
 
+    ConversionResult? conversion;
+    if (converter != null && OfficeConversionService.isConvertible(fileName)) {
+      conversion = await converter.convert(bytes: bytes, fileName: fileName);
+    }
+
     final printoutId = 'pr_${DateTime.now().microsecondsSinceEpoch}';
+
+    PagePrintout buildOfficePrintout({
+      required PrintoutKind kind,
+      required int pageCount,
+      required List<PageSizeEntry> sizes,
+      required String text,
+    }) {
+      final canonical = conversion;
+      final useCanonical = canonical != null &&
+          canonical.isServerPdf &&
+          canonical.canonicalPath != null &&
+          canonical.canonicalBlobId != null;
+      return PagePrintout(
+        id: printoutId,
+        kind: kind,
+        fileName: fileName,
+        storedPath: useCanonical ? canonical.canonicalPath! : relPath,
+        storageKey: useCanonical ? canonical.canonicalPath! : relPath,
+        blobId: digest,
+        canonicalPdfBlobId: useCanonical ? canonical.canonicalBlobId : null,
+        sha256: digest,
+        pageCount: useCanonical ? canonical.pageCount : pageCount,
+        pageSizes: useCanonical ? canonical.pageSizes : sizes,
+        extractedText: text,
+        webMeta: conversion?.printoutMeta,
+      );
+    }
 
     if (ext == '.pdf') {
       final doc = await pdfx.PdfDocument.openData(bytes);
@@ -107,6 +145,7 @@ class DocumentImporter {
           extractedText: extractedText,
         ),
         outline: outline,
+        conversion: null,
       );
     }
 
@@ -118,21 +157,16 @@ class DocumentImporter {
       ];
       final text = parsed.slides.map((s) => s.plainText).join('\n');
       return ImportedPrintoutResult(
-        printout: PagePrintout(
-          id: printoutId,
+        printout: buildOfficePrintout(
           kind: PrintoutKind.pptx,
-          fileName: fileName,
-          storedPath: relPath,
-          storageKey: relPath,
-          blobId: digest,
-          sha256: digest,
           pageCount: math.max(1, parsed.slides.length),
-          pageSizes: sizes.isEmpty
+          sizes: sizes.isEmpty
               ? const <PageSizeEntry>[PageSizeEntry(widthPt: 960, heightPt: 540)]
               : sizes,
-          extractedText: text,
+          text: text,
         ),
         outline: parsed.toOutline(),
+        conversion: conversion,
       );
     }
 
@@ -144,19 +178,14 @@ class DocumentImporter {
       ];
       final text = parsed.pages.map((pg) => pg.plainText).join('\n');
       return ImportedPrintoutResult(
-        printout: PagePrintout(
-          id: printoutId,
+        printout: buildOfficePrintout(
           kind: PrintoutKind.docx,
-          fileName: fileName,
-          storedPath: relPath,
-          storageKey: relPath,
-          blobId: digest,
-          sha256: digest,
           pageCount: math.max(1, parsed.pages.length),
-          pageSizes: sizes,
-          extractedText: text,
+          sizes: sizes,
+          text: text,
         ),
         outline: parsed.outline,
+        conversion: conversion,
       );
     }
 
@@ -168,19 +197,14 @@ class DocumentImporter {
       ];
       final text = parsed.pages.map((pg) => pg.plainText).join('\n');
       return ImportedPrintoutResult(
-        printout: PagePrintout(
-          id: printoutId,
+        printout: buildOfficePrintout(
           kind: PrintoutKind.xlsx,
-          fileName: fileName,
-          storedPath: relPath,
-          storageKey: relPath,
-          blobId: digest,
-          sha256: digest,
           pageCount: math.max(1, parsed.pages.length),
-          pageSizes: sizes,
-          extractedText: text,
+          sizes: sizes,
+          text: text,
         ),
         outline: parsed.outline,
+        conversion: conversion,
       );
     }
 
@@ -210,6 +234,7 @@ class DocumentImporter {
         pageSizes: <PageSizeEntry>[PageSizeEntry(widthPt: imgW, heightPt: imgH)],
       ),
       outline: const <OutlineEntry>[],
+      conversion: null,
     );
   }
 }

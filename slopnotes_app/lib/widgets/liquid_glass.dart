@@ -343,6 +343,92 @@ class SlopGlassModal extends StatelessWidget {
   }
 }
 
+/// Pill-shaped glass action button with guaranteed text contrast.
+class SlopGlassButton extends StatelessWidget {
+  const SlopGlassButton({
+    super.key,
+    required this.tokens,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.primary = false,
+    this.loading = false,
+    this.expand = false,
+    this.foreground,
+    this.background,
+  });
+
+  final SlopTokens tokens;
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final bool primary;
+  final bool loading;
+  final bool expand;
+
+  /// Optional semantic overrides (e.g. `tokens.error` for destructive actions).
+  final Color? foreground;
+  final Color? background;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = foreground ?? (primary ? tokens.accentFg : tokens.text);
+    final bg = background ?? (primary ? tokens.accent : tokens.surfaceRaised);
+    final child = Row(
+      mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: <Widget>[
+        if (loading)
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+          )
+        else if (icon != null) ...<Widget>[
+          Icon(icon, size: 15, color: fg),
+          const SizedBox(width: 7),
+        ],
+        Flexible(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: fg,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: loading ? null : onPressed,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: primary ? Colors.transparent : tokens.glassBorder,
+            ),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: tokens.glassShadowColor,
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 /// Frosted pill text input ensuring dark/light contrast (never white-on-white).
 class SlopGlassTextField extends StatelessWidget {
   const SlopGlassTextField({

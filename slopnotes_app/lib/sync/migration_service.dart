@@ -24,7 +24,10 @@ class MigrationCounts {
     this.outlines = 0,
     this.todos = 0,
     this.previews = 0,
+    this.settings = 0,
     this.referencedBlobs = 0,
+    this.availableBlobs = 0,
+    this.missingBlobs = 0,
   });
 
   final int notebooks;
@@ -38,7 +41,10 @@ class MigrationCounts {
   final int outlines;
   final int todos;
   final int previews;
+  final int settings;
   final int referencedBlobs;
+  final int availableBlobs;
+  final int missingBlobs;
 
   bool matchesOrExceeds(MigrationCounts source) {
     return notebooks >= source.notebooks &&
@@ -66,7 +72,10 @@ class MigrationCounts {
     'outlines': outlines,
     'todos': todos,
     'previews': previews,
+    'settings': settings,
     'referencedBlobs': referencedBlobs,
+    'availableBlobs': availableBlobs,
+    'missingBlobs': missingBlobs,
   };
 }
 
@@ -78,6 +87,7 @@ class MigrationReport {
     required this.missingBlobIds,
     required this.warnings,
     required this.verified,
+    this.checksumValid = true,
   });
 
   final MigrationCounts sourceCounts;
@@ -86,6 +96,10 @@ class MigrationReport {
   final List<String> missingBlobIds;
   final List<String> warnings;
   final bool verified;
+  final bool checksumValid;
+
+  String get summary =>
+      'Source ${sourceCounts.toMap()} -> Imported ${importedCounts.toMap()}';
 }
 
 class DriveBackupMeta {
@@ -130,6 +144,7 @@ class MigrationService {
     }
     final root = Map<String, Object?>.from(decoded);
     final warnings = <String>[];
+    var checksumValid = true;
 
     // Unwrap SlopnotesBackupSnapshot ({ app: 'slopnotes', version: 1, state: {...} })
     // or legacy top-level worker snapshot ({ notebooks: [...], pages: [...] }).
@@ -147,6 +162,7 @@ class MigrationService {
         };
         final actual = computeWebChecksum(jsonEncode(normalized));
         if (actual != expectedChecksum) {
+          checksumValid = false;
           warnings.add(
             'Snapshot checksum mismatch (expected $expectedChecksum, got $actual); imported with best-effort verification.',
           );
@@ -163,6 +179,15 @@ class MigrationService {
     final rawPages = (stateMap['pages'] as List?) ?? const <Object?>[];
     final rawTemplates = (stateMap['templates'] as List?) ?? const <Object?>[];
     final rawStats = (stateMap['stats'] as Map?) ?? const <Object?, Object?>{};
+
+    var srcNotebooks = 0;
+    var srcSections = 0;
+    for (final item in rawNotebooks) {
+      if (item is Map && item['deleted'] != true) srcNotebooks++;
+    }
+    for (final item in rawSections) {
+      if (item is Map && item['deleted'] != true) srcSections++;
+    }
 
     final notebooks = <NoteNotebook>[];
     for (final item in rawNotebooks) {
@@ -196,20 +221,26 @@ class MigrationService {
     for (final item in rawPages) {
       if (item is! Map) continue;
       final m = Map<String, Object?>.from(item);
-      srcPrintouts += (m['printouts'] as List?)?.length ?? 0;
-      srcStrokes += (m['strokes'] as List?)?.length ?? 0;
-      srcTextBoxes += (m['textBoxes'] as List?)?.length ?? 0;
-      srcVectorShapes += (m['shapes'] as List?)?.length ?? 0;
-      srcAccountingShapes += (m['accountingShapes'] as List?)?.length ?? 0;
-      srcOutlines += (m['outline'] as List?)?.length ?? 0;
+      // Trashed entities belong to the recycle bin, not the migration totals.
+      final isTrashed = m['deleted'] == true;
+      if (!isTrashed) {
+        srcPrintouts += (m['printouts'] as List?)?.length ?? 0;
+        srcStrokes += (m['strokes'] as List?)?.length ?? 0;
+        srcTextBoxes += (m['textBoxes'] as List?)?.length ?? 0;
+        srcVectorShapes += (m['shapes'] as List?)?.length ?? 0;
+        srcAccountingShapes += (m['accountingShapes'] as List?)?.length ?? 0;
+        srcOutlines += (m['outline'] as List?)?.length ?? 0;
+      }
 
       final mapped = WebSchemaMapper.pageFromWebJson(m);
       if (mapped != null) {
         parsedPages.add(mapped);
-        for (final pr in mapped.page.printouts) {
-          final bId = pr.canonicalPdfBlobId ?? pr.blobId;
-          if (bId != null && bId.isNotEmpty) {
-            referencedBlobs.add(bId);
+        if (!isTrashed) {
+          for (final pr in mapped.page.printouts) {
+            final bId = pr.canonicalPdfBlobId ?? pr.blobId;
+            if (bId != null && bId.isNotEmpty) {
+              referencedBlobs.add(bId);
+            }
           }
         }
       }
@@ -229,24 +260,24 @@ class MigrationService {
     }
 
     // Embedded binary blobs (optional in portable backups)
-    final missingBlobIds = <String>[];
+    final referencedBlobPaths = <String, String>{};
     final embeddedBlobs = root['blobs'] is Map
         ? Map<String, Object?>.from(root['blobs'] as Map)
         : const <String, Object?>{};
     for (final entry in parsedPages) {
+      if (entry.page.isDeleted) continue;
       for (final pr in entry.page.printouts) {
         final bId = pr.canonicalPdfBlobId ?? pr.blobId;
         if (bId == null || bId.isEmpty) continue;
+        referencedBlobPaths.putIfAbsent(bId, () => pr.storedPath);
         final b64 = embeddedBlobs[bId]?.toString();
         if (b64 != null && b64.isNotEmpty) {
           try {
             final bytes = Uint8List.fromList(base64Decode(b64));
             await workspace.storage.writeBytes(pr.storedPath, bytes);
           } catch (_) {
-            missingBlobIds.add(bId);
+            // Recounted below from storage.
           }
-        } else if (!await workspace.storage.exists(pr.storedPath)) {
-          missingBlobIds.add(bId);
         }
       }
     }
@@ -328,63 +359,104 @@ class MigrationService {
       );
     }
 
+    // Restore the website's last viewed page so reopening lands in the same
+    // place (the page's own lastViewport is restored by the editor).
+    final lastViewed = root['lastViewed'];
+    if (lastViewed is Map && settingsStore != null) {
+      final pageId = lastViewed['pageId']?.toString();
+      if (pageId != null && workspace.pageById(pageId) != null) {
+        await settingsStore.update(
+          settingsStore.settings.copyWith(
+            lastOpenPageId: pageId,
+            lastOpenNotebookId: lastViewed['notebookId']?.toString(),
+          ),
+        );
+      }
+    }
+
+    // Recount everything from the stores after the import, never from the
+    // parse result alone. This catches silent write failures.
     var impPrintouts = 0;
     var impStrokes = 0;
     var impTextBoxes = 0;
     var impVectorShapes = 0;
     var impAccountingShapes = 0;
     var impOutlines = 0;
-    for (final entry in parsedPages) {
-      impPrintouts += entry.page.printouts.length;
-      impStrokes += entry.payload.inkDoc.totalStrokeCount;
-      impTextBoxes += entry.payload.textBoxes.length;
-      impVectorShapes += entry.payload.vectorShapes.length;
-      impAccountingShapes += entry.payload.accountingShapes.length;
-      impOutlines += entry.payload.outline.length;
+    for (final page in workspace.activePages) {
+      impPrintouts += page.printouts.length;
+      final payload = await workspace.loadPagePayload(page.id);
+      impStrokes += payload.inkDoc.totalStrokeCount;
+      impTextBoxes += payload.textBoxes.length;
+      impVectorShapes += payload.vectorShapes.length;
+      impAccountingShapes += payload.accountingShapes.length;
+      impOutlines += payload.outline.length;
     }
 
+    final finalMissingBlobIds = <String>[];
+    var availableBlobs = 0;
+    for (final entry in referencedBlobPaths.entries) {
+      if (await workspace.storage.exists(entry.value)) {
+        availableBlobs++;
+      } else {
+        finalMissingBlobIds.add(entry.key);
+      }
+    }
+
+    final hasSourceSettings = root['settings'] is Map;
     final sourceCounts = MigrationCounts(
-      notebooks: rawNotebooks.length,
-      sections: rawSections.length,
-      pages: rawPages.length,
+      notebooks: srcNotebooks,
+      sections: srcSections,
+      pages: rawPages.where((p) => p is Map && p['deleted'] != true).length,
       printouts: srcPrintouts,
       strokes: srcStrokes,
       textBoxes: srcTextBoxes,
       vectorShapes: srcVectorShapes,
       accountingShapes: srcAccountingShapes,
       outlines: srcOutlines,
-      todos: rawTodos.length,
+      todos: rawTodos.where((t) => t is Map && t['deletedAt'] == null).length,
       previews: srcPreviews,
+      settings: hasSourceSettings ? 1 : 0,
       referencedBlobs: referencedBlobs.length,
     );
 
     final importedCounts = MigrationCounts(
-      notebooks: notebooks.length,
-      sections: sections.length,
-      pages: parsedPages.length,
+      notebooks: workspace.activeNotebooks.length,
+      sections: workspace.activeSections.length,
+      pages: workspace.activePages.length,
       printouts: impPrintouts,
       strokes: impStrokes,
       textBoxes: impTextBoxes,
       vectorShapes: impVectorShapes,
       accountingShapes: impAccountingShapes,
       outlines: impOutlines,
-      todos: parsedTodos.length,
-      previews: importedPreviews,
+      todos: todoStore?.allItems.length ?? parsedTodos.length,
+      previews: previewStore?.count ?? importedPreviews,
+      settings: hasSourceSettings && settingsStore != null ? 1 : 0,
       referencedBlobs: referencedBlobs.length,
+      availableBlobs: availableBlobs,
+      missingBlobs: finalMissingBlobIds.length,
     );
 
-    final verified = importedCounts.matchesOrExceeds(sourceCounts);
-    if (!verified) {
+    final countsMatch = importedCounts.matchesOrExceeds(sourceCounts);
+    if (!countsMatch) {
       warnings.add('Imported entity counts are lower than source backup.');
     }
+    if (finalMissingBlobIds.isNotEmpty) {
+      warnings.add(
+        '${finalMissingBlobIds.length} referenced printout blob(s) are missing. '
+        'Use "Fetch missing files" to download them.',
+      );
+    }
+    final verified = countsMatch && checksumValid && finalMissingBlobIds.isEmpty;
 
     return MigrationReport(
       sourceCounts: sourceCounts,
       importedCounts: importedCounts,
       conflictsCreated: conflictsCreated,
-      missingBlobIds: missingBlobIds.toSet().toList(),
+      missingBlobIds: finalMissingBlobIds,
       warnings: warnings,
       verified: verified,
+      checksumValid: checksumValid,
     );
   }
 
@@ -472,19 +544,121 @@ class MigrationService {
     required String driveAccessToken,
     required String fileId,
     http.Client? client,
+    int retries = 2,
+    void Function(int received, int? total)? onProgress,
   }) async {
     final c = client ?? http.Client();
     try {
-      final res = await c.get(
-        Uri.parse('https://www.googleapis.com/drive/v3/files/$fileId?alt=media'),
-        headers: <String, String>{'Authorization': 'Bearer $driveAccessToken'},
-      );
-      if (res.statusCode != 200) {
-        throw StateError('Drive download failed (HTTP ${res.statusCode})');
+      Object? lastError;
+      for (var attempt = 0; attempt <= retries; attempt++) {
+        try {
+          final req = http.Request(
+            'GET',
+            Uri.parse(
+              'https://www.googleapis.com/drive/v3/files/$fileId?alt=media',
+            ),
+          )..headers.addAll(<String, String>{
+            'Authorization': 'Bearer $driveAccessToken',
+          });
+          final res = await c.send(req).timeout(const Duration(seconds: 30));
+          if (res.statusCode != 200) {
+            lastError = StateError('Drive download failed (HTTP ${res.statusCode})');
+            continue;
+          }
+          final total =
+              res.contentLength != null && res.contentLength! >= 0
+                  ? res.contentLength
+                  : null;
+          final chunks = <List<int>>[];
+          var received = 0;
+          await for (final chunk in res.stream) {
+            chunks.add(chunk);
+            received += chunk.length;
+            onProgress?.call(received, total);
+          }
+          return utf8.decode(
+            Uint8List.fromList(chunks.expand((c) => c).toList()),
+            allowMalformed: true,
+          );
+        } catch (e) {
+          lastError = e;
+        }
       }
-      return res.body;
+      throw lastError ?? StateError('Drive download failed');
     } finally {
       if (client == null) c.close();
     }
+  }
+
+  /// Downloads every referenced printout blob that is not yet on this device.
+  ///
+  /// Called automatically after a migration import or the first sync, and
+  /// exposed to the UI as "Fetch missing files" for manual retry.
+  static Future<({int fetched, int failed, List<String> stillMissing})>
+      fetchMissingPrintoutBlobs({
+    required WorkspaceStore workspace,
+    required String workerOrigin,
+    required String authToken,
+    http.Client? client,
+    Set<String>? onlyBlobIds,
+    void Function(int done, int total)? onProgress,
+  }) async {
+    final base = workerOrigin.trim().replaceAll(RegExp(r'/+$'), '');
+    final targets = <String, List<PagePrintout>>{};
+    for (final page in workspace.activePages) {
+      for (final pr in page.printouts) {
+        final bId = pr.canonicalPdfBlobId ?? pr.blobId;
+        if (bId == null || bId.isEmpty) continue;
+        if (onlyBlobIds != null && !onlyBlobIds.contains(bId)) continue;
+        if (await workspace.storage.exists(pr.storedPath)) continue;
+        targets.putIfAbsent(bId, () => <PagePrintout>[]).add(pr);
+      }
+    }
+
+    final c = client ?? http.Client();
+    var fetched = 0;
+    var failed = 0;
+    var done = 0;
+    try {
+      for (final entry in targets.entries) {
+        Uint8List? bytes;
+        for (var attempt = 0; attempt < 2 && bytes == null; attempt++) {
+          try {
+            final res = await c.get(
+              Uri.parse('$base/api/blobs/${Uri.encodeComponent(entry.key)}'),
+              headers: <String, String>{
+                'Authorization': 'Bearer $authToken',
+                'Accept': 'application/octet-stream',
+              },
+            ).timeout(const Duration(seconds: 30));
+            if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+              bytes = res.bodyBytes;
+            }
+          } catch (_) {
+            // Retry once.
+          }
+        }
+        if (bytes != null && bytes.isNotEmpty) {
+          for (final pr in entry.value) {
+            await workspace.storage.writeBytes(pr.storedPath, bytes);
+          }
+          fetched++;
+        } else {
+          failed++;
+        }
+        done++;
+        onProgress?.call(done, targets.length);
+      }
+    } finally {
+      if (client == null) c.close();
+    }
+
+    final stillMissing = <String>[];
+    for (final entry in targets.entries) {
+      if (!await workspace.storage.exists(entry.value.first.storedPath)) {
+        stillMissing.add(entry.key);
+      }
+    }
+    return (fetched: fetched, failed: failed, stillMissing: stillMissing);
   }
 }

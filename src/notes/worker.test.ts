@@ -335,16 +335,26 @@ describe('Slopnotes Worker', () => {
     expect(verBody.app).toBe('slopnotes');
     expect(verBody.version).toBe('ver-prod-1');
 
-    const convRes = await handleNotesWorkerRequest(
+    const env = createAuthDelegationEnv();
+    const unauthConvRes = await handleNotesWorkerRequest(
       new Request('https://slopnotes.recall-flashcards.workers.dev/api/convert', {
         method: 'POST',
       }),
       {},
     );
+    expect(unauthConvRes.status).toBe(401);
+    expect(await unauthConvRes.json()).toEqual({ error: 'Sign in to convert documents' });
+
+    const convRes = await handleNotesWorkerRequest(
+      new Request('https://slopnotes.recall-flashcards.workers.dev/api/convert', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer shared-tok-1' },
+      }),
+      env,
+    );
     expect(convRes.status).toBe(200);
     expect(await convRes.json()).toEqual({ mode: 'client-fallback', supported: true });
 
-    const env = createAuthDelegationEnv();
     const statusRes = await handleNotesWorkerRequest(
       new Request('https://slopnotes.recall-flashcards.workers.dev/api/auth/google/status'),
       env,

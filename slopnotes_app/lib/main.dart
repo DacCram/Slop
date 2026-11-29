@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -10,13 +11,17 @@ import 'models/workspace.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/editor_screen.dart';
 import 'screens/library_screen.dart';
+import 'services/office_conversion_service.dart';
 import 'services/platform_storage.dart';
 import 'services/preview_store.dart';
 import 'services/settings_store.dart';
 import 'services/todo_store.dart';
 import 'services/workspace_store.dart';
+import 'sync/migration_service.dart';
 import 'sync/sync_engine.dart';
 import 'theme/slop_theme.dart';
+import 'widgets/command_palette.dart';
+import 'widgets/migration_wizard.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -63,7 +68,17 @@ class _SlopNotesAppState extends State<SlopNotesApp>
   late final TodoStore _todoStore;
   late final SyncEngine _syncEngine;
 
+  OfficeConversionService get _converter => OfficeConversionService(
+        storage: _workspaceStore.storage,
+        workerOrigin: _settingsStore.settings.syncApiUrl,
+        authToken: _settingsStore.notesAuthToken,
+      );
+
+  bool? _overlayIsDark;
+
   bool _ready = false;
+  bool _showMigration = false;
+  bool _migrationDialogShown = false;
   _AppRoute _route = _AppRoute.dashboard;
   String _libraryTab = 'all';
   String? _activePageId;
@@ -104,21 +119,65 @@ class _SlopNotesAppState extends State<SlopNotesApp>
       if (pid != null) {
         _workspaceStore.savePagePayload(pid);
       }
+      unawaited(_persistRoute());
       if (_syncEngine.pendingCount > 0) {
         unawaited(_syncEngine.syncNow());
       }
     }
   }
 
+  Future<Map<String, Object?>?> _readLastRoute() async {
+    final raw = await _storage.readString('last_route.json');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map
+          ? decoded.map((k, v) => MapEntry<String, Object?>(k.toString(), v))
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _persistRoute() async {
+    await _storage.writeString(
+      'last_route.json',
+      jsonEncode(<String, Object?>{
+        'route': _route.name,
+        'libraryTab': _libraryTab,
+        'pageId': _activePageId,
+      }),
+    );
+  }
+
+  void _applyRouteSnapshot(Map<String, Object?>? snapshot) {
+    final tab = snapshot?['libraryTab']?.toString();
+    if (tab != null && tab.isNotEmpty) _libraryTab = tab;
+
+    final pageId = snapshot?['pageId']?.toString() ??
+        _settingsStore.settings.lastOpenPageId;
+    final page = pageId != null ? _workspaceStore.pageById(pageId) : null;
+    if (page != null && !page.isDeleted) {
+      _activePageId = page.id;
+      _route = _AppRoute.editor;
+      return;
+    }
+
+    _activePageId = null;
+    _route = snapshot?['route']?.toString() == 'library'
+        ? _AppRoute.library
+        : _AppRoute.dashboard;
+  }
+
   Future<void> _bootstrap() async {
+    final savedRoute = await _readLastRoute();
     if (_settingsStore.loaded && _workspaceStore.loaded && _todoStore.loaded) {
-      final lastId = _settingsStore.settings.lastOpenPageId;
-      final lastPage = lastId != null ? _workspaceStore.pageById(lastId) : null;
-      if (lastPage != null && !lastPage.isDeleted) {
-        _activePageId = lastPage.id;
-        _route = _AppRoute.editor;
+      _applyRouteSnapshot(savedRoute);
+      if (mounted) {
+        setState(() => _ready = true);
+      } else {
+        _ready = true;
       }
-      _ready = true;
       return;
     }
 
@@ -129,17 +188,87 @@ class _SlopNotesAppState extends State<SlopNotesApp>
     ]);
     await _syncEngine.loadState();
 
-    // Reopen restores the last opened page and edit position when available.
-    final lastId = _settingsStore.settings.lastOpenPageId;
-    final lastPage = lastId != null ? _workspaceStore.pageById(lastId) : null;
-    if (lastPage != null && !lastPage.isDeleted) {
-      _activePageId = lastPage.id;
-      _route = _AppRoute.editor;
+    final setupDone = await _storage.exists('migration_setup_done.json');
+    if (!setupDone &&
+        _settingsStore.notesAuthToken.trim().isEmpty &&
+        _workspaceStore.activePages.isEmpty) {
+      _showMigration = true;
     }
+
+    if (_settingsStore.notesAuthToken.trim().isNotEmpty) {
+      Future<void> pullAndFetch() async {
+        try {
+          await _syncEngine.syncNow(forcePull: true);
+          await MigrationService.fetchMissingPrintoutBlobs(
+            workspace: _workspaceStore,
+            workerOrigin: _settingsStore.settings.syncApiUrl,
+            authToken: _settingsStore.notesAuthToken,
+          );
+        } catch (_) {
+          // Startup must stay local-first even when the worker is offline.
+        }
+      }
+      final pendingId = savedRoute?['pageId']?.toString();
+      if (pendingId != null && _workspaceStore.pageById(pendingId) == null) {
+        // Cloud-only last page: mirror the website's short restore grace period.
+        await pullAndFetch().timeout(
+          const Duration(seconds: 8),
+          onTimeout: () {},
+        );
+      } else {
+        unawaited(pullAndFetch());
+      }
+    }
+
+    _applyRouteSnapshot(savedRoute);
 
     if (mounted) {
       setState(() => _ready = true);
+      if (_showMigration && !_migrationDialogShown) {
+        _migrationDialogShown = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted) return;
+          await showMigrationWizard(
+            context: context,
+            tokens: SlopTokens.resolve(
+              surfaceMode: _settingsStore.settings.surfaceMode,
+              shadeIndex: _settingsStore.settings.shadeIndex,
+              themePreset: _settingsStore.settings.themePreset,
+              fontMode: _settingsStore.settings.fontMode,
+            ),
+            workspace: _workspaceStore,
+            settingsStore: _settingsStore,
+            syncEngine: _syncEngine,
+            previewStore: _previewStore,
+            todoStore: _todoStore,
+            firstRun: true,
+            onImported: (_) => _reopenLastPlace(),
+          );
+          if (mounted) setState(() => _showMigration = false);
+        });
+      }
     }
+  }
+
+  /// Status-bar icons must follow the active surface mode, not a permanent
+  /// dark assumption (light shades need dark icons).
+  void _applySystemOverlay({required bool dark}) {
+    if (_overlayIsDark == dark) return;
+    _overlayIsDark = dark;
+    SystemChrome.setSystemUIOverlayStyle(
+      SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+      ),
+    );
+  }
+
+  void _reopenLastPlace() {
+    final lastId = _settingsStore.settings.lastOpenPageId;
+    final page = lastId != null ? _workspaceStore.pageById(lastId) : null;
+    if (page != null && !page.isDeleted && mounted) _openPage(page);
   }
 
   void _openPage(NotePage page) {
@@ -147,6 +276,7 @@ class _SlopNotesAppState extends State<SlopNotesApp>
       _activePageId = page.id;
       _route = _AppRoute.editor;
     });
+    unawaited(_persistRoute());
     _settingsStore.update(
       _settingsStore.settings.copyWith(
         lastOpenPageId: page.id,
@@ -198,6 +328,7 @@ class _SlopNotesAppState extends State<SlopNotesApp>
       fileName: file.name,
       storage: _workspaceStore.storage,
       nativeSourcePath: kIsWeb ? null : file.path,
+      converter: _converter,
     );
     final nbs = _workspaceStore.activeNotebooks;
     final nb = nbs.isNotEmpty
@@ -215,7 +346,41 @@ class _SlopNotesAppState extends State<SlopNotesApp>
       printouts: <PagePrintout>[res.printout],
       outline: res.outline,
     );
+    final conversion = res.conversion;
+    if (conversion != null && conversion.canRetry) {
+      await _converter.enqueue(
+        ConversionJob(
+          pageId: pg.id,
+          printoutId: res.printout.id,
+          originalPath: conversion.originalPath ?? '',
+          fileName: file.name,
+          lastError: conversion.error,
+        ),
+      );
+    }
     _openPage(pg);
+  }
+
+  void _openCommandPalette(BuildContext context, SlopTokens tokens) {
+    showCommandPalette(
+      context: context,
+      tokens: tokens,
+      workspace: _workspaceStore,
+      onOpenPage: _openPage,
+    );
+  }
+
+  Future<void> _createQuickNoteFromAnywhere() async {
+    final nbs = _workspaceStore.activeNotebooks;
+    final nb = nbs.isNotEmpty
+        ? nbs.first
+        : await _workspaceStore.createNotebook('Quick Notes');
+    final secs = _workspaceStore.sectionsForNotebook(nb.id);
+    final sec = secs.isNotEmpty
+        ? secs.first
+        : await _workspaceStore.createSection(nb.id, 'Notes');
+    final page = await _workspaceStore.createPage(nb.id, sec.id, 'Untitled Page');
+    _openPage(page);
   }
 
   @override
@@ -230,35 +395,70 @@ class _SlopNotesAppState extends State<SlopNotesApp>
           themePreset: s.themePreset,
           fontMode: s.fontMode,
         );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _applySystemOverlay(dark: tokens.isDark);
+        });
+        final isApple = defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.macOS;
+        SingleActivator modKey(LogicalKeyboardKey key) =>
+            SingleActivator(key, meta: isApple, control: !isApple);
 
         return MaterialApp(
           title: 'SlopNotes',
           debugShowCheckedModeBanner: false,
           theme: tokens.toThemeData(),
-          home: _SlopNotesRouter(
-            ready: _ready,
-            route: _route,
-            tokens: tokens,
-            libraryTab: _libraryTab,
-            activePageId: _activePageId,
-            workspace: _workspaceStore,
-            settingsStore: _settingsStore,
-            previewStore: _previewStore,
-            todoStore: _todoStore,
-            syncEngine: _syncEngine,
-            onOpenPage: _openPage,
-            onOpenNotebook: _openNotebook,
-            onOpenLibrary: (tab) => setState(() {
-              _libraryTab = tab;
-              _route = _AppRoute.library;
-            }),
-            onImportDocument: _importNewDocument,
-            onBackDashboard: () {
-              _settingsStore.update(
-                _settingsStore.settings.copyWith(clearLastOpenPageId: true),
-              );
-              setState(() => _route = _AppRoute.dashboard);
+          home: CallbackShortcuts(
+            bindings: <ShortcutActivator, VoidCallback>{
+              modKey(LogicalKeyboardKey.keyK): () =>
+                  _openCommandPalette(context, tokens),
+              modKey(LogicalKeyboardKey.keyF): () =>
+                  _openCommandPalette(context, tokens),
+              modKey(LogicalKeyboardKey.keyN): _createQuickNoteFromAnywhere,
             },
+            child: _SlopNotesRouter(
+              ready: _ready,
+              route: _route,
+              tokens: tokens,
+              libraryTab: _libraryTab,
+              activePageId: _activePageId,
+              workspace: _workspaceStore,
+              settingsStore: _settingsStore,
+              previewStore: _previewStore,
+              todoStore: _todoStore,
+              syncEngine: _syncEngine,
+              onOpenPage: _openPage,
+              onOpenNotebook: _openNotebook,
+              onOpenLibrary: (tab) {
+                setState(() {
+                  _libraryTab = tab;
+                  _route = _AppRoute.library;
+                });
+                unawaited(_persistRoute());
+              },
+            onImportDocument: _importNewDocument,
+            onOpenMigration: () async {
+              await showMigrationWizard(
+                context: context,
+                tokens: tokens,
+                workspace: _workspaceStore,
+                settingsStore: _settingsStore,
+                syncEngine: _syncEngine,
+                previewStore: _previewStore,
+                todoStore: _todoStore,
+                onImported: (_) => _reopenLastPlace(),
+              );
+            },
+              onBackDashboard: () {
+                _settingsStore.update(
+                  _settingsStore.settings.copyWith(clearLastOpenPageId: true),
+                );
+                setState(() {
+                  _activePageId = null;
+                  _route = _AppRoute.dashboard;
+                });
+                unawaited(_persistRoute());
+              },
+            ),
           ),
         );
       },
@@ -282,6 +482,7 @@ class _SlopNotesRouter extends StatelessWidget {
     required this.onOpenNotebook,
     required this.onOpenLibrary,
     required this.onImportDocument,
+    required this.onOpenMigration,
     required this.onBackDashboard,
   });
 
@@ -299,6 +500,7 @@ class _SlopNotesRouter extends StatelessWidget {
   final ValueChanged<NoteNotebook> onOpenNotebook;
   final ValueChanged<String> onOpenLibrary;
   final VoidCallback onImportDocument;
+  final VoidCallback onOpenMigration;
   final VoidCallback onBackDashboard;
 
   @override
@@ -328,6 +530,7 @@ class _SlopNotesRouter extends StatelessWidget {
           onOpenNotebook: onOpenNotebook,
           onOpenLibrary: onOpenLibrary,
           onImportDocument: onImportDocument,
+          onOpenMigration: onOpenMigration,
         );
       case _AppRoute.library:
         return LibraryScreen(
@@ -336,6 +539,7 @@ class _SlopNotesRouter extends StatelessWidget {
           initialTab: libraryTab,
           onBack: onBackDashboard,
           onOpenPage: onOpenPage,
+          onOpenNotebook: onOpenNotebook,
         );
       case _AppRoute.editor:
         final pid = activePageId;
@@ -351,6 +555,7 @@ class _SlopNotesRouter extends StatelessWidget {
             onOpenNotebook: onOpenNotebook,
             onOpenLibrary: onOpenLibrary,
             onImportDocument: onImportDocument,
+          onOpenMigration: onOpenMigration,
           );
         }
         return KeyedSubtree(
@@ -365,6 +570,7 @@ class _SlopNotesRouter extends StatelessWidget {
             onSelectPage: onOpenPage,
             onBackDashboard: onBackDashboard,
             onRequestMissingBlob: syncEngine.ensureBlobAvailable,
+            syncEngine: syncEngine,
           ),
         );
     }

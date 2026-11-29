@@ -17,10 +17,11 @@ import '../models/viewport_transform.dart';
 import '../models/workspace.dart';
 import '../services/file_reader.dart';
 import '../services/platform_storage.dart';
-import '../theme/slop_theme.dart' show hexToColor;
+import '../theme/slop_theme.dart' show SlopTokens, hexToColor, kInkSwatches;
 import 'accounting_shape_layer.dart';
 import 'canvas_ruler.dart';
 import 'ink_painter.dart';
+import 'liquid_glass.dart';
 import 'text_box_layer.dart';
 
 const double kPrintoutLeftGutter = 220.0;
@@ -28,6 +29,269 @@ const double kPrintoutRightSpace = 720.0;
 const double kPrintoutPageGap = 28.0;
 const double kBlankCanvasWidth = 1480.0;
 const double kBlankCanvasHeight = 2200.0;
+
+/// Local (in-memory) clipboard captured by the lasso action bar.
+///
+/// No OS clipboard plugin is used: strokes and text boxes are copied as plain
+/// model objects and re-issued with fresh IDs when pasted.
+@immutable
+class LassoClipboard {
+  const LassoClipboard({
+    this.strokes = const <InkStroke>[],
+    this.textBoxes = const <TextBoxItem>[],
+    this.pageIndex = 0,
+  });
+
+  static const LassoClipboard empty = LassoClipboard();
+
+  final List<InkStroke> strokes;
+  final List<TextBoxItem> textBoxes;
+  final int pageIndex;
+
+  bool get isEmpty => strokes.isEmpty && textBoxes.isEmpty;
+
+  int get itemCount => strokes.length + textBoxes.length;
+}
+
+typedef LassoCloneResult = ({
+  List<InkStroke> strokes,
+  List<TextBoxItem> textBoxes,
+  Set<String> strokeIds,
+  Set<String> textBoxIds,
+});
+
+typedef LassoPromoteResult = ({
+  TextBoxItem textBox,
+  VectorShapeItem? outline,
+  Set<String> consumedTextBoxIds,
+});
+
+/// Pure helpers behind the lasso selection bar. Kept separate from the widget
+/// so selection mutations can be tested without a real device or stylus.
+class LassoSelectionActions {
+  static int _idSequence = 0;
+
+  /// Produces a collision-resistant ID without requiring a platform plugin.
+  static String newId(String prefix, Set<String> used) {
+    while (true) {
+      _idSequence++;
+      final candidate =
+          '${prefix}_sel_${DateTime.now().microsecondsSinceEpoch}_$_idSequence';
+      if (!used.contains(candidate)) {
+        used.add(candidate);
+        return candidate;
+      }
+    }
+  }
+
+  static LassoClipboard copy({
+    required List<InkStroke> pageStrokes,
+    required Set<String> selectedStrokeIds,
+    required List<TextBoxItem> textBoxes,
+    required Set<String> selectedTextBoxIds,
+    required int pageIndex,
+  }) {
+    return LassoClipboard(
+      pageIndex: pageIndex,
+      strokes: <InkStroke>[
+        for (final stroke in pageStrokes)
+          if (selectedStrokeIds.contains(stroke.id)) stroke,
+      ],
+      textBoxes: <TextBoxItem>[
+        for (final box in textBoxes)
+          if (selectedTextBoxIds.contains(box.id)) box,
+      ],
+    );
+  }
+
+  /// Clones clipboard contents with new IDs, optionally onto another page.
+  /// [worldOffset] is converted to normalized stroke deltas via [pageSize].
+  static LassoCloneResult clone({
+    required LassoClipboard clipboard,
+    required int targetPageIndex,
+    required Offset worldOffset,
+    required Size pageSize,
+    Set<String> existingStrokeIds = const <String>{},
+    Set<String> existingTextBoxIds = const <String>{},
+  }) {
+    final usedStrokeIds = <String>{
+      ...existingStrokeIds,
+      for (final stroke in clipboard.strokes) stroke.id,
+    };
+    final usedTextBoxIds = <String>{
+      ...existingTextBoxIds,
+      for (final box in clipboard.textBoxes) box.id,
+    };
+    final dx = pageSize.width > 0 ? worldOffset.dx / pageSize.width : 0.0;
+    final dy = pageSize.height > 0 ? worldOffset.dy / pageSize.height : 0.0;
+
+    final strokes = <InkStroke>[];
+    final strokeIds = <String>{};
+    for (final stroke in clipboard.strokes) {
+      final id = newId('ink', usedStrokeIds);
+      strokes.add(
+        stroke.copyWith(
+          id: id,
+          pageIndex: targetPageIndex,
+          points: <InkPoint>[
+            for (final point in stroke.points)
+              point.copyWith(x: point.x + dx, y: point.y + dy),
+          ],
+        ),
+      );
+      strokeIds.add(id);
+    }
+
+    final textBoxes = <TextBoxItem>[];
+    final textBoxIds = <String>{};
+    for (final box in clipboard.textBoxes) {
+      final id = newId('tb', usedTextBoxIds);
+      textBoxes.add(
+        TextBoxItem(
+          id: id,
+          x: box.x + worldOffset.dx,
+          y: box.y + worldOffset.dy,
+          width: box.width,
+          height: box.height,
+          text: box.text,
+          fontSize: box.fontSize,
+          bold: box.bold,
+          italic: box.italic,
+          underline: box.underline,
+          colorHex: box.colorHex,
+        ),
+      );
+      textBoxIds.add(id);
+    }
+
+    return (
+      strokes: strokes,
+      textBoxes: textBoxes,
+      strokeIds: strokeIds,
+      textBoxIds: textBoxIds,
+    );
+  }
+
+  static List<InkStroke> recolorStrokes({
+    required List<InkStroke> strokes,
+    required Set<String> selectedIds,
+    required int colorArgb,
+  }) {
+    return <InkStroke>[
+      for (final stroke in strokes)
+        selectedIds.contains(stroke.id)
+            ? stroke.copyWith(colorArgb: colorArgb)
+            : stroke,
+    ];
+  }
+
+  static List<TextBoxItem> recolorTextBoxes({
+    required List<TextBoxItem> textBoxes,
+    required Set<String> selectedIds,
+    required String colorHex,
+  }) {
+    return <TextBoxItem>[
+      for (final box in textBoxes)
+        selectedIds.contains(box.id) ? box.copyWith(colorHex: colorHex) : box,
+    ];
+  }
+
+  /// World-space bounds used to place a promoted text/math box.
+  static Rect? selectionBounds({
+    required List<InkStroke> strokes,
+    required List<TextBoxItem> textBoxes,
+    required Size pageSize,
+  }) {
+    Rect? bounds;
+    for (final stroke in strokes) {
+      final b = stroke.bounds;
+      final rect = Rect.fromLTWH(
+        b.left * pageSize.width,
+        b.top * pageSize.height,
+        math.max(1.0, b.width * pageSize.width),
+        math.max(1.0, b.height * pageSize.height),
+      );
+      bounds = bounds == null
+          ? rect
+          : Rect.fromLTRB(
+              math.min(bounds.left, rect.left),
+              math.min(bounds.top, rect.top),
+              math.max(bounds.right, rect.right),
+              math.max(bounds.bottom, rect.bottom),
+            );
+    }
+    for (final box in textBoxes) {
+      final rect = Rect.fromLTWH(box.x, box.y, box.width, box.height);
+      bounds = bounds == null
+          ? rect
+          : Rect.fromLTRB(
+              math.min(bounds.left, rect.left),
+              math.min(bounds.top, rect.top),
+              math.max(bounds.right, rect.right),
+              math.max(bounds.bottom, rect.bottom),
+            );
+    }
+    return bounds;
+  }
+
+  /// Promotes selected content to an editable text box. Existing text is
+  /// carried over; ink without text gets a manual-entry placeholder because
+  /// this build has no OCR. Math mode adds a persistent outlined rectangle.
+  static LassoPromoteResult promote({
+    required List<TextBoxItem> selectedTextBoxes,
+    required Rect bounds,
+    required String fallbackColorHex,
+    required bool isMath,
+    required String textBoxId,
+    required String outlineId,
+  }) {
+    final ordered = <TextBoxItem>[...selectedTextBoxes]
+      ..sort((a, b) => a.y != b.y ? a.y.compareTo(b.y) : a.x.compareTo(b.x));
+    final first = ordered.isEmpty ? null : ordered.first;
+    final carriedText = ordered
+        .map((box) => box.text.trim())
+        .where((text) => text.isNotEmpty)
+        .join('\n');
+    final text = carriedText.isEmpty
+        ? (isMath ? 'Type math here' : 'Type here')
+        : carriedText;
+
+    final box = TextBoxItem(
+      id: textBoxId,
+      x: bounds.left,
+      y: bounds.top,
+      width: math.max(bounds.width, isMath ? 220.0 : 240.0),
+      height: math.max(bounds.height, isMath ? 58.0 : 44.0),
+      text: text,
+      fontSize: first?.fontSize ?? (isMath ? 16.0 : 15.0),
+      bold: first?.bold ?? false,
+      italic: first?.italic ?? false,
+      underline: first?.underline ?? false,
+      colorHex: first?.colorHex ?? fallbackColorHex,
+    );
+
+    final outline = !isMath
+        ? null
+        : VectorShapeItem(
+            id: outlineId,
+            kind: VectorShapeKind.roundedRect,
+            x: box.x - 6,
+            y: box.y - 6,
+            width: box.width + 12,
+            height: box.height + 12,
+            strokeColorHex: box.colorHex,
+            strokeWidth: 1.5,
+          );
+
+    return (
+      textBox: box,
+      outline: outline,
+      consumedTextBoxIds: <String>{
+        for (final item in ordered) item.id,
+      },
+    );
+  }
+}
 
 class PlacedPrintoutSlice {
   const PlacedPrintoutSlice({
@@ -82,6 +346,7 @@ class ContinuousCanvas extends StatefulWidget {
     required this.settings,
     required this.activeVectorShapeKind,
     required this.ruler,
+    required this.tokens,
     required this.controller,
     required this.onRulerChange,
     required this.onViewportChanged,
@@ -105,6 +370,7 @@ class ContinuousCanvas extends StatefulWidget {
   final SlopSettings settings;
   final VectorShapeKind activeVectorShapeKind;
   final RulerState ruler;
+  final SlopTokens tokens;
   final ContinuousCanvasController controller;
   final ValueChanged<RulerState> onRulerChange;
   final ValueChanged<PersistedViewport> onViewportChanged;
@@ -123,7 +389,7 @@ class ContinuousCanvas extends StatefulWidget {
 }
 
 class _ContinuousCanvasState extends State<ContinuousCanvas>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final GlobalKey _repaintKey = GlobalKey();
   final StrokePointSmoother _smoother = StrokePointSmoother();
   final Map<int, ui.Image> _rasterCache = <int, ui.Image>{};
@@ -147,9 +413,13 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   Timer? _holdSnapTimer;
 
   // Lasso state
+  final GlobalKey _selectionBarKey = GlobalKey();
   final List<Offset> _lassoPoints = <Offset>[];
   Set<String> _selectedStrokeIds = <String>{};
   Set<String> _selectedTextBoxIds = <String>{};
+  int? _selectedPageIndex;
+  LassoClipboard _lassoClipboard = LassoClipboard.empty;
+  int _pasteSequence = 0;
 
   // Shape drawing state
   Offset? _shapeStart;
@@ -176,6 +446,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.controller._state = this;
     _momentumCtrl = AnimationController.unbounded(vsync: this)
       ..addListener(_onMomentumTick);
@@ -192,6 +463,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       _clearCaches();
       _selectedStrokeIds = <String>{};
       _selectedTextBoxIds = <String>{};
+      _selectedPageIndex = null;
       _lastEraserLocal = null;
       _restoreInitialViewport();
       _rebuildLayout();
@@ -206,7 +478,20 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         _lassoPoints.clear();
         _selectedStrokeIds = <String>{};
         _selectedTextBoxIds = <String>{};
+        _selectedPageIndex = null;
       }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      // The 350ms debounce may never fire after the app is suspended.
+      _viewportSaveTimer?.cancel();
+      _viewportSaveTimer = null;
+      if (mounted) _persistViewportNow();
     }
   }
 
@@ -217,6 +502,9 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     }
     _pinchSettleTimer?.cancel();
     _viewportSaveTimer?.cancel();
+    _viewportSaveTimer = null;
+    _persistViewportNow();
+    WidgetsBinding.instance.removeObserver(this);
     _holdSnapTimer?.cancel();
     _momentumCtrl.dispose();
     _clearCaches();
@@ -464,19 +752,24 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     });
   }
 
+  void _persistViewportNow() {
+    widget.onViewportChanged(
+      PersistedViewport(
+        tx: _transform.offset.dx,
+        ty: _transform.offset.dy,
+        scale: _transform.scale,
+        worldY: -_transform.offset.dy / _transform.scale,
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  }
+
   void _scheduleViewportPersist() {
     _viewportSaveTimer?.cancel();
     _viewportSaveTimer = Timer(const Duration(milliseconds: 350), () {
+      _viewportSaveTimer = null;
       if (!mounted) return;
-      widget.onViewportChanged(
-        PersistedViewport(
-          tx: _transform.offset.dx,
-          ty: _transform.offset.dy,
-          scale: _transform.scale,
-          worldY: -_transform.offset.dy / _transform.scale,
-          updatedAtMs: DateTime.now().millisecondsSinceEpoch,
-        ),
-      );
+      _persistViewportNow();
     });
   }
 
@@ -675,6 +968,52 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     return false;
   }
 
+  bool get _hasSelection =>
+      _selectedStrokeIds.isNotEmpty || _selectedTextBoxIds.isNotEmpty;
+
+  int _maxPageIndex() => _slices.isEmpty ? 0 : _slices.length - 1;
+
+  int _targetPageIndex() {
+    final fallback = _currentVisiblePage - 1;
+    return (_selectedPageIndex ?? fallback).clamp(0, _maxPageIndex());
+  }
+
+  Size _pageSizeFor(int pageIdx) {
+    if (_slices.isEmpty) {
+      return const Size(kBlankCanvasWidth, kBlankCanvasHeight);
+    }
+    return _slices[pageIdx.clamp(0, _slices.length - 1)].rowRect.size;
+  }
+
+  /// Taps on the floating action bar must not also start a lasso on the canvas
+  /// underneath it (both share the same Listener).
+  bool _pointInSelectionBar(Offset local) {
+    if (!_hasSelection) return false;
+    final barBox = _selectionBarKey.currentContext?.findRenderObject() as RenderBox?;
+    final hostBox = context.findRenderObject() as RenderBox?;
+    if (barBox == null || hostBox == null || !barBox.hasSize) return false;
+    final topLeft = barBox.localToGlobal(Offset.zero, ancestor: hostBox);
+    return (topLeft & barBox.size).contains(local);
+  }
+
+  LassoClipboard _copySelection(int pageIdx) {
+    return LassoSelectionActions.copy(
+      pageStrokes: widget.inkDoc.strokesForPage(pageIdx),
+      selectedStrokeIds: _selectedStrokeIds,
+      textBoxes: widget.textBoxes,
+      selectedTextBoxIds: _selectedTextBoxIds,
+      pageIndex: pageIdx,
+    );
+  }
+
+  Set<String> _allStrokeIds() {
+    final ids = <String>{};
+    for (var i = 0; i <= _maxPageIndex(); i++) {
+      ids.addAll(widget.inkDoc.strokesForPage(i).map((s) => s.id));
+    }
+    return ids;
+  }
+
   ({int pageIdx, Offset norm, Offset world}) _worldAndNormForLocal(Offset local) {
     final world = _transform.screenToDoc(local);
     if (_slices.isEmpty) {
@@ -708,6 +1047,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   }
 
   void _onPointerDown(PointerDownEvent e) {
+    if (_pointInSelectionBar(e.localPosition)) return;
     widget.onCanvasPointerDown?.call();
     _momentumCtrl.stop();
 
@@ -973,6 +1313,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
           _lassoPoints.clear();
           _selectedStrokeIds = selStrokes;
           _selectedTextBoxIds = selText;
+          _selectedPageIndex =
+              selStrokes.isEmpty && selText.isEmpty ? null : pageIdx;
         });
         return;
       }
@@ -1111,6 +1453,71 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     widget.onActiveTextBoxChanged(created.id);
   }
 
+  Widget _selectionSwatch(String hex) {
+    final color = hexToColor(hex);
+    return Tooltip(
+      message: 'Recolour selection · $hex',
+      child: Semantics(
+        button: true,
+        label: 'Recolour selected content $hex',
+        child: InkWell(
+          onTap: () => _recolorSelected(hex),
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            width: 17,
+            height: 17,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: widget.tokens.glassBorderStrong,
+                width: 1,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _selectionTextAction({
+    required String label,
+    required String tooltip,
+    required VoidCallback onTap,
+    bool emphasized = false,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: label,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: emphasized
+                  ? widget.tokens.accentSoft
+                  : widget.tokens.surfaceSoft,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: widget.tokens.glassBorder, width: 1),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: emphasized ? widget.tokens.accent : widget.tokens.text,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Color _paperBgColor() {
     if (widget.settings.darkPaper || widget.page.paperTone == PaperTone.obsidian) {
       return const Color(0xFF161518);
@@ -1131,6 +1538,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     final inkToolActive = widget.activeTool == InkTool.pen ||
         widget.activeTool == InkTool.highlighter ||
         widget.activeTool == InkTool.eraser;
+    final showSelectionBar = _hasSelection;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1411,58 +1819,105 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                 ),
 
               // Lasso selection action bar
-              if (_selectedStrokeIds.isNotEmpty || _selectedTextBoxIds.isNotEmpty)
+              if (showSelectionBar)
                 Positioned(
                   top: 86,
                   left: 0,
                   right: 0,
                   child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xEE1B0A18),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: Colors.white24),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            '${_selectedStrokeIds.length + _selectedTextBoxIds.length} selected',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SlopGlassPill(
+                        key: _selectionBarKey,
+                        tokens: widget.tokens,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              '${_selectedStrokeIds.length + _selectedTextBoxIds.length} selected',
+                              style: TextStyle(
+                                color: widget.tokens.text,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Delete selected',
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              size: 16,
-                              color: Color(0xFFF87171),
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 1,
+                              height: 18,
+                              color: widget.tokens.glassBorder,
                             ),
-                            onPressed: _deleteSelected,
-                          ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Clear selection',
-                            icon: const Icon(
-                              Icons.close,
-                              size: 16,
-                              color: Colors.white70,
+                            const SizedBox(width: 6),
+                            for (final hex in kInkSwatches)
+                              _selectionSwatch(hex),
+                            const SizedBox(width: 6),
+                            Container(
+                              width: 1,
+                              height: 18,
+                              color: widget.tokens.glassBorder,
                             ),
-                            onPressed: () => setState(() {
-                              _selectedStrokeIds = <String>{};
-                              _selectedTextBoxIds = <String>{};
-                            }),
-                          ),
-                        ],
+                            const SizedBox(width: 6),
+                            SlopOrbButton(
+                              tokens: widget.tokens,
+                              tooltip: 'Duplicate selection',
+                              icon: Icons.add,
+                              size: 28,
+                              onTap: _duplicateSelected,
+                            ),
+                            SlopOrbButton(
+                              tokens: widget.tokens,
+                              tooltip: 'Copy selection',
+                              icon: Icons.content_copy,
+                              size: 28,
+                              badgeCount: _lassoClipboard.itemCount,
+                              onTap: _copySelected,
+                            ),
+                            SlopOrbButton(
+                              tokens: widget.tokens,
+                              tooltip: _lassoClipboard.isEmpty
+                                  ? 'Paste (copy something first)'
+                                  : 'Paste copied content',
+                              icon: Icons.content_paste,
+                              size: 28,
+                              onTap: _lassoClipboard.isEmpty
+                                  ? null
+                                  : _pasteClipboard,
+                            ),
+                            SlopOrbButton(
+                              tokens: widget.tokens,
+                              tooltip: 'Delete selected',
+                              icon: Icons.delete_outline,
+                              size: 28,
+                              activeColor: widget.tokens.error,
+                              active: true,
+                              onTap: _deleteSelected,
+                            ),
+                            const SizedBox(width: 6),
+                            _selectionTextAction(
+                              label: '→ Text',
+                              tooltip: 'Add text box (no OCR; type manually)',
+                              onTap: () => _promoteSelected(isMath: false),
+                            ),
+                            const SizedBox(width: 4),
+                            _selectionTextAction(
+                              label: '→ Math',
+                              tooltip:
+                                  'Add outlined math box (no OCR; type manually)',
+                              onTap: () => _promoteSelected(isMath: true),
+                            ),
+                            const SizedBox(width: 4),
+                            _selectionTextAction(
+                              label: 'Done',
+                              tooltip: 'Clear selection',
+                              onTap: _clearSelection,
+                              emphasized: true,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -1488,9 +1943,167 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     );
   }
 
+  void _clearSelection() {
+    if (!_hasSelection && _selectedPageIndex == null) return;
+    setState(() {
+      _selectedStrokeIds = <String>{};
+      _selectedTextBoxIds = <String>{};
+      _selectedPageIndex = null;
+    });
+  }
+
+  void _recolorSelected(String hex) {
+    final pageIdx = _targetPageIndex();
+    final colorArgb = _parseArgb(hex);
+    final pageStrokes = widget.inkDoc.strokesForPage(pageIdx);
+    if (pageStrokes.any(
+      (s) => _selectedStrokeIds.contains(s.id) && s.colorArgb != colorArgb,
+    )) {
+      widget.inkDoc.replacePageStrokes(
+        pageIdx,
+        LassoSelectionActions.recolorStrokes(
+          strokes: pageStrokes,
+          selectedIds: _selectedStrokeIds,
+          colorArgb: colorArgb,
+        ),
+      );
+      widget.onInkCommitted();
+    }
+
+    final normalizedHex = hex.toUpperCase();
+    if (widget.textBoxes.any(
+      (t) =>
+          _selectedTextBoxIds.contains(t.id) &&
+          t.colorHex.toUpperCase() != normalizedHex,
+    )) {
+      widget.onTextBoxesChanged(
+        LassoSelectionActions.recolorTextBoxes(
+          textBoxes: widget.textBoxes,
+          selectedIds: _selectedTextBoxIds,
+          colorHex: normalizedHex,
+        ),
+      );
+    }
+  }
+
+  void _applyClipboard(LassoClipboard clipboard, int pageIdx, Offset offset) {
+    final result = LassoSelectionActions.clone(
+      clipboard: clipboard,
+      targetPageIndex: pageIdx,
+      worldOffset: offset,
+      pageSize: _pageSizeFor(pageIdx),
+      existingStrokeIds: _allStrokeIds(),
+      existingTextBoxIds: widget.textBoxes.map((t) => t.id).toSet(),
+    );
+
+    if (result.strokes.isNotEmpty) {
+      widget.inkDoc.replacePageStrokes(
+        pageIdx,
+        <InkStroke>[
+          ...widget.inkDoc.strokesForPage(pageIdx),
+          ...result.strokes,
+        ],
+      );
+      widget.onInkCommitted();
+    }
+    if (result.textBoxes.isNotEmpty) {
+      widget.onTextBoxesChanged(
+        <TextBoxItem>[...widget.textBoxes, ...result.textBoxes],
+      );
+    }
+    setState(() {
+      _selectedStrokeIds = result.strokeIds;
+      _selectedTextBoxIds = result.textBoxIds;
+      _selectedPageIndex = pageIdx;
+    });
+  }
+
+  void _duplicateSelected() {
+    final pageIdx = _targetPageIndex();
+    final snapshot = _copySelection(pageIdx);
+    if (snapshot.isEmpty) return;
+    _pasteSequence = 0;
+    _applyClipboard(snapshot, pageIdx, const Offset(28, 28));
+  }
+
+  void _copySelected() {
+    final pageIdx = _targetPageIndex();
+    final snapshot = _copySelection(pageIdx);
+    if (snapshot.isEmpty) return;
+    setState(() {
+      _lassoClipboard = snapshot;
+      _pasteSequence = 0;
+    });
+  }
+
+  void _pasteClipboard() {
+    if (_lassoClipboard.isEmpty) return;
+    _pasteSequence++;
+    final step = 24.0 + (_pasteSequence % 4) * 8.0;
+    _applyClipboard(_lassoClipboard, _targetPageIndex(), Offset(step, step));
+  }
+
+  /// No native OCR is bundled in this build: ink-only selections get a manual
+  /// entry placeholder, while selected text is carried into the new box.
+  void _promoteSelected({required bool isMath}) {
+    final pageIdx = _targetPageIndex();
+    final selectedStrokes = widget.inkDoc
+        .strokesForPage(pageIdx)
+        .where((s) => _selectedStrokeIds.contains(s.id))
+        .toList();
+    final selectedTexts = widget.textBoxes
+        .where((t) => _selectedTextBoxIds.contains(t.id))
+        .toList();
+    if (selectedStrokes.isEmpty && selectedTexts.isEmpty) return;
+
+    final fallbackBox = context.findRenderObject() as RenderBox?;
+    final centerWorld = fallbackBox == null
+        ? const Offset(400, 400)
+        : _transform.screenToDoc(
+            Offset(fallbackBox.size.width / 2, fallbackBox.size.height / 2),
+          );
+    final bounds =
+        LassoSelectionActions.selectionBounds(
+          strokes: selectedStrokes,
+          textBoxes: selectedTexts,
+          pageSize: _pageSizeFor(pageIdx),
+        ) ??
+        Rect.fromLTWH(centerWorld.dx - 120, centerWorld.dy - 22, 240, 44);
+
+    final usedTextIds = widget.textBoxes.map((t) => t.id).toSet();
+    final usedShapeIds = widget.vectorShapes.map((s) => s.id).toSet();
+    final result = LassoSelectionActions.promote(
+      selectedTextBoxes: selectedTexts,
+      bounds: bounds,
+      fallbackColorHex: widget.settings.penColorHex,
+      isMath: isMath,
+      textBoxId: LassoSelectionActions.newId('tb', usedTextIds),
+      outlineId: LassoSelectionActions.newId('vs', usedShapeIds),
+    );
+
+    widget.onTextBoxesChanged(
+      <TextBoxItem>[
+        ...widget.textBoxes.where(
+          (t) => !result.consumedTextBoxIds.contains(t.id),
+        ),
+        result.textBox,
+      ],
+    );
+    if (result.outline != null) {
+      widget.onVectorShapesChanged(
+        <VectorShapeItem>[...widget.vectorShapes, result.outline!],
+      );
+    }
+    if (widget.activeTextBoxId != null &&
+        result.consumedTextBoxIds.contains(widget.activeTextBoxId)) {
+      widget.onActiveTextBoxChanged(null);
+    }
+    _clearSelection();
+  }
+
   void _deleteSelected() {
+    final pageIdx = _targetPageIndex();
     if (_selectedStrokeIds.isNotEmpty) {
-      final pageIdx = _currentVisiblePage - 1;
       final remaining = widget.inkDoc
           .strokesForPage(pageIdx)
           .where((s) => !_selectedStrokeIds.contains(s.id))
@@ -1504,11 +2117,12 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
             .where((t) => !_selectedTextBoxIds.contains(t.id))
             .toList(),
       );
+      if (widget.activeTextBoxId != null &&
+          _selectedTextBoxIds.contains(widget.activeTextBoxId)) {
+        widget.onActiveTextBoxChanged(null);
+      }
     }
-    setState(() {
-      _selectedStrokeIds = <String>{};
-      _selectedTextBoxIds = <String>{};
-    });
+    _clearSelection();
   }
 
   int _parseArgb(String hex) {

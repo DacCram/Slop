@@ -459,6 +459,12 @@ class SlopTokens {
   final String? serifFamily;
   final List<String> fontFamilyFallback;
 
+  /// Semantic colours derive from the active shade so danger/success text
+  /// stays readable on light parchment and dark velvet alike.
+  Color get error => isDark ? const Color(0xFFFDA4AF) : const Color(0xFFB91C1C);
+  Color get onError => isDark ? const Color(0xFF2A0B0F) : Colors.white;
+  Color get success => isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857);
+
   static SlopTokens resolve({
     required SlopSurfaceMode surfaceMode,
     required int shadeIndex,

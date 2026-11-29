@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -96,5 +97,54 @@ void main() {
     final bytes = await storage.readBytes(relPath);
     expect(bytes, isNotNull);
     expect(String.fromCharCodes(bytes!.take(5)), '%PDF-');
+  });
+
+  test('PdfExporter honours the website pageRange', () async {
+    final storage = MemoryPlatformStorage();
+    await storage.writeBytes(
+      'docs/range.png',
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      ),
+    );
+
+    final page = NotePage(
+      id: 'pg-range',
+      notebookId: 'nb1',
+      sectionId: 'sec1',
+      title: 'Range Test',
+      order: 0,
+      createdAtMs: 1,
+      updatedAtMs: 1,
+      printouts: <PagePrintout>[
+        PagePrintout(
+          id: 'pr-range',
+          kind: PrintoutKind.image,
+          fileName: 'range.png',
+          storedPath: 'docs/range.png',
+          sha256: '',
+          pageCount: 3,
+          pageSizes: const <PageSizeEntry>[
+            PageSizeEntry(widthPt: 595, heightPt: 842),
+            PageSizeEntry(widthPt: 595, heightPt: 842),
+            PageSizeEntry(widthPt: 595, heightPt: 842),
+          ],
+          pageRange: const <int>[2, 3],
+        ),
+      ],
+    );
+
+    final bytes = await PdfExporter.exportPageToPdfBytes(
+      page: page,
+      inkDoc: InkDocument(),
+      textBoxes: const <TextBoxItem>[],
+      vectorShapes: const <VectorShapeItem>[],
+      accountingShapes: const <AccountingShapeItem>[],
+      storage: storage,
+    );
+    final pageObjects = RegExp(r'/Type\s*/Page(?![s])')
+        .allMatches(String.fromCharCodes(bytes))
+        .length;
+    expect(pageObjects, 2);
   });
 }

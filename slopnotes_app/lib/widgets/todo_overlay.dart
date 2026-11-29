@@ -11,7 +11,7 @@ Future<void> showSlopcardsTodoOverlay({
 }) {
   return showDialog<void>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.48),
+    barrierColor: tokens.backdrop,
     builder: (ctx) => _SlopcardsTodoOverlay(
       tokens: tokens,
       todoStore: todoStore,
@@ -138,18 +138,18 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+                        color: widget.tokens.error.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: const Color(0xFFEF4444).withValues(alpha: 0.5),
+                          color: widget.tokens.error.withValues(alpha: 0.5),
                         ),
                       ),
                       child: Row(
                         children: <Widget>[
-                          const Icon(
+                          Icon(
                             Icons.notifications_active_outlined,
                             size: 16,
-                            color: Color(0xFFEF4444),
+                            color: widget.tokens.error,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -198,9 +198,7 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
                         icon: Icon(
                           Icons.priority_high,
                           size: 18,
-                          color: _newUrgent
-                              ? const Color(0xFFEF4444)
-                              : tokens.textMuted,
+                          color: _newUrgent ? tokens.error : tokens.textMuted,
                         ),
                         onPressed: () =>
                             setState(() => _newUrgent = !_newUrgent),
@@ -298,7 +296,7 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
         color: tokens.surface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isUrgent ? const Color(0xFFEF4444) : tokens.glassBorder,
+          color: isUrgent ? tokens.error : tokens.glassBorder,
           width: isUrgent ? 1.6 : 1.0,
         ),
       ),
@@ -486,19 +484,46 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
     final ctrl = TextEditingController();
     final res = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Subtask'),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('Add'),
-          ),
-        ],
+      builder: (ctx) => SlopGlassModal(
+        tokens: widget.tokens,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Add Subtask',
+              style: TextStyle(
+                color: widget.tokens.text,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 16),
+            SlopGlassTextField(
+              tokens: widget.tokens,
+              controller: ctrl,
+              autofocus: true,
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                SlopGlassButton(
+                  tokens: widget.tokens,
+                  label: 'Cancel',
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 10),
+                SlopGlassButton(
+                  tokens: widget.tokens,
+                  label: 'Add',
+                  primary: true,
+                  onPressed: () => Navigator.pop(ctx, ctrl.text),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
     ctrl.dispose();

@@ -16,6 +16,9 @@ class PreviewStore extends ChangeNotifier {
 
   Uint8List? cachedBytes(String pageId) => _memoryCache[pageId];
 
+  /// Number of page previews currently stored on this device.
+  int get count => _memoryCache.length;
+
   Future<Uint8List?> loadPreview(String pageId) async {
     final mem = _memoryCache[pageId];
     if (mem != null) return mem;

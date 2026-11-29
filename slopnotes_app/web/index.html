@@ -22,5 +22,17 @@
 </head>
 <body style="background-color: #1B0A18; margin: 0;">
   <script src="flutter_bootstrap.js" async></script>
+  <script>
+    // Offline shell for PC web. Never interferes with the legacy website's
+    // service worker because this bundle is served from its own path.
+    if ('serviceWorker' in navigator &&
+        (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker
+          .register(new URL('sw.js', document.baseURI).toString())
+          .catch(function () {});
+      });
+    }
+  </script>
 </body>
 </html>

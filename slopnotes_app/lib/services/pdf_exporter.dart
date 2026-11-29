@@ -106,6 +106,43 @@ class PdfExporter {
     return relPath;
   }
 
+  /// 300 DPI raster export used by the website's PNG option.
+  static Future<Uint8List?> exportPageToPngBytes({
+    required NotePage page,
+    required InkDocument inkDoc,
+    required List<TextBoxItem> textBoxes,
+    required List<VectorShapeItem> vectorShapes,
+    required List<AccountingShapeItem> accountingShapes,
+    PlatformStorage? storage,
+  }) async {
+    final store = storage ?? createDefaultPlatformStorage();
+    final pdfBytes = await exportPageToPdfBytes(
+      page: page,
+      inkDoc: inkDoc,
+      textBoxes: textBoxes,
+      vectorShapes: vectorShapes,
+      accountingShapes: accountingShapes,
+      storage: store,
+    );
+    pdfx.PdfDocument? doc;
+    try {
+      doc = await pdfx.PdfDocument.openData(pdfBytes);
+      final pdfPage = await doc.getPage(1);
+      try {
+        final rendered = await pdfPage.render(
+          width: 2480,
+          height: 3508,
+          format: pdfx.PdfPageImageFormat.png,
+        );
+        return rendered?.bytes;
+      } finally {
+        await pdfPage.close();
+      }
+    } finally {
+      await doc?.close();
+    }
+  }
+
   static Future<Uint8List?> _readPrintoutBytes(
     PagePrintout pr,
     PlatformStorage store,
@@ -134,106 +171,139 @@ class PdfExporter {
   }) async {
     final bytes = await _readPrintoutBytes(printout, storage);
     pdfx.PdfDocument? pdfDoc;
-    if (printout.kind == PrintoutKind.pdf && bytes != null && bytes.isNotEmpty) {
-      pdfDoc = await pdfx.PdfDocument.openData(bytes);
-    }
-
-    final count = math.max(1, printout.pageCount);
-    for (var i = 0; i < count; i++) {
-      final sz = i < printout.pageSizes.length
-          ? printout.pageSizes[i]
-          : const PageSizeEntry(widthPt: 595, heightPt: 842);
-      final w = sz.widthPt;
-      final h = sz.heightPt;
-
-      Uint8List? bgPng;
-      if (pdfDoc != null) {
-        final pdfPage = await pdfDoc.getPage(i + 1);
-        final rendered = await pdfPage.render(
-          width: (w * 1.5).roundToDouble(),
-          height: (h * 1.5).roundToDouble(),
-          format: pdfx.PdfPageImageFormat.png,
-        );
-        bgPng = rendered?.bytes;
-        await pdfPage.close();
-      } else if (printout.kind == PrintoutKind.pptx && bytes != null) {
-        final pptx = await OfficeDocumentCache.loadPptxBytes(printout.id, bytes);
-        if (i < pptx.slides.length) {
-          final slide = pptx.slides[i];
-          final imgs = await OfficeRenderer.decodeSlideImages(slide);
-          bgPng = await OfficeRenderer.renderToPng(
-            width: w,
-            height: h,
-            painter: (canvas, size) => OfficeRenderer.paintPptxSlide(
-              canvas,
-              size,
-              slide,
-              decodedImages: imgs,
-            ),
-          );
-          for (final img in imgs.values) {
-            img.dispose();
-          }
-        }
-      } else if (printout.kind == PrintoutKind.docx && bytes != null) {
-        final docx = await OfficeDocumentCache.loadDocxBytes(printout.id, bytes);
-        if (i < docx.pages.length) {
-          bgPng = await OfficeRenderer.renderToPng(
-            width: w,
-            height: h,
-            painter: (canvas, size) =>
-                OfficeRenderer.paintDocxPage(canvas, size, docx.pages[i]),
-          );
-        }
-      } else if (printout.kind == PrintoutKind.xlsx && bytes != null) {
-        final xlsx = await OfficeDocumentCache.loadXlsxBytes(printout.id, bytes);
-        if (i < xlsx.pages.length) {
-          bgPng = await OfficeRenderer.renderToPng(
-            width: w,
-            height: h,
-            painter: (canvas, size) =>
-                OfficeRenderer.paintXlsxPage(canvas, size, xlsx.pages[i]),
-          );
-        }
-      } else if (printout.kind == PrintoutKind.image && bytes != null) {
-        bgPng = bytes;
+    try {
+      if (printout.kind == PrintoutKind.pdf &&
+          bytes != null &&
+          bytes.isNotEmpty) {
+        pdfDoc = await pdfx.PdfDocument.openData(bytes);
       }
 
-      final strokes = inkDoc.strokesForPage(i);
-      final bgImage =
-          bgPng != null && bgPng.isNotEmpty ? pw.MemoryImage(bgPng) : null;
+      final available = pdfDoc?.pagesCount ?? printout.pageCount;
+      final sourceIndices = _sourcePageIndices(printout.pageRange, available);
+      for (var i = 0; i < sourceIndices.length; i++) {
+        final sourceIndex = sourceIndices[i];
+        final sz = i < printout.pageSizes.length
+            ? printout.pageSizes[i]
+            : const PageSizeEntry(widthPt: 595, heightPt: 842);
+        final w = sz.widthPt;
+        final h = sz.heightPt;
 
-      doc.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat(w, h),
-          build: (pw.Context ctx) {
-            return pw.Stack(
-              children: <pw.Widget>[
-                if (bgImage != null)
-                  pw.Positioned.fill(
-                    child: pw.Image(bgImage, fit: pw.BoxFit.contain),
-                  ),
-                pw.Positioned.fill(
-                  child: pw.CustomPaint(
-                    size: PdfPoint(w, h),
-                    painter: (PdfGraphics canvas, PdfPoint size) {
-                      _drawStrokes(canvas, size, strokes, normalized: true);
-                      if (i == 0) {
-                        _drawVectorShapes(canvas, size, vectorShapes);
-                        _drawAccountingShapes(canvas, size, accountingShapes);
-                      }
-                    },
-                  ),
-                ),
-                if (i == 0) ..._buildTextBoxWidgets(textBoxes, h),
-              ],
+        Uint8List? bgPng;
+        if (pdfDoc != null) {
+          final pdfPage = await pdfDoc.getPage(sourceIndex + 1);
+          final rendered = await pdfPage.render(
+            width: (w * 1.5).roundToDouble(),
+            height: (h * 1.5).roundToDouble(),
+            format: pdfx.PdfPageImageFormat.png,
+          );
+          bgPng = rendered?.bytes;
+          await pdfPage.close();
+        } else if (printout.kind == PrintoutKind.pptx && bytes != null) {
+          final pptx = await OfficeDocumentCache.loadPptxBytes(printout.id, bytes);
+          if (sourceIndex < pptx.slides.length) {
+            final slide = pptx.slides[sourceIndex];
+            final imgs = await OfficeRenderer.decodeSlideImages(slide);
+            bgPng = await OfficeRenderer.renderToPng(
+              width: w,
+              height: h,
+              painter: (canvas, size) => OfficeRenderer.paintPptxSlide(
+                canvas,
+                size,
+                slide,
+                decodedImages: imgs,
+              ),
             );
-          },
-        ),
-      );
-    }
+            for (final img in imgs.values) {
+              img.dispose();
+            }
+          }
+        } else if (printout.kind == PrintoutKind.docx && bytes != null) {
+          final docx = await OfficeDocumentCache.loadDocxBytes(printout.id, bytes);
+          if (sourceIndex < docx.pages.length) {
+            bgPng = await OfficeRenderer.renderToPng(
+              width: w,
+              height: h,
+              painter: (canvas, size) => OfficeRenderer.paintDocxPage(
+                canvas,
+                size,
+                docx.pages[sourceIndex],
+              ),
+            );
+          }
+        } else if (printout.kind == PrintoutKind.xlsx && bytes != null) {
+          final xlsx = await OfficeDocumentCache.loadXlsxBytes(printout.id, bytes);
+          if (sourceIndex < xlsx.pages.length) {
+            bgPng = await OfficeRenderer.renderToPng(
+              width: w,
+              height: h,
+              painter: (canvas, size) => OfficeRenderer.paintXlsxPage(
+                canvas,
+                size,
+                xlsx.pages[sourceIndex],
+              ),
+            );
+          }
+        } else if (printout.kind == PrintoutKind.image && bytes != null) {
+          bgPng = bytes;
+        }
 
-    await pdfDoc?.close();
+        // Ink and overlays are stored in document-local page order, not by
+        // the source PDF page number selected by `pageRange`.
+        final strokes = inkDoc.strokesForPage(i);
+        final bgImage =
+            bgPng != null && bgPng.isNotEmpty ? pw.MemoryImage(bgPng) : null;
+
+        doc.addPage(
+          pw.Page(
+            pageFormat: PdfPageFormat(w, h),
+            build: (pw.Context ctx) {
+              return pw.Stack(
+                children: <pw.Widget>[
+                  if (bgImage != null)
+                    pw.Positioned.fill(
+                      child: pw.Image(bgImage, fit: pw.BoxFit.contain),
+                    ),
+                  pw.Positioned.fill(
+                    child: pw.CustomPaint(
+                      size: PdfPoint(w, h),
+                      painter: (PdfGraphics canvas, PdfPoint size) {
+                        _drawStrokes(canvas, size, strokes, normalized: true);
+                        if (i == 0) {
+                          _drawVectorShapes(canvas, size, vectorShapes);
+                          _drawAccountingShapes(canvas, size, accountingShapes);
+                        }
+                      },
+                    ),
+                  ),
+                  if (i == 0) ..._buildTextBoxWidgets(textBoxes, h),
+                ],
+              );
+            },
+          ),
+        );
+      }
+    } finally {
+      await pdfDoc?.close();
+    }
+  }
+
+  /// `pageRange` is a 1-based inclusive source-page range preserved from the
+  /// website snapshot. Returns clamped 0-based source page indices.
+  static List<int> _sourcePageIndices(List<int>? range, int available) {
+    final total = math.max(1, available);
+    if (range == null || range.length < 2) {
+      return List<int>.generate(total, (i) => i);
+    }
+    var start = range[0] - 1;
+    var end = range[1] - 1;
+    if (start > end) {
+      final swap = start;
+      start = end;
+      end = swap;
+    }
+    start = start.clamp(0, total - 1);
+    end = end.clamp(start, total - 1);
+    return List<int>.generate(end - start + 1, (i) => start + i);
   }
 
   static void _drawStrokes(

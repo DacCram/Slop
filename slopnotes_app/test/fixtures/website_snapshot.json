@@ -1,0 +1,722 @@
+{
+  "app": "slopnotes",
+  "version": 1,
+  "id": "nb_snap_1764300000000",
+  "createdAt": 1764300000000,
+  "notebookCount": 3,
+  "pageCount": 5,
+  "checksum": "837b7e2e",
+  "state": {
+    "notebooks": [
+      {
+        "id": "nb_ac113",
+        "title": "Accounting 113",
+        "courseCode": "AC113",
+        "folder": "Year 1",
+        "coverColor": "#D97757",
+        "isFavourite": true,
+        "order": 0,
+        "createdAt": 1764200000000,
+        "updatedAt": "019ac8798b00:0001:web"
+      },
+      {
+        "id": "nb_ac116",
+        "title": "Accounting 116",
+        "courseCode": "AC116",
+        "folder": "Year 1",
+        "coverColor": "#8B5CF6",
+        "order": 1,
+        "createdAt": 1764200001000,
+        "updatedAt": "019ac8798b01:0001:web"
+      },
+      {
+        "id": "nb_law",
+        "title": "Law",
+        "courseCode": "LW1LBS",
+        "folder": "Year 1",
+        "coverColor": "#0EA5E9",
+        "order": 2,
+        "createdAt": 1764200002000,
+        "updatedAt": "019ac8798b02:0001:web"
+      }
+    ],
+    "sections": [
+      {
+        "id": "sec_ac113",
+        "notebookId": "nb_ac113",
+        "title": "Lectures",
+        "color": "#D97757",
+        "order": 0,
+        "createdAt": 1764200000000,
+        "updatedAt": "019ac8798b00:0002:web"
+      },
+      {
+        "id": "sec_ac116",
+        "notebookId": "nb_ac116",
+        "title": "Course Notes",
+        "color": "#8B5CF6",
+        "order": 0,
+        "createdAt": 1764200001000,
+        "updatedAt": "019ac8798b01:0002:web"
+      },
+      {
+        "id": "sec_law",
+        "notebookId": "nb_law",
+        "title": "Weekly Notes",
+        "color": "#0EA5E9",
+        "order": 0,
+        "passwordHash": "sha256:demo",
+        "createdAt": 1764200002000,
+        "updatedAt": "019ac8798b02:0002:web"
+      }
+    ],
+    "pages": [
+      {
+        "id": "pg_ac113_w1",
+        "notebookId": "nb_ac113",
+        "sectionId": "sec_ac113",
+        "title": "Week 1 - Chapters",
+        "order": 0,
+        "paperTemplate": "blank",
+        "paperSize": "continuous",
+        "paperOrientation": "portrait",
+        "paperColor": "#FAF9F5",
+        "strokes": [
+          {
+            "id": "st_ac113_1",
+            "tool": "pen",
+            "color": "#F43F5E",
+            "size": 3,
+            "opacity": 1,
+            "coordSpace": "normalized-page",
+            "printoutId": "pr_ac113_pdf",
+            "printoutPageIndex": 0,
+            "normalizedPoints": [
+              {
+                "nx": 0.25,
+                "ny": 0.12,
+                "p": 0.6,
+                "tx": 0.1,
+                "ty": 0,
+                "t": 1764300000000
+              },
+              {
+                "nx": 0.75,
+                "ny": 0.34,
+                "p": 0.8,
+                "tx": 0.2,
+                "ty": 0,
+                "t": 1764300000001
+              }
+            ],
+            "widthPt": 3,
+            "points": [],
+            "bbox": {
+              "minX": 148,
+              "minY": 101,
+              "maxX": 446,
+              "maxY": 286
+            },
+            "createdAt": 1764300000000
+          }
+        ],
+        "textBoxes": [
+          {
+            "id": "tb_ac113_1",
+            "x": 260,
+            "y": 200,
+            "width": 240,
+            "height": 90,
+            "text": "Assets = Liabilities + Equity",
+            "fontFamily": "sans",
+            "fontSize": 15,
+            "bold": false,
+            "italic": false,
+            "underline": false,
+            "color": "#1A1A1A"
+          }
+        ],
+        "tables": [],
+        "shapes": [
+          {
+            "id": "vs_ac113_1",
+            "kind": "rounded-rect",
+            "x": 240,
+            "y": 260,
+            "width": 200,
+            "height": 100,
+            "strokeColor": "#1A1A1A",
+            "strokeWidth": 2
+          }
+        ],
+        "accountingShapes": [
+          {
+            "id": "as_ac113_1",
+            "kind": "t-account",
+            "x": 260,
+            "y": 400,
+            "width": 460,
+            "height": 230,
+            "title": "Cash",
+            "showTitle": true,
+            "debitRows": [
+              {
+                "id": "dr_1",
+                "date": "2026-09-01",
+                "details": "Capital",
+                "amount": "1000"
+              }
+            ],
+            "creditRows": []
+          }
+        ],
+        "images": [],
+        "printouts": [
+          {
+            "id": "pr_ac113_pdf",
+            "blobId": "blob_ac113_pdf",
+            "canonicalPdfBlobId": "blob_ac113_pdf",
+            "fileName": "AC113 Course Notes.pdf",
+            "kind": "pdf",
+            "x": 220,
+            "y": 32,
+            "width": 595,
+            "pageRange": [
+              1,
+              2
+            ],
+            "extractedText": "Accounting 113 course notes",
+            "pageTransforms": [
+              {
+                "pageId": "sec_ac113_p1",
+                "section": "Lectures",
+                "pageOrder": 1,
+                "sourcePdfPageNum": 1,
+                "rectPt": {
+                  "x": 0,
+                  "y": 0,
+                  "width": 595,
+                  "height": 842
+                },
+                "sourcePageSizePt": {
+                  "width": 595,
+                  "height": 842
+                },
+                "originalPageSizePt": {
+                  "width": 595,
+                  "height": 842
+                },
+                "detectionMethod": "full-page",
+                "transformVersion": 1
+              },
+              {
+                "pageId": "sec_ac113_p2",
+                "section": "Lectures",
+                "pageOrder": 2,
+                "sourcePdfPageNum": 2,
+                "rectPt": {
+                  "x": 0,
+                  "y": 0,
+                  "width": 595,
+                  "height": 842
+                },
+                "sourcePageSizePt": {
+                  "width": 595,
+                  "height": 842
+                },
+                "originalPageSizePt": {
+                  "width": 595,
+                  "height": 842
+                },
+                "detectionMethod": "full-page",
+                "transformVersion": 1
+              }
+            ]
+          }
+        ],
+        "outline": [
+          {
+            "id": "ol_ac113_1",
+            "title": "1: Introduction",
+            "level": 1,
+            "pageNumber": 1,
+            "yOffset": 0,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_2",
+            "title": "2: The Accounting Equation",
+            "level": 1,
+            "pageNumber": 20,
+            "yOffset": 1900,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_3",
+            "title": "3: Double Entry",
+            "level": 1,
+            "pageNumber": 27,
+            "yOffset": 2600,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_4",
+            "title": "4: Ledgers",
+            "level": 1,
+            "pageNumber": 34,
+            "yOffset": 3300,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_5",
+            "title": "5: Adjustments",
+            "level": 1,
+            "pageNumber": 41,
+            "yOffset": 4000,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_6",
+            "title": "6: Financial Statements",
+            "level": 1,
+            "pageNumber": 65,
+            "yOffset": 6400,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_7",
+            "title": "7: Depreciation",
+            "level": 1,
+            "pageNumber": 72,
+            "yOffset": 7100,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_8",
+            "title": "8: Bad Debts",
+            "level": 1,
+            "pageNumber": 78,
+            "yOffset": 7700,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_9",
+            "title": "9: Inventories",
+            "level": 1,
+            "pageNumber": 84,
+            "yOffset": 8300,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_10",
+            "title": "10: Bank Reconciliation",
+            "level": 1,
+            "pageNumber": 90,
+            "yOffset": 8900,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_11",
+            "title": "11: Control Accounts",
+            "level": 1,
+            "pageNumber": 96,
+            "yOffset": 9500,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_12",
+            "title": "12: Errors and Suspense",
+            "level": 1,
+            "pageNumber": 102,
+            "yOffset": 10100,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_13",
+            "title": "13: Partnerships",
+            "level": 1,
+            "pageNumber": 110,
+            "yOffset": 10900,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_14",
+            "title": "14: Companies",
+            "level": 1,
+            "pageNumber": 118,
+            "yOffset": 11700,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_15",
+            "title": "15: Cash Flow",
+            "level": 1,
+            "pageNumber": 126,
+            "yOffset": 12500,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac113_16",
+            "title": "16: Revision",
+            "level": 1,
+            "pageNumber": 134,
+            "yOffset": 13300,
+            "source": "toc"
+          }
+        ],
+        "tags": [],
+        "audioClips": [],
+        "ocrText": "",
+        "versions": [],
+        "lastViewport": {
+          "tx": -40,
+          "ty": 120,
+          "scale": 1.25,
+          "worldX": 123,
+          "worldY": 456,
+          "updatedAt": 1764300000500
+        },
+        "createdAt": 1764200000000,
+        "updatedAt": "019ac8798b00:0003:web",
+        "updatedWallMs": 1764300000000
+      },
+      {
+        "id": "pg_ac116_w1",
+        "notebookId": "nb_ac116",
+        "sectionId": "sec_ac116",
+        "title": "Week 1 - Contents",
+        "order": 0,
+        "paperTemplate": "blank",
+        "paperSize": "continuous",
+        "paperOrientation": "portrait",
+        "strokes": [],
+        "textBoxes": [],
+        "tables": [],
+        "shapes": [],
+        "accountingShapes": [],
+        "images": [],
+        "printouts": [],
+        "outline": [
+          {
+            "id": "ol_ac116_1",
+            "title": "1: Accounting Basics",
+            "level": 1,
+            "pageNumber": 7,
+            "yOffset": 700,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_2",
+            "title": "2: Recording Transactions",
+            "level": 1,
+            "pageNumber": 19,
+            "yOffset": 1900,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_3",
+            "title": "3: Ledger Accounts",
+            "level": 1,
+            "pageNumber": 28,
+            "yOffset": 2800,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_4",
+            "title": "4: Trial Balance",
+            "level": 1,
+            "pageNumber": 36,
+            "yOffset": 3600,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_5",
+            "title": "5: Adjustments",
+            "level": 1,
+            "pageNumber": 44,
+            "yOffset": 4400,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_6",
+            "title": "6: Income Statement",
+            "level": 1,
+            "pageNumber": 52,
+            "yOffset": 5200,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_7",
+            "title": "7: Balance Sheet",
+            "level": 1,
+            "pageNumber": 61,
+            "yOffset": 6100,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_8",
+            "title": "8: Cash Flow Statement",
+            "level": 1,
+            "pageNumber": 69,
+            "yOffset": 6900,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_9",
+            "title": "9: Ratios",
+            "level": 1,
+            "pageNumber": 77,
+            "yOffset": 7700,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_10",
+            "title": "10: Budgeting",
+            "level": 1,
+            "pageNumber": 85,
+            "yOffset": 8500,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_11",
+            "title": "11: Costing",
+            "level": 1,
+            "pageNumber": 93,
+            "yOffset": 9300,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_12",
+            "title": "12: Decision Making",
+            "level": 1,
+            "pageNumber": 101,
+            "yOffset": 10100,
+            "source": "toc"
+          },
+          {
+            "id": "ol_ac116_13",
+            "title": "13: Revision and Exam Practice",
+            "level": 1,
+            "pageNumber": 169,
+            "yOffset": 16900,
+            "source": "toc"
+          }
+        ],
+        "tags": [],
+        "audioClips": [],
+        "ocrText": "",
+        "versions": [],
+        "createdAt": 1764200001000,
+        "updatedAt": "019ac8798b01:0003:web",
+        "updatedWallMs": 1764300000100
+      },
+      {
+        "id": "pg_law_w1",
+        "notebookId": "nb_law",
+        "sectionId": "sec_law",
+        "title": "Week 1",
+        "order": 0,
+        "paperTemplate": "blank",
+        "paperSize": "continuous",
+        "paperOrientation": "portrait",
+        "strokes": [],
+        "textBoxes": [],
+        "tables": [],
+        "shapes": [],
+        "accountingShapes": [],
+        "images": [],
+        "printouts": [
+          {
+            "id": "pr_law_pptx",
+            "blobId": "blob_law_pptx_original",
+            "canonicalPdfBlobId": "blob_law_pdf_canonical",
+            "fileName": "lw1lbs-week1.pptx",
+            "kind": "pptx",
+            "x": 220,
+            "y": 32,
+            "width": 720,
+            "pageRange": [
+              1,
+              3
+            ],
+            "sourceImageInfo": [
+              {
+                "pageIndex": 0,
+                "widthPx": 1440,
+                "heightPx": 810,
+                "ppiX": 144,
+                "ppiY": 144
+              },
+              {
+                "pageIndex": 1,
+                "widthPx": 1440,
+                "heightPx": 810,
+                "ppiX": 144,
+                "ppiY": 144
+              },
+              {
+                "pageIndex": 2,
+                "widthPx": 1440,
+                "heightPx": 810,
+                "ppiX": 144,
+                "ppiY": 144
+              }
+            ]
+          }
+        ],
+        "outline": [
+          {
+            "id": "ol_law_1",
+            "title": "Slide 1: Contract",
+            "level": 2,
+            "pageNumber": 1,
+            "yOffset": 0,
+            "source": "slide"
+          },
+          {
+            "id": "ol_law_2",
+            "title": "Slide 2: Offer",
+            "level": 2,
+            "pageNumber": 2,
+            "yOffset": 810,
+            "source": "slide"
+          }
+        ],
+        "tags": [],
+        "audioClips": [],
+        "ocrText": "",
+        "versions": [],
+        "createdAt": 1764200002000,
+        "updatedAt": "019ac8798b02:0003:web",
+        "updatedWallMs": 1764300000200
+      },
+      {
+        "id": "pg_law_w2",
+        "notebookId": "nb_law",
+        "sectionId": "sec_law",
+        "title": "Week 2",
+        "order": 1,
+        "paperTemplate": "blank",
+        "paperSize": "continuous",
+        "paperOrientation": "portrait",
+        "strokes": [],
+        "textBoxes": [],
+        "tables": [],
+        "shapes": [],
+        "accountingShapes": [],
+        "images": [],
+        "printouts": [],
+        "outline": [],
+        "tags": [],
+        "audioClips": [],
+        "ocrText": "",
+        "versions": [],
+        "createdAt": 1764200002100,
+        "updatedAt": "019ac8798b02:0004:web",
+        "updatedWallMs": 1764300000300
+      },
+      {
+        "id": "pg_law_w3",
+        "notebookId": "nb_law",
+        "sectionId": "sec_law",
+        "title": "Week 3",
+        "order": 2,
+        "paperTemplate": "blank",
+        "paperSize": "continuous",
+        "paperOrientation": "portrait",
+        "strokes": [],
+        "textBoxes": [],
+        "tables": [],
+        "shapes": [],
+        "accountingShapes": [],
+        "images": [],
+        "printouts": [],
+        "outline": [],
+        "tags": [],
+        "audioClips": [],
+        "ocrText": "",
+        "versions": [],
+        "createdAt": 1764200002200,
+        "updatedAt": "019ac8798b02:0005:web",
+        "updatedWallMs": 1764300000400
+      },
+      {
+        "id": "pg_ac113_deleted",
+        "notebookId": "nb_ac113",
+        "sectionId": "sec_ac113",
+        "title": "Old draft",
+        "order": 9,
+        "paperTemplate": "blank",
+        "paperSize": "continuous",
+        "paperOrientation": "portrait",
+        "strokes": [],
+        "textBoxes": [],
+        "tables": [],
+        "shapes": [],
+        "accountingShapes": [],
+        "images": [],
+        "printouts": [
+          {
+            "id": "pr_deleted_blob",
+            "blobId": "blob_deleted",
+            "canonicalPdfBlobId": "blob_deleted",
+            "fileName": "old.pdf",
+            "kind": "pdf",
+            "x": 220,
+            "y": 32,
+            "width": 595
+          }
+        ],
+        "outline": [],
+        "tags": [],
+        "audioClips": [],
+        "ocrText": "",
+        "versions": [],
+        "deleted": true,
+        "deletedAt": 1764299000000,
+        "createdAt": 1764100000000,
+        "updatedAt": "019ac87980000:0001:web",
+        "updatedWallMs": 1764299000000
+      }
+    ],
+    "templates": [],
+    "stats": {
+      "2026-11-28": 3
+    }
+  },
+  "todos": [
+    {
+      "id": "td_1",
+      "title": "Review AC113 Chapter 2",
+      "done": false,
+      "priority": "urgent",
+      "dueDate": "2026-12-01",
+      "details": "Bring calculator",
+      "sortOrder": 0,
+      "createdAt": 1764200000000,
+      "updatedAt": 1764300000000
+    },
+    {
+      "id": "td_deleted",
+      "title": "Old task",
+      "done": true,
+      "sortOrder": 1,
+      "createdAt": 1764200000000,
+      "updatedAt": 1764300000000,
+      "deletedAt": 1764300000001
+    }
+  ],
+  "previews": {
+    "pg_ac113_w1": "iVBORw0KGgo="
+  },
+  "lastViewed": {
+    "notebookId": "nb_ac113",
+    "pageId": "pg_ac113_w1"
+  },
+  "settings": {
+    "surfaceMode": "fuchsia",
+    "shadeIndex": 2,
+    "themePreset": "rose",
+    "geminiModel": "gemini-2.5-flash"
+  }
+}

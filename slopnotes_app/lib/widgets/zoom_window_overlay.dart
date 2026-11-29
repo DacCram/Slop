@@ -116,29 +116,19 @@ class _ZoomWindowOverlayState extends State<ZoomWindowOverlay> {
                   ),
                 ),
                 const Spacer(),
-                TextButton.icon(
+                SlopGlassButton(
+                  tokens: widget.tokens,
+                  label: 'Next',
+                  icon: Icons.arrow_forward,
                   onPressed: widget.onAdvanceTarget,
-                  icon: Icon(
-                    Icons.arrow_forward,
-                    size: 14,
-                    color: widget.tokens.accent,
-                  ),
-                  label: Text(
-                    'Next',
-                    style: TextStyle(
-                      color: widget.tokens.accent,
-                      fontSize: 12,
-                    ),
-                  ),
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  onPressed: widget.onClose,
-                  icon: Icon(
-                    Icons.close,
-                    size: 16,
-                    color: widget.tokens.textMuted,
-                  ),
+                const SizedBox(width: 8),
+                SlopOrbButton(
+                  tokens: widget.tokens,
+                  tooltip: 'Close zoom window',
+                  icon: Icons.close,
+                  size: 28,
+                  onTap: widget.onClose,
                 ),
               ],
             ),

@@ -82,3 +82,56 @@ The pass gate is a real iPad with an Apple Pencil:
 - Page navigation is by scrolling; there is no thumbnail rail or page-number
   jump.
 - iPad only (`TARGETED_DEVICE_FAMILY = 2`), bundle id `com.slopnotes.spike`.
+
+## PC web (Flutter Web)
+
+Build and serve the same app on a PC:
+
+```bash
+cd slopnotes_app
+flutter build web --release
+python -m http.server 8080 --directory build/web
+# open http://localhost:8080
+```
+
+The live PC build is deployed as a separate Cloudflare Workers static site at
+`https://slopnotes-app.recall-flashcards.workers.dev`. It is deliberately not
+the legacy website (`https://slopnotes.pages.dev`).
+
+To redeploy from the repository root:
+
+```bash
+npx wrangler deploy -c wrangler.slopnotes-web.toml
+```
+
+Web storage keeps Flutter data in a dedicated `slopnotes_flutter_v1:`
+`localStorage` namespace and a dedicated `slopnotes-flutter-blobs-v1` IndexedDB
+database. The legacy website's `slopnotes-idb-v1` database is never opened,
+cleared, or migrated implicitly — use the app's **Migrate / Connect** wizard to
+copy data deliberately. Large PDFs are cached in IndexedDB, so a PC stays
+usable offline after the first load. `web/sw.js` caches the app shell; bump
+`SHELL_VERSION` in that file on each deploy.
+
+### PC keyboard & pointer shortcuts
+
+| Input | Action |
+| --- | --- |
+| `Ctrl` + wheel | Zoom around the pointer |
+| `Space` + drag or middle-mouse drag | Pan the continuous canvas |
+| `Ctrl` + `Z` / `Ctrl` + `Y` | Undo / redo |
+| `1`–`6` | Select drawing tools |
+| `Ctrl`/`⌘` + `K` or `F` | Open the command palette |
+| `Ctrl`/`⌘` + `N` | Create a quick note from anywhere |
+| `Esc` | Close the active modal / drawer |
+
+## Final device & PC gate (not yet performed)
+
+Code, analyzer, tests and web builds are **not** a device pass. Before calling
+this port complete, verify on a real iPad (SideStore `com.slopnotes.spike`) and
+on a real PC browser:
+
+1. Open AC113, AC116 and Law from a migrated backup — no blank editor.
+2. Write continuously for 30 minutes with zero blank editors and zero lost edits.
+3. Check two-way sync between iPad and PC.
+4. Reopen notebooks/pages at their last-viewed position and viewport.
+5. Compare screenshots with the old website for liquid-glass/circle parity.

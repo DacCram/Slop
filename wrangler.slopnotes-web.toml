@@ -1,0 +1,6 @@
+name = "slopnotes-app"
+compatibility_date = "2024-09-01"
+
+[assets]
+directory = "./slopnotes_app/build/web"
+not_found_handling = "single-page-application"

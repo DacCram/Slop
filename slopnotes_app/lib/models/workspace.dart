@@ -137,6 +137,7 @@ class PagePrintout {
     int? pageCount,
     List<PageSizeEntry>? pageSizes,
     String? extractedText,
+    Map<String, Object?>? webMeta,
   }) {
     return PagePrintout(
       id: id,
@@ -151,7 +152,7 @@ class PagePrintout {
       canonicalPdfBlobId: canonicalPdfBlobId ?? this.canonicalPdfBlobId,
       storageKey: storageKey ?? this.storageKey,
       pageRange: pageRange,
-      webMeta: webMeta,
+      webMeta: webMeta ?? this.webMeta,
     );
   }
 

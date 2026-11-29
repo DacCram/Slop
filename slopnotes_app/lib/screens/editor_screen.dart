@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -10,11 +12,13 @@ import '../docs/outline_extractor.dart';
 import '../models/ink.dart';
 import '../models/settings.dart';
 import '../models/workspace.dart';
+import '../services/notes_export_service.dart';
 import '../services/pdf_exporter.dart';
 import '../services/preview_store.dart';
 import '../services/settings_store.dart';
 import '../services/todo_store.dart';
 import '../services/workspace_store.dart';
+import '../sync/sync_engine.dart';
 import '../theme/slop_theme.dart';
 import '../widgets/canvas_ruler.dart';
 import '../widgets/command_palette.dart';
@@ -50,6 +54,7 @@ class EditorScreen extends StatefulWidget {
     required this.onSelectPage,
     required this.onBackDashboard,
     this.onRequestMissingBlob,
+    this.syncEngine,
   });
 
   final SlopTokens tokens;
@@ -61,6 +66,7 @@ class EditorScreen extends StatefulWidget {
   final ValueChanged<NotePage> onSelectPage;
   final VoidCallback onBackDashboard;
   final Future<Uint8List?> Function(PagePrintout printout)? onRequestMissingBlob;
+  final SyncEngine? syncEngine;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -86,7 +92,9 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _contentsOpen = false;
   bool _contentsPinned = false;
   bool _fullscreen = false;
+  bool _readingMode = false;
   bool _dockExpanded = true;
+  String? _unlockedSectionKey;
   _EditorPopover _openPopover = _EditorPopover.none;
 
   Timer? _previewCaptureTimer;
@@ -275,6 +283,920 @@ class _EditorScreenState extends State<EditorScreen> {
     widget.workspace.savePagePayload(widget.pageId);
   }
 
+  Widget _menuTile(
+    SlopTokens tokens,
+    IconData icon,
+    String label,
+    VoidCallback onTap, {
+    String? subtitle,
+    Color? iconColor,
+  }) {
+    return ListTile(
+      dense: true,
+      leading: Icon(icon, color: iconColor ?? tokens.accent, size: 20),
+      title: Text(
+        label,
+        style: TextStyle(color: tokens.text, fontSize: 13),
+      ),
+      subtitle: subtitle == null
+          ? null
+          : Text(
+              subtitle,
+              style: TextStyle(color: tokens.textSubtle, fontSize: 11),
+            ),
+      onTap: onTap,
+    );
+  }
+
+  Map<String, Object?> _extraWith(
+    NotePage page,
+    String key,
+    Object? value,
+  ) {
+    return <String, Object?>{
+      ...?page.webExtra,
+      key: value,
+    };
+  }
+
+  Future<void> _updateExtra(
+    NotePage page,
+    String key,
+    Object? value,
+  ) async {
+    await widget.workspace.updatePageMeta(
+      page.id,
+      (cur) => cur.copyWith(webExtra: _extraWith(cur, key, value)),
+    );
+  }
+
+  void _insertTextBox(
+    NotePage page, {
+    bool checklist = false,
+    bool math = false,
+    String initialText = '',
+  }) {
+    final payload = _payload;
+    if (payload == null) return;
+    final id = 'tb_${DateTime.now().microsecondsSinceEpoch}';
+    final text = initialText.isNotEmpty
+        ? initialText
+        : (checklist ? '[ ] ' : (math ? '\\( \\)' : ''));
+    final item = TextBoxItem(
+      id: id,
+      x: 180,
+      y: 150 + payload.textBoxes.length * 42.0,
+      width: math ? 180 : 300,
+      height: math ? 54 : 48,
+      text: text,
+      fontSize: math ? 18 : 15,
+      colorHex: '#${(widget.tokens.text.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
+    );
+    payload.textBoxes = <TextBoxItem>[...payload.textBoxes, item];
+    _activeTool = InkTool.text;
+    _activeTextBoxId = id;
+    setState(() => _openPopover = _EditorPopover.none);
+    widget.workspace.savePagePayload(page.id);
+  }
+
+  void _insertTableGrid(NotePage page) {
+    _insertTextBox(
+      page,
+      initialText: '│ Column A │ Column B │ Column C │\n'
+          '│          │          │          │\n'
+          '│          │          │          │',
+    );
+  }
+
+  Future<void> _insertAudioClip(NotePage page) async {
+    const group = XTypeGroup(label: 'Audio', extensions: <String>[
+      'm4a',
+      'mp3',
+      'wav',
+      'aac',
+    ]);
+    final file = await openFile(acceptedTypeGroups: <XTypeGroup>[group]);
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    final id = 'audio_${DateTime.now().microsecondsSinceEpoch}';
+    final ext = file.name.split('.').last.toLowerCase();
+    final path = 'audio/$id.$ext';
+    await widget.workspace.storage.writeBytes(path, bytes);
+    final clips = List<Object?>.from(page.webExtra?['audioClips'] as List? ??
+        <Object?>[]);
+    clips.add(<String, Object?>{
+      'id': id,
+      'name': file.name,
+      'path': path,
+      'createdAtMs': DateTime.now().millisecondsSinceEpoch,
+    });
+    await _updateExtra(page, 'audioClips', clips);
+    _insertTextBox(page, initialText: '🎧 ${file.name}');
+  }
+
+  Future<void> _showWebClipDialog(NotePage page) async {
+    final tokens = widget.tokens;
+    final ctrl = TextEditingController();
+    final result = await showDialog<bool>(
+      context: context,
+      barrierColor: tokens.backdrop,
+      builder: (ctx) => SlopGlassModal(
+        tokens: tokens,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Web Clipper',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                fontFamily: tokens.serifFamily,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Save a link on this page. Offline mode stores the URL; page '
+              'text is fetched only when a clipper service is configured.',
+              style: TextStyle(color: tokens.textMuted, fontSize: 12.5),
+            ),
+            const SizedBox(height: 14),
+            SlopGlassTextField(
+              tokens: tokens,
+              controller: ctrl,
+              autofocus: true,
+              hintText: 'https://example.com/article',
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                SlopGlassButton(
+                  tokens: tokens,
+                  label: 'Cancel',
+                  onPressed: () => Navigator.pop(ctx, false),
+                ),
+                const SizedBox(width: 10),
+                SlopGlassButton(
+                  tokens: tokens,
+                  label: 'Clip to page',
+                  primary: true,
+                  onPressed: () => Navigator.pop(ctx, true),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    final url = ctrl.text.trim();
+    ctrl.dispose();
+    if (result != true || url.isEmpty) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Enter a valid http(s) URL')),
+        );
+      }
+      return;
+    }
+    final clips = List<Object?>.from(page.webExtra?['webClips'] as List? ??
+        <Object?>[]);
+    clips.add(<String, Object?>{
+      'url': url,
+      'title': uri.host,
+      'createdAtMs': DateTime.now().millisecondsSinceEpoch,
+    });
+    await _updateExtra(page, 'webClips', clips);
+    _insertTextBox(page, initialText: '🔗 ${uri.host}\n$url');
+  }
+
+  Future<void> _showTagDialog(NotePage page) async {
+    final tokens = widget.tokens;
+    final ctrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      barrierColor: tokens.backdrop,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) {
+          final query = ctrl.text.trim().toLowerCase();
+          final tagged = <MapEntry<NotePage, List<String>>>[];
+          for (final candidate in widget.workspace.activePages) {
+            final raw = candidate.webExtra?['tags'] as List? ?? const <Object?>[];
+            final tags = raw
+                .map((t) => t.toString())
+                .where((t) => query.isEmpty || t.toLowerCase().contains(query))
+                .toList();
+            if (tags.isNotEmpty) {
+              tagged.add(MapEntry<NotePage, List<String>>(candidate, tags));
+            }
+          }
+          return SlopGlassModal(
+            tokens: tokens,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  'Note Tags',
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: tokens.serifFamily,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SlopGlassTextField(
+                  tokens: tokens,
+                  controller: ctrl,
+                  hintText: 'Find or add a tag',
+                  onChanged: (_) => setStateDialog(() {}),
+                ),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 260),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: <Widget>[
+                      for (final entry in tagged)
+                        ListTile(
+                          dense: true,
+                          title: Text(
+                            entry.key.title,
+                            style: TextStyle(color: tokens.text, fontSize: 13),
+                          ),
+                          subtitle: Text(
+                            entry.value.join(' · '),
+                            style: TextStyle(
+                              color: tokens.textMuted,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            widget.onSelectPage(entry.key);
+                          },
+                        ),
+                      if (tagged.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text(
+                            'No tags match this search.',
+                            style: TextStyle(
+                              color: tokens.textMuted,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: <Widget>[
+                    SlopGlassButton(
+                      tokens: tokens,
+                      label: 'Cancel',
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                    const SizedBox(width: 10),
+                    SlopGlassButton(
+                      tokens: tokens,
+                      label: 'Pin tag to page',
+                      primary: true,
+                      onPressed: () {
+                        final tag = ctrl.text.trim();
+                        if (tag.isEmpty) {
+                          Navigator.pop(ctx);
+                          return;
+                        }
+                        Navigator.pop(ctx);
+                        unawaited(() async {
+                          final tags = List<Object?>.from(
+                            page.webExtra?['tags'] as List? ?? <Object?>[],
+                          );
+                          if (!tags.contains(tag)) tags.add(tag);
+                          await _updateExtra(page, 'tags', tags);
+                          if (mounted) setState(() {});
+                        }());
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
+  }
+
+  Future<void> _relinkPdf(NotePage page) async {
+    const group = XTypeGroup(label: 'PDF', extensions: <String>['pdf']);
+    final file = await openFile(acceptedTypeGroups: <XTypeGroup>[group]);
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    final result = await DocumentImporter.importBytes(
+      bytes: bytes,
+      fileName: file.name,
+      storage: widget.workspace.storage,
+      nativeSourcePath: kIsWeb ? null : file.path,
+    );
+    final newPr = result.printout;
+    if (page.printouts.isEmpty) {
+      await widget.workspace.updatePageMeta(
+        page.id,
+        (cur) => cur.copyWith(
+          printouts: <PagePrintout>[newPr],
+          outline: OutlineExtractor.mergeOutlinePreservingManual(
+            existing: cur.outline,
+            extracted: result.outline,
+          ),
+        ),
+      );
+    } else {
+      final existing = page.printouts.first;
+      final replacement = PagePrintout(
+        id: existing.id,
+        kind: PrintoutKind.pdf,
+        fileName: file.name,
+        storedPath: newPr.storedPath,
+        sha256: newPr.sha256,
+        pageCount: newPr.pageCount,
+        pageSizes: newPr.pageSizes,
+        extractedText: newPr.extractedText,
+        blobId: newPr.blobId,
+        canonicalPdfBlobId: newPr.canonicalPdfBlobId,
+        storageKey: newPr.storageKey,
+        pageRange: newPr.pageRange,
+        webMeta: newPr.webMeta,
+      );
+      await widget.workspace.updatePageMeta(
+        page.id,
+        (cur) => cur.copyWith(
+          printouts: <PagePrintout>[
+            replacement,
+            ...cur.printouts.skip(1),
+          ],
+          outline: OutlineExtractor.mergeOutlinePreservingManual(
+            existing: cur.outline,
+            extracted: result.outline,
+          ),
+        ),
+      );
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Relinked ${file.name}')),
+      );
+    }
+  }
+
+  Future<void> _exportBytes(
+    Uint8List bytes,
+    String fileName,
+    String mimeType,
+  ) async {
+    final label = await widget.workspace.storage.exportBytes(
+      bytes: bytes,
+      fileName: fileName,
+      mimeType: mimeType,
+      subject: fileName,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Exported ${label ?? fileName}')),
+    );
+  }
+
+  Future<void> _showExportSheet(NotePage page) async {
+    final tokens = widget.tokens;
+    setState(() => _openPopover = _EditorPopover.none);
+    await showDialog<void>(
+      context: context,
+      barrierColor: tokens.backdrop,
+      builder: (ctx) => SlopGlassModal(
+        tokens: tokens,
+        maxWidth: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Export & Slopcards',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                fontFamily: tokens.serifFamily,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${page.title} · ${page.printouts.length} printout(s)',
+              style: TextStyle(color: tokens.textMuted, fontSize: 12),
+            ),
+            const SizedBox(height: 14),
+            for (final option in <MapEntry<String, VoidCallback>>[
+              MapEntry<String, VoidCallback>(
+                'Current page PDF (with ink)',
+                () => unawaited(_exportPdf(page)),
+              ),
+              MapEntry<String, VoidCallback>(
+                'Whole notebook PDFs (.zip)',
+                () => unawaited(() async {
+                  final nb = widget.workspace.notebookById(page.notebookId);
+                  final bytes = await NotesExportService.notebookPdfZip(
+                    workspace: widget.workspace,
+                    notebookId: page.notebookId,
+                    notebookTitle: nb?.title ?? 'Notebook',
+                    storage: widget.workspace.storage,
+                  );
+                  await _exportBytes(
+                    bytes,
+                    '${nb?.title ?? 'Notebook'}_pages.zip',
+                    'application/zip',
+                  );
+                }()),
+              ),
+              MapEntry<String, VoidCallback>(
+                '300 DPI PNG (first page)',
+                () => unawaited(() async {
+                  final payload = _payload;
+                  if (payload == null) return;
+                  final bytes = await PdfExporter.exportPageToPngBytes(
+                    page: page,
+                    inkDoc: payload.inkDoc,
+                    textBoxes: payload.textBoxes,
+                    vectorShapes: payload.vectorShapes,
+                    accountingShapes: payload.accountingShapes,
+                    storage: widget.workspace.storage,
+                  );
+                  if (bytes == null) return;
+                  await _exportBytes(bytes, '${page.title}.png', 'image/png');
+                }()),
+              ),
+              MapEntry<String, VoidCallback>(
+                'SVG (ink + text)',
+                () => unawaited(() async {
+                  final payload = _payload;
+                  if (payload == null) return;
+                  await _exportBytes(
+                    utf8.encode(NotesExportService.pageSvg(page, payload)),
+                    '${page.title}.svg',
+                    'image/svg+xml',
+                  );
+                }()),
+              ),
+              MapEntry<String, VoidCallback>(
+                'Slopcards CSV / flashcards',
+                () => unawaited(() async {
+                  final payload = _payload;
+                  if (payload == null) return;
+                  await _exportBytes(
+                    utf8.encode(NotesExportService.slopcardsCsv(page, payload)),
+                    '${page.title}_slopcards.csv',
+                    'text/csv',
+                  );
+                }()),
+              ),
+              MapEntry<String, VoidCallback>(
+                'Push checklist to tasks',
+                () => unawaited(() async {
+                  final payload = _payload;
+                  if (payload == null) return;
+                  var pushed = 0;
+                  for (final box in payload.textBoxes) {
+                    final text = box.text.trim();
+                    if (!text.startsWith('[ ]')) continue;
+                    await widget.todoStore.addTodo(
+                      text.replaceFirst(RegExp(r'^\[\]\s*'), ''),
+                      notes: 'From ${page.title}',
+                    );
+                    pushed++;
+                  }
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Pushed $pushed task(s)')),
+                    );
+                  }
+                }()),
+              ),
+            ])
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.ios_share_outlined, color: tokens.accent),
+                title: Text(
+                  option.key,
+                  style: TextStyle(color: tokens.text, fontSize: 13),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  option.value();
+                },
+              ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                SlopGlassButton(
+                  tokens: tokens,
+                  label: 'Close',
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _lockHash(String input) =>
+      sha256.convert(utf8.encode('slopnotes-lock:$input')).toString();
+
+  String _sectionKey(NotePage page) => '${page.notebookId}/${page.sectionId}';
+
+  bool _isSectionLocked(NotePage page) {
+    final key = _sectionKey(page);
+    if (_unlockedSectionKey == key) return false;
+    final extra = page.webExtra;
+    return extra?['sectionLockHash'] is String &&
+        (extra!['sectionLockHash'] as String).isNotEmpty;
+  }
+
+  Future<void> _showSectionLockDialog(NotePage page) async {
+    final tokens = widget.tokens;
+    final locked = _isSectionLocked(page);
+    final ctrl = TextEditingController();
+    final result = await showDialog<bool>(
+      context: context,
+      barrierColor: tokens.backdrop,
+      builder: (ctx) => SlopGlassModal(
+        tokens: tokens,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              locked ? 'Unlock Section' : 'Protect Section',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                fontFamily: tokens.serifFamily,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Local screen lock for ${page.title}. It protects this device '
+              'only; website passwords are preserved unchanged.',
+              style: TextStyle(color: tokens.textMuted, fontSize: 12.5),
+            ),
+            const SizedBox(height: 14),
+            SlopGlassTextField(
+              tokens: tokens,
+              controller: ctrl,
+              obscureText: true,
+              autofocus: true,
+              hintText: locked ? 'Section code' : 'New code',
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                SlopGlassButton(
+                  tokens: tokens,
+                  label: 'Cancel',
+                  onPressed: () => Navigator.pop(ctx, false),
+                ),
+                const SizedBox(width: 10),
+                if (!locked && page.webExtra?['sectionLockHash'] != null)
+                  SlopGlassButton(
+                    tokens: tokens,
+                    label: 'Remove lock',
+                    foreground: tokens.error,
+                    onPressed: () => Navigator.pop(ctx, false),
+                  ),
+                const SizedBox(width: 10),
+                SlopGlassButton(
+                  tokens: tokens,
+                  label: locked ? 'Unlock' : 'Protect',
+                  primary: true,
+                  onPressed: () => Navigator.pop(ctx, true),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    final code = ctrl.text.trim();
+    ctrl.dispose();
+    if (result != true || code.isEmpty) {
+      if (result == true && code.isEmpty && !locked) {
+        // Treat an empty code as "remove lock" when one already exists.
+        for (final p in widget.workspace.pagesForSection(page.sectionId)) {
+          await _updateExtra(p, 'sectionLockHash', null);
+        }
+        _unlockedSectionKey = null;
+        if (mounted) setState(() {});
+      }
+      return;
+    }
+    if (locked) {
+      if (_lockHash(code) == page.webExtra?['sectionLockHash']) {
+        _unlockedSectionKey = _sectionKey(page);
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Incorrect section code')),
+        );
+      }
+    } else {
+      final hash = _lockHash(code);
+      for (final p in widget.workspace.pagesForSection(page.sectionId)) {
+        await _updateExtra(p, 'sectionLockHash', hash);
+      }
+      _unlockedSectionKey = _sectionKey(page);
+    }
+    if (mounted) setState(() => _openPopover = _EditorPopover.none);
+  }
+
+  Widget _buildSectionLockCard(SlopTokens tokens) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: SlopGlassCard(
+          tokens: tokens,
+          strong: true,
+          borderRadius: 24,
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.lock_outline, size: 32, color: tokens.accent),
+              const SizedBox(height: 10),
+              Text(
+                'Section protected',
+                style: TextStyle(
+                  color: tokens.text,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Enter the local section code to resume writing.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: tokens.textMuted, fontSize: 12.5),
+              ),
+              const SizedBox(height: 16),
+              SlopGlassButton(
+                tokens: tokens,
+                label: 'Unlock section',
+                primary: true,
+                onPressed: () {
+                  final current = widget.workspace.pageById(widget.pageId);
+                  if (current != null) unawaited(_showSectionLockDialog(current));
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showVersionsDialog(NotePage page) async {
+    final tokens = widget.tokens;
+    final payload = _payload;
+    if (payload == null) return;
+    await showDialog<void>(
+      context: context,
+      barrierColor: tokens.backdrop,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) {
+          final versions = List<Object?>.from(
+            page.webExtra?['versions'] as List? ?? <Object?>[],
+          );
+          return SlopGlassModal(
+            tokens: tokens,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  'Version History',
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: tokens.serifFamily,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 260),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: <Widget>[
+                      for (final raw in versions)
+                        if (raw is Map)
+                          ListTile(
+                            dense: true,
+                            title: Text(
+                              raw['label']?.toString() ?? 'Snapshot',
+                              style:
+                                  TextStyle(color: tokens.text, fontSize: 13),
+                            ),
+                            subtitle: Text(
+                              raw['createdAtMs'] == null
+                                  ? ''
+                                  : DateTime.fromMillisecondsSinceEpoch(
+                                          (raw['createdAtMs'] as num).toInt())
+                                      .toLocal()
+                                      .toString()
+                                      .substring(0, 16),
+                              style: TextStyle(
+                                color: tokens.textMuted,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                            trailing: TextButton(
+                              onPressed: () {
+                                final inkRaw = raw['ink'];
+                                if (inkRaw is! Map) return;
+                                final restored = InkDocument.fromJson(
+                                  Map<String, dynamic>.from(inkRaw),
+                                );
+                                _payload = PagePayload(
+                                  inkDoc: restored,
+                                  textBoxes: (raw['textBoxes'] as List? ??
+                                          const <Object?>[])
+                                      .map(TextBoxItem.fromJson)
+                                      .whereType<TextBoxItem>()
+                                      .toList(),
+                                  vectorShapes: (raw['vectorShapes'] as List? ??
+                                          const <Object?>[])
+                                      .map(VectorShapeItem.fromJson)
+                                      .whereType<VectorShapeItem>()
+                                      .toList(),
+                                  accountingShapes:
+                                      (raw['accountingShapes'] as List? ??
+                                              const <Object?>[])
+                                          .map(AccountingShapeItem.fromJson)
+                                          .whereType<AccountingShapeItem>()
+                                          .toList(),
+                                  outline: (raw['outline'] as List? ??
+                                          const <Object?>[])
+                                      .map(OutlineEntry.fromJson)
+                                      .whereType<OutlineEntry>()
+                                      .toList(),
+                                );
+                                widget.workspace.savePagePayload(page.id);
+                                Navigator.pop(ctx);
+                                setState(() {});
+                              },
+                              child: Text(
+                                'Restore',
+                                style: TextStyle(color: tokens.accent),
+                              ),
+                            ),
+                          ),
+                      if (versions.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Text(
+                            'No snapshots yet. Website versions are shown when '
+                            'they were included in your import.',
+                            style: TextStyle(
+                              color: tokens.textMuted,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: <Widget>[
+                    SlopGlassButton(
+                      tokens: tokens,
+                      label: 'Close',
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                    const SizedBox(width: 10),
+                    SlopGlassButton(
+                      tokens: tokens,
+                      label: 'Save snapshot',
+                      primary: true,
+                      onPressed: () {
+                        final now = DateTime.now().millisecondsSinceEpoch;
+                        versions.add(<String, Object?>{
+                          'id': 'ver_$now',
+                          'label': 'Local snapshot',
+                          'createdAtMs': now,
+                          'ink': payload.inkDoc.toJson(),
+                          'textBoxes': <Object?>[
+                            for (final t in payload.textBoxes) t.toJson(),
+                          ],
+                          'vectorShapes': <Object?>[
+                            for (final v in payload.vectorShapes) v.toJson(),
+                          ],
+                          'accountingShapes': <Object?>[
+                            for (final a in payload.accountingShapes) a.toJson(),
+                          ],
+                          'outline': <Object?>[
+                            for (final o in payload.outline) o.toJson(),
+                          ],
+                        });
+                        setStateDialog(() {});
+                        unawaited(_updateExtra(page, 'versions', versions));
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showSaveTemplateDialog(NotePage page) async {
+    final tokens = widget.tokens;
+    final ctrl = TextEditingController(text: '${page.title} Template');
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierColor: tokens.backdrop,
+      builder: (ctx) => SlopGlassModal(
+        tokens: tokens,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Save Template',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                fontFamily: tokens.serifFamily,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Stores this page’s paper setup, ink and text boxes. '
+              'Source printouts are not copied.',
+              style: TextStyle(color: tokens.textMuted, fontSize: 12.5),
+            ),
+            const SizedBox(height: 14),
+            SlopGlassTextField(
+              tokens: tokens,
+              controller: ctrl,
+              autofocus: true,
+              hintText: 'Template name',
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                SlopGlassButton(
+                  tokens: tokens,
+                  label: 'Cancel',
+                  onPressed: () => Navigator.pop(ctx, false),
+                ),
+                const SizedBox(width: 10),
+                SlopGlassButton(
+                  tokens: tokens,
+                  label: 'Save',
+                  primary: true,
+                  onPressed: () => Navigator.pop(ctx, true),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    final name = ctrl.text.trim();
+    ctrl.dispose();
+    if (saved != true) return;
+    final template = await widget.workspace.saveTemplate(page.id, name: name);
+    if (!mounted || template == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Saved ${template['name']} template')),
+    );
+  }
+
   Color _paperToneColor(NotePage? page, SlopSettings s) {
     if (s.darkPaper || page?.paperTone == PaperTone.obsidian) {
       return const Color(0xFF161518);
@@ -302,12 +1224,9 @@ class _EditorScreenState extends State<EditorScreen> {
         SingleActivator(key, meta: isApple, control: !isApple, shift: shift);
 
     return <ShortcutActivator, VoidCallback>{
-      mod(LogicalKeyboardKey.keyK): () => showCommandPalette(
-            context: context,
-            tokens: tokens,
-            workspace: widget.workspace,
-            onOpenPage: widget.onSelectPage,
-          ),
+      // Mod+K / Mod+F are bound globally in main.dart so the palette works
+      // from Dashboard, Library and Editor alike.
+
       mod(LogicalKeyboardKey.keyZ): () {
         if (_isTextFieldFocused()) return;
         if (_payload?.inkDoc.undo() ?? false) {
@@ -330,6 +1249,8 @@ class _EditorScreenState extends State<EditorScreen> {
       const SingleActivator(LogicalKeyboardKey.escape): () {
         if (_openPopover != _EditorPopover.none) {
           setState(() => _openPopover = _EditorPopover.none);
+        } else if (_readingMode) {
+          setState(() => _readingMode = false);
         } else if (_fullscreen) {
           setState(() => _fullscreen = false);
         }
@@ -469,6 +1390,8 @@ class _EditorScreenState extends State<EditorScreen> {
                     Positioned.fill(
                       child: _buildErrorRecoveryCard(tokens, _loadError!),
                     )
+                  else if (_isSectionLocked(page))
+                    Positioned.fill(child: _buildSectionLockCard(tokens))
                   else if (_payload != null)
                     Positioned.fill(
                       child: ContinuousCanvas(
@@ -481,6 +1404,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         settings: s,
                         activeVectorShapeKind: _activeShapeKind,
                         ruler: _ruler,
+                        tokens: tokens,
                         controller: _canvasCtrl,
                         activeTextBoxId: _activeTextBoxId,
                         storage: widget.workspace.storage,
@@ -569,7 +1493,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     ),
 
               // Top-left Breadcrumb Pill + Top-right Circular Controls
-              if (!_fullscreen)
+              if (!_fullscreen && !_readingMode)
                 Positioned(
                   top: MediaQuery.of(context).padding.top + 10,
                   left: 14,
@@ -590,14 +1514,24 @@ class _EditorScreenState extends State<EditorScreen> {
                   right: 14,
                   child: SlopOrbButton(
                     tokens: tokens,
-                    icon: Icons.fullscreen_exit,
-                    tooltip: 'Exit Fullscreen',
-                    onTap: () => setState(() => _fullscreen = false),
+                    icon: _readingMode
+                        ? Icons.auto_stories_outlined
+                        : Icons.fullscreen_exit,
+                    tooltip: _readingMode
+                        ? 'Exit Reading Mode'
+                        : 'Exit Fullscreen',
+                    onTap: () => setState(() {
+                      if (_readingMode) {
+                        _readingMode = false;
+                      } else {
+                        _fullscreen = false;
+                      }
+                    }),
                   ),
                 ),
 
               // Left Auto-hiding & Pinnable Sidebar
-              if (_sidebarOpen && !_fullscreen)
+              if (_sidebarOpen && !_fullscreen && !_readingMode)
                 Positioned(
                   top: MediaQuery.of(context).padding.top + 64,
                   left: 14,
@@ -606,7 +1540,10 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
 
               // Right Auto-hiding & Pinnable Contents Drawer
-              if (_contentsOpen && !_fullscreen && _payload != null)
+              if (_contentsOpen &&
+                  !_fullscreen &&
+                  !_readingMode &&
+                  _payload != null)
                 Positioned(
                   top: MediaQuery.of(context).padding.top + 64,
                   right: 14,
@@ -677,7 +1614,8 @@ class _EditorScreenState extends State<EditorScreen> {
               // Text Formatting Bar (ONLY visible in text mode!)
               if (_activeTool == InkTool.text &&
                   _activeTextBoxId != null &&
-                  _payload != null)
+                  _payload != null &&
+                  !_readingMode)
                 Positioned(
                   bottom: 84,
                   left: 0,
@@ -686,7 +1624,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
 
               // Zoom Window Loupe
-              if (_zoomWindowOpen && _payload != null)
+              if (_zoomWindowOpen && _payload != null && !_readingMode)
                 Positioned(
                   bottom: 86,
                   left: 24,
@@ -721,11 +1659,13 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
 
               // Active Popover (strictly ONE open at a time!)
-              if (_openPopover != _EditorPopover.none && !_fullscreen)
+              if (_openPopover != _EditorPopover.none &&
+                  !_fullscreen &&
+                  !_readingMode)
                 _buildActivePopover(tokens, page, nb, sec, s),
 
               // Bottom-Centre Circular Dock
-              if (!_fullscreen)
+              if (!_fullscreen && !_readingMode)
                 Positioned(
                   bottom: MediaQuery.of(context).padding.bottom + 14,
                   left: 14,
@@ -737,7 +1677,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
 
               // Bottom-Right Scroll-Up & Zoom Pill
-              if (!_fullscreen)
+              if (!_fullscreen && !_readingMode)
                 Positioned(
                   bottom: MediaQuery.of(context).padding.bottom + 14,
                   right: 14,
@@ -761,6 +1701,77 @@ class _EditorScreenState extends State<EditorScreen> {
         ),
       ),
     );
+      },
+    );
+  }
+
+  /// Live sync state replaces the old static green dot. Tap to force a sync
+  /// when reconnect is needed or the last attempt failed.
+  Widget _syncStatusDot(SlopTokens tokens) {
+    final engine = widget.syncEngine;
+    if (engine == null) {
+      return const SizedBox(
+        width: 7,
+        height: 7,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Color(0xFF10B981),
+            shape: BoxShape.circle,
+          ),
+        ),
+      );
+    }
+    return AnimatedBuilder(
+      animation: engine,
+      builder: (context, _) {
+        final status = engine.status;
+        final color = switch (status.state) {
+          SyncConnectionState.synced => const Color(0xFF10B981),
+          SyncConnectionState.syncing => const Color(0xFFF59E0B),
+          SyncConnectionState.error ||
+          SyncConnectionState.reconnectNeeded =>
+            const Color(0xFFF43F5E),
+          SyncConnectionState.offline => tokens.textSubtle,
+        };
+        final time = status.lastSyncedAtMs == null
+            ? ''
+            : DateTime.fromMillisecondsSinceEpoch(status.lastSyncedAtMs!)
+                .toLocal()
+                .toString()
+                .substring(11, 16);
+        final label = switch (status.state) {
+          SyncConnectionState.synced =>
+            'Synced${time.isEmpty ? '' : ' $time'}',
+          SyncConnectionState.syncing =>
+            'Syncing ${status.pendingCount} change(s)',
+          SyncConnectionState.reconnectNeeded =>
+            'Reconnect needed · tap to retry',
+          SyncConnectionState.error => 'Sync failed · tap to retry',
+          SyncConnectionState.offline => 'Offline · ${status.pendingCount} queued',
+        };
+        return Tooltip(
+          message: label,
+          child: GestureDetector(
+            onTap: status.state == SyncConnectionState.reconnectNeeded ||
+                    status.state == SyncConnectionState.error
+                ? () => unawaited(engine.syncNow(forcePull: true))
+                : null,
+            child: Container(
+              width: 9,
+              height: 9,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: color.withValues(alpha: 0.5),
+                    blurRadius: 6,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
       },
     );
   }
@@ -818,14 +1829,7 @@ class _EditorScreenState extends State<EditorScreen> {
               onTap: () => _togglePopover(_EditorPopover.page),
             ),
             const SizedBox(width: 6),
-            Container(
-              width: 7,
-              height: 7,
-              decoration: const BoxDecoration(
-                color: Color(0xFF10B981),
-                shape: BoxShape.circle,
-              ),
-            ),
+            _syncStatusDot(tokens),
             const SizedBox(width: 6),
             SlopOrbButton(
               tokens: tokens,
@@ -925,9 +1929,9 @@ class _EditorScreenState extends State<EditorScreen> {
         SlopOrbButton(
           tokens: tokens,
           icon: Icons.ios_share,
-          tooltip: 'Export PDF with Ink',
+          tooltip: 'Export & Slopcards',
           size: 36,
-          onTap: () => _exportPdf(page),
+          onTap: () => unawaited(_showExportSheet(page)),
         ),
         const SizedBox(width: 6),
         SlopOrbButton(
@@ -939,6 +1943,10 @@ class _EditorScreenState extends State<EditorScreen> {
             context: context,
             tokens: tokens,
             settingsStore: widget.settingsStore,
+            workspace: widget.workspace,
+            previewStore: widget.previewStore,
+            todoStore: widget.todoStore,
+            syncEngine: widget.syncEngine,
           ),
         ),
         const SizedBox(width: 6),
@@ -986,15 +1994,13 @@ class _EditorScreenState extends State<EditorScreen> {
                     ),
                   ),
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
+                SlopOrbButton(
+                  tokens: tokens,
                   tooltip: _sidebarPinned ? 'Unpin Sidebar' : 'Pin Sidebar',
-                  icon: Icon(
-                    _sidebarPinned ? Icons.push_pin : Icons.push_pin_outlined,
-                    size: 16,
-                    color: _sidebarPinned ? tokens.accent : tokens.textMuted,
-                  ),
-                  onPressed: () =>
+                  icon: _sidebarPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                  size: 28,
+                  active: _sidebarPinned,
+                  onTap: () =>
                       setState(() => _sidebarPinned = !_sidebarPinned),
                 ),
               ],
@@ -1085,11 +2091,11 @@ class _EditorScreenState extends State<EditorScreen> {
                               style: TextStyle(color: tokens.text),
                             ),
                           ),
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'delete',
                             child: Text(
                               'Move to Recycle Bin',
-                              style: TextStyle(color: Color(0xFFEF4444)),
+                              style: TextStyle(color: tokens.error),
                             ),
                           ),
                         ],
@@ -1313,18 +2319,18 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Widget _buildZoomPill(SlopTokens tokens) {
-    return SlopGlassCard(
+    return SlopGlassPill(
       tokens: tokens,
-      strong: true,
-      borderRadius: 999,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.remove, size: 16, color: tokens.text),
-            onPressed: _canvasCtrl.zoomOut,
+          SlopOrbButton(
+            tokens: tokens,
+            icon: Icons.remove,
+            tooltip: 'Zoom out',
+            size: 28,
+            onTap: _canvasCtrl.zoomOut,
           ),
           ValueListenableBuilder<double>(
             valueListenable: _canvasCtrl.scaleNotifier,
@@ -1340,25 +2346,17 @@ class _EditorScreenState extends State<EditorScreen> {
               );
             },
           ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.add, size: 16, color: tokens.text),
-            onPressed: _canvasCtrl.zoomIn,
+          SlopOrbButton(
+            tokens: tokens,
+            icon: Icons.add,
+            tooltip: 'Zoom in',
+            size: 28,
+            onTap: _canvasCtrl.zoomIn,
           ),
-          TextButton(
-            style: TextButton.styleFrom(
-              minimumSize: Size.zero,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            ),
+          SlopGlassButton(
+            tokens: tokens,
+            label: 'Fit',
             onPressed: _canvasCtrl.fitWidthPreservingContext,
-            child: Text(
-              'Fit',
-              style: TextStyle(
-                color: tokens.accent,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
           ),
         ],
       ),
@@ -1379,52 +2377,51 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() {});
     }
 
-    return SlopGlassCard(
+    return SlopGlassPill(
       tokens: tokens,
-      strong: true,
-      borderRadius: 999,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              Icons.format_bold,
-              size: 18,
-              color: tb.bold ? tokens.accent : tokens.text,
-            ),
-            onPressed: () => updateTb(tb.copyWith(bold: !tb.bold)),
+          SlopOrbButton(
+            tokens: tokens,
+            icon: Icons.format_bold,
+            tooltip: 'Bold',
+            size: 28,
+            active: tb.bold,
+            onTap: () => updateTb(tb.copyWith(bold: !tb.bold)),
           ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              Icons.format_italic,
-              size: 18,
-              color: tb.italic ? tokens.accent : tokens.text,
-            ),
-            onPressed: () => updateTb(tb.copyWith(italic: !tb.italic)),
+          SlopOrbButton(
+            tokens: tokens,
+            icon: Icons.format_italic,
+            tooltip: 'Italic',
+            size: 28,
+            active: tb.italic,
+            onTap: () => updateTb(tb.copyWith(italic: !tb.italic)),
           ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              Icons.format_underline,
-              size: 18,
-              color: tb.underline ? tokens.accent : tokens.text,
-            ),
-            onPressed: () => updateTb(tb.copyWith(underline: !tb.underline)),
+          SlopOrbButton(
+            tokens: tokens,
+            icon: Icons.format_underline,
+            tooltip: 'Underline',
+            size: 28,
+            active: tb.underline,
+            onTap: () => updateTb(tb.copyWith(underline: !tb.underline)),
           ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.text_decrease, size: 17, color: tokens.text),
-            onPressed: () => updateTb(
+          SlopOrbButton(
+            tokens: tokens,
+            icon: Icons.text_decrease,
+            tooltip: 'Smaller text',
+            size: 28,
+            onTap: () => updateTb(
               tb.copyWith(fontSize: (tb.fontSize - 2).clamp(10.0, 36.0)),
             ),
           ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.text_increase, size: 17, color: tokens.text),
-            onPressed: () => updateTb(
+          SlopOrbButton(
+            tokens: tokens,
+            icon: Icons.text_increase,
+            tooltip: 'Larger text',
+            size: 28,
+            onTap: () => updateTb(
               tb.copyWith(fontSize: (tb.fontSize + 2).clamp(10.0, 36.0)),
             ),
           ),
@@ -1463,9 +2460,12 @@ class _EditorScreenState extends State<EditorScreen> {
         strong: true,
         borderRadius: 18,
         padding: const EdgeInsets.all(12),
-        child: SizedBox(
-          width: 260,
-          child: _popoverContent(tokens, page, nb, sec, s),
+        child: Material(
+          type: MaterialType.transparency,
+          child: SizedBox(
+            width: 260,
+            child: _popoverContent(tokens, page, nb, sec, s),
+          ),
         ),
       ),
     );
@@ -1595,97 +2595,248 @@ class _EditorScreenState extends State<EditorScreen> {
         );
 
       case _EditorPopover.addMenu:
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            ListTile(
-              dense: true,
-              leading: Icon(Icons.picture_as_pdf_outlined, color: tokens.accent),
-              title: Text(
-                'Import PDF / PPTX / DOCX / XLSX',
-                style: TextStyle(color: tokens.text, fontSize: 13),
-              ),
-              onTap: () {
-                setState(() => _openPopover = _EditorPopover.none);
-                _importIntoPage(page);
-              },
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 420),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _menuTile(
+                  tokens,
+                  Icons.picture_as_pdf_outlined,
+                  'Import PDF / PPTX / DOCX / XLSX',
+                  () {
+                    setState(() => _openPopover = _EditorPopover.none);
+                    _importIntoPage(page);
+                  },
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.image_outlined,
+                  'Picture',
+                  () {
+                    setState(() => _openPopover = _EditorPopover.none);
+                    _importIntoPage(page);
+                  },
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.audiotrack_outlined,
+                  'Audio clip',
+                  () {
+                    setState(() => _openPopover = _EditorPopover.none);
+                    unawaited(_insertAudioClip(page));
+                  },
+                  subtitle: 'Saved locally on this device',
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.text_fields,
+                  'Text Box',
+                  () => _insertTextBox(page),
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.check_box_outlined,
+                  'Checklist',
+                  () => _insertTextBox(page, checklist: true),
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.table_chart_outlined,
+                  'Table (text grid)',
+                  () => _insertTableGrid(page),
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.link,
+                  'Web Clip',
+                  () {
+                    setState(() => _openPopover = _EditorPopover.none);
+                    unawaited(_showWebClipDialog(page));
+                  },
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.push_pin_outlined,
+                  'Pin / Find Tags',
+                  () {
+                    setState(() => _openPopover = _EditorPopover.none);
+                    unawaited(_showTagDialog(page));
+                  },
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.account_balance_outlined,
+                  'Insert T-Account (Blank)',
+                  () => _insertAccountingTemplate(AccountingShapeKind.tAccount),
+                ),
+              ],
             ),
-            ListTile(
-              dense: true,
-              leading: Icon(Icons.table_chart_outlined, color: tokens.accent),
-              title: Text(
-                'Insert T-Account (Blank)',
-                style: TextStyle(color: tokens.text, fontSize: 13),
-              ),
-              onTap: () =>
-                  _insertAccountingTemplate(AccountingShapeKind.tAccount),
-            ),
-          ],
+          ),
         );
 
       case _EditorPopover.viewMenu:
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              'Paper Tone',
-              style: TextStyle(color: tokens.textSubtle, fontSize: 11),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
+        final paperSize = page.webExtra?['paperSize']?.toString() ?? 'Inf';
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 460),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                for (final tone in PaperTone.values)
-                  ChoiceChip(
-                    label: Text(
-                      tone.name,
-                      style: TextStyle(color: tokens.text, fontSize: 11),
-                    ),
-                    selected: page.paperTone == tone,
-                    onSelected: (_) => widget.workspace.updatePageMeta(
-                      page.id,
-                      (cur) => cur.copyWith(paperTone: tone),
-                    ),
+                Text(
+                  'PAGE STUDIO',
+                  style: TextStyle(
+                    color: tokens.textSubtle,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
                   ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Paper Tone',
+                  style: TextStyle(color: tokens.textSubtle, fontSize: 11),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: <Widget>[
+                    for (final tone in PaperTone.values)
+                      ChoiceChip(
+                        label: Text(
+                          tone.name,
+                          style: TextStyle(color: tokens.text, fontSize: 11),
+                        ),
+                        selected: page.paperTone == tone,
+                        onSelected: (_) => widget.workspace.updatePageMeta(
+                          page.id,
+                          (cur) => cur.copyWith(paperTone: tone),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Page Size',
+                  style: TextStyle(color: tokens.textSubtle, fontSize: 11),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: <Widget>[
+                    for (final size in const <String>['Inf', 'A4', 'A5', 'A6'])
+                      ChoiceChip(
+                        label: Text(
+                          size,
+                          style: TextStyle(color: tokens.text, fontSize: 11),
+                        ),
+                        selected: paperSize == size,
+                        onSelected: (_) {
+                          unawaited(_updateExtra(page, 'paperSize', size));
+                          setState(() {});
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Ruling',
+                  style: TextStyle(color: tokens.textSubtle, fontSize: 11),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: <Widget>[
+                    for (final tpl in PaperTemplate.values)
+                      ChoiceChip(
+                        label: Text(
+                          tpl.name,
+                          style: TextStyle(color: tokens.text, fontSize: 11),
+                        ),
+                        selected: page.paperTemplate == tpl,
+                        onSelected: (_) => widget.workspace.updatePageMeta(
+                          page.id,
+                          (cur) => cur.copyWith(paperTemplate: tpl),
+                        ),
+                      ),
+                  ],
+                ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Finger Drawing',
+                    style: TextStyle(color: tokens.text, fontSize: 12.5),
+                  ),
+                  value: s.fingerDrawingEnabled,
+                  onChanged: (v) => widget.settingsStore.update(
+                    s.copyWith(fingerDrawingEnabled: v),
+                  ),
+                ),
+                const Divider(height: 1),
+                _menuTile(
+                  tokens,
+                  Icons.auto_stories_outlined,
+                  _readingMode ? 'Exit Reading Mode' : 'Reading Mode',
+                  () {
+                    setState(() {
+                      _readingMode = !_readingMode;
+                      _openPopover = _EditorPopover.none;
+                    });
+                  },
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.link_outlined,
+                  'Relink Original PDF',
+                  () {
+                    setState(() => _openPopover = _EditorPopover.none);
+                    unawaited(_relinkPdf(page));
+                  },
+                  subtitle: 'Keeps ink and outline attached',
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.ios_share_outlined,
+                  'Export & Slopcards',
+                  () => unawaited(_showExportSheet(page)),
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.history,
+                  'Version History',
+                  () {
+                    setState(() => _openPopover = _EditorPopover.none);
+                    unawaited(_showVersionsDialog(page));
+                  },
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.bookmark_add_outlined,
+                  'Save Template',
+                  () {
+                    setState(() => _openPopover = _EditorPopover.none);
+                    unawaited(_showSaveTemplateDialog(page));
+                  },
+                  subtitle: 'Reuse paper, ink and text in Library',
+                ),
+                _menuTile(
+                  tokens,
+                  Icons.lock_outline,
+                  _isSectionLocked(page)
+                      ? 'Unlock Section'
+                      : 'Protect Section',
+                  () {
+                    setState(() => _openPopover = _EditorPopover.none);
+                    unawaited(_showSectionLockDialog(page));
+                  },
+                  subtitle: 'Local on-device screen lock',
+                ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Ruling',
-              style: TextStyle(color: tokens.textSubtle, fontSize: 11),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              children: <Widget>[
-                for (final tpl in PaperTemplate.values)
-                  ChoiceChip(
-                    label: Text(
-                      tpl.name,
-                      style: TextStyle(color: tokens.text, fontSize: 11),
-                    ),
-                    selected: page.paperTemplate == tpl,
-                    onSelected: (_) => widget.workspace.updatePageMeta(
-                      page.id,
-                      (cur) => cur.copyWith(paperTemplate: tpl),
-                    ),
-                  ),
-              ],
-            ),
-            SwitchListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                'Finger Drawing',
-                style: TextStyle(color: tokens.text, fontSize: 12.5),
-              ),
-              value: s.fingerDrawingEnabled,
-              onChanged: (v) => widget.settingsStore.update(
-                s.copyWith(fingerDrawingEnabled: v),
-              ),
-            ),
-          ],
+          ),
         );
 
       case _EditorPopover.swatches:

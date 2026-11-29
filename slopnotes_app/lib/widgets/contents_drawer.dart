@@ -63,21 +63,20 @@ class ContentsDrawer extends StatelessWidget {
                     ),
                   ),
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
+                SlopOrbButton(
+                  tokens: tokens,
                   tooltip: pinned ? 'Unpin Contents' : 'Pin Contents',
-                  icon: Icon(
-                    pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                    size: 16,
-                    color: pinned ? tokens.accent : tokens.textMuted,
-                  ),
-                  onPressed: onTogglePin,
+                  icon: pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                  size: 28,
+                  active: pinned,
+                  onTap: onTogglePin,
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
+                SlopOrbButton(
+                  tokens: tokens,
                   tooltip: 'Close Contents',
-                  icon: Icon(Icons.close, size: 16, color: tokens.textMuted),
-                  onPressed: onClose,
+                  icon: Icons.close,
+                  size: 28,
+                  onTap: onClose,
                 ),
               ],
             ),
@@ -168,13 +167,11 @@ class ContentsDrawer extends StatelessWidget {
                                         style: TextStyle(color: tokens.text),
                                       ),
                                     ),
-                                    const PopupMenuItem<String>(
+                                    PopupMenuItem<String>(
                                       value: 'delete',
                                       child: Text(
                                         'Delete',
-                                        style: TextStyle(
-                                          color: Color(0xFFEF4444),
-                                        ),
+                                        style: TextStyle(color: tokens.error),
                                       ),
                                     ),
                                   ],
@@ -212,19 +209,46 @@ class ContentsDrawer extends StatelessWidget {
     final ctrl = TextEditingController(text: entry.title);
     final next = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename Chapter'),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (ctx) => SlopGlassModal(
+        tokens: tokens,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Rename Chapter',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 16),
+            SlopGlassTextField(
+              tokens: tokens,
+              controller: ctrl,
+              autofocus: true,
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                SlopGlassButton(
+                  tokens: tokens,
+                  label: 'Cancel',
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                const SizedBox(width: 10),
+                SlopGlassButton(
+                  tokens: tokens,
+                  label: 'Save',
+                  primary: true,
+                  onPressed: () => Navigator.pop(ctx, ctrl.text),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
     ctrl.dispose();

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/ink.dart';
 import '../models/workspace.dart';
+import '../sync/web_schema_mapper.dart';
 import '../theme/slop_theme.dart';
 import 'platform_storage.dart';
 
@@ -466,6 +467,179 @@ class WorkspaceStore extends ChangeNotifier {
     }
     onLocalMutation?.call('pages', pg.id);
     return pg;
+  }
+
+  /// Creates a real, editable page seeded from a saved page template.
+  ///
+  /// Templates migrated from the website carry web-schema ink, text boxes and
+  /// paper colours, so the existing web mapper is reused to copy their content
+  /// into the new page payload instead of only copying the title.
+  Future<NotePage?> createPageFromTemplate(
+    String templateId, {
+    String? notebookId,
+    String? sectionId,
+    String? title,
+  }) async {
+    final tplIdx = _templates.indexWhere(
+      (t) => t['id']?.toString() == templateId && t['deleted'] != true,
+    );
+    if (tplIdx < 0) return null;
+    final tpl = _templates[tplIdx];
+
+    final targetNotebookId = notebookId ?? activeNotebooks.firstOrNull?.id;
+    final nb = targetNotebookId == null ? null : notebookById(targetNotebookId);
+    if (nb == null || nb.isDeleted) return null;
+
+    late final String targetSectionId;
+    if (sectionId != null && sectionById(sectionId) != null) {
+      targetSectionId = sectionId;
+    } else {
+      final sections = sectionsForNotebook(nb.id);
+      targetSectionId = sections.isNotEmpty
+          ? sections.first.id
+          : (await createSection(nb.id, 'Notes')).id;
+    }
+
+    final rawName = tpl['name']?.toString().trim() ?? '';
+    final baseName = rawName.isEmpty ? 'Template' : rawName;
+    final cleanTitle = title?.trim() ?? '';
+    final pageTitle = cleanTitle.isEmpty ? '$baseName Copy' : cleanTitle;
+
+    final paperName = tpl['paperTemplate']?.toString() ?? 'blank';
+    final paperTemplate = PaperTemplate.values.firstWhere(
+      (p) => p.name == paperName,
+      orElse: () => PaperTemplate.blank,
+    );
+
+    final pg = await createPage(
+      nb.id,
+      targetSectionId,
+      pageTitle,
+      paperTemplate: paperTemplate,
+      paperTone: _paperToneFromTemplateColor(tpl['paperColor']?.toString()),
+    );
+
+    // Normalise both web ({width, height, color}) and local ({w, h, colorHex})
+    // text-box keys before handing the template to the web parser.
+    final textBoxes = <Object?>[];
+    final rawTextBoxes = tpl['textBoxes'];
+    if (rawTextBoxes is List) {
+      for (final item in rawTextBoxes) {
+        if (item is! Map) continue;
+        final box = Map<String, Object?>.from(item);
+        box.putIfAbsent('width', () => box['w'] ?? 240);
+        box.putIfAbsent('height', () => box['h'] ?? 44);
+        box.putIfAbsent('color', () => box['colorHex'] ?? '#1A1A1A');
+        textBoxes.add(box);
+      }
+    }
+
+    final mapped = WebSchemaMapper.pageFromWebJson(<String, Object?>{
+      ...tpl,
+      'id': pg.id,
+      'notebookId': pg.notebookId,
+      'sectionId': pg.sectionId,
+      'title': pg.title,
+      'textBoxes': textBoxes,
+    });
+    if (mapped != null) {
+      _loadedPayloads[pg.id] = mapped.payload;
+      final pgIdx = _pages.indexWhere((p) => p.id == pg.id);
+      if (pgIdx >= 0) {
+        _pages[pgIdx] = _pages[pgIdx].copyWith(
+          strokeCount: mapped.payload.inkDoc.totalStrokeCount,
+          textBoxes: mapped.payload.textBoxes,
+          vectorShapes: mapped.payload.vectorShapes,
+          accountingShapes: mapped.payload.accountingShapes,
+          webExtra: <String, Object?>{
+            ...?mapped.page.webExtra,
+            'templateId': templateId,
+          },
+        );
+      }
+      // Queued writer updates the index, stroke count and edit stats itself.
+      await savePagePayload(pg.id);
+    }
+
+    return pageById(pg.id) ?? pg;
+  }
+
+  /// Saves the current page's paper setup and content as a reusable template.
+  /// The stored map uses the website's template keys so imports/sync stay
+  /// compatible, while printout blobs are intentionally omitted: a template
+  /// carries layout and ink, not another notebook's source document.
+  Future<Map<String, Object?>?> saveTemplate(
+    String pageId, {
+    String? name,
+  }) async {
+    final page = pageById(pageId);
+    if (page == null || page.isDeleted) return null;
+
+    await savePagePayload(pageId);
+    final payload = await loadPagePayload(pageId);
+    final web = WebSchemaMapper.pageToWebJson(page, payload, '');
+    final now = DateTime.now();
+    final cleanName = name?.trim() ?? '';
+    final id = 'tpl_${now.microsecondsSinceEpoch}';
+    final template = <String, Object?>{
+      'id': id,
+      'name': cleanName.isEmpty ? '${page.title} Template' : cleanName,
+      'paperTemplate': page.paperTemplate.name,
+      'paperSize': page.webExtra?['paperSize'] ?? 'Inf',
+      'paperOrientation': page.webExtra?['paperOrientation'] ?? 'portrait',
+      'paperColor': _paperColorFromTone(page.paperTone),
+      'lineColor': _lineColorFromTone(page.paperTone),
+      'createdAt': now.millisecondsSinceEpoch,
+      'updatedAt': now.toUtc().toIso8601String(),
+      'strokes': web['strokes'] ?? const <Object?>[],
+      'textBoxes': web['textBoxes'] ?? const <Object?>[],
+      'shapes': web['shapes'] ?? const <Object?>[],
+      'accountingShapes': web['accountingShapes'] ?? const <Object?>[],
+      'tables': page.webExtra?['tables'] ?? const <Object?>[],
+      'tags': page.webExtra?['tags'] ?? const <Object?>[],
+      'sourcePageId': page.id,
+    };
+    _templates.add(template);
+    notifyListeners();
+    await _persistIndex();
+    onLocalMutation?.call('templates', id);
+    return template;
+  }
+
+  /// Soft-deletes a custom template, mirroring the website's `deleted` flag.
+  Future<void> deleteTemplate(String templateId) async {
+    final idx = _templates.indexWhere((t) => t['id']?.toString() == templateId);
+    if (idx < 0 || _templates[idx]['deleted'] == true) return;
+    final next = Map<String, Object?>.from(_templates[idx]);
+    next['deleted'] = true;
+    _templates[idx] = next;
+    notifyListeners();
+    await _persistIndex();
+    onLocalMutation?.call('templates', templateId);
+  }
+
+  String _paperColorFromTone(PaperTone tone) => switch (tone) {
+        PaperTone.obsidian => '#161518',
+        PaperTone.sage => '#F1F4EE',
+        PaperTone.ivory => '#FAF9F5',
+        PaperTone.warmCream => '#FBF6EA',
+      };
+
+  String _lineColorFromTone(PaperTone tone) => switch (tone) {
+        PaperTone.obsidian => '#4A4641',
+        PaperTone.sage => '#B8C4B8',
+        PaperTone.ivory => '#D8D3C7',
+        PaperTone.warmCream => '#C9C0AC',
+      };
+
+  PaperTone _paperToneFromTemplateColor(Object? rawColor) {
+    final color = rawColor?.toString().toUpperCase() ?? '';
+    return switch (color) {
+      '#161518' || '#141413' || '#1A1A19' || '#1B0A18' => PaperTone.obsidian,
+      '#FAF9F5' || '#FDFCF9' || '#FFFFFF' => PaperTone.ivory,
+      '#F1F4EE' => PaperTone.sage,
+      _ => PaperTone.warmCream,
+    };
   }
 
   Future<void> renamePage(String pageId, String title) async {

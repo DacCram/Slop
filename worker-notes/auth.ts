@@ -440,3 +440,264 @@ export async function handleGoogleAuthCallback(
     },
   });
 }
+
+// ---------------------------------------------------------------------------
+// Short-lived pairing codes and device codes.
+//
+// The Flutter app cannot complete a browser-only OAuth redirect, so a user who
+// is already signed in on the website approves a short-lived code. No master
+// key is ever entered into the app.
+// ---------------------------------------------------------------------------
+
+const PAIR_TTL_MS = 10 * 60 * 1000;
+const PAIR_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+interface PairingRecord {
+  code: string;
+  flow: 'pair' | 'device';
+  status: 'pending' | 'approved';
+  createdAt: number;
+  expiresAt: number;
+  token?: string;
+  email?: string;
+  userId?: string;
+  deviceCode?: string;
+}
+
+function pairResponse(
+  body: unknown,
+  status: number,
+  cors: Record<string, string>,
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...cors },
+  });
+}
+
+function randomCode(length: number): string {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => PAIR_ALPHABET[b % PAIR_ALPHABET.length])
+    .join('');
+}
+
+function pairOwner(code: string): string {
+  return `auth_pair:${code}`;
+}
+
+async function readPairRecord(env: NotesWorkerEnv, code: string): Promise<PairingRecord | null> {
+  if (!env.DB || !/^[A-Z0-9]{6,12}$/.test(code)) return null;
+  const row = await env.DB.prepare('SELECT value FROM user_meta WHERE user_id = ? AND key = ?')
+    .bind(pairOwner(code), 'record')
+    .first<{ value: string }>();
+  if (!row) return null;
+  try {
+    const record = JSON.parse(row.value) as PairingRecord;
+    if (record.expiresAt < Date.now()) {
+      await deletePairRecord(env, code);
+      return null;
+    }
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+async function writePairRecord(
+  env: NotesWorkerEnv,
+  code: string,
+  record: PairingRecord,
+): Promise<void> {
+  if (!env.DB) return;
+  await env.DB.prepare(
+    'INSERT OR REPLACE INTO user_meta (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)',
+  )
+    .bind(pairOwner(code), 'record', JSON.stringify(record), Date.now())
+    .run();
+}
+
+async function deletePairRecord(env: NotesWorkerEnv, code: string): Promise<void> {
+  if (!env.DB) return;
+  await env.DB.prepare('DELETE FROM user_meta WHERE user_id = ? AND key = ?')
+    .bind(pairOwner(code), 'record')
+    .run();
+}
+
+async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
+  try {
+    const parsed = JSON.parse(await request.text()) as Record<string, unknown>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function handlePairStart(
+  request: Request,
+  env: NotesWorkerEnv,
+  cors: Record<string, string>,
+): Promise<Response> {
+  if (!env.DB) return pairResponse({ error: 'Database unavailable' }, 503, cors);
+  const now = Date.now();
+  const code = randomCode(6);
+  const record: PairingRecord = {
+    code,
+    flow: 'pair',
+    status: 'pending',
+    createdAt: now,
+    expiresAt: now + PAIR_TTL_MS,
+  };
+  await writePairRecord(env, code, record);
+  const site = resolveReturnOrigin(null, new URL(request.url).origin);
+  return pairResponse(
+    {
+      code,
+      expiresAt: record.expiresAt,
+      verificationUrl: `${site}/?pair=${code}`,
+      interval: 3,
+    },
+    200,
+    cors,
+  );
+}
+
+export async function handlePairApprove(
+  request: Request,
+  env: NotesWorkerEnv,
+  cors: Record<string, string>,
+): Promise<Response> {
+  const session = await authenticateRequest(request, env);
+  if (!session) return pairResponse({ error: 'Sign in on the website first' }, 401, cors);
+  const body = await readJsonBody(request);
+  const code = String(body.code ?? '').toUpperCase().trim();
+  const record = await readPairRecord(env, code);
+  if (!record) return pairResponse({ error: 'Code expired or invalid' }, 404, cors);
+  record.status = 'approved';
+  record.token = session.token;
+  record.email = session.email;
+  record.userId = session.userId;
+  await writePairRecord(env, code, record);
+  return pairResponse({ approved: true, email: session.email }, 200, cors);
+}
+
+export async function handlePairToken(
+  request: Request,
+  env: NotesWorkerEnv,
+  cors: Record<string, string>,
+): Promise<Response> {
+  const body = await readJsonBody(request);
+  const code = String(body.code ?? '').toUpperCase().trim();
+  const record = await readPairRecord(env, code);
+  if (!record) return pairResponse({ error: 'Code expired or invalid' }, 404, cors);
+  if (record.status !== 'approved' || !record.token) {
+    return pairResponse({ status: 'pending' }, 202, cors);
+  }
+  await deletePairRecord(env, code);
+  return pairResponse(
+    {
+      token: record.token,
+      email: record.email ?? '',
+      drive: true,
+    },
+    200,
+    cors,
+  );
+}
+
+export async function handleDeviceStart(
+  request: Request,
+  env: NotesWorkerEnv,
+  cors: Record<string, string>,
+): Promise<Response> {
+  if (!env.DB) return pairResponse({ error: 'Database unavailable' }, 503, cors);
+  const now = Date.now();
+  const deviceCode = generateToken(20);
+  const userCode = randomCode(8);
+  const record: PairingRecord = {
+    code: userCode,
+    flow: 'device',
+    status: 'pending',
+    createdAt: now,
+    expiresAt: now + PAIR_TTL_MS,
+    deviceCode,
+  };
+  await writePairRecord(env, userCode, record);
+  const site = resolveReturnOrigin(null, new URL(request.url).origin);
+  return pairResponse(
+    {
+      deviceCode,
+      userCode,
+      verificationUrl: `${site}/?device_code=${encodeURIComponent(deviceCode)}`,
+      expiresIn: PAIR_TTL_MS / 1000,
+      interval: 5,
+    },
+    200,
+    cors,
+  );
+}
+
+export async function handleDeviceApprove(
+  request: Request,
+  env: NotesWorkerEnv,
+  cors: Record<string, string>,
+): Promise<Response> {
+  const session = await authenticateRequest(request, env);
+  if (!session) return pairResponse({ error: 'Sign in on the website first' }, 401, cors);
+  const body = await readJsonBody(request);
+  const deviceCode = String(body.deviceCode ?? '').trim();
+  const userCode = String(body.userCode ?? '').toUpperCase().trim();
+  const code = userCode.length > 0 ? userCode : '';
+  const record = code.length > 0 ? await readPairRecord(env, code) : null;
+  if (!record || record.flow !== 'device' || record.deviceCode !== deviceCode) {
+    return pairResponse({ error: 'Device code invalid or expired' }, 404, cors);
+  }
+  record.status = 'approved';
+  record.token = session.token;
+  record.email = session.email;
+  record.userId = session.userId;
+  await writePairRecord(env, record.code, record);
+  return pairResponse({ approved: true, email: session.email }, 200, cors);
+}
+
+export async function handleDeviceToken(
+  request: Request,
+  env: NotesWorkerEnv,
+  cors: Record<string, string>,
+): Promise<Response> {
+  const body = await readJsonBody(request);
+  const deviceCode = String(body.deviceCode ?? '').trim();
+  if (!env.DB || !deviceCode) {
+    return pairResponse({ error: 'Invalid device code' }, 400, cors);
+  }
+  const row = await env.DB.prepare(
+    'SELECT user_id, value FROM user_meta WHERE key = ?',
+  )
+    .bind('record')
+    .all<{ user_id: string; value: string }>();
+  for (const r of row.results ?? []) {
+    if (!r.user_id.startsWith('auth_pair:')) continue;
+    let record: PairingRecord;
+    try {
+      record = JSON.parse(r.value) as PairingRecord;
+    } catch {
+      continue;
+    }
+    if (record.flow !== 'device' || record.deviceCode !== deviceCode) continue;
+    if (record.expiresAt < Date.now()) {
+      await deletePairRecord(env, record.code);
+      return pairResponse({ error: 'Code expired' }, 410, cors);
+    }
+    if (record.status !== 'approved' || !record.token) {
+      return pairResponse({ status: 'pending' }, 202, cors);
+    }
+    await deletePairRecord(env, record.code);
+    return pairResponse(
+      { token: record.token, email: record.email ?? '', drive: true },
+      200,
+      cors,
+    );
+  }
+  return pairResponse({ error: 'Device code not found' }, 404, cors);
+}

@@ -57,24 +57,17 @@ class CanvasRulerOverlay extends StatelessWidget {
           onPanUpdate: (d) {
             onChange(ruler.copyWith(center: ruler.center + d.delta));
           },
-          child: Container(
-            decoration: BoxDecoration(
-              color: tokens.glassStrong.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: tokens.glassBorder, width: 1.2),
-              boxShadow: <BoxShadow>[
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.2),
-                  blurRadius: 12,
-                ),
-              ],
-            ),
+          child: SlopGlassPill(
+            tokens: tokens,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             child: Row(
               children: <Widget>[
-                IconButton(
+                SlopOrbButton(
+                  tokens: tokens,
                   tooltip: 'Rotate -5°',
-                  icon: Icon(Icons.rotate_left, size: 16, color: tokens.text),
-                  onPressed: () => onChange(
+                  icon: Icons.rotate_left,
+                  size: 28,
+                  onTap: () => onChange(
                     ruler.copyWith(angleRad: ruler.angleRad - math.pi / 36),
                   ),
                 ),
@@ -103,17 +96,21 @@ class CanvasRulerOverlay extends StatelessWidget {
                     ),
                   ),
                 ),
-                IconButton(
+                SlopOrbButton(
+                  tokens: tokens,
                   tooltip: 'Rotate +5°',
-                  icon: Icon(Icons.rotate_right, size: 16, color: tokens.text),
-                  onPressed: () => onChange(
+                  icon: Icons.rotate_right,
+                  size: 28,
+                  onTap: () => onChange(
                     ruler.copyWith(angleRad: ruler.angleRad + math.pi / 36),
                   ),
                 ),
-                IconButton(
+                SlopOrbButton(
+                  tokens: tokens,
                   tooltip: 'Close ruler',
-                  icon: Icon(Icons.close, size: 16, color: tokens.textMuted),
-                  onPressed: () => onChange(ruler.copyWith(visible: false)),
+                  icon: Icons.close,
+                  size: 28,
+                  onTap: () => onChange(ruler.copyWith(visible: false)),
                 ),
               ],
             ),

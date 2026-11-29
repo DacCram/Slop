@@ -5,12 +5,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../build_info.dart';
 import '../models/settings.dart';
+import '../models/workspace.dart';
+import '../services/office_conversion_service.dart';
 import '../services/preview_store.dart';
 import '../services/settings_store.dart';
 import '../services/todo_store.dart';
 import '../services/workspace_store.dart';
 import '../sync/migration_service.dart';
 import '../sync/sync_engine.dart';
+import 'migration_wizard.dart';
 import '../theme/slop_theme.dart';
 import '../utils/os_shortcuts.dart';
 
@@ -25,7 +28,7 @@ Future<void> showSettingsStudioDialog({
 }) {
   return showDialog<void>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.52),
+    barrierColor: tokens.backdrop,
     builder: (ctx) => _SettingsStudioDialog(
       settingsStore: settingsStore,
       workspace: workspace,
@@ -59,12 +62,12 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
   late TextEditingController _geminiKeyCtrl;
   late TextEditingController _slopcardsTokenCtrl;
   late TextEditingController _slopcardsUrlCtrl;
-  late TextEditingController _syncEmailCtrl;
-  late TextEditingController _syncTokenCtrl;
   late String _geminiModel;
   bool _savedToast = false;
   String? _migrationSummary;
   String? _syncNotice;
+  String? _conversionNotice;
+  List<ConversionJob> _conversionJobs = const <ConversionJob>[];
 
   @override
   void initState() {
@@ -76,11 +79,74 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
     _slopcardsUrlCtrl = TextEditingController(
       text: widget.settingsStore.settings.slopcardsApiUrl,
     );
-    _syncEmailCtrl = TextEditingController(
-      text: widget.settingsStore.settings.syncUserEmail,
-    );
-    _syncTokenCtrl = TextEditingController();
     _geminiModel = widget.settingsStore.settings.geminiModel;
+    _loadConversionQueue();
+  }
+
+  OfficeConversionService? get _converter {
+    final ws = widget.workspace;
+    if (ws == null) return null;
+    return OfficeConversionService(
+      storage: ws.storage,
+      workerOrigin: widget.settingsStore.settings.syncApiUrl,
+      authToken: widget.settingsStore.notesAuthToken,
+    );
+  }
+
+  Future<void> _loadConversionQueue() async {
+    final converter = _converter;
+    if (converter == null) return;
+    final jobs = await converter.loadQueue();
+    if (!mounted) return;
+    setState(() {
+      _conversionJobs = jobs;
+      _conversionNotice = jobs.isEmpty
+          ? null
+          : '${jobs.length} Office conversion(s) queued. Local render is a fallback preview only.';
+    });
+  }
+
+  Future<void> _retryConversions() async {
+    final converter = _converter;
+    if (converter == null || _conversionJobs.isEmpty) return;
+    var ok = 0;
+    var failed = 0;
+    final remaining = <ConversionJob>[];
+    for (final job in _conversionJobs) {
+      final res = await converter.retry(job);
+      if (res.isServerPdf) {
+        ok++;
+        final page = widget.workspace?.pageById(job.pageId);
+        if (page != null && res.canonicalPath != null) {
+          final printouts = <PagePrintout>[
+            for (final pr in page.printouts)
+              pr.id == job.printoutId
+                  ? pr.copyWith(
+                      storedPath: res.canonicalPath,
+                      storageKey: res.canonicalPath,
+                      canonicalPdfBlobId: res.canonicalBlobId,
+                      pageCount: res.pageCount,
+                      pageSizes: res.pageSizes,
+                      webMeta: res.printoutMeta,
+                    )
+                  : pr,
+          ];
+          await widget.workspace!.updatePageMeta(
+            job.pageId,
+            (current) => current.copyWith(printouts: printouts),
+          );
+        }
+        await converter.remove(job.pageId, job.printoutId);
+      } else {
+        failed++;
+        remaining.add(job.copyWith(attempts: job.attempts + 1, lastError: res.error));
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _conversionJobs = remaining;
+      _conversionNotice = 'Converted $ok; $failed still queued for retry.';
+    });
   }
 
   @override
@@ -88,8 +154,6 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
     _geminiKeyCtrl.dispose();
     _slopcardsTokenCtrl.dispose();
     _slopcardsUrlCtrl.dispose();
-    _syncEmailCtrl.dispose();
-    _syncTokenCtrl.dispose();
     super.dispose();
   }
 
@@ -117,12 +181,55 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
       final c = report.importedCounts;
       setState(() {
         _migrationSummary =
-            'Imported ${c.notebooks} notebooks · ${c.sections} sections · ${c.pages} pages · ${c.strokes} strokes · ${c.printouts} printouts (verified=${report.verified}, conflicts=${report.conflictsCreated})';
+            'Imported ${c.notebooks} notebooks · ${c.sections} sections · ${c.pages} pages · ${c.strokes} strokes · ${c.printouts} printouts '
+            '(verified=${report.verified}, conflicts=${report.conflictsCreated}, missing blobs=${report.missingBlobIds.length})';
       });
+      await _fetchMissing();
     } catch (e) {
       if (!mounted) return;
       setState(() => _migrationSummary = 'Import failed: $e');
     }
+  }
+
+  Future<void> _openMigration() async {
+    final ws = widget.workspace;
+    final engine = widget.syncEngine;
+    if (ws == null || engine == null) return;
+    await showMigrationWizard(
+      context: context,
+      tokens: SlopTokens.resolve(
+        surfaceMode: widget.settingsStore.settings.surfaceMode,
+        shadeIndex: widget.settingsStore.settings.shadeIndex,
+        themePreset: widget.settingsStore.settings.themePreset,
+        fontMode: widget.settingsStore.settings.fontMode,
+      ),
+      workspace: ws,
+      settingsStore: widget.settingsStore,
+      syncEngine: engine,
+      previewStore: widget.previewStore,
+      todoStore: widget.todoStore,
+    );
+  }
+
+  Future<void> _fetchMissing() async {
+    final ws = widget.workspace;
+    if (ws == null) return;
+    final token = widget.settingsStore.notesAuthToken.trim();
+    if (token.isEmpty) {
+      if (mounted) setState(() => _syncNotice = 'Connect an account first.');
+      return;
+    }
+    final res = await MigrationService.fetchMissingPrintoutBlobs(
+      workspace: ws,
+      workerOrigin: widget.settingsStore.settings.syncApiUrl,
+      authToken: token,
+    );
+    if (!mounted) return;
+    setState(() {
+      _syncNotice = res.stillMissing.isEmpty
+          ? 'Fetched ${res.fetched} missing file(s).'
+          : 'Fetched ${res.fetched}; ${res.stillMissing.length} still missing.';
+    });
   }
 
   @override
@@ -244,8 +351,8 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                   Container(
                     width: 8,
                     height: 8,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF10B981),
+                    decoration: BoxDecoration(
+                      color: tokens.success,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -262,7 +369,7 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Phase 2 stores notebooks, printouts, and vector ink atomically on device. Cloud Sync & Drive Backup migration is scheduled for Phase 3.',
+                'Notebooks, printouts and vector ink are stored atomically on device. Cloud sync, Google sign-in, Drive backups and missing-file recovery are available in the migration wizard.',
                 style: TextStyle(
                   color: tokens.textMuted,
                   fontSize: 12,
@@ -287,59 +394,21 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
               ),
               if (widget.syncEngine != null) ...<Widget>[
                 const SizedBox(height: 12),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: TextField(
-                        controller: _syncEmailCtrl,
-                        style: TextStyle(color: tokens.text, fontSize: 12.5),
-                        decoration: _inputDecoration(tokens, 'Sync Email'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _syncTokenCtrl,
-                        obscureText: true,
-                        style: TextStyle(color: tokens.text, fontSize: 12.5),
-                        decoration: _inputDecoration(tokens, 'Setup Token'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: <Widget>[
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: tokens.accent,
-                        foregroundColor: tokens.accentFg,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                      onPressed: () async {
-                        final res =
-                            await widget.syncEngine!.connectWithSetupToken(
-                          setupToken: _syncTokenCtrl.text,
-                          email: _syncEmailCtrl.text,
-                        );
-                        if (mounted) {
-                          setState(() {
-                            _syncNotice = res.success
-                                ? 'Connected · Syncing...'
-                                : (res.error ?? 'Connect failed');
-                          });
-                        }
-                        if (res.success) {
-                          await widget.syncEngine!.syncNow(forcePull: true);
-                        }
-                      },
-                      child: const Text('Connect & Sync'),
+                    SlopGlassButton(
+                      tokens: tokens,
+                      label: 'Migrate / Connect',
+                      icon: Icons.cloud_sync,
+                      primary: true,
+                      onPressed: _openMigration,
                     ),
-                    OutlinedButton(
+                    SlopGlassButton(
+                      tokens: tokens,
+                      label: 'Sync Now',
+                      icon: Icons.sync,
                       onPressed: () async {
                         final ok =
                             await widget.syncEngine!.syncNow(forcePull: true);
@@ -352,15 +421,37 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                           });
                         }
                       },
-                      child: const Text('Sync Now'),
                     ),
                     if (widget.workspace != null)
-                      OutlinedButton(
+                      SlopGlassButton(
+                        tokens: tokens,
+                        label: 'Import Web Backup',
+                        icon: Icons.file_upload_outlined,
                         onPressed: _importBackupJson,
-                        child: const Text('Import Web Backup'),
                       ),
+                    SlopGlassButton(
+                      tokens: tokens,
+                      label: 'Fetch missing files',
+                      icon: Icons.cloud_download,
+                      onPressed: _fetchMissing,
+                    ),
+                    SlopGlassButton(
+                      tokens: tokens,
+                      label: _conversionJobs.isEmpty
+                          ? 'Conversion queue (0)'
+                          : 'Retry conversions (${_conversionJobs.length})',
+                      icon: Icons.transform,
+                      onPressed: _retryConversions,
+                    ),
                   ],
                 ),
+                if (_conversionNotice != null) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    _conversionNotice!,
+                    style: TextStyle(color: tokens.accent, fontSize: 11.5),
+                  ),
+                ],
                 if (_syncNotice != null) ...<Widget>[
                   const SizedBox(height: 6),
                   Text(
@@ -461,7 +552,7 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                     Text(
                       'Saved locally',
                       style: TextStyle(
-                        color: const Color(0xFF10B981),
+                        color: tokens.success,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -596,7 +687,7 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                             decoration: BoxDecoration(
                               color: activeModeInfo.shades[i].color,
                               shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white24),
+                              border: Border.all(color: tokens.glassBorderStrong),
                             ),
                           ),
                           const SizedBox(width: 10),

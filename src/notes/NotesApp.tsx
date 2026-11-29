@@ -9,6 +9,7 @@ import {
 import { AppearanceProvider } from './hooks/useNotesAppearance';
 import { useNotesViewport } from './hooks/useNotesViewport';
 import { DashboardView } from './views/DashboardView';
+import { PairingApprovalModal } from './components/PairingApprovalModal';
 
 const EditorView = lazy(() =>
   import('./views/EditorView').then((m) => ({ default: m.EditorView })),
@@ -403,6 +404,7 @@ function NotesShell() {
           />
         </Suspense>
       )}
+      <PairingApprovalModal />
     </>
   );
 }
