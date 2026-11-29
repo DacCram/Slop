@@ -93,10 +93,77 @@ The temporary Playwright scripts were removed after verification and are not par
 - Entry asset: `assets/index-Bna_zLFN.js`.
 - Version string verified from the live asset: **`2.4.0-261129.rw2t`**.
 - Live HTML viewport meta rechecked after deployment: `width=device-width, initial-scale=1.0, viewport-fit=cover`.
+- This deployment was the production alias until `2026-11-29T03:38:27Z`, when the alias was rolled back to `fe84cbf5-e3fb-4631-9323-41c48d46ddec` as documented below. It remains available as the immediate undo target.
 - Previous production deployment was `7ab43663-eb84-4fe6-ae68-486b063773a7` (`https://7ab43663.slopnotes.pages.dev`); it remains available as a rollback target.
 - The 26 Nov stable deployment `fe84cbf5-e3fb-4631-9323-41c48d46ddec` remains available at `https://fe84cbf5.slopnotes.pages.dev` as the behavioural reference.
 
 No known functional issues remain from this revert. The limitations are the missing 26 Nov source snapshot/no source map and the hardware caveat above.
+
+## Production alias rollback to the 26 Nov deployment (29 Nov 2026)
+
+- Rollback time: **`2026-11-29T03:38:27.5382725Z`**.
+- Method: Cloudflare Pages rollback API on the existing production deployment only. No source redeploy, Worker deploy, Flutter deploy, D1/blob write, IndexedDB/localStorage write or browser site-data clearing was part of the alias change.
+- Alias moved from: **`9ad4bc4e-7477-42eb-9582-4c7f749c35eb`** (`https://9ad4bc4e.slopnotes.pages.dev`), version **`2.4.0-261129.rw2t`**, entry asset `assets/index-Bna_zLFN.js`.
+- Alias moved to: **`fe84cbf5-e3fb-4631-9323-41c48d46ddec`** (`https://fe84cbf5.slopnotes.pages.dev`), version **`2.4.0-261126.mmg9`**, entry asset `assets/index-Bzk-WApR.js`.
+- Cloudflare API confirmed the canonical deployment after the call was `fe84cbf5-e3fb-4631-9323-41c48d46ddec`.
+- `https://slopnotes.pages.dev/` was rechecked after the change and served the exact target asset `assets/index-Bzk-WApR.js` with version string **`2.4.0-261126.mmg9`**. The dashboard loaded without a blank screen.
+- The source branch was not redeployed; the only repository change for this alias rollback is this documentation update.
+
+### Data backup
+
+All data work was done on copies of Chrome's default profile. The live browser profile, IndexedDB, localStorage, blob storage and sync data were not cleared or modified.
+
+- Full low-level site-data copy (read-only from the live profile): `C:\Users\pande\Documents\SlopnotesBackups\pre-rollback-20261129-033423\audit-original-profile`. This includes `https_slopnotes.pages.dev_0.indexeddb.leveldb` and the full `https_slopnotes.pages.dev_0.indexeddb.blob` directory (205,790,975 bytes), plus related Slopnotes origins.
+- Full app-level JSON backup: `C:\Users\pande\Documents\SlopnotesBackups\pre-rollback-20261129-033423\slopnotes-full-data-backup.json` — 23,473,264 bytes, readable, parsed successfully, checksum `b8bc503b`.
+- Counts record: `C:\Users\pande\Documents\SlopnotesBackups\pre-rollback-20261129-033423\counts-pre-rollback-full.json`.
+- An earlier export in the same folder, `slopnotes-current-production-backup.json`, is superseded and retained only as diagnostic evidence: that copy lacked browser auth state, so the app migration pruned blobs and flattened annotation records during export. The full copy above preserves all 262 blobs and all 809 strokes.
+
+Pre-rollback counts from the full copy (active records, excluding deleted/purged records):
+
+| Item | Count |
+| --- | ---: |
+| Notebooks | 3 active (11 raw records) |
+| Sections | 12 active (30 raw records) |
+| Pages | 59 active (143 raw records) |
+| Annotation strokes | 809 |
+| Text boxes | 2 |
+| Shapes/outlines-type shape records | 0 |
+| Printouts | 59 |
+| Contents/outline entries | 270 |
+| IndexedDB blobs | 262 |
+
+### Annotation and data verification after rollback
+
+Verified at `2026-11-29T03:48:55.616Z` against a fresh copy of the full data with browser service workers blocked so the stale `2.4.0-261129.rw2t` cached bundle could not be served. No site data was cleared. Result file: `C:\Users\pande\Documents\SlopnotesBackups\pre-rollback-20261129-033423\post-rollback-verification.json`.
+
+- Counts after rollback were identical to the pre-rollback full-data counts: 3 notebooks, 12 sections, 59 pages, 809 strokes, 2 text boxes, 0 shapes, 59 printouts and 270 outline entries. No count dropped and no ink was missing.
+- The dashboard loaded on `https://slopnotes.pages.dev/` with `assets/index-Bzk-WApR.js` and no page errors.
+- **AC113** (`pg_on_mwwq61lo_0_0_jeb`, "AC113 Course Notes"): 121 ink strokes in the record and 121 rendered on the stage; 1 printout record rendered as 3 PDF page tiles/canvases; 22 Contents entries rendered.
+- **AC116** (`pg_on_mwwqbunt_1_0_jfh`, "2026_seminar 1 questions(1)"): 1 `AC116.pdf` printout record rendered as 2 PDF page tiles/canvases; no ink or Contents were expected on that page.
+- **Law** (notebook `nb_on_mwwqfp5o_ff58`, page `pg_mwxos5de_gf9a`, "Week 10 Officers of the Company"): 1 `Week_10_Lecture.pptx` printout record rendered as 6 printout tiles/canvases; 18 Contents records with 5 visible Contents entries; no ink was expected on that page.
+- No page errors were reported during any of the above checks.
+- Caveat: this was headless desktop Chrome with service workers blocked in a copied profile. It validates rendering of existing data on the rolled-back bundle; it is not an iPad Pencil, physical pinch or device-performance test.
+
+### Exact commands to undo the alias rollback
+
+The alias can be restored to the pre-rollback deployment `9ad4bc4e-7477-42eb-9582-4c7f749c35eb` with the Cloudflare Pages rollback API. The token is read from Wrangler config and is never printed.
+
+```powershell
+$config = "$env:USERPROFILE\.wrangler\config\default.toml"
+$token = ([regex]::Match((Get-Content $config -Raw), '(?m)^oauth_token\s*=\s*"([^"]+)"')).Groups[1].Value
+if (-not $token) { throw 'No Wrangler OAuth token found' }
+$headers = @{ Authorization = "Bearer $token" }
+Invoke-RestMethod -Uri 'https://api.cloudflare.com/client/v4/accounts/11cb79f7ebdb82dbff84f99ba29624a9/pages/projects/slopnotes/deployments/9ad4bc4e-7477-42eb-9582-4c7f749c35eb/rollback' -Headers $headers -Method Post
+```
+
+The command used for the rollback that this undoes was identical except for the deployment ID `fe84cbf5-e3fb-4631-9323-41c48d46ddec`.
+
+Cloudflare dashboard steps for the same undo:
+
+1. Open **Workers & Pages → slopnotes → Deployments**.
+2. Find deployment **`9ad4bc4e-7477-42eb-9582-4c7f749c35eb`** (`https://9ad4bc4e.slopnotes.pages.dev`, branch `main`, source `33fe6fe`, version `2.4.0-261129.rw2t`).
+3. Open its **⋮** menu and choose **Alias to production** (or the equivalent **Rollback to this deployment** option), then confirm.
+4. Recheck that `https://slopnotes.pages.dev/` serves `assets/index-Bna_zLFN.js` and version `2.4.0-261129.rw2t`. Do not clear browser site data; the existing IndexedDB and blobs remain in place.
 
 ## Exact commands to undo the revert
 
