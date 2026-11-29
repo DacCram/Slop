@@ -20,6 +20,16 @@
       },
       "versions": [
         {
+          "version": "0.1.15",
+          "buildVersion": "15",
+          "date": "2026-11-29T01:29:24Z",
+          "size": 8830879,
+          "sha256": "567e25177a0ceb4dd1eeca705120c41554b4b32d1ebe2558f6451e9080e3e354",
+          "minOSVersion": "15.0",
+          "downloadURL": "https://github.com/DacCram/Slop/releases/download/slopnotes-build-15/SlopNotes-unsigned-15.ipa",
+          "localizedDescription": "SlopNotes 0.1.15 (build 15) \u00b7 commit 5bd7d6d (5bd7d6d9d8a84d0bfb42002720dff19566e06dc4) \u00b7 workflow run #15."
+        },
+        {
           "version": "0.1.14",
           "buildVersion": "14",
           "date": "2026-11-28T23:28:28Z",
