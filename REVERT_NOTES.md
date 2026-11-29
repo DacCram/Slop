@@ -188,3 +188,110 @@ git reset --hard backup/original-site-before-revert-2026-11-28
 ```
 
 Re-deploy the Pages site from the restored tree if you want the live site to follow the undo.
+
+## 29 Nov 2026 — alias rollback, isolated D1 fix, and final audited deployment
+
+### Rollback and data snapshot
+
+- Production alias was rolled back (alias-only, no source redeploy) to `fe84cbf5-e3fb-4631-9323-41c48d46ddec` (`https://fe84cbf5.slopnotes.pages.dev`, asset `index-Bzk-WApR.js`).
+- Fresh pre-fix snapshot: `C:\Users\pande\Documents\SlopnotesBackups\pre-isolated-fix-20261129-143327\slopnotes-current-state-backup.json` (303,805,456 bytes, SHA-256 `5d6aa73831cc815bf4e87e4267c5030b068de10dfda67c2aef678c3bc00b0c5a`). No IndexedDB, localStorage, D1, blob storage, sync data or browser site data was cleared.
+- Snapshot counts: 3 active notebooks, 12 sections, 59 pages, 809 annotation strokes, 2 text boxes, 59 printouts, 270 Contents entries, 262 blobs / 210,204,551 blob bytes.
+- Post-rollback verification with service workers blocked passed; AC113 showed 122 strokes (one pre-existing extra stroke `stk_mx1xou54_5nwe` versus the JSON snapshot), AC116 and Law unchanged, no count dropped, no page errors.
+
+### Isolated D1 sync-loop fix (only fix reapplied)
+
+- Source: detached worktree at `33fe6fe8faff7a4fd7133bb9d178f1b6f163608d` (`C:\Users\pande\Documents\antigravity\zealous-hubble-d1-isolated`). At that commit all four requested safeguards are already present and byte-identical to `HEAD`: `onCloseRef` isolated sync effect, `slopcardsTasksSyncInFlight` dedupe, 60 s visibility cooldown, and in-memory task/shift/label map updates with no-op fast paths preserved. No source D1 edits were needed.
+- Build: `npm run build:notes` passed; isolated asset `index-Bkibc9ZY.js`.
+- Preview: `https://1414374c.slopnotes.pages.dev` (alias `https://preview-d1-isolated.slopnotes.pages.dev`). Production alias was left on `fe84cbf5` during the audit.
+- Full preview audit (`C:\Users\pande\AppData\Local\Temp\opencode\d1-isolated-preview-audit\summary.json`) passed 13/13:
+  - AC113/AC116/Law render and survive reload with strokes, printouts and Contents intact (AC113 122 strokes, 2 tiles, 22 Contents; AC116 0 strokes, 1 tile; Law 0 strokes, 4 tiles, 5 visible Contents).
+  - Pen and highlighter strokes persist after reload (`pen 0→1`, `highlighter 1→2`, tools preserved).
+  - To-Do overlay: 0 `/api/tasks/sync` requests on first open and 0 across 10 open/close cycles.
+  - PDF/PPTX/DOCX/XLSX imports render non-blank pages with no overlaps or right-edge clipping; DOCX table rows and XLSX rows intact; PDF export completed.
+- D1 insights over 1 h around that audit (`d1-before-*.json` / `d1-after-*.json` in the same folder): `recall-db` `SELECT * FROM tasks WHERE user_id = ?` 6→8 runs / 102→136 rows, `SELECT value FROM user_meta ... key = ?` 25→0, `SELECT key, value FROM user_meta ...` 8→22 runs / 384→1,056 rows; `slopnotes-db` blob-existence 95→141 runs, blob-chunk reads 12→21 runs. These are normal first-open/import reads; the browser-level replay count was zero.
+
+### Master-fix groups — decision record
+
+- Office-to-PDF-first / web outline extraction group built as preview `https://01b83ba0.slopnotes.pages.dev` (asset `index-SjG8fHN1.js`). It failed the audit: the fallback XLSX converter truncates row labels (`Total Amount to ...`, `137 Old Woosehil...`) instead of the baseline's full text (`Total Amount to Pay`, `137 Old Woosehill Lane`). Per the no-Office-row-damage rule, this group was **not** reapplied.
+- The fallback UI itself worked (`Converted on device (fallback): ...` plus `Retry server conversion`), but server conversion could not be live-tested because `CONVERTER_URL` is unset; `/api/convert` returns `client-fallback`.
+- The other listed groups required no web reapplication: stationary top bar, themes, Recycle Bin filtering, last-viewed previews, Gemini Flash Lite Latest selector, persisted tool settings, blank accounting templates with Pencil passthrough and right-side Contents are already present in the stable `33fe6fe` baseline; Liquid Glass circular UX and Slopcards to-do overlay sync are Flutter-only and were excluded by the no-Slopcards/no-Flutter rule.
+- Unrelated working-tree changes (Google sign-in/pairing, worker auth schema, web-clip PDF, PBKDF2 section passwords, lasso rotate handle) were deliberately not reapplied: they were not in the approved group list, and the pairing/auth changes would require a Worker/D1 deploy that could affect other deployments.
+
+### Post-D1-fix deployment — rejected and superseded
+
+- Deployed the audited isolated bundle only: `wrangler pages deploy dist-notes --project-name slopnotes --branch main` from the `33fe6fe` worktree.
+- That deployment was briefly the production alias: **`9b2b7743-681a-4414-bc0c-6168555cb7c7`** (`https://9b2b7743.slopnotes.pages.dev`), created `2026-11-29T15:57:50.063755Z`, `commit_hash: 33fe6fe8faff7a4fd7133bb9d178f1b6f163608d`, `commit_dirty: false`. It was **rejected** by the subsequent audit and is **not** the canonical baseline. The 26 Nov deployment `fe84cbf5-e3fb-4631-9323-41c48d46ddec` is the approved production version.
+- While aliased it served `assets/index-Bkibc9ZY.js` / `2.4.0-261129.n8jk`. It is retained only as an undo target, together with `cc9bab37-3732-4edd-b400-c41b6616227f` (bad bundle undo target).
+- Post-deploy verification on a fresh copy of the snapshot (`post-final-deploy-verification.json`): AC113/AC116/Law render with annotations, Contents and printouts; no count dropped; no page errors. Counts after the app ran in that copied profile were 3 notebooks, 12 sections, 79 pages, 814 strokes, 2 text boxes, 0 shapes, 75 printouts, 309 Contents and 278 blobs — higher than the JSON snapshot (59 pages / 809 strokes / 59 printouts / 270 Contents / 262 blobs), i.e. nothing was lost; the increase is from the app's normal sync restoring records into that copy.
+- The asset check in that script reported the pre-deploy cached asset from the copied Chrome profile; a brand-new-profile check (`post-final-deploy-asset-check.json`) and a direct edge fetch both confirm `index-Bkibc9ZY.js` is served.
+- Service-worker caveat: the app registers a Workbox service worker with `skipWaiting()`/`clientsClaim()`, but the old worker can serve its precached `index.html` for a few navigations while the browser fetches and activates the updated `sw.js`. A real-browser check with service workers allowed (`post-final-deploy-sw-allow-check.json`) showed the old asset on navigations 1–3 and the new `index-Bkibc9ZY.js` on navigation 4 (~20 s). No user data needs to be cleared.
+- Remaining checks require real hardware and were not performed: iPad Pencil input, trackpad pinch, 120 Hz scrolling, palm rejection.
+
+## Final production state — approved 26 Nov build restored (29 Nov 2026)
+
+### Decision and alias rollback
+
+- The 26 Nov deployment **`fe84cbf5-e3fb-4631-9323-41c48d46ddec`** is the latest **approved** production version and the canonical baseline: version **`2.4.0-261126.mmg9`**, asset `assets/index-Bzk-WApR.js`, preview `https://fe84cbf5.slopnotes.pages.dev`. It is the current production alias.
+- The post-D1-fix deployment **`9b2b7743-681a-4414-bc0c-6168555cb7c7`** (`index-Bkibc9ZY.js`, `2.4.0-261129.n8jk`) was rejected and superseded; it is retained only as an undo target. **`cc9bab37-3732-4edd-b400-c41b6616227f`** is also retained as an undo target only.
+- Rollback time: **`2026-11-29T17:03:05.4865543Z`**.
+- Method: Cloudflare Pages rollback API on the existing 26 Nov production deployment only. No source rebuild or redeploy, no Worker/D1 deploy, no Flutter deploy, no sync or storage format change, no IndexedDB/localStorage/blob write and no browser site-data clearing. Only the `slopnotes` Pages production alias changed; Slopcards was not deployed or modified.
+- Alias moved from: **`9b2b7743-681a-4414-bc0c-6168555cb7c7`** (`https://9b2b7743.slopnotes.pages.dev`, branch `main`, source `33fe6fe8faff7a4fd7133bb9d178f1b6f163608d`, created `2026-11-29T15:57:50.063755Z`).
+- Alias moved to: **`fe84cbf5-e3fb-4631-9323-41c48d46ddec`** (`https://fe84cbf5.slopnotes.pages.dev`, branch `main`, base commit `54083f2df13a6faf491c081675e00c8b17cd2a1e`, created `2026-11-26T19:43:57.604438Z`).
+- Cloudflare API confirmed `canonical_deployment.id = fe84cbf5-e3fb-4631-9323-41c48d46ddec` after the call.
+- Direct fetch of `https://slopnotes.pages.dev/` returned HTTP 200 with `assets/index-Bzk-WApR.js` and version `2.4.0-261126.mmg9`.
+
+### Backup taken before this rollback
+
+- All data work used read-only copies of Chrome's default profile. The live browser profile, IndexedDB, localStorage, blobs, D1, sync data and user data were not modified or cleared.
+- Profile copy: `C:\Users\pande\Documents\SlopnotesBackups\pre-rollback-2-20261129-170114\chrome-profile` — slopnotes IndexedDB leveldb and blob storage, Local Storage (including auth token), Local State, Preferences and Service Worker registration DB. `Network\Cookies` could not be copied because Chrome holds an exclusive lock; app authentication is stored in Local Storage (`slopnotes.auth.token`), which was preserved and verified (token length 64, backend `/api/health` 200), so cookies were not needed.
+- Full app-level JSON backup: `C:\Users\pande\Documents\SlopnotesBackups\pre-rollback-2-20261129-170114\slopnotes-full-data-backup.json` — 316,909,516 bytes, parsed successfully (readable), FNV checksum `1251212b`, SHA-256 `d655924df380f8fec4df64e6f1e8912819946b3f23cbd8ec5248c94d08b028e8`. Includes all app state and blob bytes.
+- Counts record: `C:\Users\pande\Documents\SlopnotesBackups\pre-rollback-2-20261129-170114\counts-pre-rollback.json`. Verification records in the same folder: `fresh-profile-asset-check.json`, `post-rollback-verification.json` and `post-rollback-sw-allow-check.json`.
+- The export navigated only to `manifest.webmanifest`, so app JavaScript did not run against the copy and no migration or sync mutated the snapshot.
+
+Counts (active records, excluding deleted/purged) before and after the alias rollback:
+
+| Item | Before | After |
+| --- | ---: | ---: |
+| Notebooks | 3 | 3 |
+| Sections | 12 | 12 |
+| Pages | 59 | 59 |
+| Annotation strokes | 810 | 810 |
+| Text boxes | 2 | 2 |
+| Shapes | 0 | 0 |
+| Printouts | 59 | 59 |
+| Contents entries | 270 | 270 |
+| IndexedDB blobs | 271 | 271 |
+
+Backup blob bytes: 219,721,970. No count dropped; blob bytes were not re-measured after the check, but the blob count was unchanged.
+
+### Verification after rollback
+
+- Fresh browser profile with no site data and service workers blocked: `https://slopnotes.pages.dev/` served `assets/index-Bzk-WApR.js` with version `2.4.0-261126.mmg9`, the dashboard rendered (not blank), and there were no page errors (`fresh-profile-asset-check.json`).
+- Data verification on a fresh copy of the backed-up profile with service workers blocked passed every check (`post-rollback-verification.json`): live asset/version correct, all three pages rendered with their annotations, printouts and Contents, all counts preserved, no page or console errors.
+- **AC113** (`pg_on_mwwq61lo_0_0_jeb`, "AC113 Course Notes"): 122 strokes in the record and 122 on the stage; 1 printout record rendered as 2 viewport-visible PDF tiles/canvases plus 1 locked vector annotation layer; 22 Contents entries.
+- **AC116** (`pg_on_mwwqbunt_1_0_jfh`, "2026_seminar 1 questions(1)"): 0 strokes as expected; 1 `AC116.pdf` printout record rendered as 2 tiles/canvases; 0 Contents entries as expected in the data.
+- **Law** (notebook `nb_on_mwwqfp5o_ff58`, page `pg_mwxos5de_gf9a`, "Week 10 Officers of the Company"): 0 strokes as expected; 1 `Week_10_Lecture.pptx` printout record rendered as 6 tiles/canvases; 18 Contents records with 5 visible Contents entries.
+- Printout tiles are viewport-virtualized in the app, so the exact DOM tile count varies with viewport size and scroll position; the check asserts that at least one tile and canvas renders for each page that has a printout record.
+- Service-worker update path: in a pre-rollback Chrome profile with a populated Service Worker CacheStorage and service workers allowed, navigation 1 still served the old precached `index-Bkibc9ZY.js`, and navigation 2 served `assets/index-Bzk-WApR.js` with a working dashboard (`post-rollback-sw-allow-check.json`). Normal reloads are sufficient; site data does not need to be cleared.
+- Caveat: these were headless desktop Chrome checks. They do **not** validate iPad Pencil input, physical trackpad pinch, 120 Hz scrolling or palm rejection.
+
+### Exact steps to undo this alias rollback
+
+Undoing returns production to the **rejected** post-D1-fix deployment. Only do this if explicitly required. The token is read from Wrangler config and is never printed.
+
+```powershell
+$config = "$env:USERPROFILE\.wrangler\config\default.toml"
+$token = ([regex]::Match((Get-Content $config -Raw), '(?m)^oauth_token\s*=\s*"([^"]+)"')).Groups[1].Value
+if (-not $token) { throw 'No Wrangler OAuth token found' }
+$headers = @{ Authorization = "Bearer $token" }
+Invoke-RestMethod -Uri 'https://api.cloudflare.com/client/v4/accounts/11cb79f7ebdb82dbff84f99ba29624a9/pages/projects/slopnotes/deployments/9b2b7743-681a-4414-bc0c-6168555cb7c7/rollback' -Headers $headers -Method Post
+```
+
+Then confirm `https://slopnotes.pages.dev/` serves `assets/index-Bkibc9ZY.js` with version `2.4.0-261129.n8jk`, and confirm the Cloudflare project's `canonical_deployment.id` is `9b2b7743-681a-4414-bc0c-6168555cb7c7`. No site-data clearing is needed; the user data and the backup above remain in place. If data ever needs restoring, use the profile copy and JSON backup paths listed above.
+
+Cloudflare dashboard equivalent:
+
+1. Open **Workers & Pages → slopnotes → Deployments**.
+2. Find deployment **`9b2b7743-681a-4414-bc0c-6168555cb7c7`** (`https://9b2b7743.slopnotes.pages.dev`, branch `main`, source `33fe6fe8faff7a4fd7133bb9d178f1b6f163608d`).
+3. Open its **⋮** menu and choose **Alias to production** (or **Rollback to this deployment**), then confirm.
+4. Recheck the live asset and version as described above.
