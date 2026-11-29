@@ -1,7 +1,13 @@
 import JSZip from 'jszip';
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import { getNotesApiEndpoint } from '../sync/endpoint';
-import { parsePptxPackage, type PptxBorderSide } from './pptxDocument';
+import {
+  parsePptxPackage,
+  type PptxBorderSide,
+  type PptxTableCell,
+  type PptxTableCellParagraph,
+  type PptxTableElement,
+} from './pptxDocument';
 
 function sanitizeWinAnsi(text: string): string {
   return text
@@ -368,6 +374,236 @@ async function tryServerConvert(
   }
 }
 
+/**
+ * PowerPoint bullets set in Symbol/Wingdings are stored as private-use code
+ * points (U+F0xx) that the standard PDF fonts cannot encode, so sanitising
+ * them used to leave an empty bullet. Render those as a plain bullet instead.
+ */
+export function normalizePptxBulletGlyph(prefix: string | undefined): string {
+  const raw = (prefix ?? '•').trim();
+  const mapped = raw.replace(/[-]/g, '•');
+  return sanitizeWinAnsi(mapped).trim() || '•';
+}
+
+interface PdfTableCellLine {
+  text: string;
+  bullet?: string;
+  indentPt: number;
+}
+
+interface PdfTableCellLayout {
+  colX: number;
+  colW: number;
+  rowSpan: number;
+  font: PDFFont;
+  cSize: number;
+  lines: PdfTableCellLine[];
+  cell: PptxTableCell;
+}
+
+/**
+ * Lays out one PPTX table cell paragraph by paragraph. Each source paragraph
+ * starts on its own line and bulleted paragraphs keep their bullet with a
+ * hanging indent, so cell lists are not flattened into one run of text.
+ */
+function layoutPptxCellLines(
+  cell: PptxTableCell,
+  font: PDFFont,
+  cSize: number,
+  maxWidth: number,
+): PdfTableCellLine[] {
+  const paragraphs: PptxTableCellParagraph[] =
+    cell.paragraphs && cell.paragraphs.length > 0
+      ? cell.paragraphs
+      : cell.text
+          .split(/\r?\n/)
+          .filter((t) => t.trim())
+          .map((t) => ({ text: t, bullet: false, level: 0 }));
+  const lines: PdfTableCellLine[] = [];
+  for (const para of paragraphs) {
+    const text = sanitizeWinAnsi(para.text).trim();
+    if (!text) continue;
+    const levelIndent = Math.max(0, para.level) * cSize * 0.9;
+    const bullet = para.bullet ? normalizePptxBulletGlyph(para.bulletPrefix) : undefined;
+    const bulletW = bullet ? measureTextSafe(font, `${bullet} `, cSize) : 0;
+    const indentPt = levelIndent + bulletW;
+    const wrapped = wrapTextForPdf(text, font, cSize, Math.max(8, maxWidth - indentPt));
+    wrapped.forEach((line, li) => {
+      if (!line) return;
+      lines.push({ text: line, bullet: li === 0 ? bullet : undefined, indentPt });
+    });
+  }
+  return lines;
+}
+
+function measureTextSafe(font: PDFFont, text: string, size: number): number {
+  try {
+    return font.widthOfTextAtSize(text, size);
+  } catch {
+    return text.length * size * 0.52;
+  }
+}
+
+/**
+ * Draws a PPTX table into a canonical PDF page. Rows auto-size to their text
+ * (PowerPoint stores h="0" for auto rows), merged cells span their rows and
+ * columns, and the font shrinks until the table fits its graphic frame so it
+ * does not run over the slide content beneath it.
+ */
+function drawPptxTableOnPdf(
+  page: PDFPage,
+  el: PptxTableElement,
+  opts: { pdfW: number; pdfH: number; ptScale: number; fontRegular: PDFFont; fontBold: PDFFont },
+): void {
+  const { pdfW, pdfH, ptScale, fontRegular, fontBold } = opts;
+  const totalGridW = el.colWidths.reduce((a, b) => a + b, 0) || el.w;
+  const scaleX = (el.w / Math.max(1, totalGridW)) * ptScale;
+  const gridColW = (c: number, rowLen: number) =>
+    (el.colWidths[c] ?? el.w / Math.max(1, rowLen)) * scaleX;
+  const frameH = el.h * ptScale;
+  const padX = 3;
+  const padY = 2;
+  const lineFactor = 1.2;
+
+  const layoutAt = (scale: number) => {
+    const cells: PdfTableCellLayout[][] = el.rows.map((row) => {
+      const out: PdfTableCellLayout[] = [];
+      let colX = el.x * ptScale;
+      for (let c = 0; c < row.length; c++) {
+        const cell = row[c];
+        const span = Math.max(1, cell.gridSpan ?? 1);
+        let colW = 0;
+        for (let s = 0; s < span; s++) colW += gridColW(c + s, row.length);
+        const font = cell.bold ? fontBold : fontRegular;
+        const cSize = Math.max(5, Math.min(10, (cell.fontSizePt || 10) * ptScale) * scale);
+        const lines = cell.merged ? [] : layoutPptxCellLines(cell, font, cSize, colW - padX * 2);
+        out.push({ colX, colW, rowSpan: Math.max(1, cell.rowSpan ?? 1), font, cSize, lines, cell });
+        colX += gridColW(c, row.length);
+      }
+      return out;
+    });
+    const rowHeights = el.rows.map((_, r) => {
+      const declared = (el.rowHeights[r] ?? 0) * ptScale;
+      const needed = Math.max(
+        0,
+        ...cells[r]
+          .filter((wc) => wc.rowSpan === 1 && wc.lines.length > 0)
+          .map((wc) => wc.lines.length * wc.cSize * lineFactor + padY * 2),
+      );
+      return Math.max(declared, needed, 6);
+    });
+    for (let r = 0; r < cells.length; r++) {
+      for (const wc of cells[r]) {
+        if (wc.rowSpan <= 1 || wc.lines.length === 0) continue;
+        const last = Math.min(rowHeights.length - 1, r + wc.rowSpan - 1);
+        let spanH = 0;
+        for (let k = r; k <= last; k++) spanH += rowHeights[k];
+        const needed = wc.lines.length * wc.cSize * lineFactor + padY * 2;
+        if (needed > spanH) rowHeights[last] += needed - spanH;
+      }
+    }
+    return { cells, rowHeights, totalH: rowHeights.reduce((a, b) => a + b, 0) };
+  };
+
+  let scale = 1;
+  let layout = layoutAt(scale);
+  for (let attempt = 0; attempt < 10 && frameH > 0 && layout.totalH > frameH * 1.02; attempt++) {
+    if (scale <= 0.62) break;
+    scale = Math.max(0.6, scale * Math.max(0.85, Math.min(0.97, Math.sqrt(frameH / layout.totalH))));
+    layout = layoutAt(scale);
+  }
+
+  const rowTops: number[] = [];
+  let acc = el.y * ptScale;
+  for (const h of layout.rowHeights) {
+    rowTops.push(acc);
+    acc += h;
+  }
+
+  for (let r = 0; r < layout.cells.length; r++) {
+    for (const wc of layout.cells[r]) {
+      if (wc.cell.merged) continue;
+      const lastRow = Math.min(layout.rowHeights.length - 1, r + wc.rowSpan - 1);
+      const rowTop = rowTops[r];
+      const cellH = rowTops[lastRow] + layout.rowHeights[lastRow] - rowTop;
+      const x1 = Math.max(0, wc.colX);
+      const x2 = Math.min(pdfW, wc.colX + wc.colW);
+      const yTop = Math.max(0, rowTop);
+      const yBot = Math.min(pdfH, rowTop + cellH);
+      const drawW = x2 - x1;
+      const drawH = yBot - yTop;
+      if (drawW <= 0.2 || drawH <= 0.2) continue;
+      const cellBottom = pdfH - yBot;
+      if (wc.cell.fillColor) {
+        page.drawRectangle({
+          x: x1,
+          y: cellBottom,
+          width: drawW,
+          height: drawH,
+          color: parseHexToRgb(wc.cell.fillColor),
+        });
+      }
+      const hasCustomBorders =
+        wc.cell.borderTop || wc.cell.borderBottom || wc.cell.borderLeft || wc.cell.borderRight;
+      if (hasCustomBorders) {
+        const drawSide = (
+          side: PptxBorderSide | undefined,
+          sx1: number,
+          sy1: number,
+          sx2: number,
+          sy2: number,
+        ) => {
+          if (!side || side.none || !side.color) return;
+          page.drawLine({
+            start: { x: sx1, y: sy1 },
+            end: { x: sx2, y: sy2 },
+            thickness: Math.max(0.5, (side.width ?? 1) * ptScale),
+            color: parseHexToRgb(side.color),
+          });
+        };
+        drawSide(wc.cell.borderTop, x1, pdfH - yTop, x2, pdfH - yTop);
+        drawSide(wc.cell.borderBottom, x1, cellBottom, x2, cellBottom);
+        drawSide(wc.cell.borderLeft, x1, cellBottom, x1, pdfH - yTop);
+        drawSide(wc.cell.borderRight, x2, cellBottom, x2, pdfH - yTop);
+      } else {
+        page.drawRectangle({
+          x: x1,
+          y: cellBottom,
+          width: drawW,
+          height: drawH,
+          borderColor: rgb(0.75, 0.76, 0.78),
+          borderWidth: 0.6,
+        });
+      }
+
+      const color = parseHexToRgb(wc.cell.color);
+      const lineH = wc.cSize * lineFactor;
+      let baseline = rowTop + padY + wc.cSize;
+      for (const line of wc.lines) {
+        const textX = wc.colX + padX + line.indentPt;
+        if (line.bullet) {
+          const bulletW = measureTextSafe(wc.font, `${line.bullet} `, wc.cSize);
+          page.drawText(line.bullet, {
+            x: textX - bulletW,
+            y: pdfH - baseline,
+            size: wc.cSize,
+            font: wc.font,
+            color,
+          });
+        }
+        page.drawText(line.text, {
+          x: textX,
+          y: pdfH - baseline,
+          size: wc.cSize,
+          font: wc.font,
+          color,
+        });
+        baseline += lineH;
+      }
+    }
+  }
+}
+
 async function convertPptxToPdf(bytes: ArrayBuffer, title: string): Promise<Uint8Array> {
   const pkg = await parsePptxPackage(bytes);
   const pdfDoc = await PDFDocument.create();
@@ -532,9 +768,7 @@ async function convertPptxToPdf(bytes: ArrayBuffer, title: string): Promise<Uint
 
             const firstRun = para.runs[0];
             const baseSizePt = Math.max(5.5, (firstRun?.fontSizePt ?? 14) * PT_SCALE * effScale);
-            const bulletStr = para.bullet
-              ? sanitizeWinAnsi((para.bulletPrefix ?? '\u2022 ').trim())
-              : undefined;
+            const bulletStr = para.bullet ? normalizePptxBulletGlyph(para.bulletPrefix) : undefined;
             const bulletFont = pickFont(Boolean(firstRun?.bold), Boolean(firstRun?.italic));
             const bulletColor = parseHexToRgb(firstRun?.color);
             const bulletTextW = bulletStr ? measureSafe(bulletFont, bulletStr + ' ', baseSizePt) : 0;
@@ -668,98 +902,7 @@ async function convertPptxToPdf(bytes: ArrayBuffer, title: string): Promise<Uint
           cursorTop += item.lineH;
         }
       } else if (el.kind === 'table') {
-        const totalGridW = el.colWidths.reduce((a, b) => a + b, 0) || el.w;
-        const scaleX = (el.w / Math.max(1, totalGridW)) * PT_SCALE;
-        let rowTop = el.y * PT_SCALE;
-
-        for (let r = 0; r < el.rows.length; r++) {
-          const row = el.rows[r];
-          const fontSize = 8;
-          const lineH = fontSize * 1.28;
-          const wrappedCells = row.map((cell, c) => {
-            const colW = (el.colWidths[c] ?? el.w / Math.max(1, row.length)) * scaleX;
-            const font = cell.bold ? fontBold : fontRegular;
-            const cSize = Math.max(7, Math.min(10, (cell.fontSizePt || 10) * PT_SCALE));
-            const lines = cell.text.trim() ? wrapTextForPdf(cell.text, font, cSize, Math.max(12, colW - 6)) : [];
-            return { cell, colW, font, cSize, lines };
-          });
-          const maxLines = Math.max(0, ...wrappedCells.map((wc) => wc.lines.length));
-          const rowH =
-            maxLines > 0
-              ? Math.max((el.rowHeights[r] ?? 22) * PT_SCALE, maxLines * lineH + 6)
-              : (el.rowHeights[r] ?? 22) * PT_SCALE;
-
-          let colX = el.x * PT_SCALE;
-          for (const wc of wrappedCells) {
-            const x1 = Math.max(0, colX);
-            const x2 = Math.min(pdfW, colX + wc.colW);
-            const yTop = Math.max(0, rowTop);
-            const yBot = Math.min(pdfH, rowTop + rowH);
-            const drawW = x2 - x1;
-            const drawH = yBot - yTop;
-            if (drawW > 0.2 && drawH > 0.2) {
-              const cellBottom = pdfH - yBot;
-              if (wc.cell.fillColor) {
-                page.drawRectangle({
-                  x: x1,
-                  y: cellBottom,
-                  width: drawW,
-                  height: drawH,
-                  color: parseHexToRgb(wc.cell.fillColor),
-                });
-              }
-
-              const hasCustomBorders =
-                wc.cell.borderTop || wc.cell.borderBottom || wc.cell.borderLeft || wc.cell.borderRight;
-              if (hasCustomBorders) {
-                const drawSide = (
-                  side: PptxBorderSide | undefined,
-                  sx1: number,
-                  sy1: number,
-                  sx2: number,
-                  sy2: number,
-                ) => {
-                  if (!side || side.none || !side.color) return;
-                  page.drawLine({
-                    start: { x: sx1, y: sy1 },
-                    end: { x: sx2, y: sy2 },
-                    thickness: Math.max(0.5, (side.width ?? 1) * PT_SCALE),
-                    color: parseHexToRgb(side.color),
-                  });
-                };
-                drawSide(wc.cell.borderTop, x1, pdfH - yTop, x2, pdfH - yTop);
-                drawSide(wc.cell.borderBottom, x1, cellBottom, x2, cellBottom);
-                drawSide(wc.cell.borderLeft, x1, cellBottom, x1, pdfH - yTop);
-                drawSide(wc.cell.borderRight, x2, cellBottom, x2, pdfH - yTop);
-              } else {
-                page.drawRectangle({
-                  x: x1,
-                  y: cellBottom,
-                  width: drawW,
-                  height: drawH,
-                  borderColor: rgb(0.75, 0.76, 0.78),
-                  borderWidth: 0.6,
-                });
-              }
-
-              let ty = rowTop + 3;
-              for (const line of wc.lines) {
-                if (line.trim()) {
-                  page.drawText(line, {
-                    x: colX + 3,
-                    y: pdfH - ty - wc.cSize,
-                    size: wc.cSize,
-                    font: wc.font,
-                    color: parseHexToRgb(wc.cell.color),
-                  });
-                }
-                ty += wc.cSize * 1.24;
-              }
-            }
-            colX += wc.colW;
-          }
-          rowTop += rowH;
-        }
+        drawPptxTableOnPdf(page, el, { pdfW, pdfH, ptScale: PT_SCALE, fontRegular, fontBold });
       }
     }
   }
@@ -1962,18 +2105,49 @@ async function convertXlsxToPdf(bytes: ArrayBuffer, title: string): Promise<Uint
  */
 export type OfficeConversionMode = 'server' | 'client-fallback';
 
+export interface OfficeConversionResult {
+  bytes: Uint8Array;
+  mode: OfficeConversionMode;
+  /**
+   * Whether /api/convert was actually called. Signed-out imports never reach
+   * the server, so their fallback must not be described as a server failure.
+   */
+  serverAttempted: boolean;
+}
+
+/** Import-banner suffix that states exactly which converter produced the PDF. */
+export function describeOfficeConversion(
+  result: Pick<OfficeConversionResult, 'mode' | 'serverAttempted'> | null | undefined,
+): string {
+  if (!result) return '';
+  if (result.mode === 'server') return ' — converted on server';
+  return result.serverAttempted
+    ? ' — on-device fallback (server converter unavailable)'
+    : ' — on-device fallback (sign in to try server conversion)';
+}
+
+function canAttemptServerConvert(authToken?: string | null): boolean {
+  return Boolean(
+    authToken &&
+      typeof window !== 'undefined' &&
+      typeof fetch === 'function' &&
+      window.location?.protocol?.startsWith('http'),
+  );
+}
+
 export async function convertOfficeToCanonicalPdf(
   file: { name: string; bytes: ArrayBuffer },
   opts?: { authToken?: string | null },
-): Promise<{ bytes: Uint8Array; mode: OfficeConversionMode } | null> {
+): Promise<OfficeConversionResult | null> {
   const lower = file.name.toLowerCase();
   if (!lower.endsWith('.pptx') && !lower.endsWith('.docx') && !lower.endsWith('.xlsx')) {
     return null;
   }
 
-  const serverBytes = await tryServerConvert(file, opts?.authToken);
+  const serverAttempted = canAttemptServerConvert(opts?.authToken);
+  const serverBytes = serverAttempted ? await tryServerConvert(file, opts?.authToken) : null;
   if (serverBytes) {
-    return { bytes: serverBytes, mode: 'server' };
+    return { bytes: serverBytes, mode: 'server', serverAttempted: true };
   }
 
   try {
@@ -1981,7 +2155,7 @@ export async function convertOfficeToCanonicalPdf(
     if (lower.endsWith('.pptx')) bytes = await convertPptxToPdf(file.bytes, file.name);
     else if (lower.endsWith('.docx')) bytes = await convertDocxToPdf(file.bytes, file.name);
     else if (lower.endsWith('.xlsx')) bytes = await convertXlsxToPdf(file.bytes, file.name);
-    return bytes ? { bytes, mode: 'client-fallback' } : null;
+    return bytes ? { bytes, mode: 'client-fallback', serverAttempted } : null;
   } catch {
     return null;
   }

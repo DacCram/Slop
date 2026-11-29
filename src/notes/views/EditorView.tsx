@@ -96,7 +96,7 @@ import type {
   VectorShapeKind,
 } from '../data/types';
 import { loadDocumentFromFile } from '../docs/officeAndImageDocuments';
-import { convertOfficeToCanonicalPdf } from '../docs/officeToPdf';
+import { convertOfficeToCanonicalPdf, describeOfficeConversion } from '../docs/officeToPdf';
 import {
   extractDocxOutlineEntries,
   extractPdfOutline,
@@ -1069,10 +1069,7 @@ export function EditorView({
           `Inserted "${file.name}" — flattened image-only OneNote printout detected. Use Page Studio → Relink Original PDF to swap in the crisp source PDF.`,
         );
       } else {
-        const fallbackNote =
-          conversionMode === 'client-fallback'
-            ? ' — on-device fallback (server converter unavailable)'
-            : '';
+        const fallbackNote = describeOfficeConversion(officeConversion);
         setStatusBanner(
           `Inserted "${file.name}"${fallbackNote}${visibleOutlineCount > 0 ? ` (${visibleOutlineCount} outline entries)` : ''}.`,
         );

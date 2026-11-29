@@ -457,7 +457,19 @@ function selectDetectedPrintoutRect(
   });
   if (pageShapedImgs.length === 1) {
     const candidate = pageShapedImgs[0];
-    if (geo.nonFooterCharsInsideRect(candidate) < 20) {
+    const charsInside = geo.nonFooterCharsInsideRect(candidate);
+    const charsOnPage = geo.nonFooterCharsInsideRect({
+      x: 0,
+      y: 0,
+      width: rawWidthPt,
+      height: rawHeightPt,
+    });
+    // A slide or handout that places a picture beside its own text (e.g. a
+    // "Homework" panel next to a photo) is a document page, not a scanned
+    // printout. Cropping to the picture would squeeze the whole page into the
+    // picture's box and cut off the right-edge text, so keep it full-page.
+    const charsOutside = Math.max(0, charsOnPage - charsInside);
+    if (charsInside < 20 && charsOutside < 20) {
       return { rectPt: candidate, method: 'image-placement' };
     }
   }

@@ -64,8 +64,22 @@ export interface PptxBorderSide {
   none?: boolean;
 }
 
-export interface PptxTableCell {
+export interface PptxTableCellParagraph {
   text: string;
+  bullet: boolean;
+  bulletPrefix?: string;
+  level: number;
+}
+
+export interface PptxTableCell {
+  /** Cell text with one line per source paragraph (kept for outline/search). */
+  text: string;
+  /** Source paragraphs, so renderers keep separate items and bullets apart. */
+  paragraphs?: PptxTableCellParagraph[];
+  rowSpan?: number;
+  gridSpan?: number;
+  /** True for a cell covered by a horizontal or vertical merge. */
+  merged?: boolean;
   fillColor?: string;
   bold: boolean;
   color: string;
@@ -1554,10 +1568,29 @@ export async function parsePptxPackage(buffer: ArrayBuffer | Uint8Array): Promis
                 const borderBottom = parseBorderSide(tcPr ? getDirectChildrenByLocalName(tcPr, 'lnB')[0] : null);
                 const txBody = getDirectChildrenByLocalName(tc, 'txBody')[0] ?? null;
                 const paras = parseParagraphs(txBody, emuToPx, false, schemeMap);
-                const text = paras.map((p) => p.runs.map((r) => r.text).join('')).join('\n');
-                const firstRun = paras[0]?.runs[0];
+                const paragraphs: PptxTableCellParagraph[] = paras
+                  .map((p) => ({
+                    text: p.runs.map((r) => r.text).join(''),
+                    bullet: p.bullet && !p.continuation,
+                    bulletPrefix: p.bulletPrefix,
+                    level: p.level,
+                  }))
+                  .filter((p) => p.text.trim().length > 0);
+                const text = paragraphs.map((p) => p.text).join('\n');
+                const firstRun = paras.find((p) => p.runs.length > 0)?.runs[0];
+                const rowSpan = Math.max(1, Number(tc.getAttribute('rowSpan') ?? 1) || 1);
+                const gridSpan = Math.max(1, Number(tc.getAttribute('gridSpan') ?? 1) || 1);
+                const merged =
+                  tc.getAttribute('hMerge') === '1' ||
+                  tc.getAttribute('hMerge') === 'true' ||
+                  tc.getAttribute('vMerge') === '1' ||
+                  tc.getAttribute('vMerge') === 'true';
                 rowCells.push({
                   text,
+                  paragraphs,
+                  rowSpan,
+                  gridSpan,
+                  merged,
                   fillColor,
                   bold: firstRun?.bold ?? false,
                   color: firstRun?.color ?? '#1c1f24',
@@ -1801,6 +1834,12 @@ export async function extractPptxOutline(
     });
   }
   return items;
+}
+
+function tableCellBulletGlyph(para: PptxTableCellParagraph): string {
+  const raw = (para.bulletPrefix ?? '•').trim();
+  // Symbol/Wingdings bullets are private-use code points with no glyph in web fonts.
+  return raw.replace(/[-]/g, '•') || '•';
 }
 
 function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
@@ -2121,7 +2160,16 @@ export async function loadPptxFromBuffer(
               const colW = (el.colWidths[c] ?? el.w / Math.max(1, row.length)) * scaleX;
               const cFont = Math.max(9, Math.min(12, Math.round(cell.fontSizePt || fontSize)));
               ctx.font = `${cell.bold ? '600 ' : '400 '}${cFont}px "Plus Jakarta Sans", sans-serif`;
-              const lines = cell.text.trim() ? wrapTextLines(ctx, cell.text, Math.max(14, colW - 8)) : [];
+              const cellParas =
+                cell.paragraphs && cell.paragraphs.length > 0
+                  ? cell.paragraphs
+                  : cell.text.split('\n').map((t) => ({ text: t, bullet: false, level: 0 }));
+              const lines = cell.merged
+                ? []
+                : cellParas.flatMap((para) => {
+                    const label = para.bullet ? `${tableCellBulletGlyph(para)} ` : '';
+                    return wrapTextLines(ctx, `${label}${para.text}`.trim(), Math.max(14, colW - 8));
+                  });
               return { cell, colW, cFont, lines };
             });
 
