@@ -1,0 +1,123 @@
+# Slopnotes original-site revert notes
+
+## Safety
+
+- Backup branch: `backup/original-site-before-revert-2026-11-28`
+- Backup tag: `backup/original-site-before-revert-2026-11-28`
+- Backup commit: `d6dac566fba51aa24d88b5989309cd9c2dafee22`
+- Verified on origin: both `refs/heads/backup/original-site-before-revert-2026-11-28` and `refs/tags/backup/original-site-before-revert-2026-11-28` point to the backup commit.
+- The backup branch/tag are never modified by this revert.
+- No user data was deleted and no sync/storage format was changed by this revert.
+
+## Revert point
+
+- Cutoff requested: **2026-11-26 23:59 Europe/London** (GMT, `2026-11-26T23:59:00Z`).
+- Git history does **not** contain the day-by-day Slopnotes website changes. The latest commit at or before the cutoff is `54083f2` (12 Nov 2026), and the Slopnotes source entered git in a single import on 28 Nov 2026. Reflog contains no 26 Nov website snapshot. No commit is therefore claimed as the revert point.
+- Closest recoverable deployment used instead: Cloudflare Pages deployment **`fe84cbf5-e3fb-4631-9323-41c48d46ddec`**, preview `https://fe84cbf5.slopnotes.pages.dev`, created **`2026-11-26T19:43:57.604438Z`** (19:43 Europe/London), production, branch `main`, `commit_dirty: true` with unrelated base commit `54083f2`.
+- App version string in that deployment bundle: **`2.4.0-261126.mmg9`**. The next Pages deployment was `2026-11-27T00:33:13Z`, after the cutoff.
+- The stable deployment bundle is retained locally at `C:\Users\pande\AppData\Local\Temp\opencode\stable-site\index-Bzk-WApR.js` for evidence. It is not part of the repository.
+- Because there is no source map (`sourcemap: false`), exact pre-cutoff source semantics were reconstructed from the minified bundle and file timestamps. No source file is claimed to be byte-identical to a missing 26 Nov commit.
+
+## Commits reverted
+
+No git commits can be named for the website change set because those changes were never committed to git. The revert is reconstructive, using the 26 Nov deployment bundle as the behavioural reference and current file timestamps to identify post-cutoff edits.
+
+Revert commits created on `fix/original-site-revert`:
+
+- `2bd1ef6` — restore pre-cutoff ink engine: pressure curve, smoothing constants, pen/pencil radius and taper, outline tangents, eraser radii, backing-scale cap, highlighter ribbon renderer, and matching tests.
+- `4bc3572` — restore pre-cutoff viewport/pinch behaviour: remove the global gesture/wheel/touch lock and editor pinning, and restore the original viewport meta tag.
+- `2e3cc6f` — restore pre-cutoff canvas input and rendering: document gesture listeners, stage-owned touch/pinch, direct printout rendering, stable zoom/commit/backing-scale behaviour; remove engine overrides, debug overlay, tile cache, spatial index, overscan and idle tile preload.
+- `e252f75` — align canvas tests with the pre-cutoff pointer/gesture/printout semantics.
+- `33fe6fe` — remove post-cutoff `touchAction`/`overscrollBehavior` locks from printout tiles, annotation layers and the stage world; the root stage touch lock remains as in the stable bundle.
+
+## Commits kept
+
+- The backup commit `d6dac56` and all earlier history remain unchanged.
+- No post-cutoff git commit was reverted wholesale. The working tree changes were edited file-by-file: frontend/visual changes were kept, behaviour changes were restored.
+- Post-cutoff **frontend/visual** work is kept: dashboard and library chrome, editor chrome, labels, colours, liquid-glass styling, todo glass cards, icons and visual polish.
+- Unrelated safety/data work is kept: Contents fixes, imports, migration, backups, to-dos, sync format compatibility and data-safety changes.
+- Specifically kept: `src/notes/sync/notesSyncAdapter.ts`, `src/notes/sync/blobSync.ts`, `src/notes/sync/slopcardsTasks.ts`, `src/notes/docs/pdfDocument.ts`, `src/notes/docs/pdfTaskWorkerClient.ts`, `src/notes/workers/pdfTaskWorker.ts`, and the native PencilKit bridge (it is a no-op on web when the plugin is unavailable).
+- The Flutter app was not modified. Pre-existing uncommitted Flutter changes in the working tree were left untouched and excluded from every revert commit.
+- Pre-existing uncommitted changes to `package.json`, `worker-notes/auth.ts`, `worker-notes/schema.sql`, `src/notes/worker.test.ts` and `scripts/generate-notes-snapshot-fixture.mts` were left untouched and excluded from every revert commit.
+
+## Files/behaviour restored to the 26 Nov deployment
+
+- `notes-web/index.html` — viewport meta restored to `width=device-width, initial-scale=1.0, viewport-fit=cover`.
+- `src/notes/main.tsx` — removed global `gesturestart`/`gesturechange`/`gestureend`/`wheel`/`touchmove` capture locking and `keepEditorPinned`.
+- `src/notes/ink/filter.ts` — stable pressure handling and smoothing constants.
+- `src/notes/ink/geometry.ts` — stable pen/pencil radius, taper, outline tangents, eraser radii and backing-scale cap.
+- `src/notes/ink/renderer.ts` — stable highlighter ribbon renderer.
+- `src/notes/ink/inkEngine.test.ts` — expectations updated to the restored engine behaviour.
+- `src/notes/canvas/ContinuousPageStage.tsx` — stable input, pinch, pointer cancellation, eraser, lasso, text-layer, viewport commit, DPR/area budget and direct `renderPage` behaviour; no engine overrides, debug overlay, spatial index, overscan or idle tile preload; no extra touch locks on printout tiles/annotation layers/stage world.
+- `src/notes/canvas/pinchZoomAndPrintout.test.tsx` and `src/notes/canvas/stabilityAndPerformance.test.tsx` — tests now assert the restored stable behaviour, including direct `TouchEvent` pinch, Safari `GestureEvent`, ctrl+wheel, pointer/pen input, eraser and viewport limits.
+
+## Verification
+
+Final gate run against the exact tree deployed (`33fe6fe`, with no subsequent source edits):
+
+- `npm run typecheck` — passed.
+- `npm run test:notes` — passed: 23 files, 114 tests.
+- `npm run build:notes` — passed.
+- `npm run test:notes` emits jsdom's harmless `HTMLCanvasElement.prototype.getContext` "Not implemented" stderr line; the suite still passes.
+
+Local Chrome/Playwright UI suite — all 15 checks passed with no page errors:
+
+1. Dashboard loads with `width=device-width, initial-scale=1.0, viewport-fit=cover`.
+2. Library opens and creates a notebook (1 notebook / 1 section / 1 page).
+3. Editor opens from the notebook card at zoom 1.00.
+4. Pen pointer creates ink with varying pressure (0.41–0.70).
+5. Stroke eraser removes ink (1 stroke to 0).
+6. Freeform lasso selects and deletes ink.
+7. Text box inserts and accepts typed text.
+8. Zoom buttons and ctrl+wheel change zoom within limits.
+9. Two-finger pinch changes zoom (1.00 to 2.50) under CDP touch emulation.
+10. AC113, AC116 and Law PDF printouts insert.
+11. DOCX, PPTX and XLSX printouts insert.
+12. Contents header count matches DOM entries, and adding a bookmark increments both.
+13. Page PDF export downloads a valid `%PDF` file.
+14. Page PNG export downloads a valid PNG file.
+15. Local backup export and restore preserve notebook/page counts.
+
+Caveat: pinch was verified with Chrome DevTools Protocol touch emulation in headless Chrome. This confirms the restored stage touch handler, but it is **not** a real iPad Pencil or physical trackpad pinch test. The native PencilKit bridge is a no-op on web when the plugin is unavailable and was not validated on device.
+
+The temporary Playwright scripts were removed after verification and are not part of any commit.
+
+## Deployment
+
+- Deployed with `npm run deploy:notes:pages` (`npm run build:notes` then `npx wrangler pages deploy dist-notes --project-name slopnotes --branch main`).
+- Only the original Slopnotes Pages project was deployed. No Workers deploy and no Flutter code were included.
+- Production URL: `https://slopnotes.pages.dev/`
+- Deployment ID: `9ad4bc4e-7477-42eb-9582-4c7f749c35eb`
+- Deployment URL: `https://9ad4bc4e.slopnotes.pages.dev`
+- Branch/environment/source: `main` / Production / `33fe6fe`.
+- Entry asset: `assets/index-Bna_zLFN.js`.
+- Version string verified from the live asset: **`2.4.0-261129.rw2t`**.
+- Live HTML viewport meta rechecked after deployment: `width=device-width, initial-scale=1.0, viewport-fit=cover`.
+- Previous production deployment was `7ab43663-eb84-4fe6-ae68-486b063773a7` (`https://7ab43663.slopnotes.pages.dev`); it remains available as a rollback target.
+- The 26 Nov stable deployment `fe84cbf5-e3fb-4631-9323-41c48d46ddec` remains available at `https://fe84cbf5.slopnotes.pages.dev` as the behavioural reference.
+
+No known functional issues remain from this revert. The limitations are the missing 26 Nov source snapshot/no source map and the hardware caveat above.
+
+## Exact commands to undo the revert
+
+From a clean checkout of this repository, the safest undo is to create a new branch at the untouched backup point:
+
+```powershell
+git switch -c restore/original-site-after-undo backup/original-site-before-revert-2026-11-28
+```
+
+To undo the five revert commits as new commits on the current branch:
+
+```powershell
+git switch fix/original-site-revert
+git revert --no-edit 33fe6fe e252f75 2e3cc6f 4bc3572 2bd1ef6
+```
+
+To replace the fix branch pointer outright (discards the commits made on `fix/original-site-revert`; the backup branch and tag are unaffected):
+
+```powershell
+git switch fix/original-site-revert
+git reset --hard backup/original-site-before-revert-2026-11-28
+```
+
+Re-deploy the Pages site from the restored tree if you want the live site to follow the undo.
