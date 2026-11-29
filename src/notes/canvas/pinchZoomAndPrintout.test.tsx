@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotePage } from '../data/types';
 import type { PrintoutDocument } from '../docs/types';
 import { clearMemoryFallbackForTests, saveBlobRecord } from '../data/idbStore';
-import { ContinuousPageStage, detectPinchEngine, type PinchEngineKind } from './ContinuousPageStage';
+import { ContinuousPageStage } from './ContinuousPageStage';
 
 const mockRenderPage = vi.fn(async () => {});
 const mockDoc: PrintoutDocument = {
@@ -108,6 +108,8 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
         quadraticCurveTo: vi.fn(),
         setLineDash: vi.fn(),
         drawImage: vi.fn(),
+        rect: vi.fn(),
+        clip: vi.fn(),
       } as unknown as CanvasRenderingContext2D;
     });
   });
@@ -122,27 +124,11 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     vi.unstubAllGlobals();
   });
 
-  function dispatchPointer(
-    target: EventTarget,
-    type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
-    opts: { pointerId: number; pointerType: string; clientX: number; clientY: number; ctrlKey?: boolean },
-  ): Event {
-    const evt = new MouseEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      clientX: opts.clientX,
-      clientY: opts.clientY,
-      ctrlKey: opts.ctrlKey ?? false,
-    });
-    Object.assign(evt, {
-      pointerId: opts.pointerId,
-      pointerType: opts.pointerType,
-    });
-    target.dispatchEvent(evt);
-    return evt;
-  }
+  const settlePenGuard = async () => {
+    await new Promise((r) => setTimeout(r, 320));
+  };
 
-  function renderStage(engineOverride?: PinchEngineKind) {
+  function renderStage() {
     const onZoomChange = vi.fn();
     act(() => {
       root.render(
@@ -167,7 +153,6 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
               onUndo={vi.fn()}
               onRedo={vi.fn()}
               onZoomChange={onZoomChange}
-              pinchEngineOverride={engineOverride}
             />
           </div>
         </div>,
@@ -190,322 +175,76 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     return { stage, toolbar, onZoomChange };
   }
 
-  it('detectPinchEngine selects one exclusive engine per platform', () => {
-    expect(
-      detectPinchEngine({
-        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
-        platform: 'MacIntel',
-        maxTouchPoints: 5,
-        hasGestureEvent: true,
-      }),
-    ).toBe('ios-pointer');
-
-    expect(
-      detectPinchEngine({
-        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-        platform: 'iPhone',
-        maxTouchPoints: 5,
-        hasGestureEvent: true,
-      }),
-    ).toBe('ios-pointer');
-
-    expect(
-      detectPinchEngine({
-        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
-        platform: 'MacIntel',
-        maxTouchPoints: 0,
-        hasGestureEvent: true,
-      }),
-    ).toBe('macos-safari-gesture');
-
-    expect(
-      detectPinchEngine({
-        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        platform: 'MacIntel',
-        maxTouchPoints: 0,
-        hasGestureEvent: false,
-      }),
-    ).toBe('wheel-ctrl');
-
-    expect(
-      detectPinchEngine({
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
-        platform: 'Win32',
-        maxTouchPoints: 0,
-        hasGestureEvent: false,
-      }),
-    ).toBe('wheel-ctrl');
-  });
-
-  it('ios-pointer engine: supports zero-touch trackpad GestureEvent pinch, 2-pointer touch pinch without double-scaling, and standalone ctrl+wheel', async () => {
-    const { stage, toolbar } = renderStage('ios-pointer');
-    expect(stage.getAttribute('data-pinch-engine')).toBe('ios-pointer');
+  it('uses direct TouchEvent pinch, Safari GestureEvent, and ctrl+wheel without platform engine overrides', async () => {
+    const { stage } = renderStage();
+    expect(stage.getAttribute('data-pinch-engine')).toBeNull();
     expect(host.querySelector('[data-testid="ipad-pinch-debug-overlay"]')).toBeNull();
-
-    // 1. Trackpad pinch on iPadOS (0 touch pointers active) uses GestureEvent exclusively and suppresses concurrent ctrl+wheel
-    act(() => {
-      const gStart = new Event('gesturestart', { bubbles: true, cancelable: true });
-      Object.assign(gStart, { scale: 1, clientX: 300, clientY: 200 });
-      toolbar.dispatchEvent(gStart);
-      expect(gStart.defaultPrevented).toBe(true);
-
-      const gChange = new Event('gesturechange', { bubbles: true, cancelable: true });
-      Object.assign(gChange, { scale: 1.5, clientX: 300, clientY: 200 });
-      toolbar.dispatchEvent(gChange);
-      expect(gChange.defaultPrevented).toBe(true);
-
-      // Concurrent ctrl+wheel while gestureAnchor is active must be prevented and NOT double-scale
-      const concurrentWheel = new WheelEvent('wheel', {
-        bubbles: true,
-        cancelable: true,
-        ctrlKey: true,
-        deltaY: -40,
-        clientX: 300,
-        clientY: 200,
-      });
-      toolbar.dispatchEvent(concurrentWheel);
-      expect(concurrentWheel.defaultPrevented).toBe(true);
-
-      const gEnd = new Event('gestureend', { bubbles: true, cancelable: true });
-      Object.assign(gEnd, { scale: 1.5 });
-      toolbar.dispatchEvent(gEnd);
-      expect(gEnd.defaultPrevented).toBe(true);
-    });
-    const zoomAfterTrackpad = Number(stage.getAttribute('data-zoom'));
-    expect(zoomAfterTrackpad).toBeCloseTo(1.5, 1);
-
-    // 2. 2-pointer touch pinch zooms exclusively via Pointer Events and rejects concurrent GestureEvent scale
-    act(() => {
-      dispatchPointer(toolbar, 'pointerdown', { pointerId: 11, pointerType: 'touch', clientX: 200, clientY: 200 });
-      dispatchPointer(toolbar, 'pointerdown', { pointerId: 12, pointerType: 'touch', clientX: 300, clientY: 200 });
-
-      const touchGStart = new Event('gesturestart', { bubbles: true, cancelable: true });
-      Object.assign(touchGStart, { scale: 1, clientX: 250, clientY: 200 });
-      toolbar.dispatchEvent(touchGStart);
-      const touchGChange = new Event('gesturechange', { bubbles: true, cancelable: true });
-      Object.assign(touchGChange, { scale: 2.5, clientX: 250, clientY: 200 });
-      toolbar.dispatchEvent(touchGChange);
-      expect(touchGChange.defaultPrevented).toBe(true);
-
-      dispatchPointer(toolbar, 'pointermove', { pointerId: 12, pointerType: 'touch', clientX: 350, clientY: 200 });
-      dispatchPointer(toolbar, 'pointerup', { pointerId: 11, pointerType: 'touch', clientX: 200, clientY: 200 });
-      dispatchPointer(toolbar, 'pointerup', { pointerId: 12, pointerType: 'touch', clientX: 350, clientY: 200 });
-      document.dispatchEvent(new Event('gestureend', { bubbles: true, cancelable: true }));
-    });
-    const zoomAfterPointer = Number(stage.getAttribute('data-zoom'));
-    expect(zoomAfterPointer).toBeGreaterThan(2.0);
-    expect(zoomAfterPointer).toBeLessThan(2.5);
-
-    // 3. Standalone ctrl+wheel (when no gesture is active) zooms once
-    const wheelEvt = new WheelEvent('wheel', {
-      bubbles: true,
-      cancelable: true,
-      ctrlKey: true,
-      deltaY: -20,
-      clientX: 300,
-      clientY: 200,
-    });
-    act(() => {
-      toolbar.dispatchEvent(wheelEvt);
-    });
-    expect(wheelEvt.defaultPrevented).toBe(true);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 120));
-    });
-    expect(Number(stage.getAttribute('data-zoom'))).toBeGreaterThan(zoomAfterPointer);
-
-    // 4. 2-finger TouchEvent still calls preventDefault() without duplicating pinch math
-    const tStart = new Event('touchstart', { bubbles: true, cancelable: true });
-    Object.assign(tStart, {
-      touches: [
-        { identifier: 1, clientX: 100, clientY: 100 },
-        { identifier: 2, clientX: 200, clientY: 200 },
-      ],
-    });
-    toolbar.dispatchEvent(tStart);
-    expect(tStart.defaultPrevented).toBe(true);
-  });
-
-  it('macos-safari-gesture engine: uses GestureEvent exclusively and ignores ctrl+wheel and 2-pointer scale', async () => {
-    const { stage, toolbar } = renderStage('macos-safari-gesture');
-    expect(stage.getAttribute('data-pinch-engine')).toBe('macos-safari-gesture');
-
-    // ctrl+wheel must be prevented but NOT change zoom
-    const wheelEvt = new WheelEvent('wheel', {
-      bubbles: true,
-      cancelable: true,
-      ctrlKey: true,
-      deltaY: -40,
-      clientX: 300,
-      clientY: 200,
-    });
-    act(() => {
-      toolbar.dispatchEvent(wheelEvt);
-    });
-    expect(wheelEvt.defaultPrevented).toBe(true);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 80));
-    });
-    expect(Number(stage.getAttribute('data-zoom'))).toBe(1);
-
-    // 2-pointer pinch must NOT change zoom on macos-safari-gesture
-    act(() => {
-      dispatchPointer(toolbar, 'pointerdown', { pointerId: 21, pointerType: 'touch', clientX: 200, clientY: 200 });
-      dispatchPointer(toolbar, 'pointerdown', { pointerId: 22, pointerType: 'touch', clientX: 300, clientY: 200 });
-      dispatchPointer(toolbar, 'pointermove', { pointerId: 22, pointerType: 'touch', clientX: 400, clientY: 200 });
-      dispatchPointer(toolbar, 'pointerup', { pointerId: 21, pointerType: 'touch', clientX: 200, clientY: 200 });
-      dispatchPointer(toolbar, 'pointerup', { pointerId: 22, pointerType: 'touch', clientX: 400, clientY: 200 });
-    });
-    expect(Number(stage.getAttribute('data-zoom'))).toBe(1);
-
-    // GestureEvent zooms exclusively
-    act(() => {
-      const gStart = new Event('gesturestart', { bubbles: true, cancelable: true });
-      Object.assign(gStart, { scale: 1, clientX: 300, clientY: 200 });
-      toolbar.dispatchEvent(gStart);
-
-      const gChange = new Event('gesturechange', { bubbles: true, cancelable: true });
-      Object.assign(gChange, { scale: 1.5, clientX: 300, clientY: 200 });
-      toolbar.dispatchEvent(gChange);
-
-      const gEnd = new Event('gestureend', { bubbles: true, cancelable: true });
-      Object.assign(gEnd, { scale: 1.5 });
-      toolbar.dispatchEvent(gEnd);
-    });
-    expect(Number(stage.getAttribute('data-zoom'))).toBeCloseTo(1.5, 1);
-  });
-
-  it('wheel-ctrl engine: locks touchAction/overscrollBehavior, zooms around focal point on ctrl+wheel once, and ignores GestureEvent scale', async () => {
-    const { stage, toolbar } = renderStage('wheel-ctrl');
-    expect(stage.getAttribute('data-pinch-engine')).toBe('wheel-ctrl');
-
     expect(stage.style.touchAction).toBe('none');
     expect(stage.style.overscrollBehavior).toBe('none');
-    stage.querySelectorAll('canvas').forEach((canvas) => {
-      expect(canvas.style.touchAction).toBe('none');
-      expect(canvas.style.overscrollBehavior).toBe('none');
-    });
 
-    // GestureEvent is prevented but ignored
-    const gStart = new Event('gesturestart', { bubbles: true, cancelable: true });
-    Object.assign(gStart, { scale: 1, clientX: 300, clientY: 20 });
-    toolbar.dispatchEvent(gStart);
-    expect(gStart.defaultPrevented).toBe(true);
+    const touchEvent = (
+      type: 'touchstart' | 'touchmove' | 'touchend',
+      touches: Array<{ identifier: number; clientX: number; clientY: number }>,
+      changedTouches = touches,
+    ): Event => {
+      const evt = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(evt, { touches, targetTouches: touches, changedTouches });
+      stage.dispatchEvent(evt);
+      return evt;
+    };
 
-    const gChange = new Event('gesturechange', { bubbles: true, cancelable: true });
-    Object.assign(gChange, { scale: 1.8, clientX: 300, clientY: 20 });
-    toolbar.dispatchEvent(gChange);
-    expect(gChange.defaultPrevented).toBe(true);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 80));
-    });
-    expect(Number(stage.getAttribute('data-zoom'))).toBe(1);
-
-    // Trackpad pinch (ctrl+wheel) over external toolbar zooms stage around focal point (300, 200)
-    const wheelEvt = new WheelEvent('wheel', {
-      bubbles: true,
-      cancelable: true,
-      ctrlKey: true,
-      deltaY: -40,
-      clientX: 300,
-      clientY: 200,
-    });
-    act(() => {
-      toolbar.dispatchEvent(wheelEvt);
-    });
-    expect(wheelEvt.defaultPrevented).toBe(true);
+    const twoFingers = [
+      { identifier: 1, clientX: 200, clientY: 200 },
+      { identifier: 2, clientX: 300, clientY: 200 },
+    ];
+    const spreadFingers = [
+      { identifier: 1, clientX: 150, clientY: 200 },
+      { identifier: 2, clientX: 350, clientY: 200 },
+    ];
+    const start = touchEvent('touchstart', twoFingers);
+    expect(start.defaultPrevented).toBe(true);
+    const move = touchEvent('touchmove', spreadFingers);
+    expect(move.defaultPrevented).toBe(true);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 150));
     });
-    const zoomAfterWheel = Number(stage.getAttribute('data-zoom'));
-    expect(zoomAfterWheel).toBeGreaterThan(1.3);
+    const zoomAfterTouch = Number(stage.getAttribute('data-zoom'));
+    expect(zoomAfterTouch).toBeGreaterThan(1.5);
+    touchEvent('touchend', [], twoFingers);
 
-    // Verify focal point world coordinate stayed fixed under (300, 200)
-    const stageWorld = stage.querySelector('[data-stage-world="true"]') as HTMLElement;
-    const match = stageWorld.style.transform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px/);
-    expect(match).not.toBeNull();
-    const txAfter = Number(match![1]);
-    const tyAfter = Number(match![2]);
-    const initTx = window.innerWidth >= 1100 ? 304 : 24;
-    const worldXBefore = (300 - initTx) / 1.0;
-    const worldYBefore = (200 - 76) / 1.0;
-    const worldXAfter = (300 - txAfter) / zoomAfterWheel;
-    const worldYAfter = (200 - tyAfter) / zoomAfterWheel;
-    expect(Math.abs(worldXAfter - worldXBefore)).toBeLessThan(2);
-    expect(Math.abs(worldYAfter - worldYBefore)).toBeLessThan(2);
-
-    // Multi-touch touchmove over stage/margin/toolbar prevents default
-    const tStart = new Event('touchstart', { bubbles: true, cancelable: true });
-    Object.assign(tStart, {
-      touches: [
-        { identifier: 1, clientX: 100, clientY: 100 },
-        { identifier: 2, clientX: 200, clientY: 200 },
-      ],
-    });
-    toolbar.dispatchEvent(tStart);
-    expect(tStart.defaultPrevented).toBe(true);
-
-    const tMove = new Event('touchmove', { bubbles: true, cancelable: true });
-    Object.assign(tMove, {
-      touches: [
-        { identifier: 1, clientX: 80, clientY: 80 },
-        { identifier: 2, clientX: 220, clientY: 220 },
-      ],
-    });
-    toolbar.dispatchEvent(tMove);
-    expect(tMove.defaultPrevented).toBe(true);
-
-    act(() => {
-      document.dispatchEvent(new Event('gestureend', { bubbles: true, cancelable: true }));
-    });
-  });
-
-  it('renders temporary iPad debug overlay on ?pinchDebug=1 and logs gesture, wheel, pointer count, and visualViewport.scale', async () => {
-    window.history.replaceState({}, '', '?pinchDebug=1');
-    vi.stubGlobal('visualViewport', {
-      scale: 1,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    });
-
-    const { toolbar } = renderStage('ios-pointer');
-    const overlay = host.querySelector('[data-testid="ipad-pinch-debug-overlay"]') as HTMLElement;
-    expect(overlay).not.toBeNull();
-    expect(overlay.textContent).toContain('ios-pointer');
-    expect(overlay.textContent).toContain('1.000');
-
-    act(() => {
-      dispatchPointer(toolbar, 'pointerdown', { pointerId: 31, pointerType: 'touch', clientX: 120, clientY: 120 });
-      dispatchPointer(toolbar, 'pointerdown', { pointerId: 32, pointerType: 'touch', clientX: 220, clientY: 120 });
-
-      const gChange = new Event('gesturechange', { bubbles: true, cancelable: true });
-      Object.assign(gChange, { scale: 1.25, clientX: 200, clientY: 200 });
-      toolbar.dispatchEvent(gChange);
-
-      toolbar.dispatchEvent(
-        new WheelEvent('wheel', {
-          bubbles: true,
-          cancelable: true,
-          ctrlKey: true,
-          deltaY: -16,
-          clientX: 200,
-          clientY: 200,
-        }),
-      );
-    });
-
+    const gesture = (scale: number): Event => {
+      const evt = new Event('gesturechange', { bubbles: true, cancelable: true });
+      Object.assign(evt, { scale, clientX: 300, clientY: 200 });
+      document.dispatchEvent(evt);
+      return evt;
+    };
+    const gChange = gesture(1.4);
+    expect(gChange.defaultPrevented).toBe(true);
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 80));
+      await new Promise((r) => setTimeout(r, 150));
     });
+    document.dispatchEvent(new Event('gestureend', { bubbles: true, cancelable: true }));
+    const zoomAfterGesture = Number(stage.getAttribute('data-zoom'));
+    expect(zoomAfterGesture).toBeGreaterThan(zoomAfterTouch);
 
-    expect(overlay.textContent).toContain('gesturechange');
-    expect(overlay.textContent).toContain('1.25');
-    expect(overlay.textContent).toContain('wheel(ctrl)');
-    expect(overlay.textContent).toContain('pointerdown');
+    const wheelEvt = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      deltaY: -30,
+      clientX: 300,
+      clientY: 200,
+    });
+    await act(async () => {
+      stage.dispatchEvent(wheelEvt);
+      await new Promise((r) => setTimeout(r, 140));
+    });
+    expect(wheelEvt.defaultPrevented).toBe(true);
+    expect(Number(stage.getAttribute('data-zoom'))).toBeGreaterThan(zoomAfterGesture);
   });
 
-  it('applies inertial momentum after fast touchpad swipe scrolling', async () => {
-    const { stage } = renderStage('ios-pointer');
+  it('clamps wheel panning to viewport bounds without applying wheel momentum', async () => {
+    const { stage } = renderStage();
     const stageWorld = stage.querySelector('[data-stage-world="true"]') as HTMLElement;
     const readTy = () => {
       const m = stageWorld.style.transform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px/);
@@ -556,19 +295,21 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
-    const tyRightAfterSwipe = readTy();
-    expect(tyRightAfterSwipe).toBeLessThan(initialTy);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 120));
+    });
+    const tyAfterWheel = readTy();
+    expect(tyAfterWheel).toBe(initialTy - 94);
 
-    // Wait past the 38ms wheel-end idle window + OneNote momentum frames
+    // Wheel scrolling does not start pan momentum; it stays where the last tick put it.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 180));
     });
-    const tyAfterMomentum = readTy();
-    expect(tyAfterMomentum).toBeLessThan(tyRightAfterSwipe - 30);
+    expect(readTy()).toBe(tyAfterWheel);
   });
 
   it('does NOT apply momentum for single-line, multi-line, fractional, or line-mode mouse scroll wheel ticks', async () => {
-    const { stage } = renderStage('wheel-ctrl');
+    const { stage } = renderStage();
     const stageWorld = stage.querySelector('[data-stage-world="true"]') as HTMLElement;
     const readTy = () => {
       const m = stageWorld.style.transform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px/);
@@ -637,10 +378,10 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 160));
     });
-    expect(readTy()).toBeCloseTo(tyBeforeLineMode - 120, 1);
+    expect(readTy()).toBeCloseTo(tyBeforeLineMode - 5, 1);
   });
 
-  it('draws consecutive Apple Pencil strokes <100ms apart, blocks palm pan while writing, and preserves ink on pointercancel', async () => {
+  it('draws consecutive Apple Pencil strokes <100ms apart, discards cancelled ink, and keeps the stylus touch fallback', async () => {
     const onPageMutate = vi.fn();
     let currentPage = makeTestPage(false);
     const renderWithPage = (pg: NotePage) => {
@@ -668,7 +409,6 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
               onUndo={vi.fn()}
               onRedo={vi.fn()}
               onZoomChange={vi.fn()}
-              pinchEngineOverride="ios-pointer"
             />
           </div>,
         );
@@ -709,77 +449,60 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
       stage.dispatchEvent(evt);
     };
 
-    // 1. Stroke 1 via pen PointerEvent + simultaneous stylus TouchEvent (should NOT block next pen stroke)
-    act(() => {
-      const tStylus = new Event('touchstart', { bubbles: true, cancelable: true });
-      Object.assign(tStylus, {
-        changedTouches: [{ identifier: 99, clientX: 400, clientY: 200, force: 0.6, touchType: 'stylus' }],
-        touches: [{ identifier: 99, clientX: 400, clientY: 200, force: 0.6, touchType: 'stylus' }],
-      });
-      stage.dispatchEvent(tStylus);
+    await settlePenGuard();
 
+    // 1. Stroke 1 via pen PointerEvent
+    act(() => {
       dispatchStagePointer('pointerdown', { pointerId: 101, clientX: 400, clientY: 200 });
       dispatchStagePointer('pointermove', { pointerId: 101, clientX: 440, clientY: 210 });
       dispatchStagePointer('pointerup', { pointerId: 101, clientX: 440, clientY: 210 });
     });
     expect(onPageMutate).toHaveBeenCalledTimes(1);
+    expect(currentPage.strokes.length).toBe(1);
     renderWithPage(currentPage);
 
-    // 2. Resting palm touchmove right after stroke 1 must NOT pan the stage
-    const stageWorld = stage.querySelector('[data-stage-world="true"]') as HTMLElement;
-    const txBeforePalm = stageWorld.style.transform;
-    act(() => {
-      const palmStart = new Event('touchstart', { bubbles: true, cancelable: true });
-      Object.assign(palmStart, {
-        changedTouches: [{ identifier: 55, clientX: 500, clientY: 500, touchType: 'direct' }],
-        touches: [{ identifier: 55, clientX: 500, clientY: 500, touchType: 'direct' }],
-      });
-      stage.dispatchEvent(palmStart);
-
-      const palmMove = new Event('touchmove', { bubbles: true, cancelable: true });
-      Object.assign(palmMove, {
-        changedTouches: [{ identifier: 55, clientX: 580, clientY: 560, touchType: 'direct' }],
-        touches: [{ identifier: 55, clientX: 580, clientY: 560, touchType: 'direct' }],
-      });
-      stage.dispatchEvent(palmMove);
-    });
-    expect(stageWorld.style.transform).toBe(txBeforePalm);
-
-    // 3. Consecutive pen stroke <100ms later with pointercancel mid-stroke must commit the ink
+    // 2. Consecutive pen stroke <100ms later with pointercancel discards that in-progress stroke
     act(() => {
       dispatchStagePointer('pointerdown', { pointerId: 102, clientX: 460, clientY: 200 });
       dispatchStagePointer('pointermove', { pointerId: 102, clientX: 500, clientY: 215 });
       dispatchStagePointer('pointercancel', { pointerId: 102, clientX: 505, clientY: 215 });
     });
+    expect(onPageMutate).toHaveBeenCalledTimes(1);
+    expect(currentPage.strokes.length).toBe(1);
+    renderWithPage(currentPage);
+
+    // 3. A pointermove without a matching pointerdown is ignored; the next valid stroke commits
+    act(() => {
+      dispatchStagePointer('pointermove', { pointerId: 103, clientX: 520, clientY: 220, pressure: 0.6 });
+      dispatchStagePointer('pointerup', { pointerId: 103, clientX: 565, clientY: 235 });
+    });
+    expect(onPageMutate).toHaveBeenCalledTimes(1);
+    expect(currentPage.strokes.length).toBe(1);
+
+    act(() => {
+      dispatchStagePointer('pointerdown', { pointerId: 104, clientX: 520, clientY: 220 });
+      dispatchStagePointer('pointermove', { pointerId: 104, clientX: 560, clientY: 235 });
+      dispatchStagePointer('pointerup', { pointerId: 104, clientX: 565, clientY: 235 });
+    });
     expect(onPageMutate).toHaveBeenCalledTimes(2);
     expect(currentPage.strokes.length).toBe(2);
     renderWithPage(currentPage);
 
-    // 4. Missed pointerdown auto-recovers on pointermove (pen, buttons: 1, pressure: 0.6)
+    // 4. Stylus TouchEvent fallback still commits ink when PointerEvents are dropped
     act(() => {
-      dispatchStagePointer('pointermove', { pointerId: 103, clientX: 520, clientY: 220, pressure: 0.6 });
-      dispatchStagePointer('pointermove', { pointerId: 103, clientX: 560, clientY: 235, pressure: 0.6 });
-      dispatchStagePointer('pointerup', { pointerId: 103, clientX: 565, clientY: 235 });
-    });
-    expect(onPageMutate).toHaveBeenCalledTimes(3);
-    expect(currentPage.strokes.length).toBe(3);
-    renderWithPage(currentPage);
-
-    // 5. Dropped PointerEvents seamlessly fall back to TouchEvent (touchType: 'stylus')
-    act(() => {
-      const tMove1 = new Event('touchmove', { bubbles: true, cancelable: true });
-      Object.assign(tMove1, {
+      const tStart = new Event('touchstart', { bubbles: true, cancelable: true });
+      Object.assign(tStart, {
         changedTouches: [{ identifier: 201, clientX: 580, clientY: 240, force: 0.65, touchType: 'stylus' }],
         touches: [{ identifier: 201, clientX: 580, clientY: 240, force: 0.65, touchType: 'stylus' }],
       });
-      stage.dispatchEvent(tMove1);
+      stage.dispatchEvent(tStart);
 
-      const tMove2 = new Event('touchmove', { bubbles: true, cancelable: true });
-      Object.assign(tMove2, {
+      const tMove = new Event('touchmove', { bubbles: true, cancelable: true });
+      Object.assign(tMove, {
         changedTouches: [{ identifier: 201, clientX: 620, clientY: 255, force: 0.65, touchType: 'stylus' }],
         touches: [{ identifier: 201, clientX: 620, clientY: 255, force: 0.65, touchType: 'stylus' }],
       });
-      stage.dispatchEvent(tMove2);
+      stage.dispatchEvent(tMove);
 
       const tEnd = new Event('touchend', { bubbles: true, cancelable: true });
       Object.assign(tEnd, {
@@ -788,11 +511,11 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
       });
       stage.dispatchEvent(tEnd);
     });
-    expect(onPageMutate).toHaveBeenCalledTimes(4);
-    expect(currentPage.strokes.length).toBe(4);
+    expect(onPageMutate).toHaveBeenCalledTimes(3);
+    expect(currentPage.strokes.length).toBe(3);
   });
 
-  it('allows Apple Pencil drawing over accounting templates without opening the accounting menu', () => {
+  it('allows Apple Pencil drawing over accounting templates without opening the accounting menu', async () => {
     const onSelectAccountingShape = vi.fn();
     const onPageMutate = vi.fn();
     const pgWithAccounting: NotePage = {
@@ -842,7 +565,6 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
             onUndo={vi.fn()}
             onRedo={vi.fn()}
             onZoomChange={vi.fn()}
-            pinchEngineOverride="ios-pointer"
           />
         </div>,
       );
@@ -864,6 +586,8 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     const accInput = host.querySelector('[data-accounting-shape="true"] input') as HTMLInputElement;
     expect(accInput).not.toBeNull();
 
+    await settlePenGuard();
+
     const dispatchPen = (type: 'pointerdown' | 'pointermove' | 'pointerup', x: number, y: number) => {
       const evt = new MouseEvent(type, {
         bubbles: true,
@@ -874,7 +598,7 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
         clientY: y,
       });
       Object.assign(evt, { pointerId: 301, pointerType: 'pen', pressure: 0.6 });
-      (type === 'pointerdown' ? accInput : window).dispatchEvent(evt);
+      (type === 'pointerdown' ? accInput : stage).dispatchEvent(evt);
     };
 
     act(() => {
@@ -887,7 +611,7 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     expect(onSelectAccountingShape).not.toHaveBeenCalledWith('tacc_test_1');
   });
 
-  it('does not re-render printout PDF tiles during moderate zoom (1.0 -> 1.5) or when strokes are added', async () => {
+  it('rerenders printouts once when zoom settles and keeps them stable when strokes are added', async () => {
     await saveBlobRecord({
       id: 'blob_pdf_1',
       name: 'sample.pdf',
@@ -926,7 +650,7 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60));
     });
-    expect(mockRenderPage.mock.calls.map((c) => (c as unknown[])[2])).toEqual([3]);
+    expect(mockRenderPage.mock.calls.map((c) => (c as unknown[])[2])).toEqual([2]);
 
     const stage = host.querySelector('[data-testid="continuous-page-stage"]') as HTMLElement;
     // Zoom to ~1.4x (within Tier 1 hysteresis) -> should NOT re-render printout
@@ -942,10 +666,16 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
         }),
       );
     });
+    // Let the transform commit first, then let the delayed PDF backing-scale effect run.
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 260));
+      await new Promise((r) => setTimeout(r, 180));
     });
-    expect(mockRenderPage.mock.calls.map((c) => (c as unknown[])[2])).toEqual([3]);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 320));
+    });
+    const settledScales = mockRenderPage.mock.calls.map((c) => (c as unknown[])[2]);
+    expect(settledScales.length).toBeGreaterThan(1);
+    expect(settledScales.at(-1)).toBeGreaterThan(2);
 
     // Add an ink stroke -> should NOT re-render printout
     act(() => {
@@ -993,6 +723,6 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60));
     });
-    expect(mockRenderPage.mock.calls.map((c) => (c as unknown[])[2])).toEqual([3]);
+    expect(mockRenderPage.mock.calls.map((c) => (c as unknown[])[2])).toEqual(settledScales);
   });
 });

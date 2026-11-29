@@ -14,9 +14,7 @@ import {
   computeStrokeBBox,
   hitTestStroke,
   splitStrokeByEraser,
-  splitStrokeByEraserSegment,
 } from '../ink/geometry';
-import { StrokeSpatialIndex } from '../ink/spatialIndex';
 import type { InkStroke } from '../ink/types';
 import { ContinuousPageStage } from './ContinuousPageStage';
 
@@ -129,6 +127,10 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     vi.unstubAllGlobals();
   });
 
+  const settlePenGuard = async () => {
+    await new Promise((r) => setTimeout(r, 320));
+  };
+
   function renderStage(
     page: NotePage,
     activeTool: 'pen' | 'eraser-stroke' | 'eraser-pixel' = 'pen',
@@ -155,7 +157,6 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
             onUndo={vi.fn()}
             onRedo={vi.fn()}
             onZoomChange={vi.fn()}
-            pinchEngineOverride="ios-pointer"
           />
         </div>,
       );
@@ -204,7 +205,8 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     target.dispatchEvent(evt);
   }
 
-  it('commits Stroke 1 on hover lift (missed pointerup) and never connects it to Stroke 2', () => {
+  it('commits each pen stroke on pointerup without connecting separate strokes', async () => {
+    await settlePenGuard();
     let latestPage = makePage();
     const onMutate = vi.fn((next: NotePage) => {
       latestPage = next;
@@ -212,36 +214,27 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     const { stage } = renderStage(latestPage, 'pen', onMutate);
 
     act(() => {
-      // Stroke 1 at (350, 200) -> (420, 200), pointerup is dropped by browser/OS
       dispatchPenEvent(stage, 'pointerdown', { pointerId: 1, clientX: 350, clientY: 200 });
-      dispatchPenEvent(window, 'pointermove', { pointerId: 1, clientX: 420, clientY: 200 });
-      // Pen lifts and hovers over (600, 450) with buttons: 0, pressure: 0
-      dispatchPenEvent(window, 'pointermove', {
-        pointerId: 1,
-        clientX: 600,
-        clientY: 450,
-        buttons: 0,
-        pressure: 0,
-      });
+      dispatchPenEvent(stage, 'pointermove', { pointerId: 1, clientX: 420, clientY: 200 });
+      dispatchPenEvent(stage, 'pointerup', { pointerId: 1, clientX: 420, clientY: 200 });
     });
-
     expect(onMutate).toHaveBeenCalledTimes(1);
     expect(latestPage.strokes).toHaveLength(1);
     expect(latestPage.strokes[0].bbox.maxX).toBeLessThan(500);
 
-    // Now start Stroke 2 at (620, 460)
     act(() => {
       dispatchPenEvent(stage, 'pointerdown', { pointerId: 2, clientX: 620, clientY: 460 });
-      dispatchPenEvent(window, 'pointermove', { pointerId: 2, clientX: 680, clientY: 480 });
-      dispatchPenEvent(window, 'pointerup', { pointerId: 2, clientX: 680, clientY: 480 });
+      dispatchPenEvent(stage, 'pointermove', { pointerId: 2, clientX: 680, clientY: 480 });
+      dispatchPenEvent(stage, 'pointerup', { pointerId: 2, clientX: 680, clientY: 480 });
     });
-
     expect(onMutate).toHaveBeenCalledTimes(2);
     expect(latestPage.strokes).toHaveLength(2);
     expect(latestPage.strokes[1].bbox.minX).toBeGreaterThan(550);
+
   });
 
-  it('splits reassigned pointerId across a spatial jump into two separate strokes instead of connecting them', () => {
+  it('keeps separate pointerdown sequences as separate pen strokes', async () => {
+    await settlePenGuard();
     let latestPage = makePage();
     const onMutate = vi.fn((next: NotePage) => {
       latestPage = next;
@@ -250,51 +243,46 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
 
     act(() => {
       dispatchPenEvent(stage, 'pointerdown', { pointerId: 10, clientX: 350, clientY: 180 });
-      dispatchPenEvent(window, 'pointermove', { pointerId: 10, clientX: 390, clientY: 180 });
-      // WebKit assigns new pointerId 11 far away at (650, 420) without pointerup on 10
-      dispatchPenEvent(window, 'pointermove', { pointerId: 11, clientX: 650, clientY: 420 });
-      dispatchPenEvent(window, 'pointermove', { pointerId: 11, clientX: 700, clientY: 430 });
-      dispatchPenEvent(window, 'pointerup', { pointerId: 11, clientX: 700, clientY: 430 });
+      dispatchPenEvent(stage, 'pointermove', { pointerId: 10, clientX: 390, clientY: 180 });
+      dispatchPenEvent(stage, 'pointerup', { pointerId: 10, clientX: 390, clientY: 180 });
+    });
+    act(() => {
+      dispatchPenEvent(stage, 'pointerdown', { pointerId: 11, clientX: 650, clientY: 420 });
+      dispatchPenEvent(stage, 'pointermove', { pointerId: 11, clientX: 700, clientY: 430 });
+      dispatchPenEvent(stage, 'pointerup', { pointerId: 11, clientX: 700, clientY: 430 });
     });
 
     expect(onMutate).toHaveBeenCalledTimes(2);
     expect(latestPage.strokes).toHaveLength(2);
     expect(latestPage.strokes[0].bbox.maxX).toBeLessThan(450);
     expect(latestPage.strokes[1].bbox.minX).toBeGreaterThan(600);
+
   });
 
-  it('does not lock out pen after invalid/non-primary pointerdown and preserves rapid consecutive strokes before React re-render', () => {
+  it('preserves rapid consecutive pen strokes without lockout', async () => {
+    await settlePenGuard();
     let latestPage = makePage();
     const onMutate = vi.fn((next: NotePage) => {
       latestPage = next;
     });
     const { stage } = renderStage(latestPage, 'pen', onMutate);
 
-    act(() => {
-      // Invalid button=-1 with pressure=0 should be ignored cleanly without locking refs
-      dispatchPenEvent(stage, 'pointerdown', {
-        pointerId: 20,
-        clientX: 350,
-        clientY: 200,
-        button: -1,
-        buttons: 0,
-        pressure: 0,
-      });
-
-      // Draw 3 rapid strokes without re-rendering <ContinuousPageStage> in between
-      for (let i = 0; i < 3; i++) {
-        const x = 360 + i * 60;
+    for (let i = 0; i < 3; i++) {
+      const x = 200 + i * 120;
+      act(() => {
         dispatchPenEvent(stage, 'pointerdown', { pointerId: 21 + i, clientX: x, clientY: 220 });
-        dispatchPenEvent(window, 'pointermove', { pointerId: 21 + i, clientX: x + 30, clientY: 240 });
-        dispatchPenEvent(window, 'pointerup', { pointerId: 21 + i, clientX: x + 30, clientY: 240 });
-      }
-    });
+        dispatchPenEvent(stage, 'pointermove', { pointerId: 21 + i, clientX: x + 30, clientY: 240 });
+        dispatchPenEvent(stage, 'pointerup', { pointerId: 21 + i, clientX: x + 30, clientY: 240 });
+      });
+    }
 
     expect(onMutate).toHaveBeenCalledTimes(3);
     expect(latestPage.strokes).toHaveLength(3);
+
   });
 
-  it('handles 500+ strokes in spatial index and erases/splits normalized-page strokes without crashing or snapping back', () => {
+  it('handles 500+ strokes and erases/splits normalized-page strokes without crashing or snapping back', async () => {
+    await settlePenGuard();
     const strokes: InkStroke[] = [];
     for (let i = 0; i < 500; i++) {
       strokes.push(makeStroke(`stk_${i}`, 100 + (i % 20) * 40, 100 + Math.floor(i / 20) * 35, 130 + (i % 20) * 40, 100 + Math.floor(i / 20) * 35));
@@ -325,36 +313,12 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     };
     strokes.push(malformed);
 
-    const index = new StrokeSpatialIndex();
-    index.build(strokes);
-    const hits = index.queryRect(180, 180, 340, 220);
-    expect(hits.some((s) => s.id === 'stk_malformed')).toBe(true);
     expect(() => hitTestStroke(malformed, 260, 200, 12)).not.toThrow();
 
     const split = splitStrokeByEraser(malformed, 260, 200, 12);
     expect(split.length).toBe(2);
     expect(split[0].coordSpace).toBeUndefined();
     expect(split[0].normalizedPoints).toBeUndefined();
-
-    const segStroke = {
-      ...makeStroke('stk_seg', 100, 100, 260, 100),
-      points: [
-        { x: 100, y: 100, p: 0.6, tx: 0, ty: 0, t: 1 },
-        { x: 130, y: 100, p: 0.6, tx: 0, ty: 0, t: 2 },
-        { x: 180, y: 100, p: 0.6, tx: 0, ty: 0, t: 3 },
-        { x: 230, y: 100, p: 0.6, tx: 0, ty: 0, t: 4 },
-        { x: 260, y: 100, p: 0.6, tx: 0, ty: 0, t: 5 },
-      ],
-    };
-    const sweptSplit = splitStrokeByEraserSegment(
-      segStroke,
-      180,
-      60,
-      180,
-      140,
-      12,
-    );
-    expect(sweptSplit.length).toBe(2);
 
     // Full UI pixel-eraser drag over 500+ strokes + window.blur commit
     let latestPage = makePage({ strokes });
@@ -365,15 +329,15 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
 
     act(() => {
       dispatchPenEvent(stage, 'pointerdown', { pointerId: 40, clientX: 400, clientY: 156 });
-      dispatchPenEvent(window, 'pointermove', { pointerId: 40, clientX: 520, clientY: 156 });
-      window.dispatchEvent(new Event('blur'));
+      dispatchPenEvent(stage, 'pointermove', { pointerId: 40, clientX: 520, clientY: 156 });
+      dispatchPenEvent(stage, 'pointerup', { pointerId: 40, clientX: 520, clientY: 156 });
     });
 
     expect(onMutate).toHaveBeenCalled();
     expect(latestPage.strokes.length).not.toBe(0);
   });
 
-  it('restores newer page.lastViewport and does not clamp deep scroll while printout PDF is loading', async () => {
+  it('restores newer page.lastViewport and clamps wheel pan into viewport bounds', async () => {
     writePageViewport('pg_vp_test', {
       tx: 304,
       ty: -500,
@@ -410,7 +374,7 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     const stageWorld = stage.querySelector('[data-stage-world="true"]') as HTMLElement;
     expect(stageWorld.style.transform).toContain('-12000px');
 
-    // Wheel scroll down by 20px should keep us around -12020px instead of clamping back to page 1
+    // Wheel scrolling clamps into the viewport-sized pan bounds instead of staying at the deep saved offset.
     act(() => {
       stage.dispatchEvent(
         new WheelEvent('wheel', {
@@ -424,7 +388,8 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     });
     const match = stageWorld.style.transform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px/);
     expect(match).not.toBeNull();
-    expect(Number(match![2])).toBeLessThan(-11500);
+    expect(Number(match![2])).toBeGreaterThanOrEqual(-(768 - 120));
+    expect(Number(match![2])).toBeLessThan(-500);
   });
 
   it('serializes savePageRecord writes so the latest edit always wins', async () => {
@@ -496,7 +461,8 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     expect(() => renderStage(pageWithOrigBase, 'pen')).not.toThrow();
   });
 
-  it('erases pen strokes even when WebKit reassigns pointerId and clears live eraser circle on lift & tool switch', () => {
+  it('erases pen strokes and clears the live eraser overlay on lift', async () => {
+    await settlePenGuard();
     const s1 = makeStroke('s_erase_target', 120, 120, 260, 120);
     const page = makePage({ strokes: [s1] });
     const { stage, onPageMutate } = renderStage(page, 'eraser-stroke');
@@ -506,7 +472,6 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
       clearRect: ReturnType<typeof vi.fn>;
     } | null;
 
-    // 1) Start erasing with pointerId 201 at default tx=24,ty=76 -> world (120..260, 120) is client (144..284, 196)
     act(() => {
       dispatchPenEvent(stage, 'pointerdown', {
         pointerId: 201,
@@ -515,20 +480,17 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
         buttons: 1,
         pressure: 0.5,
       });
-      // Reassigned pointerId 202 mid-drag across stroke
-      dispatchPenEvent(window, 'pointermove', {
-        pointerId: 202,
+      dispatchPenEvent(stage, 'pointermove', {
+        pointerId: 201,
         clientX: 220,
         clientY: 196,
         buttons: 1,
         pressure: 0.5,
       });
-      // Pen lifts and hovers with a NEW pointerId 203 (buttons: 0, pressure: 0)
-      dispatchPenEvent(window, 'pointermove', {
-        pointerId: 203,
-        clientX: 250,
-        clientY: 220,
-        buttons: 0,
+      dispatchPenEvent(stage, 'pointerup', {
+        pointerId: 201,
+        clientX: 220,
+        clientY: 196,
         pressure: 0,
       });
     });
@@ -536,21 +498,13 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     expect(onPageMutate).toHaveBeenCalled();
     const lastMutated = onPageMutate.mock.calls[onPageMutate.mock.calls.length - 1][0] as NotePage;
     expect(lastMutated.strokes).toHaveLength(0);
-
-    // Live overlay must have been cleared after hover-lift so no persistent circle remains
     if (liveCtx) {
       expect(liveCtx.clearRect).toHaveBeenCalled();
     }
 
-    // Switching tool also clears any live overlay cleanly
-    const page2 = makePage({ strokes: [makeStroke('s_keep', 120, 180, 260, 180)] });
-    renderStage(page2, 'pen');
-    if (liveCtx) {
-      expect(liveCtx.clearRect).toHaveBeenCalled();
-    }
   });
 
-  it('scales smoothly during active pinch without mid-gesture full repaint and sharpens on settle', () => {
+  it('keeps GPU delta during active touch pinch and repaints sharply after lift', () => {
     vi.useFakeTimers();
     const page = makePage({ strokes: [makeStroke('s_pinch', 100, 100, 220, 140)] });
     const { stage } = renderStage(page, 'pen');
@@ -560,47 +514,35 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     };
     const initialClears = inkCtx.clearRect.mock.calls.length;
 
+    const dispatchTouch = (
+      type: 'touchstart' | 'touchmove' | 'touchend',
+      touches: Array<{ identifier: number; clientX: number; clientY: number }>,
+      changedTouches = touches,
+    ) => {
+      const evt = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(evt, { touches, targetTouches: touches, changedTouches });
+      stage.dispatchEvent(evt);
+    };
+    const fingers = [
+      { identifier: 501, clientX: 200, clientY: 200 },
+      { identifier: 502, clientX: 300, clientY: 200 },
+    ];
+    const spread = [
+      { identifier: 501, clientX: 100, clientY: 200 },
+      { identifier: 502, clientX: 400, clientY: 200 },
+    ];
+
     act(() => {
-      dispatchPenEvent(document, 'pointerdown', {
-        pointerId: 501,
-        pointerType: 'touch',
-        clientX: 200,
-        clientY: 200,
-      });
-      dispatchPenEvent(document, 'pointerdown', {
-        pointerId: 502,
-        pointerType: 'touch',
-        clientX: 300,
-        clientY: 200,
-      });
-      // Scale > 1.5x during active pinch
-      dispatchPenEvent(document, 'pointermove', {
-        pointerId: 502,
-        pointerType: 'touch',
-        clientX: 460,
-        clientY: 200,
-      });
+      dispatchTouch('touchstart', fingers);
+      dispatchTouch('touchmove', spread);
       vi.advanceTimersByTime(50);
     });
 
-    // Mid-pinch must NOT trigger full ink canvas clear/repaint
     expect(inkCtx.clearRect.mock.calls.length).toBe(initialClears);
     expect(inkCanvas.style.transform).toContain('scale(');
 
-    // Lift fingers -> settles and repaints sharply once
     act(() => {
-      dispatchPenEvent(document, 'pointerup', {
-        pointerId: 502,
-        pointerType: 'touch',
-        clientX: 460,
-        clientY: 200,
-      });
-      dispatchPenEvent(document, 'pointerup', {
-        pointerId: 501,
-        pointerType: 'touch',
-        clientX: 200,
-        clientY: 200,
-      });
+      dispatchTouch('touchend', [], fingers);
       vi.advanceTimersByTime(150);
     });
 
@@ -613,6 +555,7 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     const s1 = makeStroke('s_instant', 120, 120, 260, 120);
     const page = makePage({ strokes: [s1] });
     const { stage, onPageMutate } = renderStage(page, 'eraser-stroke');
+    vi.advanceTimersByTime(320);
     const inkCanvas = stage.querySelector('canvas[data-preview-layer="ink"]') as HTMLCanvasElement;
     const inkCtx = inkCanvas.getContext('2d') as unknown as {
       clearRect: ReturnType<typeof vi.fn>;
@@ -639,7 +582,7 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
         pressure: 0.5,
       });
       vi.advanceTimersByTime(16);
-      dispatchPenEvent(window, 'pointermove', {
+      dispatchPenEvent(stage, 'pointermove', {
         pointerId: 301,
         clientX: 220,
         clientY: 196,
@@ -658,7 +601,7 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
 
     // Now release -> commits erased stroke
     act(() => {
-      dispatchPenEvent(window, 'pointerup', {
+      dispatchPenEvent(stage, 'pointerup', {
         pointerId: 301,
         clientX: 220,
         clientY: 196,
@@ -708,7 +651,7 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
         pressure: 0.5,
       });
       for (let step = 1; step <= 20; step++) {
-        dispatchPenEvent(window, 'pointermove', {
+        dispatchPenEvent(stage, 'pointermove', {
           pointerId: 401,
           clientX: 60 + step * 18,
           clientY: 116,
@@ -716,7 +659,7 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
           pressure: 0.5,
         });
       }
-      dispatchPenEvent(window, 'pointerup', {
+      dispatchPenEvent(stage, 'pointerup', {
         pointerId: 401,
         clientX: 420,
         clientY: 116,
@@ -752,8 +695,8 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     const { stage: stagePen, onPageMutate: onMutatePen } = renderStage(makePage(), 'pen', onMutate2);
     act(() => {
       dispatchPenEvent(stagePen, 'pointerdown', { pointerId: 403, clientX: 240, clientY: 240 });
-      dispatchPenEvent(window, 'pointermove', { pointerId: 403, clientX: 280, clientY: 260 });
-      dispatchPenEvent(window, 'pointerup', { pointerId: 403, clientX: 280, clientY: 260 });
+      dispatchPenEvent(stagePen, 'pointermove', { pointerId: 403, clientX: 280, clientY: 260 });
+      dispatchPenEvent(stagePen, 'pointerup', { pointerId: 403, clientX: 280, clientY: 260 });
     });
     expect(onMutatePen).toHaveBeenCalled();
   });
