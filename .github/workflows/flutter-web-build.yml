@@ -1,6 +1,11 @@
 name: Flutter Web Build
 
 on:
+  push:
+    branches:
+      - phase2/core-app
+    paths:
+      - '.github/workflows/flutter-web-build.yml'
   workflow_dispatch:
     inputs:
       build_number:
