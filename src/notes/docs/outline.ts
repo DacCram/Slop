@@ -19,6 +19,8 @@ export interface ExtractPdfOutlineOptions {
   baseYOffset?: number;
   geminiApiKey?: string;
   cropRectsPt?: Array<PdfRectPt | undefined>;
+  /** Office-converted PDFs: use embedded bookmarks only (no heuristic page detection). */
+  bookmarksOnly?: boolean;
 }
 
 interface OutlineNodeLike {
@@ -218,11 +220,16 @@ export function getVisibleChaptersWithDebug(
 ): VisibleChaptersResult {
   const rejections: OutlineRejection[] = [];
   const manuals: OutlineEntry[] = [];
+  const explicitSubheadings: OutlineEntry[] = [];
   const autoCandidates: OutlineEntry[] = [];
 
   for (const e of outline) {
     if (e.source === 'manual') {
       manuals.push(e);
+      continue;
+    }
+    if (e.visibleSubheading && e.level !== 1) {
+      explicitSubheadings.push(e);
       continue;
     }
     if (e.level !== 1) {
@@ -254,7 +261,7 @@ export function getVisibleChaptersWithDebug(
     }
   }
 
-  const visibleChapters = [...keptAuto, ...manuals].sort(
+  const visibleChapters = [...keptAuto, ...explicitSubheadings, ...manuals].sort(
     (a, b) => a.pageNumber - b.pageNumber || a.yOffset - b.yOffset,
   );
   return { visibleChapters, rejections };
@@ -939,6 +946,9 @@ export async function extractPdfOutline(
       }
     }
 
+    // Office renderers must not invent Contents entries from page-detection heuristics.
+    if (options?.bookmarksOnly) return [];
+
     // 2. Separated Contents parsing & jump-target detection (cropped to printout rect when provided)
     const pagesLines: PageLinesData[] = [];
     for (let p = 1; p <= pdf.numPages; p++) {
@@ -1054,4 +1064,111 @@ export async function extractPptxOutlineEntries(
     });
   }
   return entries;
+}
+
+export interface DocxHeading {
+  title: string;
+  level: 1 | 2 | 3;
+}
+
+/** Parses Title/Heading1-3 and outlineLvl paragraphs from a DOCX in document order. */
+export async function parseDocxHeadings(buffer: ArrayBuffer | Uint8Array): Promise<DocxHeading[]> {
+  const JSZip = (await import('jszip')).default;
+  const zip = await JSZip.loadAsync(buffer);
+  const xml = await zip.file('word/document.xml')?.async('string');
+  if (!xml) return [];
+
+  const styleLevels = new Map<string, number>();
+  const stylesXml = await zip.file('word/styles.xml')?.async('string');
+  if (stylesXml) {
+    for (const m of stylesXml.matchAll(/<w:style\b[^>]*w:styleId="([^"]+)"[^>]*>([\s\S]*?)<\/w:style>/g)) {
+      const id = m[1];
+      const name = /<w:name w:val="([^"]+)"/.exec(m[2])?.[1]?.toLowerCase() ?? '';
+      const outlineLevel = /<w:outlineLvl w:val="(\d)"/.exec(m[2])?.[1];
+      const heading = /^heading (\d)$/.exec(name)?.[1];
+      if (heading) styleLevels.set(id, Number(heading));
+      else if (name === 'title') styleLevels.set(id, 1);
+      else if (outlineLevel !== undefined) styleLevels.set(id, Number(outlineLevel) + 1);
+    }
+  }
+
+  const out: DocxHeading[] = [];
+  for (const match of xml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)) {
+    const para = match[0];
+    const styleId = /<w:pStyle w:val="([^"]+)"/.exec(para)?.[1];
+    let level = styleId ? styleLevels.get(styleId) : undefined;
+    if (level === undefined && styleId) {
+      const headingStyle = /^Heading(\d)$/i.exec(styleId);
+      if (headingStyle) level = Number(headingStyle[1]);
+      else if (/^Title$/i.test(styleId)) level = 1;
+    }
+    const directLevel = /<w:outlineLvl w:val="(\d)"/.exec(para)?.[1];
+    if (directLevel !== undefined) level = Number(directLevel) + 1;
+    if (level === undefined || level > 3) continue;
+
+    const text = Array.from(para.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g))
+      .map((t) => t[1])
+      .join('')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .trim();
+    if (text.length < 2) continue;
+    out.push({ title: text, level: Math.min(3, Math.max(1, level)) as 1 | 2 | 3 });
+  }
+  return out;
+}
+
+const normalizeForHeadingMatch = (value: string): string =>
+  value.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+/** Maps DOCX headings to canonical-PDF pages; never creates one entry per page. */
+export async function extractDocxOutlineEntries(
+  docxBytes: ArrayBuffer | Uint8Array,
+  pdfBytes: ArrayBuffer | Uint8Array,
+  options: { printoutId: string; pageOffsets?: number[]; baseYOffset?: number },
+): Promise<OutlineEntry[]> {
+  const headings = await parseDocxHeadings(docxBytes);
+  if (headings.length === 0) return [];
+  const data = pdfBytes instanceof Uint8Array ? pdfBytes.slice() : new Uint8Array(pdfBytes).slice();
+  const pdf = await pdfjsLib.getDocument({ data, useSystemFonts: true }).promise;
+  try {
+    const pageTexts: string[] = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const textContent = await (await pdf.getPage(p)).getTextContent();
+      pageTexts.push(
+        normalizeForHeadingMatch(textContent.items.map((item) => ('str' in item ? item.str : '')).join(' ')),
+      );
+    }
+    const entries: OutlineEntry[] = [];
+    let cursor = 0;
+    for (const heading of headings) {
+      const needle = normalizeForHeadingMatch(heading.title);
+      if (!needle) continue;
+      let found = -1;
+      for (let p = cursor; p < pageTexts.length; p++) {
+        if (pageTexts[p].includes(needle)) {
+          found = p;
+          break;
+        }
+      }
+      if (found < 0) continue;
+      cursor = found;
+      entries.push({
+        id: makeOutlineId('docx', entries.length),
+        title: heading.title.slice(0, 120),
+        level: heading.level === 1 ? 1 : 2,
+        pageNumber: found + 1,
+        yOffset: estimateWorldY(found, 0, options),
+        printoutId: options.printoutId,
+        source: 'heading',
+        visibleSubheading: heading.level > 1 ? true : undefined,
+      });
+    }
+    return entries;
+  } finally {
+    await pdf.cleanup();
+  }
 }

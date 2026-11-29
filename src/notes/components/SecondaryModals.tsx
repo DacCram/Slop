@@ -373,7 +373,7 @@ export function SettingsAndSyncModal({
           </div>
 
           <div className="space-y-3 rounded-[22px] border border-[var(--sn-glass-border)] bg-[var(--sn-surface-soft)] p-4">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
               <span className="font-semibold text-[var(--sn-ink)]">Gemini Model</span>
               <select
                 data-testid="settings-gemini-model-select"
@@ -384,11 +384,11 @@ export function SettingsAndSyncModal({
                   setGeminiModel(next);
                   setStoredGeminiModel(next);
                 }}
-                className="lg-pill max-w-[240px] cursor-pointer px-3.5 py-2 text-xs font-medium text-[var(--sn-ink)] outline-none"
+                className="lg-pill w-full min-w-0 cursor-pointer px-3.5 py-2 text-xs font-medium text-[var(--sn-ink)] outline-none sm:w-auto sm:max-w-[320px]"
               >
                 {NOTES_GEMINI_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} ({m.description})
+                  <option key={m.id} value={m.id} title={`${m.label} — ${m.description}`}>
+                    {m.label}
                   </option>
                 ))}
               </select>

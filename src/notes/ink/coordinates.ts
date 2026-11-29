@@ -56,6 +56,46 @@ export function getContentRect(rect: PlacedPageRect): WorldRect {
 }
 
 /**
+ * Relinked original-base pages store normalised ink relative to the detected
+ * printout sub-rect (rectPt), while the tile itself renders the whole original
+ * PDF page. All normalised coordinates therefore resolve through this rect.
+ */
+function getStrokeRect(rect: PlacedPageRect): WorldRect {
+  const content = getContentRect(rect);
+  if (!rect.isOriginalBase || !rect.rectPt || !rect.rawWidthPt || !rect.rawHeightPt) {
+    return content;
+  }
+  return {
+    x: content.x + (rect.rectPt.x / rect.rawWidthPt) * content.width,
+    y: content.y + (rect.rectPt.y / rect.rawHeightPt) * content.height,
+    width: (rect.rectPt.width / rect.rawWidthPt) * content.width,
+    height: (rect.rectPt.height / rect.rawHeightPt) * content.height,
+  };
+}
+
+/** Maps annotation bounds stored relative to rectPt into full original-page UVs. */
+export function mapRectUVToPageUV(
+  bounds: { uMin: number; vMin: number; uMax: number; vMax: number },
+  rectPt: PdfRectPt | undefined,
+  originalWidthPt: number,
+  originalHeightPt: number,
+): { uMin: number; vMin: number; uMax: number; vMax: number } {
+  if (!rectPt) return bounds;
+  const xMin = rectPt.x + bounds.uMin * rectPt.width;
+  const xMax = rectPt.x + bounds.uMax * rectPt.width;
+  const yMin = rectPt.y + bounds.vMin * rectPt.height;
+  const yMax = rectPt.y + bounds.vMax * rectPt.height;
+  const w = Math.max(1, originalWidthPt);
+  const h = Math.max(1, originalHeightPt);
+  return {
+    uMin: xMin / w,
+    vMin: yMin / h,
+    uMax: xMax / w,
+    vMax: yMax / h,
+  };
+}
+
+/**
  * Inverts pan and zoom FIRST to recover world/page-stage coordinates from pointer client coordinates.
  */
 export function screenPointToWorld(
@@ -120,25 +160,31 @@ export function computeExpandedCanvasMetrics(params: {
   strokesForPage?: readonly InkStroke[];
   lockedAnnotationBoundsUV?: { uMin: number; vMin: number; uMax: number; vMax: number };
   padPt?: number;
+  extensionPt?: number;
 }): ExpandedCanvasMetrics {
   const origW = Math.max(1, params.originalWidthPt);
   const origH = Math.max(1, params.originalHeightPt);
   const pad = params.padPt ?? 16;
+  const extension = Math.max(0, params.extensionPt ?? 0);
 
-  let minXPt = 0;
-  let minYPt = 0;
-  let maxXPt = origW;
-  let maxYPt = origH;
+  let minXPt = -extension;
+  let minYPt = -extension;
+  let maxXPt = origW + extension;
+  let maxYPt = origH + extension;
 
   for (const s of params.strokesForPage ?? []) {
     if (s.coordSpace === 'normalized-page' && s.normalizedPoints?.length) {
       for (const np of s.normalizedPoints) {
-        const px = np.nx * origW;
-        const py = np.ny * origH;
-        if (np.nx < 0) minXPt = Math.min(minXPt, px - pad);
-        if (np.nx > 1) maxXPt = Math.max(maxXPt, px + pad);
-        if (np.ny < 0) minYPt = Math.min(minYPt, py - pad);
-        if (np.ny > 1) maxYPt = Math.max(maxYPt, py + pad);
+        const px = params.rectPt
+          ? params.rectPt.x + np.nx * params.rectPt.width
+          : np.nx * origW;
+        const py = params.rectPt
+          ? params.rectPt.y + np.ny * params.rectPt.height
+          : np.ny * origH;
+        if (px < 0) minXPt = Math.min(minXPt, px - pad);
+        if (px > origW) maxXPt = Math.max(maxXPt, px + pad);
+        if (py < 0) minYPt = Math.min(minYPt, py - pad);
+        if (py > origH) maxYPt = Math.max(maxYPt, py + pad);
       }
     }
   }
@@ -285,9 +331,11 @@ function findBestOverlappingRect(
 }
 
 /**
- * Attaches resolution-independent printout-normalised (u, v) coordinates
- * (`u = (x - content.x) / content.width`, `v = (y - content.y) / content.height`)
- * when a stroke overlaps a placed printout page rect or its expanded margin zone.
+ * Attaches resolution-independent printout-normalised (u, v) coordinates when a
+ * stroke overlaps a placed printout page rect or its expanded margin zone. For
+ * relinked original-base pages the coordinates are relative to the detected
+ * printout sub-rect; for other printouts they are relative to the full content
+ * rect.
  */
 export function attachNormalizedCoordinates(
   stroke: InkStroke,
@@ -298,13 +346,13 @@ export function attachNormalizedCoordinates(
     return stroke;
   }
 
-  const content = getContentRect(target);
-  const w = Math.max(1, content.width);
-  const h = Math.max(1, content.height);
+  const strokeRect = getStrokeRect(target);
+  const w = Math.max(1, strokeRect.width);
+  const h = Math.max(1, strokeRect.height);
 
   const normalizedPoints: NormalizedInkPoint[] = stroke.points.map((pt) => ({
-    nx: (pt.x - content.x) / w,
-    ny: (pt.y - content.y) / h,
+    nx: (pt.x - strokeRect.x) / w,
+    ny: (pt.y - strokeRect.y) / h,
     p: pt.p,
     tx: pt.tx,
     ty: pt.ty,
@@ -352,13 +400,13 @@ export function resolveStrokeToPageRect(
     return stroke;
   }
 
-  const content = getContentRect(rect);
-  const cw = Math.max(1, content.width);
-  const ch = Math.max(1, content.height);
+  const strokeRect = getStrokeRect(rect);
+  const cw = Math.max(1, strokeRect.width);
+  const ch = Math.max(1, strokeRect.height);
 
   const points: InkPoint[] = stroke.normalizedPoints.map((np) => ({
-    x: content.x + np.nx * cw,
-    y: content.y + np.ny * ch,
+    x: strokeRect.x + np.nx * cw,
+    y: strokeRect.y + np.ny * ch,
     p: np.p,
     tx: np.tx,
     ty: np.ty,

@@ -74,6 +74,7 @@ export interface OutlineEntry {
   yOffset: number; // world Y coordinate to jump to
   printoutId?: string;
   source: 'bookmark' | 'heading' | 'toc' | 'ocr' | 'pptx-section' | 'slide' | 'manual';
+  visibleSubheading?: boolean;
 }
 
 export interface PdfRectPt {
@@ -113,6 +114,7 @@ export interface PrintoutPlacement {
   id: string;
   blobId: string;
   canonicalPdfBlobId?: string;
+  conversionMode?: 'server' | 'client-fallback';
   fileName: string;
   kind: 'pdf' | 'pptx' | 'docx' | 'xlsx' | 'image';
   x: number;
@@ -131,6 +133,8 @@ export interface PrintoutPlacement {
   sourceOneNotePageRange?: [number, number];
   lockedAnnotationPdfBlobId?: string;
   isOriginalBase?: boolean;
+  /** Extra notebook-paper margin (in PDF points) around this printout. */
+  annotationExtensionPt?: number;
   pageTransforms?: PagePrintoutTransform[];
 }
 

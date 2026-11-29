@@ -98,8 +98,10 @@ import type {
 import { loadDocumentFromFile } from '../docs/officeAndImageDocuments';
 import { convertOfficeToCanonicalPdf } from '../docs/officeToPdf';
 import {
+  extractDocxOutlineEntries,
   extractPdfOutline,
   extractPptxOutlineEntries,
+  getVisibleChapters,
   isNoisyOutline,
   mergeOutlinePreservingManual,
 } from '../docs/outline';
@@ -107,6 +109,7 @@ import {
   detectPdfPagePrintoutRects,
   inspectPdfPageImages,
 } from '../docs/pdfDocument';
+import { SETTING_NOTES_AUTH_TOKEN } from '../sync/notesSyncAdapter';
 import {
   createAudioUrlForClip,
   startPageAudioRecording,
@@ -466,6 +469,10 @@ export function EditorView({
   const [relinkModalOpen, setRelinkModalOpen] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [retryingConversion, setRetryingConversion] = useState(false);
+  const fallbackPrintout = page?.printouts.find(
+    (pr) => pr.conversionMode === 'client-fallback',
+  );
 
   const isEraser = activeTool === 'eraser-stroke' || activeTool === 'eraser-pixel';
   const activeSize = isEraser
@@ -664,6 +671,76 @@ export function EditorView({
     );
   }, []);
 
+  const handleRetryServerConversion = useCallback(async () => {
+    const current = pageRef.current;
+    const fallback = current?.printouts.find((pr) => pr.conversionMode === 'client-fallback');
+    if (!current || !fallback) return;
+    const token = readNotesSetting(SETTING_NOTES_AUTH_TOKEN);
+    if (!token) {
+      setStatusBanner('Sign in with Google or a setup token before retrying server conversion.');
+      return;
+    }
+    setRetryingConversion(true);
+    try {
+      const original = await loadBlobRecord(fallback.blobId);
+      if (!original) {
+        setStatusBanner('Original Office file is missing locally; cannot retry conversion.');
+        return;
+      }
+      const converted = await convertOfficeToCanonicalPdf(
+        {
+          name: fallback.fileName,
+          bytes: original.bytes.slice(0) as ArrayBuffer,
+        },
+        { authToken: token },
+      );
+      if (!converted || converted.mode !== 'server') {
+        setStatusBanner('Server conversion is unavailable. The on-device fallback PDF is unchanged.');
+        return;
+      }
+      const { PDFDocument } = await import('pdf-lib');
+      const newPageCount = (await PDFDocument.load(converted.bytes)).getPageCount();
+      if (fallback.canonicalPdfBlobId) {
+        const oldPdf = await loadBlobRecord(fallback.canonicalPdfBlobId);
+        if (oldPdf) {
+          const oldPageCount = (await PDFDocument.load(oldPdf.bytes)).getPageCount();
+          if (oldPageCount !== newPageCount) {
+            setStatusBanner(
+              `Server PDF has ${newPageCount} pages vs ${oldPageCount} in the fallback; keeping the aligned fallback.`,
+            );
+            return;
+          }
+        }
+      }
+      const pdfCopy = new Uint8Array(converted.bytes.byteLength);
+      pdfCopy.set(converted.bytes);
+      const stored = await storeFileAsBlob(
+        new File([pdfCopy.buffer as ArrayBuffer], `${fallback.fileName}.pdf`, {
+          type: 'application/pdf',
+        }),
+      );
+      const latest = pageRef.current ?? current;
+      void updatePage({
+        ...latest,
+        printouts: latest.printouts.map((pr) =>
+          pr.id === fallback.id
+            ? {
+                ...pr,
+                canonicalPdfBlobId: stored.blobId,
+                conversionMode: 'server' as const,
+              }
+            : pr,
+        ),
+      });
+      setStatusBanner('Server conversion succeeded. The printout now uses the canonical PDF.');
+      setTimeout(() => setStatusBanner(null), 2800);
+    } catch (err) {
+      setStatusBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRetryingConversion(false);
+    }
+  }, [updatePage]);
+
   // Auto-heal noisy legacy outlines (e.g. >5 entries on a single page, non-monotonic, or >60 entries)
   const healedOutlinePageIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -810,12 +887,30 @@ export function EditorView({
       let imageOnlyPages = 0;
       let docPageCount = 1;
       let canonicalPdfBlobId: string | undefined;
+      let conversionMode: PrintoutPlacement['conversionMode'];
       let sourceImageInfo: SourceImageSpec[] | undefined;
       let pageTransforms: PagePrintoutTransform[] | undefined;
       let detectedSectionName: string | undefined;
       let sourceOneNoteBlobId: string | undefined;
       let hasFlattenedAnnotationsWarning = false;
       let extractedOutline: OutlineEntry[] = [];
+
+      // Convert Office files first so layout, Contents, navigation and export all use the canonical PDF.
+      let officeConversion: Awaited<ReturnType<typeof convertOfficeToCanonicalPdf>> = null;
+      let layoutFile: File = file;
+      if (kind === 'pptx' || kind === 'docx' || kind === 'xlsx') {
+        officeConversion = await convertOfficeToCanonicalPdf(
+          { name: file.name, bytes: rawBytes },
+          { authToken: readNotesSetting(SETTING_NOTES_AUTH_TOKEN) },
+        );
+        if (officeConversion) {
+          const canonicalCopy = new Uint8Array(officeConversion.bytes.byteLength);
+          canonicalCopy.set(officeConversion.bytes);
+          layoutFile = new File([canonicalCopy.buffer as ArrayBuffer], `${file.name}.pdf`, {
+            type: 'application/pdf',
+          });
+        }
+      }
 
       const workerImport =
         kind === 'pdf'
@@ -838,7 +933,7 @@ export function EditorView({
         pageTransforms = workerImport.pageTransforms;
         extractedOutline = workerImport.extractedOutline;
       } else {
-        const doc = await loadDocumentFromFile(file);
+        const doc = await loadDocumentFromFile(layoutFile);
         extractedText = (await doc.extractAllText?.()) ?? '';
         let curOffset = nextY;
         for (let i = 0; i < doc.pageCount; i++) {
@@ -853,31 +948,41 @@ export function EditorView({
       }
 
       if (kind === 'pptx' || kind === 'docx' || kind === 'xlsx') {
-        const canonicalPdfBytes = await convertOfficeToCanonicalPdf({
-          name: file.name,
-          bytes: rawBytes,
-        });
+        const canonicalPdfBytes = officeConversion?.bytes ?? null;
+        conversionMode = officeConversion?.mode;
         if (canonicalPdfBytes) {
           const safePdfCopy = new Uint8Array(canonicalPdfBytes.byteLength);
           safePdfCopy.set(canonicalPdfBytes);
-          const pdfFile = new File([safePdfCopy.buffer], `${file.name}.pdf`, {
+          const pdfFile = new File([safePdfCopy.buffer as ArrayBuffer], `${file.name}.pdf`, {
             type: 'application/pdf',
           });
           const storedPdf = await storeFileAsBlob(pdfFile);
           canonicalPdfBlobId = storedPdf.blobId;
         }
-        if (kind === 'pptx') {
-          extractedOutline = await extractPptxOutlineEntries(
-            rawBytes,
-            printoutId,
-            pageOffsets,
-          ).catch(() => []);
-        } else if (canonicalPdfBytes) {
+        // Contents priority: canonical-PDF bookmarks, then source outlines.
+        if (canonicalPdfBytes) {
           extractedOutline = await extractPdfOutline(canonicalPdfBytes, {
             printoutId,
             pageOffsets,
             baseYOffset: nextY,
+            bookmarksOnly: true,
           }).catch(() => []);
+        }
+        if (extractedOutline.length === 0) {
+          if (kind === 'pptx') {
+            extractedOutline = await extractPptxOutlineEntries(
+              rawBytes,
+              printoutId,
+              pageOffsets,
+            ).catch(() => []);
+          } else if (kind === 'docx' && canonicalPdfBytes) {
+            extractedOutline = await extractDocxOutlineEntries(rawBytes, canonicalPdfBytes, {
+              printoutId,
+              pageOffsets,
+              baseYOffset: nextY,
+            }).catch(() => []);
+          }
+          if (isNoisyOutline(extractedOutline)) extractedOutline = [];
         }
       } else if (kind === 'pdf') {
         if (!workerImport) {
@@ -931,6 +1036,7 @@ export function EditorView({
         id: printoutId,
         blobId,
         canonicalPdfBlobId,
+        conversionMode,
         sourceOneNoteBlobId,
         fileName: file.name,
         kind,
@@ -944,14 +1050,16 @@ export function EditorView({
         hasFlattenedAnnotationsWarning,
       };
 
+      const nextOutline =
+        extractedOutline.length > 0
+          ? [...(page.outline ?? []), ...extractedOutline]
+          : page.outline;
+      const visibleOutlineCount = getVisibleChapters(nextOutline ?? []).length;
       mutatePage(
         {
           ...page,
           printouts: [...page.printouts, placement],
-          outline:
-            extractedOutline.length > 0
-              ? [...(page.outline ?? []), ...extractedOutline]
-              : page.outline,
+          outline: nextOutline,
         },
         { undoable: true },
       );
@@ -961,10 +1069,16 @@ export function EditorView({
           `Inserted "${file.name}" — flattened image-only OneNote printout detected. Use Page Studio → Relink Original PDF to swap in the crisp source PDF.`,
         );
       } else {
+        const fallbackNote =
+          conversionMode === 'client-fallback'
+            ? ' — on-device fallback (server converter unavailable)'
+            : '';
         setStatusBanner(
-          `Inserted "${file.name}"${extractedOutline.length > 0 ? ` (${extractedOutline.length} outline entries)` : ''}.`,
+          `Inserted "${file.name}"${fallbackNote}${visibleOutlineCount > 0 ? ` (${visibleOutlineCount} outline entries)` : ''}.`,
         );
-        setTimeout(() => setStatusBanner(null), 2800);
+        if (conversionMode !== 'client-fallback') {
+          setTimeout(() => setStatusBanner(null), 2800);
+        }
       }
     } catch (err) {
       setStatusBanner(err instanceof Error ? err.message : String(err));
@@ -2215,6 +2329,52 @@ export function EditorView({
                   </div>
                 </div>
 
+                {/* Dedicated printout extension control */}
+                <div className="mb-3 space-y-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--sn-subtle)]">
+                    Annotation space
+                  </span>
+                  <div className="grid grid-cols-4 gap-1 rounded-md bg-[var(--sn-surface-soft)] p-1">
+                    {[
+                      { label: 'None', value: 0 },
+                      { label: 'S', value: 120 },
+                      { label: 'M', value: 240 },
+                      { label: 'L', value: 360 },
+                    ].map((option) => {
+                      const active =
+                        page.printouts.length > 0 &&
+                        page.printouts.every(
+                          (pr) => (pr.annotationExtensionPt ?? 0) === option.value,
+                        );
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          data-testid={`printout-extension-${option.value}`}
+                          disabled={page.printouts.length === 0}
+                          title="Extend the printout with matching notebook paper and ruling"
+                          onClick={() =>
+                            mutatePage({
+                              ...page,
+                              printouts: page.printouts.map((pr) => ({
+                                ...pr,
+                                annotationExtensionPt: option.value,
+                              })),
+                            })
+                          }
+                          className={`rounded-md py-1.5 text-[11px] font-medium transition disabled:opacity-40 ${
+                            active
+                              ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
+                              : 'text-[var(--sn-muted)] hover:text-[var(--sn-ink)]'
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Compact Whiteboard Toggles */}
                 <div className="mb-3 grid grid-cols-2 gap-1.5">
                   <button
@@ -2396,6 +2556,18 @@ export function EditorView({
               <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-500" />
             )}
             <span>{statusBanner ?? audioStatus}</span>
+            {fallbackPrintout && !retryingConversion && (
+              <button
+                type="button"
+                onClick={() => void handleRetryServerConversion()}
+                className="rounded-full border border-[var(--sn-glass-border-strong)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sn-ink)] hover:bg-[var(--sn-surface-soft-hover)]"
+              >
+                Retry server conversion
+              </button>
+            )}
+            {fallbackPrintout && retryingConversion && (
+              <span className="text-[11px] text-[var(--sn-muted)]">Retrying...</span>
+            )}
             {recordingClipId && (
               <button
                 type="button"

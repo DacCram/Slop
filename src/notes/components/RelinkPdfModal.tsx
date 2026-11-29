@@ -45,6 +45,7 @@ import type { PrintoutDocument } from '../docs/types';
 import {
   attachNormalizedCoordinates,
   computeExpandedCanvasMetrics,
+  mapRectUVToPageUV,
   resolveStrokeToPageRect,
   validateSectionPageCountMatch,
   type PlacedPageRect,
@@ -612,25 +613,30 @@ export function RelinkPdfModal({
             (!s.printoutId || s.printoutId === selectedPrintout.id) &&
             (s.printoutPageIndex ?? 0) === i,
         );
+        const lockedBoundsUV = tf.lockedAnnotationBoundsUV
+          ? mapRectUVToPageUV(tf.lockedAnnotationBoundsUV, tf.rectPt, origW, origH)
+          : undefined;
         const metrics = computeExpandedCanvasMetrics({
           originalWidthPt: origW,
           originalHeightPt: origH,
           rectPt: tf.rectPt,
           strokesForPage: strokesForPg,
-          lockedAnnotationBoundsUV: tf.lockedAnnotationBoundsUV,
+          lockedAnnotationBoundsUV: lockedBoundsUV,
+          extensionPt: selectedPrintout.annotationExtensionPt,
         });
 
         const tileW = Math.round(metrics.expandedWidthPt * worldPerPt);
         const tileH = Math.round(metrics.expandedHeightPt * worldPerPt);
+        const tileY = curNewY - metrics.origOffsetYPt * worldPerPt;
         newPlacedRects.push({
           printoutId: selectedPrintout.id,
           pageIndex: i,
-          x: selectedPrintout.x,
-          y: curNewY,
+          x: selectedPrintout.x - metrics.origOffsetXPt * worldPerPt,
+          y: tileY,
           width: tileW,
           height: tileH,
-          contentX: selectedPrintout.x + metrics.origOffsetXPt * worldPerPt,
-          contentY: curNewY + metrics.origOffsetYPt * worldPerPt,
+          contentX: selectedPrintout.x,
+          contentY: curNewY,
           contentWidth: Math.round(origW * worldPerPt),
           contentHeight: Math.round(origH * worldPerPt),
           rawWidthPt: origW,
@@ -638,7 +644,7 @@ export function RelinkPdfModal({
           rectPt: tf.rectPt,
           isOriginalBase: true,
         });
-        curNewY += tileH + 36;
+        curNewY = tileY + tileH + 36;
       }
 
       const updatedStrokes = page.strokes.map((s) => {

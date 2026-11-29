@@ -44,7 +44,7 @@ export function NotesThemePanel({ compact = false }: { compact?: boolean }) {
           </span>
         </div>
 
-        <div className="grid grid-cols-4 gap-1.5 rounded-[22px] border border-[var(--sn-glass-border)] bg-[var(--sn-surface-soft)] p-1.5 sm:grid-cols-6">
+        <div className="grid grid-cols-3 gap-1.5 rounded-[22px] border border-[var(--sn-glass-border)] bg-[var(--sn-surface-soft)] p-1.5 sm:grid-cols-4">
           <button
             type="button"
             data-testid="notes-theme-mode-system"
@@ -160,7 +160,7 @@ export function NotesThemePanel({ compact = false }: { compact?: boolean }) {
         <span className="block px-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--sn-muted)]">
           Theme Colour
         </span>
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
           {NOTES_THEME_PRESETS.map((p) => {
             const isSelected = preset === p.id;
             return (

@@ -42,6 +42,7 @@ import {
   attachNormalizedCoordinates,
   computeExpandedCanvasMetrics,
   getContentRect,
+  mapRectUVToPageUV,
   resolveStrokeToPageRect,
   type PlacedPageRect,
 } from '../ink/coordinates';
@@ -430,24 +431,30 @@ export async function renderNotePageToCompositeCanvas(
               (!s.printoutId || s.printoutId === pr.id) &&
               (s.printoutPageIndex ?? 0) === i,
           );
+          const lockedBoundsUV = tf?.lockedAnnotationBoundsUV
+            ? mapRectUVToPageUV(tf.lockedAnnotationBoundsUV, tf.rectPt, origW, origH)
+            : undefined;
           const metrics = computeExpandedCanvasMetrics({
             originalWidthPt: origW,
             originalHeightPt: origH,
             rectPt: tf?.rectPt,
             strokesForPage,
-            lockedAnnotationBoundsUV: tf?.lockedAnnotationBoundsUV,
+            lockedAnnotationBoundsUV: lockedBoundsUV,
+            extensionPt: pr.annotationExtensionPt,
           });
           const tileW = Math.round(metrics.expandedWidthPt * worldPerPt);
           const tileH = Math.round(metrics.expandedHeightPt * worldPerPt);
-          const contentX = drawX + metrics.origOffsetXPt * worldPerPt;
-          const contentY = curY + metrics.origOffsetYPt * worldPerPt;
+          const contentX = drawX;
+          const contentY = curY;
+          const tileX = contentX - metrics.origOffsetXPt * worldPerPt;
+          const tileY = contentY - metrics.origOffsetYPt * worldPerPt;
           const contentW = Math.round(origW * worldPerPt);
           const contentH = Math.round(origH * worldPerPt);
           placedRects.push({
             printoutId: pr.id,
             pageIndex: i,
-            x: drawX,
-            y: curY,
+            x: tileX,
+            y: tileY,
             width: tileW,
             height: tileH,
             contentX,
@@ -456,26 +463,29 @@ export async function renderNotePageToCompositeCanvas(
             contentHeight: contentH,
             rawWidthPt: origW,
             rawHeightPt: origH,
+            rectPt: tf?.rectPt,
             isOriginalBase: true,
           });
           const off = document.createElement('canvas');
           await doc.renderPage(i, off, safeScale);
           ctx.save();
           ctx.setTransform(safeScale, 0, 0, safeScale, 0, 0);
+          // Only the original PDF page is opaque white; expanded space keeps the
+          // selected notebook paper colour and ruling underneath.
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(drawX, curY, tileW, tileH);
+          ctx.fillRect(contentX, contentY, contentW, contentH);
           ctx.drawImage(off, contentX, contentY, contentW, contentH);
-          if (annDoc && tf?.lockedAnnotationPdfPageIndex !== undefined && tf.lockedAnnotationBoundsUV) {
+          if (annDoc && tf?.lockedAnnotationPdfPageIndex !== undefined && lockedBoundsUV) {
             const annIdx = tf.lockedAnnotationPdfPageIndex;
             const annInfo = annDoc.getPageInfo(annIdx);
-            const b = tf.lockedAnnotationBoundsUV;
+            const b = lockedBoundsUV;
             const annW = Math.max(2, (b.uMax - b.uMin) * contentW);
             const annH = Math.max(2, (b.vMax - b.vMin) * contentH);
             const annOff = document.createElement('canvas');
             const annScale = Math.max(2, safeScale * (annW / Math.max(1, annInfo.width)));
             await annDoc.renderPage(annIdx, annOff, annScale, { transparentBackground: true });
             ctx.drawImage(annOff, contentX + b.uMin * contentW, contentY + b.vMin * contentH, annW, annH);
-          } else if (tf?.lockedAnnotationBlobId && tf.lockedAnnotationBoundsUV) {
+          } else if (tf?.lockedAnnotationBlobId && lockedBoundsUV) {
             const diffBlob = await loadBlobRecord(tf.lockedAnnotationBlobId);
             if (diffBlob) {
               const url = URL.createObjectURL(new Blob([diffBlob.bytes], { type: 'image/png' }));
@@ -486,7 +496,7 @@ export async function renderNotePageToCompositeCanvas(
                   el.onerror = rej;
                   el.src = url;
                 });
-                const b = tf.lockedAnnotationBoundsUV;
+                const b = lockedBoundsUV;
                 ctx.drawImage(
                   img,
                   contentX + b.uMin * contentW,
@@ -500,7 +510,7 @@ export async function renderNotePageToCompositeCanvas(
             }
           }
           ctx.restore();
-          curY += tileH + 36;
+          curY = tileY + tileH + 36;
         } else {
           const ratio = pr.width / Math.max(1, info.width);
           const drawH = Math.round(info.height * ratio);
@@ -510,13 +520,20 @@ export async function renderNotePageToCompositeCanvas(
             info.detectedPrintoutRectPt ?? { x: 0, y: 0, width: rawW, height: rawH };
           const wPerPtX = pr.width / Math.max(1, rawW);
           const wPerPtY = drawH / Math.max(1, rawH);
+          const extensionPt = Math.max(0, pr.annotationExtensionPt ?? 0);
+          const extX = extensionPt * wPerPtX;
+          const extY = extensionPt * wPerPtY;
+          const tileX = drawX - extX;
+          const tileY = curY - extY;
+          const tileW = pr.width + extX * 2;
+          const tileH = drawH + extY * 2;
           placedRects.push({
             printoutId: pr.id,
             pageIndex: i,
-            x: drawX,
-            y: curY,
-            width: pr.width,
-            height: drawH,
+            x: tileX,
+            y: tileY,
+            width: tileW,
+            height: tileH,
             contentX: drawX + rectPt.x * wPerPtX,
             contentY: curY + rectPt.y * wPerPtY,
             contentWidth: rectPt.width * wPerPtX,
@@ -528,9 +545,10 @@ export async function renderNotePageToCompositeCanvas(
           await doc.renderPage(i, off, safeScale);
           ctx.save();
           ctx.setTransform(safeScale, 0, 0, safeScale, 0, 0);
+          // Expanded space stays on the notebook paper drawn behind the page.
           ctx.drawImage(off, drawX, curY, pr.width, drawH);
           ctx.restore();
-          curY += drawH + 36;
+          curY = tileY + tileH + 36;
         }
       }
       runningY = curY + 24;
@@ -586,6 +604,7 @@ interface PdfExportedPageRef {
   pdfW: number;
   pdfH: number;
   targetRectPt: { x: number; y: number; width: number; height: number };
+  sourceRectPt?: { x: number; y: number; width: number; height: number };
   originalWidthPt: number;
   notePageId: string;
   printoutId?: string;
@@ -1182,6 +1201,9 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
           let pdfW = origW;
           let pdfH = origH;
           let targetRectPt = { x: 0, y: 0, width: origW, height: origH };
+          let sourceRectForInk:
+            | { x: number; y: number; width: number; height: number }
+            | undefined;
           let rect: PlacedPageRect;
 
           if (pr.isOriginalBase) {
@@ -1191,25 +1213,34 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
                 (!s.printoutId || s.printoutId === pr.id) &&
                 (s.printoutPageIndex ?? 0) === localIdx,
             );
+            const lockedBoundsUV = tf?.lockedAnnotationBoundsUV
+              ? mapRectUVToPageUV(tf.lockedAnnotationBoundsUV, tf.rectPt, origW, origH)
+              : undefined;
             const metrics = computeExpandedCanvasMetrics({
               originalWidthPt: origW,
               originalHeightPt: origH,
               rectPt: tf?.rectPt,
               strokesForPage,
-              lockedAnnotationBoundsUV: tf?.lockedAnnotationBoundsUV,
+              lockedAnnotationBoundsUV: lockedBoundsUV,
+              extensionPt: pr.annotationExtensionPt,
             });
             const needsExpanded =
               metrics.minXPt < -0.5 ||
               metrics.minYPt < -0.5 ||
               metrics.maxXPt > origW + 0.5 ||
               metrics.maxYPt > origH + 0.5;
+            sourceRectForInk = tf?.rectPt ?? { x: 0, y: 0, width: origW, height: origH };
 
             if (needsExpanded) {
               pdfW = metrics.expandedWidthPt;
               pdfH = metrics.expandedHeightPt;
               pdfPage = outDoc.addPage([pdfW, pdfH]);
-              pdfPage.drawRectangle({ x: 0, y: 0, width: pdfW, height: pdfH, color: rgb(1, 1, 1) });
+              const worldPerPt = pr.width / Math.max(1, origW);
+              drawWhiteboardPaperVector(pdfPage, page, pdfW, pdfH, 1 / worldPerPt);
               const embedded = await outDoc.embedPage(srcPage);
+              // The original page stays anchored at its pre-expansion world
+              // position; expansion lives in the surrounding margin so ink and
+              // page never shift when the extension changes.
               pdfPage.drawPage(embedded, {
                 x: metrics.origOffsetXPt,
                 y: pdfH - metrics.origOffsetYPt - origH,
@@ -1231,13 +1262,13 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
             if (
               annPdfDoc &&
               tf?.lockedAnnotationPdfPageIndex !== undefined &&
-              tf.lockedAnnotationBoundsUV
+              lockedBoundsUV
             ) {
               try {
                 const [embeddedAnn] = await outDoc.embedPdf(annPdfDoc, [
                   tf.lockedAnnotationPdfPageIndex,
                 ]);
-                const b = tf.lockedAnnotationBoundsUV;
+                const b = lockedBoundsUV;
                 pdfPage.drawPage(embeddedAnn, {
                   x: targetRectPt.x + b.uMin * targetRectPt.width,
                   y: pdfH - (targetRectPt.y + b.vMax * targetRectPt.height),
@@ -1247,12 +1278,12 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
               } catch {
                 // ignore malformed vector annotation page
               }
-            } else if (tf?.lockedAnnotationBlobId && tf.lockedAnnotationBoundsUV) {
+            } else if (tf?.lockedAnnotationBlobId && lockedBoundsUV) {
               const diffBlob = await loadBlobRecord(tf.lockedAnnotationBlobId);
               if (diffBlob) {
                 try {
                   const pngImg = await outDoc.embedPng(diffBlob.bytes);
-                  const b = tf.lockedAnnotationBoundsUV;
+                  const b = lockedBoundsUV;
                   pdfPage.drawImage(pngImg, {
                     x: targetRectPt.x + b.uMin * targetRectPt.width,
                     y: pdfH - (targetRectPt.y + b.vMax * targetRectPt.height),
@@ -1268,49 +1299,81 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
             const worldPerPt = pr.width / Math.max(1, origW);
             const tileW = Math.round(pdfW * worldPerPt);
             const tileH = Math.round(pdfH * worldPerPt);
+            const tileY = curY - metrics.origOffsetYPt * worldPerPt;
             rect = {
               printoutId: pr.id,
               pageIndex: localIdx,
-              x: drawX,
-              y: curY,
+              x: drawX - metrics.origOffsetXPt * worldPerPt,
+              y: tileY,
               width: tileW,
               height: tileH,
-              contentX: drawX + targetRectPt.x * worldPerPt,
-              contentY: curY + targetRectPt.y * worldPerPt,
+              contentX: drawX,
+              contentY: curY,
               contentWidth: Math.round(origW * worldPerPt),
               contentHeight: Math.round(origH * worldPerPt),
               rawWidthPt: origW,
               rawHeightPt: origH,
+              rectPt: tf?.rectPt,
               isOriginalBase: true,
             };
-            curY += tileH + 36;
+            curY = tileY + tileH + 36;
           } else {
-            const [copiedPage] = await outDoc.copyPages(srcDoc, [srcIdx]);
-            outDoc.addPage(copiedPage);
-            pdfPage = copiedPage;
+            const sourceRect = tf?.rectPt ?? { x: 0, y: 0, width: origW, height: origH };
+            const extensionPt = Math.max(0, pr.annotationExtensionPt ?? 0);
             const targetLogicalW = origW >= origH ? 960 : 794;
             const logicalH = Math.round(origH * (targetLogicalW / Math.max(1, origW)));
             const worldW = pr.width;
             const worldH = Math.round(logicalH * (pr.width / targetLogicalW));
-            targetRectPt = tf?.rectPt ?? { x: 0, y: 0, width: origW, height: origH };
             const wPerPtX = worldW / Math.max(1, origW);
             const wPerPtY = worldH / Math.max(1, origH);
+            const extX = extensionPt * wPerPtX;
+            const extY = extensionPt * wPerPtY;
+            const tileX = drawX - extX;
+            const tileY = curY - extY;
+            const tileW = worldW + extX * 2;
+            const tileH = worldH + extY * 2;
+
+            if (extensionPt > 0) {
+              pdfW = origW + extensionPt * 2;
+              pdfH = origH + extensionPt * 2;
+              pdfPage = outDoc.addPage([pdfW, pdfH]);
+              drawWhiteboardPaperVector(pdfPage, page, pdfW, pdfH, 1 / wPerPtX);
+              const embedded = await outDoc.embedPage(srcPage);
+              pdfPage.drawPage(embedded, {
+                x: extensionPt,
+                y: pdfH - extensionPt - origH,
+                width: origW,
+                height: origH,
+              });
+              targetRectPt = {
+                x: extensionPt,
+                y: extensionPt,
+                width: origW,
+                height: origH,
+              };
+              sourceRectForInk = sourceRect;
+            } else {
+              const [copiedPage] = await outDoc.copyPages(srcDoc, [srcIdx]);
+              outDoc.addPage(copiedPage);
+              pdfPage = copiedPage;
+              targetRectPt = sourceRect;
+            }
 
             rect = {
               printoutId: pr.id,
               pageIndex: localIdx,
-              x: drawX,
-              y: curY,
-              width: worldW,
-              height: worldH,
-              contentX: drawX + targetRectPt.x * wPerPtX,
-              contentY: curY + targetRectPt.y * wPerPtY,
-              contentWidth: targetRectPt.width * wPerPtX,
-              contentHeight: targetRectPt.height * wPerPtY,
-              rawWidthPt: tf?.originalPageSizePt.width ?? targetRectPt.width,
-              rawHeightPt: tf?.originalPageSizePt.height ?? targetRectPt.height,
+              x: tileX,
+              y: tileY,
+              width: tileW,
+              height: tileH,
+              contentX: drawX + sourceRect.x * wPerPtX,
+              contentY: curY + sourceRect.y * wPerPtY,
+              contentWidth: sourceRect.width * wPerPtX,
+              contentHeight: sourceRect.height * wPerPtY,
+              rawWidthPt: tf?.originalPageSizePt.width ?? sourceRect.width,
+              rawHeightPt: tf?.originalPageSizePt.height ?? sourceRect.height,
             };
-            curY += worldH + 36;
+            curY = tileY + tileH + 36;
           }
 
           const refInfo: PdfExportedPageRef = {
@@ -1318,6 +1381,7 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
             pdfW,
             pdfH,
             targetRectPt,
+            sourceRectPt: sourceRectForInk,
             originalWidthPt: tf?.originalPageSizePt.width ?? targetRectPt.width,
             notePageId: page.id,
             printoutId: pr.id,
@@ -1341,7 +1405,8 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
 
     // 2. Draw vector ink, text, shapes & accounting tables onto each PDF page (using targetRectPt)
     for (const { rect, refInfo } of placedRectsForPage) {
-      const { pdfPage, pdfH, targetRectPt, originalWidthPt } = refInfo;
+      const { pdfPage, pdfH, targetRectPt, sourceRectPt, originalWidthPt } = refInfo;
+      const strokeSourceRect = sourceRectPt ?? targetRectPt;
       const content = getContentRect(rect);
       const scaleX = targetRectPt.width / Math.max(1, content.width);
       const scaleY = targetRectPt.height / Math.max(1, content.height);
@@ -1359,8 +1424,8 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
 
             mappedStrokeIds.add(s.id);
             const pts = s.normalizedPoints.map((np) => ({
-              x: targetRectPt.x + np.nx * targetRectPt.width,
-              y: pdfH - (targetRectPt.y + np.ny * targetRectPt.height),
+              x: targetRectPt.x + strokeSourceRect.x + np.nx * strokeSourceRect.width,
+              y: pdfH - (targetRectPt.y + strokeSourceRect.y + np.ny * strokeSourceRect.height),
             }));
             const widthPt = s.widthPt
               ? s.widthPt * (targetRectPt.width / Math.max(1, originalWidthPt))

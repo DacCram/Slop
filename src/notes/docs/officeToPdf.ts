@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
+import { getNotesApiEndpoint } from '../sync/endpoint';
 import { parsePptxPackage, type PptxBorderSide } from './pptxDocument';
 
 function sanitizeWinAnsi(text: string): string {
@@ -277,8 +278,57 @@ function wrapTextForPdf(text: string, font: PDFFont, fontSize: number, maxWidth:
   return lines.length > 0 ? lines : [''];
 }
 
-async function tryServerConvert(file: { name: string; bytes: ArrayBuffer }): Promise<Uint8Array | null> {
+function pdfTextFits(font: PDFFont, value: string, fontSize: number, maxWidth: number): boolean {
+  try {
+    return font.widthOfTextAtSize(value, fontSize) <= maxWidth;
+  } catch {
+    return value.length * fontSize * 0.52 <= maxWidth;
+  }
+}
+
+function wrapCellTextForPdf(text: string, font: PDFFont, fontSize: number, maxWidth: number): string[] {
+  const safe = sanitizeWinAnsi(text);
+  if (!safe) return [];
+  const fits = (value: string) => pdfTextFits(font, value, fontSize, maxWidth);
+  const lines: string[] = [];
+  let current = '';
+  const flush = () => {
+    if (current) lines.push(current);
+    current = '';
+  };
+  for (const word of safe.split(/\s+/)) {
+    if (!word) continue;
+    const candidate = current ? `${current} ${word}` : word;
+    if (fits(candidate)) {
+      current = candidate;
+      continue;
+    }
+    flush();
+    if (fits(word)) {
+      current = word;
+      continue;
+    }
+    let chunk = '';
+    for (const char of word) {
+      if (fits(chunk + char)) {
+        chunk += char;
+      } else {
+        if (chunk) lines.push(chunk);
+        chunk = char;
+      }
+    }
+    current = chunk;
+  }
+  flush();
+  return lines;
+}
+
+async function tryServerConvert(
+  file: { name: string; bytes: ArrayBuffer },
+  authToken?: string | null,
+): Promise<Uint8Array | null> {
   if (
+    !authToken ||
     typeof window === 'undefined' ||
     typeof fetch !== 'function' ||
     !window.location?.protocol?.startsWith('http')
@@ -286,12 +336,14 @@ async function tryServerConvert(file: { name: string; bytes: ArrayBuffer }): Pro
     return null;
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
+  const timer = setTimeout(() => controller.abort(), 60_000);
   try {
     const form = new FormData();
-    form.append('file', new Blob([file.bytes]), file.name);
-    const res = await fetch('/api/convert', {
+    // The converter proxy forwards this field to LibreOffice, which expects `files`.
+    form.append('files', new Blob([file.bytes]), file.name);
+    const res = await fetch(getNotesApiEndpoint('/api/convert'), {
       method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
       body: form,
       signal: controller.signal,
     });
@@ -518,7 +570,7 @@ async function convertPptxToPdf(bytes: ArrayBuffer, title: string): Promise<Uint
                 align: para.align,
                 textStartX: tx + padL + textRelX,
                 lineH,
-                bulletText: li === 0 ? bulletStr : undefined,
+                bulletText: li === 0 && !para.continuation ? bulletStr : undefined,
                 bulletFont: li === 0 ? bulletFont : undefined,
                 bulletSize: li === 0 ? baseSizePt : undefined,
                 bulletColor: li === 0 ? bulletColor : undefined,
@@ -1824,7 +1876,7 @@ async function convertXlsxToPdf(bytes: ArrayBuffer, title: string): Promise<Uint
 
     const colCount = Math.max(1, Math.min(12, maxColIdx + 1));
     const maxLens = Array.from({ length: colCount }, (_, c) =>
-      Math.max(8, Math.min(40, ...rows.map((r) => (r[c] ?? '').length))),
+      Math.min(40, Math.max(8, ...rows.map((r) => (r[c] ?? '').length))),
     );
     const totalLen = maxLens.reduce((a, b) => a + b, 0) || colCount;
     const availW = PAGE_W - 56;
@@ -1864,15 +1916,30 @@ async function convertXlsxToPdf(bytes: ArrayBuffer, title: string): Promise<Uint
             borderWidth: 0.6,
           });
           const rawVal = sanitizeWinAnsi(row[c] ?? '');
-          const maxChars = Math.max(4, Math.floor((cw - 8) / 5.2));
-          const val = rawVal.length > maxChars ? `${rawVal.slice(0, maxChars - 1)}...` : rawVal;
-          if (val) {
-            page.drawText(val, {
-              x: x + 4,
-              y: PAGE_H - yTop - 15,
-              size: 8.5,
-              font: r === 0 && cIdx === 0 ? fontBold : fontRegular,
-              color: rgb(0.11, 0.12, 0.14),
+          const cellFont = r === 0 && cIdx === 0 ? fontBold : fontRegular;
+          const maxTextW = Math.max(12, cw - 8);
+          let cellSize = 8.5;
+          while (cellSize > 6 && !pdfTextFits(cellFont, rawVal, cellSize, maxTextW)) {
+            cellSize = Math.max(6, cellSize - 0.5);
+          }
+          let lines = wrapCellTextForPdf(rawVal, cellFont, cellSize, maxTextW);
+          while (lines.length > 2 && cellSize > 6) {
+            cellSize = Math.max(6, cellSize - 0.5);
+            lines = wrapCellTextForPdf(rawVal, cellFont, cellSize, maxTextW);
+          }
+          if (lines.length > 0) {
+            const lineH = cellSize + 0.8;
+            const totalTextH = (lines.length - 1) * lineH + cellSize;
+            const topPad = Math.max(0, (rowH - totalTextH) / 2);
+            const firstBaselineY = PAGE_H - yTop - topPad - cellSize;
+            lines.forEach((line, li) => {
+              page.drawText(line, {
+                x: x + 4,
+                y: firstBaselineY - li * lineH,
+                size: cellSize,
+                font: cellFont,
+                color: rgb(0.11, 0.12, 0.14),
+              });
             });
           }
           x += cw;
@@ -1889,35 +1956,33 @@ async function convertXlsxToPdf(bytes: ArrayBuffer, title: string): Promise<Uint
 }
 
 /**
- * Converts PPTX/DOCX/XLSX into a crisp canonical vector PDF using pdf-lib
- * (tries /api/convert when running over HTTP in browser, falling back to client-side pdf-lib vector generation).
+ * Converts PPTX/DOCX/XLSX into a canonical PDF. The server converter is used
+ * when configured and authenticated; otherwise the existing on-device renderer
+ * runs and is explicitly reported as a fallback.
  */
-export async function convertOfficeToCanonicalPdf(file: {
-  name: string;
-  bytes: ArrayBuffer;
-}): Promise<Uint8Array | null> {
+export type OfficeConversionMode = 'server' | 'client-fallback';
+
+export async function convertOfficeToCanonicalPdf(
+  file: { name: string; bytes: ArrayBuffer },
+  opts?: { authToken?: string | null },
+): Promise<{ bytes: Uint8Array; mode: OfficeConversionMode } | null> {
   const lower = file.name.toLowerCase();
   if (!lower.endsWith('.pptx') && !lower.endsWith('.docx') && !lower.endsWith('.xlsx')) {
     return null;
   }
 
-  const serverBytes = await tryServerConvert(file);
+  const serverBytes = await tryServerConvert(file, opts?.authToken);
   if (serverBytes) {
-    return serverBytes;
+    return { bytes: serverBytes, mode: 'server' };
   }
 
   try {
-    if (lower.endsWith('.pptx')) {
-      return await convertPptxToPdf(file.bytes, file.name);
-    }
-    if (lower.endsWith('.docx')) {
-      return await convertDocxToPdf(file.bytes, file.name);
-    }
-    if (lower.endsWith('.xlsx')) {
-      return await convertXlsxToPdf(file.bytes, file.name);
-    }
+    let bytes: Uint8Array | null = null;
+    if (lower.endsWith('.pptx')) bytes = await convertPptxToPdf(file.bytes, file.name);
+    else if (lower.endsWith('.docx')) bytes = await convertDocxToPdf(file.bytes, file.name);
+    else if (lower.endsWith('.xlsx')) bytes = await convertXlsxToPdf(file.bytes, file.name);
+    return bytes ? { bytes, mode: 'client-fallback' } : null;
   } catch {
     return null;
   }
-  return null;
 }

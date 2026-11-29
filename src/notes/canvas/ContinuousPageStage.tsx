@@ -17,6 +17,7 @@ import { cleanupHandwritingStroke } from '../ink/cleanup';
 import {
   attachNormalizedCoordinates,
   computeExpandedCanvasMetrics,
+  mapRectUVToPageUV,
   resolveStrokeToPageRect,
   type PlacedPageRect,
 } from '../ink/coordinates';
@@ -960,8 +961,14 @@ export const ContinuousPageStage = React.forwardRef<
       if (scrollBarFadeTimerRef.current) window.clearTimeout(scrollBarFadeTimerRef.current);
       if (momentumRafRef.current) window.cancelAnimationFrame(momentumRafRef.current);
       if (scrollAnimRafRef.current) window.cancelAnimationFrame(scrollAnimRafRef.current);
-      if (renderRafRef.current) window.cancelAnimationFrame(renderRafRef.current);
-      if (liveOverlayRafRef.current) window.cancelAnimationFrame(liveOverlayRafRef.current);
+      if (renderRafRef.current !== null) {
+        window.cancelAnimationFrame(renderRafRef.current);
+        renderRafRef.current = null;
+      }
+      if (liveOverlayRafRef.current !== null) {
+        window.cancelAnimationFrame(liveOverlayRafRef.current);
+        liveOverlayRafRef.current = null;
+      }
       if (commitThrottleTimerRef.current) window.clearTimeout(commitThrottleTimerRef.current);
     };
   }, [flushViewportNow]);
@@ -1201,19 +1208,26 @@ export const ContinuousPageStage = React.forwardRef<
             specificStrokes && fallbackStrokes
               ? [...specificStrokes, ...fallbackStrokes]
               : specificStrokes ?? fallbackStrokes ?? [];
+          const lockedBoundsUV = tf?.lockedAnnotationBoundsUV
+            ? mapRectUVToPageUV(tf.lockedAnnotationBoundsUV, tf.rectPt, origW, origH)
+            : undefined;
           const metrics = computeExpandedCanvasMetrics({
             originalWidthPt: origW,
             originalHeightPt: origH,
             rectPt: tf?.rectPt,
             strokesForPage,
-            lockedAnnotationBoundsUV: tf?.lockedAnnotationBoundsUV,
+            lockedAnnotationBoundsUV: lockedBoundsUV,
+            extensionPt: pr.annotationExtensionPt,
           });
 
           const tileW = Math.round(metrics.expandedWidthPt * worldPerPt);
           const tileH = Math.round(metrics.expandedHeightPt * worldPerPt);
+          // Anchor the original PDF canvas at its previous world position so
+          // changing extension (or adding margin ink) never shifts page ink.
           const contentX = drawX;
+          const contentY = curY;
           const tileX = contentX - metrics.origOffsetXPt * worldPerPt;
-          const contentY = curY + metrics.origOffsetYPt * worldPerPt;
+          const tileY = contentY - metrics.origOffsetYPt * worldPerPt;
           const contentWidth = Math.round(origW * worldPerPt);
           const contentHeight = Math.round(origH * worldPerPt);
           const lockedUrl = tf?.lockedAnnotationBlobId
@@ -1227,7 +1241,7 @@ export const ContinuousPageStage = React.forwardRef<
             doc,
             pageIdx: i,
             x: tileX,
-            y: curY,
+            y: tileY,
             width: tileW,
             height: tileH,
             contentX,
@@ -1240,14 +1254,14 @@ export const ContinuousPageStage = React.forwardRef<
             lockedAnnotationUrl: lockedUrl,
             lockedAnnotationDoc: lockedAnnDoc,
             lockedAnnotationPdfPageIndex: tf?.lockedAnnotationPdfPageIndex,
-            lockedAnnotationBoundsUV: tf?.lockedAnnotationBoundsUV,
+            lockedAnnotationBoundsUV: lockedBoundsUV,
             label: `${info.label ?? `Page ${i + 1}`} / ${doc.pageCount}`,
           });
           rects.push({
             printoutId: pr.id,
             pageIndex: i,
             x: tileX,
-            y: curY,
+            y: tileY,
             width: tileW,
             height: tileH,
             contentX,
@@ -1266,7 +1280,7 @@ export const ContinuousPageStage = React.forwardRef<
             isOriginalBase: true,
           });
           maxW = Math.max(maxW, tileX + tileW + 700);
-          curY += tileH + 36;
+          curY = tileY + tileH + 36;
         } else {
           const ratio = pr.width / Math.max(1, info.width);
           const drawH = Math.round(info.height * ratio);
@@ -1276,6 +1290,13 @@ export const ContinuousPageStage = React.forwardRef<
             info.detectedPrintoutRectPt ?? { x: 0, y: 0, width: rawW, height: rawH };
           const wPerPtX = pr.width / Math.max(1, rawW);
           const wPerPtY = drawH / Math.max(1, rawH);
+          const extensionPt = Math.max(0, pr.annotationExtensionPt ?? 0);
+          const extX = extensionPt * wPerPtX;
+          const extY = extensionPt * wPerPtY;
+          const tileX = drawX - extX;
+          const tileY = curY - extY;
+          const tileW = pr.width + extX * 2;
+          const tileH = drawH + extY * 2;
           const contentX = drawX + rectPt.x * wPerPtX;
           const contentY = curY + rectPt.y * wPerPtY;
           const contentWidth = rectPt.width * wPerPtX;
@@ -1286,10 +1307,10 @@ export const ContinuousPageStage = React.forwardRef<
             printoutId: pr.id,
             doc,
             pageIdx: i,
-            x: drawX,
-            y: curY,
-            width: pr.width,
-            height: drawH,
+            x: tileX,
+            y: tileY,
+            width: tileW,
+            height: tileH,
             contentX,
             contentY,
             contentWidth,
@@ -1302,10 +1323,10 @@ export const ContinuousPageStage = React.forwardRef<
           rects.push({
             printoutId: pr.id,
             pageIndex: i,
-            x: drawX,
-            y: curY,
-            width: pr.width,
-            height: drawH,
+            x: tileX,
+            y: tileY,
+            width: tileW,
+            height: tileH,
             contentX,
             contentY,
             contentWidth,
@@ -1317,8 +1338,8 @@ export const ContinuousPageStage = React.forwardRef<
             rectPt,
             isOriginalBase: false,
           });
-          maxW = Math.max(maxW, drawX + pr.width + 700);
-          curY += drawH + 36;
+          maxW = Math.max(maxW, tileX + tileW + 700);
+          curY = tileY + tileH + 36;
         }
       }
       runningY = curY + 24;
@@ -1670,7 +1691,11 @@ export const ContinuousPageStage = React.forwardRef<
     const rect = el.getBoundingClientRect();
     const contentWidth =
       page.printouts.length > 0
-        ? Math.max(...page.printouts.map((p) => p.x + p.width + 48), 840)
+        ? Math.max(
+            ...page.printouts.map((p) => p.x + p.width + 48),
+            ...placedPageRects.map((r) => r.x + r.width + 48),
+            840,
+          )
         : Math.min(920, worldWidth);
     const s = Math.min(1.0, Math.max(MIN_ZOOM, (rect.width - 48) / contentWidth));
     const nextScale = Number(s.toFixed(2));
@@ -1686,7 +1711,7 @@ export const ContinuousPageStage = React.forwardRef<
       },
       { immediateCommit: true },
     );
-  }, [page.printouts, worldWidth, cancelMomentum, applyLiveTransform]);
+  }, [page.printouts, placedPageRects, worldWidth, cancelMomentum, applyLiveTransform]);
 
   useImperativeHandle(
     ref,
@@ -1961,6 +1986,7 @@ export const ContinuousPageStage = React.forwardRef<
             srcH = baseH;
             srcTop = baseTop;
             srcW = Math.min(baseW, srcH * targetAspect);
+            srcLeft = Math.max(baseLeft, Math.min(baseRight - srcW, srcLeft));
           }
         } else {
           const desiredW = srcH * targetAspect;
@@ -3880,6 +3906,8 @@ export const ContinuousPageStage = React.forwardRef<
         ref={highlighterCanvasRef}
         data-preview-layer="highlighter"
         style={{
+          left: 0,
+          top: 0,
           width: `${viewportSize.width}px`,
           height: `${viewportSize.height}px`,
           opacity: darkPaper ? 0.42 : 0.58,
@@ -3895,6 +3923,8 @@ export const ContinuousPageStage = React.forwardRef<
         ref={inkCanvasRef}
         data-preview-layer="ink"
         style={{
+          left: 0,
+          top: 0,
           width: `${viewportSize.width}px`,
           height: `${viewportSize.height}px`,
           transformOrigin: '0 0',

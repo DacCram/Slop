@@ -6,6 +6,7 @@ import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { loadDocxDocument, loadXlsxDocument } from './officeAndImageDocuments';
 import { convertOfficeToCanonicalPdf } from './officeToPdf';
+import { loadPdfFromBuffer } from './pdfDocument';
 import { parsePptxPackage } from './pptxDocument';
 
 describe('Office Document Parsers (PPTX, XLSX, DOCX)', () => {
@@ -41,6 +42,35 @@ describe('Office Document Parsers (PPTX, XLSX, DOCX)', () => {
     expect(pkg.slides[0].elements.length).toBeGreaterThanOrEqual(2);
     expect(pkg.slides[1].elements.length).toBeGreaterThanOrEqual(2);
   });
+
+  it('keeps PPTX soft-break bullets on separate lines in canonical PDF extracted text', async () => {
+    const zip = new JSZip();
+    zip.file(
+      'ppt/presentation.xml',
+      '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>',
+    );
+    zip.file(
+      'ppt/_rels/presentation.xml.rels',
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>',
+    );
+    zip.file(
+      'ppt/slides/slide1.xml',
+      '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Bullets"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="500000" y="500000"/><a:ext cx="5000000" cy="3000000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr marL="342900" indent="-342900"><a:buChar char="&#8226;"/></a:pPr><a:r><a:rPr sz="1400"/><a:t>First bullet</a:t></a:r><a:br/><a:r><a:rPr sz="1400"/><a:t>Second bullet</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>',
+    );
+    const pptxBytes = await zip.generateAsync({ type: 'arraybuffer' });
+    const converted = await convertOfficeToCanonicalPdf({ name: 'soft-break.pptx', bytes: pptxBytes });
+    expect(converted).not.toBeNull();
+    if (!converted) return;
+    const pdfBytes = new Uint8Array(converted.bytes);
+    const doc = await loadPdfFromBuffer(pdfBytes.buffer, 'soft-break.pdf');
+    try {
+      const text = (await doc.extractAllText?.()) ?? '';
+      expect(text).toMatch(/first bullet\s*\n\s*second bullet/i);
+      expect(text).not.toMatch(/first bullets second bullet/i);
+    } finally {
+      doc.dispose?.();
+    }
+  }, 30000);
 
   it('extracts both inlineStr text labels and numeric cells from XLSX', async () => {
     const zip = new JSZip();
@@ -143,10 +173,11 @@ describe('Office Document Parsers (PPTX, XLSX, DOCX)', () => {
       expect(s11SidebarTable.rows[0][0].borderBottom?.color?.toLowerCase()).toBe('#ffffff');
     }
 
-    const pdfBytes = await convertOfficeToCanonicalPdf({
+    const conversion = await convertOfficeToCanonicalPdf({
       name: 'lw1lbs-week1.pptx',
       bytes: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
     });
+    const pdfBytes = conversion?.bytes ?? null;
     expect(pdfBytes).not.toBeNull();
     const pdfDoc = await PDFDocument.load(pdfBytes!);
     expect(pdfDoc.getPageCount()).toBe(36);
@@ -156,10 +187,11 @@ describe('Office Document Parsers (PPTX, XLSX, DOCX)', () => {
     const docxPath = 'C:/Users/pande/Downloads/LW1LBS Formative Assessment(1).docx';
     if (!fs.existsSync(docxPath)) return;
     const buf = fs.readFileSync(docxPath);
-    const pdfBytes = await convertOfficeToCanonicalPdf({
+    const conversion = await convertOfficeToCanonicalPdf({
       name: 'LW1LBS Formative Assessment(1).docx',
       bytes: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
     });
+    const pdfBytes = conversion?.bytes ?? null;
     expect(pdfBytes).not.toBeNull();
     const pdfDoc = await PDFDocument.load(pdfBytes!);
     expect(pdfDoc.getPageCount()).toBeGreaterThanOrEqual(2);
@@ -232,10 +264,11 @@ describe('Office Document Parsers (PPTX, XLSX, DOCX)', () => {
       expect(Math.abs(p1.y - p0.y)).toBeGreaterThan(20);
     }
 
-    const pdfBytes = await convertOfficeToCanonicalPdf({
+    const conversion = await convertOfficeToCanonicalPdf({
       name: 'smartart-props.pptx',
       bytes: ab,
     });
+    const pdfBytes = conversion?.bytes ?? null;
     expect(pdfBytes).not.toBeNull();
     const pdfDoc = await PDFDocument.load(pdfBytes!);
     expect(pdfDoc.getPageCount()).toBe(1);
@@ -265,10 +298,11 @@ describe('Office Document Parsers (PPTX, XLSX, DOCX)', () => {
       </w:document>`,
     );
     const ab = await zip.generateAsync({ type: 'arraybuffer' });
-    const pdfBytes = await convertOfficeToCanonicalPdf({
+    const conversion = await convertOfficeToCanonicalPdf({
       name: 'rich-docx.docx',
       bytes: ab,
     });
+    const pdfBytes = conversion?.bytes ?? null;
     expect(pdfBytes).not.toBeNull();
     const pdfDoc = await PDFDocument.load(pdfBytes!);
     expect(pdfDoc.getPageCount()).toBe(1);

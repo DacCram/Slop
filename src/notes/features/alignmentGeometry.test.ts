@@ -13,6 +13,7 @@ import { analyzeOneNotePdf, buildImportedEntitiesForSections } from '../import/o
 import {
   attachNormalizedCoordinates,
   computeExpandedCanvasMetrics,
+  mapRectUVToPageUV,
   resolveStrokeToPageRect,
   screenPointToNormalizedUV,
   validateSectionPageCountMatch,
@@ -89,6 +90,62 @@ describe('OneNote Original-Overlay Coordinate Geometry & Relink Alignment', () =
 
     const resolved = resolveStrokeToPageRect(normalized, [rect]);
     expect(resolved.points[1].x).toBeCloseTo(marginStroke.points[1].x, 2);
+  });
+
+  it('resolves rect-relative relink ink on the full original page and honours explicit extension', () => {
+    const rectPt = { x: 45, y: 36.48, width: 276.07, height: 390.31 };
+    const rect: PlacedPageRect = {
+      printoutId: 'pr_relinked',
+      pageIndex: 0,
+      x: 100,
+      y: 200,
+      width: 860,
+      height: 1216,
+      contentX: 100,
+      contentY: 200,
+      contentWidth: 860,
+      contentHeight: 1216,
+      rawWidthPt: 595.32,
+      rawHeightPt: 841.92,
+      rectPt,
+      isOriginalBase: true,
+    };
+    const u = (591 - rectPt.x) / rectPt.width;
+    const v = (220 - rectPt.y) / rectPt.height;
+    const stroke: InkStroke = {
+      id: 'relink_margin',
+      tool: 'pen',
+      color: '#dc2626',
+      size: 2.5,
+      opacity: 1,
+      createdAt: 1,
+      points: [],
+      bbox: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+      coordSpace: 'normalized-page',
+      normalizedPoints: [{ nx: u, ny: v, p: 0.8, tx: 0, ty: 0, t: 0 }],
+      widthPt: 2.5,
+    };
+    const resolved = resolveStrokeToPageRect(stroke, [rect]);
+    expect(resolved.points[0].x).toBeCloseTo(100 + (591 / 595.32) * 860, 1);
+    expect(resolved.points[0].y).toBeCloseTo(200 + (220 / 841.92) * 1216, 1);
+
+    const mappedBounds = mapRectUVToPageUV(
+      { uMin: 0, vMin: 0, uMax: 2, vMax: 1 },
+      rectPt,
+      595.32,
+      841.92,
+    );
+    expect(mappedBounds.uMax).toBeCloseTo((45 + 2 * 276.07) / 595.32, 5);
+
+    const metrics = computeExpandedCanvasMetrics({
+      originalWidthPt: 595.32,
+      originalHeightPt: 841.92,
+      rectPt,
+      strokesForPage: [stroke],
+      extensionPt: 120,
+    });
+    expect(metrics.minXPt).toBe(-120);
+    expect(metrics.maxXPt).toBe(716); // ceil(595.32 + 120)
   });
 
   it('rejects mismatched section relinks without shifting pages', () => {
@@ -169,7 +226,7 @@ describe('OneNote Original-Overlay Coordinate Geometry & Relink Alignment', () =
   );
 
   it.skipIf(!hasRealAc113)(
-    'exports expanded vector PDF for Page 55 margin ink without clipping or flattening original vector background',
+    'exports vector PDF for Page 55 right-margin ink without a phantom canvas or flattened original background',
     async () => {
       const origBytes = fs.readFileSync(ORIG_NOTES_PATH);
       const origBuf = origBytes.buffer.slice(origBytes.byteOffset, origBytes.byteOffset + origBytes.byteLength);
@@ -210,7 +267,9 @@ describe('OneNote Original-Overlay Coordinate Geometry & Relink Alignment', () =
         rectPt: { x: 45, y: 36.48, width: 276.07, height: 390.31 },
         strokesForPage: [normMarginStroke],
       });
-      expect(metrics.expandedWidthPt).toBeGreaterThan(1100);
+      // u=1.978 is x=591pt inside the 595pt original page, so it must NOT create
+      // a 1177pt phantom canvas. Only ink outside the original page expands it.
+      expect(metrics.expandedWidthPt).toBeLessThan(700);
       expect(metrics.scaleX).toBeCloseTo(595.32 / 276.07, 2);
 
       const notePage: PagePrintoutTransform = {
@@ -267,8 +326,9 @@ describe('OneNote Original-Overlay Coordinate Geometry & Relink Alignment', () =
       const exported = await exportPagesToPdfBytes([np]);
       const outPdf = await PDFDocument.load(exported);
       expect(outPdf.getPageCount()).toBe(1);
-      // Exported PDF page expanded dynamically past 595pt to keep right-margin ink unclipped!
-      expect(outPdf.getPage(0).getSize().width).toBeGreaterThan(1100);
+      // u=1.978 resolves to x≈591pt inside the original page, so no phantom
+      // 1177pt canvas is created just to keep the right-margin ink visible.
+      expect(outPdf.getPage(0).getSize().width).toBeLessThan(700);
       expect(outPdf.getPage(0).getSize().height).toBeCloseTo(841.92, 0);
     },
     20000,

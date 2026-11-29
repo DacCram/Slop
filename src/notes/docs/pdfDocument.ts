@@ -1087,12 +1087,32 @@ export async function loadPdfFromBuffer(
       for (const info of pageSizes) {
         const p = await getPageLru(info.index, info.pdfPageNum);
         const tc = await p.getTextContent();
-        chunks.push(
-          tc.items
-            .map((it) => ('str' in it ? it.str : ''))
-            .join(' ')
-            .trim(),
-        );
+        const lines: string[] = [];
+        let currentLine: string[] = [];
+        let currentY: number | null = null;
+        let currentHeight = 0;
+        for (const it of tc.items) {
+          if (!('str' in it)) continue;
+          const str = it.str.trim();
+          if (!str) continue;
+          const y = Number(it.transform?.[5]);
+          const height = Number(it.height) || currentHeight || 12;
+          const sameLine =
+            currentY !== null &&
+            Number.isFinite(y) &&
+            Math.abs(y - currentY) <= Math.max(2, Math.min(height, currentHeight) * 0.45);
+          if (!sameLine) {
+            if (currentLine.length) lines.push(currentLine.join(' ').trim());
+            currentLine = [str];
+            currentY = Number.isFinite(y) ? y : null;
+            currentHeight = height;
+          } else {
+            currentLine.push(str);
+            currentHeight = Math.max(currentHeight, height);
+          }
+        }
+        if (currentLine.length) lines.push(currentLine.join(' ').trim());
+        chunks.push(lines.filter(Boolean).join('\n'));
       }
       return chunks.join('\n');
     },

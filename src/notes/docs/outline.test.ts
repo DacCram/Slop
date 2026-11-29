@@ -447,4 +447,33 @@ describe('PDF & PPTX Outline Extraction', () => {
     expect(visibleChapters.find((c) => c.title.startsWith('2:'))?.pageNumber).toBe(19);
     expect(visibleChapters.some((c) => /^(?:lesson\s+)?page\s*\d+$/i.test(c.title))).toBe(false);
   }, 30000);
+
+  it('keeps explicitly visible DOCX subheadings in the same source used by the Contents header', () => {
+    const rawEntries = [
+      {
+        id: 'docx-0',
+        title: 'Chapter 1 – introduction to accounting',
+        level: 1,
+        pageNumber: 1,
+        yOffset: 100,
+        source: 'heading' as const,
+      },
+      {
+        id: 'docx-1',
+        title: 'A short list',
+        level: 2,
+        pageNumber: 1,
+        yOffset: 180,
+        source: 'heading' as const,
+        visibleSubheading: true,
+      },
+    ];
+    const { visibleChapters, rejections } = getVisibleChaptersWithDebug(rawEntries);
+    expect(visibleChapters).toHaveLength(2);
+    expect(visibleChapters.map((entry) => entry.title)).toEqual([
+      'Chapter 1 – introduction to accounting',
+      'A short list',
+    ]);
+    expect(rejections.some((r) => r.entry.title === 'A short list')).toBe(false);
+  });
 });

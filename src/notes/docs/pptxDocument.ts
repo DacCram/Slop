@@ -13,6 +13,7 @@ export interface PptxParagraph {
   align: 'left' | 'center' | 'right';
   bullet: boolean;
   bulletPrefix?: string;
+  continuation?: boolean;
   level: number;
   spaceBeforePt?: number;
   spaceAfterPt?: number;
@@ -645,8 +646,9 @@ function parseParagraphs(
       if (runs.length > 0) {
         paragraphs.push({
           align,
-          bullet: gi === 0 ? hasBullet : false,
-          bulletPrefix: gi === 0 ? bulletPrefix : undefined,
+          bullet: hasBullet,
+          bulletPrefix,
+          continuation: gi > 0,
           level,
           spaceBeforePt: gi === 0 && spaceBeforePt !== undefined ? spaceBeforePt * ptScale : undefined,
           spaceAfterPt:
@@ -2040,7 +2042,7 @@ export async function loadPptxFromBuffer(
                   lineH: lineHeight,
                   align: para.align,
                   drawOffsetX: textLeftOff,
-                  bulletText: li === 0 && para.bullet ? bulletLabel.trim() : undefined,
+                  bulletText: li === 0 && para.bullet && !para.continuation ? bulletLabel.trim() : undefined,
                   bulletX: bulletXOff,
                 });
                 totalH += lineHeight;

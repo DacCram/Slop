@@ -184,7 +184,8 @@ describe('Lossless PDF, Normalised Coordinates, Office->PDF, & 300-DPI Export', 
       `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:p><a:r><a:t>Canonical Slide Vector</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
     );
     const pptxBuf = await pptxZip.generateAsync({ type: 'arraybuffer' });
-    const pptxPdf = await convertOfficeToCanonicalPdf({ name: 'deck.pptx', bytes: pptxBuf });
+    const pptxConversion = await convertOfficeToCanonicalPdf({ name: 'deck.pptx', bytes: pptxBuf });
+    const pptxPdf = pptxConversion?.bytes ?? null;
     expect(pptxPdf).not.toBeNull();
     const parsedPptxPdf = await pdfjsLib.getDocument({ data: pptxPdf!.slice() }).promise;
     expect(parsedPptxPdf.numPages).toBe(1);
@@ -200,7 +201,8 @@ describe('Lossless PDF, Normalised Coordinates, Office->PDF, & 300-DPI Export', 
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Vector Word Paragraph</a:t></w:r></w:p></w:body></w:document>`.replace('</a:t>', '</w:t>'),
     );
     const docxBuf = await docxZip.generateAsync({ type: 'arraybuffer' });
-    const docxPdf = await convertOfficeToCanonicalPdf({ name: 'notes.docx', bytes: docxBuf });
+    const docxConversion = await convertOfficeToCanonicalPdf({ name: 'notes.docx', bytes: docxBuf });
+    const docxPdf = docxConversion?.bytes ?? null;
     expect(docxPdf).not.toBeNull();
     expect(docxPdf![0]).toBe(0x25); // '%'
 
@@ -215,7 +217,8 @@ describe('Lossless PDF, Normalised Coordinates, Office->PDF, & 300-DPI Export', 
       `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Account</t></is></c><c r="B1"><v>500</v></c></row></sheetData></worksheet>`,
     );
     const xlsxBuf = await xlsxZip.generateAsync({ type: 'arraybuffer' });
-    const xlsxPdf = await convertOfficeToCanonicalPdf({ name: 'sheet.xlsx', bytes: xlsxBuf });
+    const xlsxConversion = await convertOfficeToCanonicalPdf({ name: 'sheet.xlsx', bytes: xlsxBuf });
+    const xlsxPdf = xlsxConversion?.bytes ?? null;
     expect(xlsxPdf).not.toBeNull();
     expect((await PDFDocument.load(xlsxPdf!)).getPageCount()).toBe(1);
   });
@@ -337,6 +340,98 @@ describe('Lossless PDF, Normalised Coordinates, Office->PDF, & 300-DPI Export', 
     expect(outlines).not.toBeNull();
     expect(outlines![0].title).toBe('Unit 1: Textbook');
     expect(outlines![0].items[0].title).toBe('1.1 Landscape Spread');
+  });
+
+  it('keeps the original page and normalized ink anchored when vector export expands annotation space', async () => {
+    const fontSrc = await PDFDocument.create();
+    const font = await fontSrc.embedFont(StandardFonts.Helvetica);
+    const src = await PDFDocument.create();
+    const srcPage = src.addPage([612, 792]);
+    srcPage.drawText('Expanded Anchor Text', { x: 48, y: 720, size: 14, font });
+    const srcBytes = await src.save();
+    await saveBlobRecord({
+      id: 'blob_extension_pdf',
+      name: 'extension.pdf',
+      mimeType: 'application/pdf',
+      bytes: new Uint8Array(srcBytes).buffer,
+      createdAt: Date.now(),
+    });
+
+    const stroke = makeStroke('s_extension', [
+      [100, 120],
+      [200, 220],
+    ]);
+    stroke.color = '#ff3366';
+    stroke.coordSpace = 'normalized-page';
+    stroke.printoutId = 'pr_ext';
+    stroke.printoutPageIndex = 0;
+    stroke.normalizedPoints = [
+      { nx: 0.15, ny: 0.2, p: 0.7, tx: 0, ty: 0, t: 0 },
+      { nx: 0.45, ny: 0.35, p: 0.7, tx: 0, ty: 0, t: 12 },
+    ];
+    stroke.widthPt = 2.5;
+
+    const notePage = makeBasePage({
+      printouts: [
+        {
+          id: 'pr_ext',
+          blobId: 'blob_extension_pdf',
+          fileName: 'extension.pdf',
+          kind: 'pdf',
+          x: 32,
+          y: 48,
+          width: 760,
+          annotationExtensionPt: 120,
+        },
+      ],
+      strokes: [stroke],
+    });
+
+    const bytes = await exportPagesToPdfBytes([notePage]);
+    const checkDoc = await PDFDocument.load(bytes);
+    expect(checkDoc.getPage(0).getSize().width).toBeGreaterThan(840);
+    expect(checkDoc.getPage(0).getSize().height).toBeGreaterThan(1020);
+
+    const pdfJsDoc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+    const page = await pdfJsDoc.getPage(1);
+    const ops = await Object.getPrototypeOf(page).getOperatorList.call(page);
+    const names = new Map(Object.entries(pdfjsLib.OPS).map(([key, value]) => [value, key]));
+    let foundEmbeddedPageOffset = false;
+    for (let i = 1; i < ops.fnArray.length; i++) {
+      if (names.get(ops.fnArray[i]) !== 'paintFormXObjectBegin') continue;
+      // pdf-lib emits the embedded page translation as a CTM shortly before
+      // the form XObject, not as the form XObject's own matrix.
+      for (let j = Math.max(0, i - 10); j < i; j++) {
+        if (names.get(ops.fnArray[j]) !== 'transform') continue;
+        const matrix = ops.argsArray[j];
+        if (
+          Array.isArray(matrix) &&
+          matrix.length >= 6 &&
+          Number(matrix[4]) > 100 &&
+          Number(matrix[5]) > 100
+        ) {
+          foundEmbeddedPageOffset = true;
+          break;
+        }
+      }
+      break;
+    }
+    expect(foundEmbeddedPageOffset).toBe(true);
+
+    let foundInkOrigin = false;
+    for (let i = 0; i < ops.fnArray.length; i++) {
+      if (names.get(ops.fnArray[i]) !== 'setStrokeRGBColor') continue;
+      if (String(ops.argsArray[i]?.[0]).toLowerCase() !== '#ff3366') continue;
+      for (let j = i + 1; j < Math.min(i + 4, ops.fnArray.length); j++) {
+        if (names.get(ops.fnArray[j]) !== 'constructPath') continue;
+        const pathPoints = ops.argsArray[j]?.[1]?.[0];
+        // pdfjs stores path commands as [op, x, y, op, x, y, ...].
+        expect(Number(pathPoints?.[1])).toBeGreaterThan(180);
+        foundInkOrigin = true;
+        break;
+      }
+    }
+    expect(foundInkOrigin).toBe(true);
   });
 
   it('exports pure whiteboard pages as clean vector PDFs and renders vector shapes in SVG', async () => {

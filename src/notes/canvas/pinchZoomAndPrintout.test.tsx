@@ -725,4 +725,87 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     });
     expect(mockRenderPage.mock.calls.map((c) => (c as unknown[])[2])).toEqual(settledScales);
   });
+
+  it('grows the printout surface with extension without moving the original page content', async () => {
+    await saveBlobRecord({
+      id: 'blob_pdf_extension_1',
+      name: 'sample.pdf',
+      mimeType: 'application/pdf',
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      createdAt: 1000,
+    });
+
+    const basePage: NotePage = {
+      ...makeTestPage(true),
+      printouts: [
+        {
+          id: 'pr_extension_1',
+          blobId: 'blob_pdf_extension_1',
+          fileName: 'sample.pdf',
+          kind: 'pdf',
+          x: 32,
+          y: 48,
+          width: 760,
+          annotationExtensionPt: 0,
+        },
+      ],
+    };
+
+    const renderExtensionStage = (page: NotePage) => {
+      act(() => {
+        root.render(
+          <div style={{ width: 1024, height: 768 }}>
+            <ContinuousPageStage
+              page={page}
+              activeTool="pen"
+              activeColor="#000000"
+              activeSize={3}
+              activeOpacity={1}
+              darkPaper={false}
+              fingerDrawing={false}
+              shapeSnapEnabled={false}
+              scribbleEraseEnabled={false}
+              ruler={{ visible: false, cx: 400, cy: 300, angleDeg: 0, length: 400 }}
+              onRulerChange={vi.fn()}
+              selectedStrokeIds={[]}
+              onSelectionChange={vi.fn()}
+              onPageMutate={vi.fn()}
+              onUndo={vi.fn()}
+              onRedo={vi.fn()}
+              onZoomChange={vi.fn()}
+            />
+          </div>,
+        );
+      });
+    };
+
+    const readTileMetrics = () => {
+      const tile = host.querySelector('[data-testid="printout-tile-1"]') as HTMLElement | null;
+      expect(tile).not.toBeNull();
+      return {
+        expandedWidth: Number(tile!.getAttribute('data-expanded-width')),
+        contentWidth: Number(tile!.getAttribute('data-content-width')),
+        contentX: Number(tile!.getAttribute('data-content-x')),
+      };
+    };
+
+    renderExtensionStage(basePage);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    const before = readTileMetrics();
+
+    renderExtensionStage({
+      ...basePage,
+      printouts: basePage.printouts.map((pr) => ({ ...pr, annotationExtensionPt: 120 })),
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    const after = readTileMetrics();
+
+    expect(after.expandedWidth).toBeGreaterThan(before.expandedWidth + 200);
+    expect(after.contentWidth).toBe(before.contentWidth);
+    expect(after.contentX).toBe(before.contentX);
+  });
 });
