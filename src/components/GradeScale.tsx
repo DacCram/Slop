@@ -14,12 +14,12 @@ const STOP_RGB: Record<Rating, [number, number, number]> = {
   4: [16, 185, 129],
 };
 
-/** Zone styling mirrors the standard Again / Hard / Good / Easy buttons, including their hover. */
-const ZONE_CLASS: Record<Rating, { zone: string; time: string }> = {
-  1: { zone: 'border-rose-500/25 bg-rose-500/10 group-hover/zone:bg-rose-500/[0.22] group-hover/zone:border-rose-500/[0.5]', time: 'text-rose-700 dark:text-rose-300' },
-  2: { zone: 'border-amber-500/25 bg-amber-500/10 group-hover/zone:bg-amber-500/[0.22] group-hover/zone:border-amber-500/[0.5]', time: 'text-amber-700 dark:text-amber-300' },
-  3: { zone: 'border-sky-500/30 bg-sky-500/10 group-hover/zone:bg-sky-500/[0.22] group-hover/zone:border-sky-500/[0.55]', time: 'text-sky-700 dark:text-sky-300' },
-  4: { zone: 'border-emerald-500/25 bg-emerald-500/10 group-hover/zone:bg-emerald-500/[0.22] group-hover/zone:border-emerald-500/[0.5]', time: 'text-emerald-700 dark:text-emerald-300' },
+/** Interval text uses the same shades as the standard Again / Hard / Good / Easy buttons. */
+const TIME_CLASS: Record<Rating, string> = {
+  1: 'text-rose-700 dark:text-rose-300',
+  2: 'text-amber-700 dark:text-amber-300',
+  3: 'text-sky-700 dark:text-sky-300',
+  4: 'text-emerald-700 dark:text-emerald-300',
 };
 
 const STOPS: Rating[] = [1, 2, 3, 4];
@@ -122,6 +122,19 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
     setLive(g);
   };
 
+  /** Moves the hover light to the pointer, tinted with the grade colour underneath. */
+  const glowAt = (clientX: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
+    const g = clampGrade(1 + (((x / rect.width) * 100 - EDGE) / SPAN) * 3);
+    el.style.setProperty('--glow-x', `${x.toFixed(1)}px`);
+    el.style.setProperty('--glow-c', colorFor(g, 0.42));
+    el.style.setProperty('--glow-o', '1');
+  };
+  const glowOff = () => trackRef.current?.style.setProperty('--glow-o', '0');
+
   const pick = (g: number) => {
     setPending(g);
     setPulse((n) => n + 1);
@@ -171,7 +184,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         aria-valuemax={4}
         aria-valuenow={shown ?? 3}
         aria-valuetext={shown !== null ? `${describeGrade(shown)}, next review ${preview}` : 'No grade picked'}
-        className="relative h-[60px] sm:h-16 w-full overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_30px_rgba(0,0,0,0.28)] backdrop-blur-xl touch-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="relative h-[60px] sm:h-16 w-full overflow-hidden rounded-full border border-white/10 bg-[var(--surface-card)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_30px_rgba(0,0,0,0.28)] backdrop-blur-xl touch-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         onPointerDown={(e) => {
           if (e.button !== 0 && e.pointerType === 'mouse') return;
           try {
@@ -181,8 +194,10 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           }
           press.current = { x: e.clientX, id: e.pointerId, moved: false };
           lastStop.current = 0;
+          glowAt(e.clientX);
         }}
         onPointerMove={(e) => {
+          glowAt(e.clientX);
           const p = press.current;
           if (!p || p.id !== e.pointerId) return;
           if (!p.moved && Math.abs(e.clientX - p.x) <= TAP_PX) return;
@@ -192,6 +207,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         onPointerUp={(e) => {
           const p = press.current;
           press.current = null;
+          if (e.pointerType === 'touch') glowOff();
           if (!p) return;
           setLive(null);
           if (p.moved) {
@@ -211,6 +227,10 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         onPointerCancel={() => {
           press.current = null;
           setLive(null);
+          glowOff();
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== 'touch' || !press.current) glowOff();
         }}
         onKeyDown={(e) => {
           const step = e.shiftKey ? 0.5 : 0.1;
@@ -234,6 +254,26 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         }}
       >
 
+        {/* One continuous scale, blended from the four grade-button colours */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: `linear-gradient(90deg, ${colorFor(1, 0.16)}, ${colorFor(2, 0.13)} 37%, ${colorFor(3, 0.13)} 63%, ${colorFor(4, 0.16)})`,
+          }}
+        />
+
+        {/* Hover light: a soft glow that follows the pointer, like the flashcard spotlight */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 transition-opacity duration-200"
+          style={{
+            opacity: 'var(--glow-o, 0)',
+            background:
+              'radial-gradient(90px 70px at var(--glow-x, 50%) 50%, var(--glow-c, transparent), transparent 75%), radial-gradient(180px 120px at var(--glow-x, 50%) 50%, rgba(255,255,255,0.06), transparent 70%)',
+          }}
+        />
+
         {/* Lens: glass pill marking the picked point */}
         {shown !== null && (
           <div
@@ -251,32 +291,30 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           />
         )}
 
-        {/* The four grades, styled like the standard grade buttons; the zone under the pointer lights up */}
-        <div className="relative grid h-full grid-cols-4 gap-1 p-1">
+        {/* The four grades */}
+        <div className="relative grid h-full grid-cols-4">
           {STOPS.map((r) => {
             const near = shown !== null ? Math.max(0, 1 - Math.abs(shown - r) * 1.4) : 0;
             return (
-              <div key={r} className="group/zone relative" data-testid={`grade-stop-${r}`}>
-                <div
-                  className={cx(
-                    'flex h-full flex-col items-center justify-center rounded-full border leading-tight transition-colors duration-150',
-                    ZONE_CLASS[r].zone,
-                  )}
+              <div key={r} className="flex flex-col items-center justify-center leading-tight" data-testid={`grade-stop-${r}`}>
+                <span className={cx('font-mono text-[12px] sm:text-[13px] font-bold tabular-nums', TIME_CLASS[r])}>
+                  {labels?.[r] ?? ''}
+                </span>
+                <span
+                  className="mt-0.5 text-[11px] sm:text-xs font-semibold text-[var(--text-primary)]"
+                  style={{ opacity: 0.78 + near * 0.22 }}
                 >
-                  <span className={cx('font-mono text-[12px] sm:text-[13px] font-bold tabular-nums', ZONE_CLASS[r].time)}>
-                    {labels?.[r] ?? ''}
-                  </span>
-                  <span
-                    className="mt-0.5 text-[11px] sm:text-xs font-semibold text-[var(--text-primary)] transition-opacity group-hover/zone:opacity-100"
-                    style={{ opacity: 0.8 + near * 0.2 }}
-                  >
-                    {RATING_LABELS[r]}
-                  </span>
-                </div>
+                  {RATING_LABELS[r]}
+                </span>
               </div>
             );
           })}
         </div>
+
+        {/* Hairline ticks between zones */}
+        {[25, 50, 75].map((x) => (
+          <span key={x} aria-hidden className="pointer-events-none absolute top-1/2 h-5 w-px -translate-y-1/2 bg-white/10" style={{ left: `${x}%` }} />
+        ))}
       </div>
     </div>
   );
