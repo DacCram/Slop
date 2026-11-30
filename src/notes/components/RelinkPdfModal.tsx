@@ -44,8 +44,7 @@ import {
 import type { PrintoutDocument } from '../docs/types';
 import {
   attachNormalizedCoordinates,
-  computeExpandedCanvasMetrics,
-  mapRectUVToPageUV,
+  computeExpandedCanvasMetrics,
   resolveStrokeToPageRect,
   validateSectionPageCountMatch,
   type PlacedPageRect,
@@ -613,9 +612,7 @@ export function RelinkPdfModal({
             (!s.printoutId || s.printoutId === selectedPrintout.id) &&
             (s.printoutPageIndex ?? 0) === i,
         );
-        const lockedBoundsUV = tf.lockedAnnotationBoundsUV
-          ? mapRectUVToPageUV(tf.lockedAnnotationBoundsUV, tf.rectPt, origW, origH)
-          : undefined;
+        const lockedBoundsUV = tf.lockedAnnotationBoundsUV;
         const metrics = computeExpandedCanvasMetrics({
           originalWidthPt: origW,
           originalHeightPt: origH,

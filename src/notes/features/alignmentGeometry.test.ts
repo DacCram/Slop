@@ -13,7 +13,6 @@ import { analyzeOneNotePdf, buildImportedEntitiesForSections } from '../import/o
 import {
   attachNormalizedCoordinates,
   computeExpandedCanvasMetrics,
-  mapRectUVToPageUV,
   resolveStrokeToPageRect,
   screenPointToNormalizedUV,
   validateSectionPageCountMatch,
@@ -92,7 +91,10 @@ describe('OneNote Original-Overlay Coordinate Geometry & Relink Alignment', () =
     expect(resolved.points[1].x).toBeCloseTo(marginStroke.points[1].x, 2);
   });
 
-  it('resolves rect-relative relink ink on the full original page and honours explicit extension', () => {
+  describe('relinked original-base pages (AC113 screenshot regression)', () => {
+    // OneNote page 55 shows the original A4 page as a picture at rectPt; the
+    // relink normalises ink against that picture, i.e. against the WHOLE
+    // original page. rectPt is in OneNote points and is not a sub-rect of it.
     const rectPt = { x: 45, y: 36.48, width: 276.07, height: 390.31 };
     const rect: PlacedPageRect = {
       printoutId: 'pr_relinked',
@@ -110,42 +112,104 @@ describe('OneNote Original-Overlay Coordinate Geometry & Relink Alignment', () =
       rectPt,
       isOriginalBase: true,
     };
-    const u = (591 - rectPt.x) / rectPt.width;
-    const v = (220 - rectPt.y) / rectPt.height;
-    const stroke: InkStroke = {
-      id: 'relink_margin',
+    const subW = (rectPt.width / 595.32) * 860;
+    const subH = (rectPt.height / 841.92) * 1216;
+    const subX = 100 + (rectPt.x / 595.32) * 860;
+    const subY = 200 + (rectPt.y / 841.92) * 1216;
+    const makeStroke = (
+      normalizedPoints: Array<{ nx: number; ny: number }>,
+      points: Array<{ x: number; y: number }>,
+    ): InkStroke => ({
+      id: 'relinked_ink',
       tool: 'pen',
-      color: '#dc2626',
-      size: 2.5,
+      color: '#111111',
+      size: 2,
       opacity: 1,
       createdAt: 1,
-      points: [],
+      points: points.map((pt, i) => ({ ...pt, p: 0.7, tx: 0, ty: 0, t: i * 10 })),
       bbox: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
       coordSpace: 'normalized-page',
-      normalizedPoints: [{ nx: u, ny: v, p: 0.8, tx: 0, ty: 0, t: 0 }],
-      widthPt: 2.5,
-    };
-    const resolved = resolveStrokeToPageRect(stroke, [rect]);
-    expect(resolved.points[0].x).toBeCloseTo(100 + (591 / 595.32) * 860, 1);
-    expect(resolved.points[0].y).toBeCloseTo(200 + (220 / 841.92) * 1216, 1);
-
-    const mappedBounds = mapRectUVToPageUV(
-      { uMin: 0, vMin: 0, uMax: 2, vMax: 1 },
-      rectPt,
-      595.32,
-      841.92,
-    );
-    expect(mappedBounds.uMax).toBeCloseTo((45 + 2 * 276.07) / 595.32, 5);
-
-    const metrics = computeExpandedCanvasMetrics({
-      originalWidthPt: 595.32,
-      originalHeightPt: 841.92,
-      rectPt,
-      strokesForPage: [stroke],
-      extensionPt: 120,
+      normalizedPoints: normalizedPoints.map((np, i) => ({ ...np, p: 0.7, tx: 0, ty: 0, t: i * 10 })),
+      widthPt: 1.4,
     });
-    expect(metrics.minXPt).toBe(-120);
-    expect(metrics.maxXPt).toBe(716); // ceil(595.32 + 120)
+
+    it('keeps relinked annotations at full-page size and position', () => {
+      // A cross drawn over the "General matters" box, saved by the relink with
+      // world points resolved on the full page.
+      const norm = [
+        { nx: 0.2, ny: 0.3 },
+        { nx: 0.45, ny: 0.5 },
+      ];
+      const stroke = makeStroke(
+        norm,
+        norm.map((np) => ({ x: 100 + np.nx * 860, y: 200 + np.ny * 1216 })),
+      );
+      const resolved = resolveStrokeToPageRect(stroke, [rect]);
+      expect(resolved.points[0].x).toBeCloseTo(100 + 0.2 * 860, 3);
+      expect(resolved.points[0].y).toBeCloseTo(200 + 0.3 * 1216, 3);
+      expect(resolved.points[1].x).toBeCloseTo(100 + 0.45 * 860, 3);
+      expect(resolved.points[1].y).toBeCloseTo(200 + 0.5 * 1216, 3);
+      expect(resolved.size).toBeCloseTo((1.4 * 860) / 595.32, 2);
+    });
+
+    it('keeps relinked annotations whose stored points were never resolved on the full page', () => {
+      const stroke = makeStroke([{ nx: 0.2, ny: 0.3 }, { nx: 0.45, ny: 0.5 }], []);
+      const resolved = resolveStrokeToPageRect(stroke, [rect]);
+      expect(resolved.points[1].x).toBeCloseTo(100 + 0.45 * 860, 3);
+    });
+
+    it('new ink is normalised to the full page and round-trips exactly', () => {
+      const drawn = makeStroke([], [
+        { x: 300, y: 500 },
+        { x: 520, y: 760 },
+      ]);
+      const attached = attachNormalizedCoordinates(
+        { ...drawn, coordSpace: undefined, normalizedPoints: undefined },
+        [rect],
+      );
+      expect(attached.normalizedPoints![0].nx).toBeCloseTo((300 - 100) / 860, 6);
+      expect(attached.normalizedPoints![0].ny).toBeCloseTo((500 - 200) / 1216, 6);
+      const resolved = resolveStrokeToPageRect(attached, [rect]);
+      expect(resolved.points[0].x).toBeCloseTo(300, 6);
+      expect(resolved.points[1].y).toBeCloseTo(760, 6);
+    });
+
+    it('still shows ink saved by the 29 Nov builds where it was drawn', () => {
+      // Those builds normalised against a rectPt-sized sub-rect of the page.
+      const drawnAt = [
+        { x: 300, y: 500 },
+        { x: 520, y: 760 },
+      ];
+      const stroke = makeStroke(
+        drawnAt.map((pt) => ({ nx: (pt.x - subX) / subW, ny: (pt.y - subY) / subH })),
+        drawnAt,
+      );
+      const resolved = resolveStrokeToPageRect(stroke, [rect]);
+      expect(resolved.points[0].x).toBeCloseTo(300, 4);
+      expect(resolved.points[0].y).toBeCloseTo(500, 4);
+      expect(resolved.points[1].x).toBeCloseTo(520, 4);
+      expect(resolved.points[1].y).toBeCloseTo(760, 4);
+    });
+
+    it('expands the canvas for OneNote margin ink and honours explicit extension', () => {
+      const margin = makeStroke([{ nx: 1.978, ny: 0.4 }], []);
+      const metrics = computeExpandedCanvasMetrics({
+        originalWidthPt: 595.32,
+        originalHeightPt: 841.92,
+        rectPt,
+        strokesForPage: [margin],
+      });
+      expect(metrics.expandedWidthPt).toBeGreaterThan(1100);
+      const extended = computeExpandedCanvasMetrics({
+        originalWidthPt: 595.32,
+        originalHeightPt: 841.92,
+        rectPt,
+        strokesForPage: [],
+        extensionPt: 120,
+      });
+      expect(extended.minXPt).toBe(-120);
+      expect(extended.maxXPt).toBe(716); // ceil(595.32 + 120)
+    });
   });
 
   it('rejects mismatched section relinks without shifting pages', () => {
@@ -226,7 +290,7 @@ describe('OneNote Original-Overlay Coordinate Geometry & Relink Alignment', () =
   );
 
   it.skipIf(!hasRealAc113)(
-    'exports vector PDF for Page 55 right-margin ink without a phantom canvas or flattened original background',
+    'exports expanded vector PDF for Page 55 margin ink without clipping or flattening original vector background',
     async () => {
       const origBytes = fs.readFileSync(ORIG_NOTES_PATH);
       const origBuf = origBytes.buffer.slice(origBytes.byteOffset, origBytes.byteOffset + origBytes.byteLength);
@@ -267,9 +331,9 @@ describe('OneNote Original-Overlay Coordinate Geometry & Relink Alignment', () =
         rectPt: { x: 45, y: 36.48, width: 276.07, height: 390.31 },
         strokesForPage: [normMarginStroke],
       });
-      // u=1.978 is x=591pt inside the 595pt original page, so it must NOT create
-      // a 1177pt phantom canvas. Only ink outside the original page expands it.
-      expect(metrics.expandedWidthPt).toBeLessThan(700);
+      // u=1.978 is OneNote margin ink beside the page picture: the canvas grows
+      // to keep it beside the full-size original page instead of on top of it.
+      expect(metrics.expandedWidthPt).toBeGreaterThan(1100);
       expect(metrics.scaleX).toBeCloseTo(595.32 / 276.07, 2);
 
       const notePage: PagePrintoutTransform = {
@@ -326,9 +390,8 @@ describe('OneNote Original-Overlay Coordinate Geometry & Relink Alignment', () =
       const exported = await exportPagesToPdfBytes([np]);
       const outPdf = await PDFDocument.load(exported);
       expect(outPdf.getPageCount()).toBe(1);
-      // u=1.978 resolves to x≈591pt inside the original page, so no phantom
-      // 1177pt canvas is created just to keep the right-margin ink visible.
-      expect(outPdf.getPage(0).getSize().width).toBeLessThan(700);
+      // Exported PDF page expands past 595pt to keep right-margin ink unclipped.
+      expect(outPdf.getPage(0).getSize().width).toBeGreaterThan(1100);
       expect(outPdf.getPage(0).getSize().height).toBeCloseTo(841.92, 0);
     },
     20000,

@@ -41,8 +41,7 @@ import { loadPptxFromBuffer } from '../docs/pptxDocument';
 import {
   attachNormalizedCoordinates,
   computeExpandedCanvasMetrics,
-  getContentRect,
-  mapRectUVToPageUV,
+  getContentRect,
   resolveStrokeToPageRect,
   type PlacedPageRect,
 } from '../ink/coordinates';
@@ -431,9 +430,7 @@ export async function renderNotePageToCompositeCanvas(
               (!s.printoutId || s.printoutId === pr.id) &&
               (s.printoutPageIndex ?? 0) === i,
           );
-          const lockedBoundsUV = tf?.lockedAnnotationBoundsUV
-            ? mapRectUVToPageUV(tf.lockedAnnotationBoundsUV, tf.rectPt, origW, origH)
-            : undefined;
+          const lockedBoundsUV = tf?.lockedAnnotationBoundsUV;
           const metrics = computeExpandedCanvasMetrics({
             originalWidthPt: origW,
             originalHeightPt: origH,
@@ -1213,9 +1210,7 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
                 (!s.printoutId || s.printoutId === pr.id) &&
                 (s.printoutPageIndex ?? 0) === localIdx,
             );
-            const lockedBoundsUV = tf?.lockedAnnotationBoundsUV
-              ? mapRectUVToPageUV(tf.lockedAnnotationBoundsUV, tf.rectPt, origW, origH)
-              : undefined;
+            const lockedBoundsUV = tf?.lockedAnnotationBoundsUV;
             const metrics = computeExpandedCanvasMetrics({
               originalWidthPt: origW,
               originalHeightPt: origH,

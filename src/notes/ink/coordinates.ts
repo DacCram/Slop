@@ -56,43 +56,78 @@ export function getContentRect(rect: PlacedPageRect): WorldRect {
 }
 
 /**
- * Relinked original-base pages store normalised ink relative to the detected
- * printout sub-rect (rectPt), while the tile itself renders the whole original
- * PDF page. All normalised coordinates therefore resolve through this rect.
+ * Relinked original-base pages store ink normalised to the WHOLE original PDF
+ * page: the relink normalises against the OneNote picture of that page (its
+ * rectPt), which shows the entire original page. rectPt is in OneNote-page
+ * points, so it must never be applied as a sub-rect of the original page.
+ *
+ * Builds deployed on 29 Nov 2026 did exactly that, so strokes drawn or moved
+ * with them were saved relative to the rectPt-sized sub-rect. This returns that
+ * sub-rect so those strokes can still be resolved where they were drawn.
  */
-function getStrokeRect(rect: PlacedPageRect): WorldRect {
-  const content = getContentRect(rect);
+function getLegacyRectPtSubRect(rect: PlacedPageRect): WorldRect | null {
   if (!rect.isOriginalBase || !rect.rectPt || !rect.rawWidthPt || !rect.rawHeightPt) {
-    return content;
+    return null;
   }
+  const { rectPt } = rect;
+  const isFullPage =
+    Math.abs(rectPt.x) < 1 &&
+    Math.abs(rectPt.y) < 1 &&
+    Math.abs(rectPt.width - rect.rawWidthPt) < 1 &&
+    Math.abs(rectPt.height - rect.rawHeightPt) < 1;
+  if (isFullPage) return null;
+  const content = getContentRect(rect);
   return {
-    x: content.x + (rect.rectPt.x / rect.rawWidthPt) * content.width,
-    y: content.y + (rect.rectPt.y / rect.rawHeightPt) * content.height,
-    width: (rect.rectPt.width / rect.rawWidthPt) * content.width,
-    height: (rect.rectPt.height / rect.rawHeightPt) * content.height,
+    x: content.x + (rectPt.x / rect.rawWidthPt) * content.width,
+    y: content.y + (rectPt.y / rect.rawHeightPt) * content.height,
+    width: (rectPt.width / rect.rawWidthPt) * content.width,
+    height: (rectPt.height / rect.rawHeightPt) * content.height,
   };
 }
 
-/** Maps annotation bounds stored relative to rectPt into full original-page UVs. */
-export function mapRectUVToPageUV(
-  bounds: { uMin: number; vMin: number; uMax: number; vMax: number },
-  rectPt: PdfRectPt | undefined,
-  originalWidthPt: number,
-  originalHeightPt: number,
-): { uMin: number; vMin: number; uMax: number; vMax: number } {
-  if (!rectPt) return bounds;
-  const xMin = rectPt.x + bounds.uMin * rectPt.width;
-  const xMax = rectPt.x + bounds.uMax * rectPt.width;
-  const yMin = rectPt.y + bounds.vMin * rectPt.height;
-  const yMax = rectPt.y + bounds.vMax * rectPt.height;
-  const w = Math.max(1, originalWidthPt);
-  const h = Math.max(1, originalHeightPt);
-  return {
-    uMin: xMin / w,
-    vMin: yMin / h,
-    uMax: xMax / w,
-    vMax: yMax / h,
-  };
+function spread(values: readonly number[]): number {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of values) {
+    if (!Number.isFinite(v)) continue;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return max > min ? max - min : 0;
+}
+
+/**
+ * A stroke keeps the world points it was drawn (or last moved) with next to its
+ * normalised points, so the ratio between the two spreads reveals which rect it
+ * was normalised against. Returns true only when the stored points clearly match
+ * the 29 Nov rectPt sub-rect rather than the whole page.
+ */
+function wasNormalisedToLegacySubRect(
+  stroke: InkStroke,
+  content: WorldRect,
+  sub: WorldRect,
+): boolean {
+  const norm = stroke.normalizedPoints;
+  if (!norm || norm.length < 2 || stroke.points.length !== norm.length) return false;
+  const nSpreadX = spread(norm.map((p) => p.nx));
+  const nSpreadY = spread(norm.map((p) => p.ny));
+  const useX = nSpreadX >= nSpreadY;
+  const nSpread = useX ? nSpreadX : nSpreadY;
+  if (nSpread < 0.004) return false;
+  const wSpread = spread(stroke.points.map((p) => (useX ? p.x : p.y)));
+  if (wSpread <= 0) return false;
+  const ratio = wSpread / nSpread;
+  const full = useX ? content.width : content.height;
+  const legacy = useX ? sub.width : sub.height;
+  return Math.abs(Math.log(ratio / legacy)) < Math.abs(Math.log(ratio / full));
+}
+
+/** World rect a stroke's normalised points are relative to. */
+function getStrokeRect(stroke: InkStroke, rect: PlacedPageRect): WorldRect {
+  const content = getContentRect(rect);
+  const sub = getLegacyRectPtSubRect(rect);
+  if (sub && wasNormalisedToLegacySubRect(stroke, content, sub)) return sub;
+  return content;
 }
 
 /**
@@ -175,12 +210,8 @@ export function computeExpandedCanvasMetrics(params: {
   for (const s of params.strokesForPage ?? []) {
     if (s.coordSpace === 'normalized-page' && s.normalizedPoints?.length) {
       for (const np of s.normalizedPoints) {
-        const px = params.rectPt
-          ? params.rectPt.x + np.nx * params.rectPt.width
-          : np.nx * origW;
-        const py = params.rectPt
-          ? params.rectPt.y + np.ny * params.rectPt.height
-          : np.ny * origH;
+        const px = np.nx * origW;
+        const py = np.ny * origH;
         if (px < 0) minXPt = Math.min(minXPt, px - pad);
         if (px > origW) maxXPt = Math.max(maxXPt, px + pad);
         if (py < 0) minYPt = Math.min(minYPt, py - pad);
@@ -332,10 +363,9 @@ function findBestOverlappingRect(
 
 /**
  * Attaches resolution-independent printout-normalised (u, v) coordinates when a
- * stroke overlaps a placed printout page rect or its expanded margin zone. For
- * relinked original-base pages the coordinates are relative to the detected
- * printout sub-rect; for other printouts they are relative to the full content
- * rect.
+ * stroke overlaps a placed printout page rect or its expanded margin zone.
+ * Coordinates are always relative to the full content rect (for relinked
+ * original-base pages, the whole original PDF page).
  */
 export function attachNormalizedCoordinates(
   stroke: InkStroke,
@@ -346,7 +376,7 @@ export function attachNormalizedCoordinates(
     return stroke;
   }
 
-  const strokeRect = getStrokeRect(target);
+  const strokeRect = getContentRect(target);
   const w = Math.max(1, strokeRect.width);
   const h = Math.max(1, strokeRect.height);
 
@@ -400,7 +430,7 @@ export function resolveStrokeToPageRect(
     return stroke;
   }
 
-  const strokeRect = getStrokeRect(rect);
+  const strokeRect = getStrokeRect(stroke, rect);
   const cw = Math.max(1, strokeRect.width);
   const ch = Math.max(1, strokeRect.height);
 

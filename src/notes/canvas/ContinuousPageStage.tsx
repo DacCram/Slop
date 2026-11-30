@@ -16,8 +16,7 @@ import type { PrintoutDocument, PrintoutPageInfo } from '../docs/types';
 import { cleanupHandwritingStroke } from '../ink/cleanup';
 import {
   attachNormalizedCoordinates,
-  computeExpandedCanvasMetrics,
-  mapRectUVToPageUV,
+  computeExpandedCanvasMetrics,
   resolveStrokeToPageRect,
   type PlacedPageRect,
 } from '../ink/coordinates';
@@ -1229,9 +1228,7 @@ export const ContinuousPageStage = React.forwardRef<
             specificStrokes && fallbackStrokes
               ? [...specificStrokes, ...fallbackStrokes]
               : specificStrokes ?? fallbackStrokes ?? [];
-          const lockedBoundsUV = tf?.lockedAnnotationBoundsUV
-            ? mapRectUVToPageUV(tf.lockedAnnotationBoundsUV, tf.rectPt, origW, origH)
-            : undefined;
+          const lockedBoundsUV = tf?.lockedAnnotationBoundsUV;
           const metrics = computeExpandedCanvasMetrics({
             originalWidthPt: origW,
             originalHeightPt: origH,
