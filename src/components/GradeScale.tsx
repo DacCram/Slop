@@ -14,6 +14,14 @@ const STOP_RGB: Record<Rating, [number, number, number]> = {
   4: [16, 185, 129],
 };
 
+/** Zone styling mirrors the standard Again / Hard / Good / Easy buttons, including their hover. */
+const ZONE_CLASS: Record<Rating, { zone: string; time: string }> = {
+  1: { zone: 'border-rose-500/25 bg-rose-500/10 group-hover/zone:bg-rose-500/[0.22] group-hover/zone:border-rose-500/[0.5]', time: 'text-rose-700 dark:text-rose-300' },
+  2: { zone: 'border-amber-500/25 bg-amber-500/10 group-hover/zone:bg-amber-500/[0.22] group-hover/zone:border-amber-500/[0.5]', time: 'text-amber-700 dark:text-amber-300' },
+  3: { zone: 'border-sky-500/30 bg-sky-500/10 group-hover/zone:bg-sky-500/[0.22] group-hover/zone:border-sky-500/[0.55]', time: 'text-sky-700 dark:text-sky-300' },
+  4: { zone: 'border-emerald-500/25 bg-emerald-500/10 group-hover/zone:bg-emerald-500/[0.22] group-hover/zone:border-emerald-500/[0.5]', time: 'text-emerald-700 dark:text-emerald-300' },
+};
+
 const STOPS: Rating[] = [1, 2, 3, 4];
 /** Grades sit in the centre of four equal zones, so a tap on a label is exactly that grade. */
 const EDGE = 12.5;
@@ -163,7 +171,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         aria-valuemax={4}
         aria-valuenow={shown ?? 3}
         aria-valuetext={shown !== null ? `${describeGrade(shown)}, next review ${preview}` : 'No grade picked'}
-        className="relative h-[60px] sm:h-16 w-full overflow-hidden rounded-full border border-white/10 bg-[var(--surface-card)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_30px_rgba(0,0,0,0.28)] backdrop-blur-xl touch-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="relative h-[60px] sm:h-16 w-full overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_30px_rgba(0,0,0,0.28)] backdrop-blur-xl touch-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         onPointerDown={(e) => {
           if (e.button !== 0 && e.pointerType === 'mouse') return;
           try {
@@ -225,14 +233,6 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           }
         }}
       >
-        {/* Resting tint so the four zones read as one continuous scale */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background: `linear-gradient(90deg, ${colorFor(1, 0.1)}, ${colorFor(2, 0.07)} 37%, ${colorFor(3, 0.07)} 63%, ${colorFor(4, 0.1)})`,
-          }}
-        />
 
         {/* Lens: glass pill marking the picked point */}
         {shown !== null && (
@@ -251,34 +251,32 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           />
         )}
 
-        {/* The four grades */}
-        <div className="relative grid h-full grid-cols-4">
+        {/* The four grades, styled like the standard grade buttons; the zone under the pointer lights up */}
+        <div className="relative grid h-full grid-cols-4 gap-1 p-1">
           {STOPS.map((r) => {
             const near = shown !== null ? Math.max(0, 1 - Math.abs(shown - r) * 1.4) : 0;
             return (
-              <div key={r} className="flex flex-col items-center justify-center leading-tight" data-testid={`grade-stop-${r}`}>
-                <span
-                  className="font-mono text-[12px] sm:text-[13px] font-bold tabular-nums"
-                  style={{ color: colorFor(r, 0.6 + near * 0.4) }}
+              <div key={r} className="group/zone relative" data-testid={`grade-stop-${r}`}>
+                <div
+                  className={cx(
+                    'flex h-full flex-col items-center justify-center rounded-full border leading-tight transition-colors duration-150',
+                    ZONE_CLASS[r].zone,
+                  )}
                 >
-                  {labels?.[r] ?? ''}
-                </span>
-                <span
-                  className="mt-0.5 text-[11px] sm:text-xs font-semibold text-[var(--text-primary)]"
-                  style={{ opacity: 0.55 + near * 0.45 }}
-                >
-                  {RATING_LABELS[r]}
-                  <span className="hidden sm:inline font-mono text-[9px] text-[var(--text-tertiary)]"> {r}</span>
-                </span>
+                  <span className={cx('font-mono text-[12px] sm:text-[13px] font-bold tabular-nums', ZONE_CLASS[r].time)}>
+                    {labels?.[r] ?? ''}
+                  </span>
+                  <span
+                    className="mt-0.5 text-[11px] sm:text-xs font-semibold text-[var(--text-primary)] transition-opacity group-hover/zone:opacity-100"
+                    style={{ opacity: 0.8 + near * 0.2 }}
+                  >
+                    {RATING_LABELS[r]}
+                  </span>
+                </div>
               </div>
             );
           })}
         </div>
-
-        {/* Hairline ticks between zones */}
-        {[25, 50, 75].map((x) => (
-          <span key={x} aria-hidden className="pointer-events-none absolute top-1/2 h-5 w-px -translate-y-1/2 bg-[var(--border-subtle)]" style={{ left: `${x}%` }} />
-        ))}
       </div>
     </div>
   );
