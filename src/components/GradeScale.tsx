@@ -70,9 +70,10 @@ export interface GradeScaleProps {
 
 /**
  * Experimental FSRS grading capsule.
- *   - Tap Again / Hard / Good / Easy: rates instantly (as do keys 1 to 4).
- *   - In-between grades take two deliberate steps: tap between grades or slide to pick a point,
- *     then tap the same spot again, tap the Rate bubble, or press Enter.
+ *   - Mouse: hovering shows the grade and next-review time under the pointer; one click rates it.
+ *   - Touch: tap Again / Hard / Good / Easy to rate instantly. In-between grades take two steps:
+ *     tap or slide to pick a point (its time shows), then tap the same spot again or the Rate bubble.
+ *   - Keys 1 to 4 rate instantly; arrows adjust a pick and Enter rates it.
  */
 export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit }: GradeScaleProps) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -81,12 +82,14 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
   const [live, setLive] = useState<number | null>(null);
   const [pending, setPending] = useState<number | null>(initial ?? null);
   const [pulse, setPulse] = useState(0);
+  /** Grade under a hovering mouse (no button pressed). */
+  const [hover, setHover] = useState<number | null>(null);
 
   useEffect(() => {
     setPending(initial ?? null);
   }, [initial]);
 
-  const shown = live ?? pending;
+  const shown = live ?? hover ?? pending;
   const preview = useMemo(() => (shown !== null ? previewFor(shown) : ''), [previewFor, shown]);
 
   const commit = useCallback(
@@ -156,7 +159,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           type="button"
           key={pulse}
           data-testid="grade-scale-confirm"
-          disabled={pending === null || live !== null}
+          disabled={pending === null || live !== null || hover !== null}
           onClick={() => pending !== null && commit(pending)}
           className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 py-1 pl-3 pr-1 text-[11px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 cursor-pointer disabled:cursor-default"
           style={{ background: colorFor(shown ?? 3, 0.92) }}
@@ -170,7 +173,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
             )}
           >
             <Check className="h-3 w-3" />
-            Rate
+            {hover !== null ? 'Click' : 'Rate'}
           </span>
         </button>
       </div>
@@ -179,7 +182,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         ref={trackRef}
         role="slider"
         tabIndex={0}
-        aria-label="Grade this card. Tap a grade to rate it, or tap or slide between grades to pick a point and tap again to rate it."
+        aria-label="Grade this card. Click anywhere to rate with the time shown, or on touch tap a grade, or tap between grades and tap again to rate."
         aria-valuemin={1}
         aria-valuemax={4}
         aria-valuenow={shown ?? 3}
@@ -199,6 +202,10 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         onPointerMove={(e) => {
           glowAt(e.clientX);
           const p = press.current;
+          if (!p && e.pointerType === 'mouse') {
+            setHover(gradeAt(e.clientX, true));
+            return;
+          }
           if (!p || p.id !== e.pointerId) return;
           if (!p.moved && Math.abs(e.clientX - p.x) <= TAP_PX) return;
           p.moved = true;
@@ -210,6 +217,11 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           if (e.pointerType === 'touch') glowOff();
           if (!p) return;
           setLive(null);
+          if (e.pointerType === 'mouse') {
+            // The time is already showing under the pointer, so one click rates it
+            commit(gradeAt(e.clientX, !p.moved));
+            return;
+          }
           if (p.moved) {
             pick(gradeAt(e.clientX, false));
             return;
@@ -231,6 +243,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         }}
         onPointerLeave={(e) => {
           if (e.pointerType !== 'touch' || !press.current) glowOff();
+          setHover(null);
         }}
         onKeyDown={(e) => {
           const step = e.shiftKey ? 0.5 : 0.1;
@@ -279,8 +292,12 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           <div
             aria-hidden
             className={cx(
-              'pointer-events-none absolute top-1.5 bottom-1.5 w-[23%] -translate-x-1/2 rounded-full border backdrop-blur-md',
-              live !== null ? '' : 'transition-[left,background,border-color] duration-200 ease-out',
+              'pointer-events-none absolute top-2 bottom-2 w-[17%] -translate-x-1/2 rounded-full border backdrop-blur-md',
+              live !== null
+                ? ''
+                : hover !== null
+                  ? 'transition-[left,background,border-color] duration-100 ease-out'
+                  : 'transition-[left,background,border-color] duration-200 ease-out',
             )}
             style={{
               left: `${gradeToPct(shown)}%`,

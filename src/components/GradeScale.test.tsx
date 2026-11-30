@@ -6,10 +6,16 @@ import { GradeScale } from './GradeScale';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function tap(el: Element, x = 0) {
-  const opts = { bubbles: true, clientX: x, clientY: 10, button: 0 };
-  el.dispatchEvent(new MouseEvent('pointerdown', opts));
-  el.dispatchEvent(new MouseEvent('pointerup', opts));
+function pointer(type: string, x: number, pointerType = 'touch') {
+  const ev = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 10, button: 0 });
+  Object.defineProperty(ev, 'pointerType', { value: pointerType });
+  Object.defineProperty(ev, 'pointerId', { value: 1 });
+  return ev;
+}
+
+function tap(el: Element, x = 0, pointerType = 'touch') {
+  el.dispatchEvent(pointer('pointerdown', x, pointerType));
+  el.dispatchEvent(pointer('pointerup', x, pointerType));
 }
 
 describe('GradeScale two-step grading', () => {
@@ -72,5 +78,19 @@ describe('GradeScale two-step grading', () => {
       (container.querySelector('[data-testid="grade-scale-confirm"]') as HTMLButtonElement).click();
     });
     expect(onRate).toHaveBeenCalledTimes(1);
+  });
+
+  it('with a mouse, hovering shows the time and a single click rates an in-between point', () => {
+    const track = container.querySelector('[role="slider"]')!;
+    setTrackRect(track);
+    act(() => {
+      track.dispatchEvent(pointer('pointermove', xFor(3.5), 'mouse'));
+    });
+    expect(container.querySelector('[data-testid="grade-scale-confirm"]')?.textContent).toContain('3d');
+    expect(onRate).not.toHaveBeenCalled();
+
+    act(() => tap(track, xFor(3.5), 'mouse'));
+    expect(onRate).toHaveBeenCalledTimes(1);
+    expect(onRate.mock.calls[0][1]).toBeCloseTo(3.5, 1);
   });
 });
