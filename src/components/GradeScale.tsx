@@ -84,6 +84,8 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
   const [pulse, setPulse] = useState(0);
   /** Grade under a hovering mouse (no button pressed). */
   const [hover, setHover] = useState<number | null>(null);
+  /** After Escape, the hover preview stays hidden until the pointer leaves or presses again. */
+  const hoverMuted = useRef(false);
 
   useEffect(() => {
     setPending(initial ?? null);
@@ -105,6 +107,24 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
     registerSubmit?.(pending !== null ? () => commit(pending) : null);
     return () => registerSubmit?.(null);
   }, [registerSubmit, pending, commit]);
+
+  // Escape cancels whatever is in progress: the hover preview, a pick, or a drag
+  useEffect(() => {
+    if (hover === null && pending === null && live === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      press.current = null;
+      hoverMuted.current = true;
+      setHover(null);
+      setLive(null);
+      setPending(null);
+      trackRef.current?.style.setProperty('--glow-o', '0');
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [hover, pending, live]);
 
   const gradeAt = useCallback((clientX: number, snap: boolean): number => {
     const el = trackRef.current;
@@ -195,15 +215,18 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           } catch {
             /* synthetic or already-released pointer */
           }
+          hoverMuted.current = false;
           press.current = { x: e.clientX, id: e.pointerId, moved: false };
           lastStop.current = 0;
           glowAt(e.clientX);
         }}
         onPointerMove={(e) => {
-          glowAt(e.clientX);
           const p = press.current;
+          if (!p && hoverMuted.current) return;
+          glowAt(e.clientX);
           if (!p && e.pointerType === 'mouse') {
-            setHover(gradeAt(e.clientX, true));
+            // Same fine steps as dragging, so every in-between time can be previewed
+            setHover(gradeAt(e.clientX, false));
             return;
           }
           if (!p || p.id !== e.pointerId) return;
@@ -218,8 +241,8 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           if (!p) return;
           setLive(null);
           if (e.pointerType === 'mouse') {
-            // The time is already showing under the pointer, so one click rates it
-            commit(gradeAt(e.clientX, !p.moved));
+            // The time is already showing under the pointer, so one click rates exactly that point
+            commit(gradeAt(e.clientX, false));
             return;
           }
           if (p.moved) {
@@ -244,6 +267,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         onPointerLeave={(e) => {
           if (e.pointerType !== 'touch' || !press.current) glowOff();
           setHover(null);
+          hoverMuted.current = false;
         }}
         onKeyDown={(e) => {
           const step = e.shiftKey ? 0.5 : 0.1;

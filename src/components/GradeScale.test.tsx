@@ -93,4 +93,33 @@ describe('GradeScale two-step grading', () => {
     expect(onRate).toHaveBeenCalledTimes(1);
     expect(onRate.mock.calls[0][1]).toBeCloseTo(3.5, 1);
   });
+
+  it('Escape cancels the hover preview and a pending pick', () => {
+    const track = container.querySelector('[role="slider"]')!;
+    setTrackRect(track);
+    act(() => {
+      track.dispatchEvent(pointer('pointermove', xFor(3.5), 'mouse'));
+    });
+    expect(container.querySelector('[data-testid="grade-scale-confirm"]')?.textContent).toContain('3d');
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(container.querySelector('[data-testid="grade-scale-confirm"]')?.textContent).not.toContain('3d');
+
+    // Still muted while the mouse stays on the slider
+    act(() => {
+      track.dispatchEvent(pointer('pointermove', xFor(3.4), 'mouse'));
+    });
+    expect(container.querySelector('[data-testid="grade-scale-confirm"]')?.textContent).not.toContain('3d');
+
+    // A touch pick is also cancelled
+    act(() => tap(track, xFor(2.5)));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    act(() => {
+      (container.querySelector('[data-testid="grade-scale-confirm"]') as HTMLButtonElement).click();
+    });
+    expect(onRate).not.toHaveBeenCalled();
+  });
 });
