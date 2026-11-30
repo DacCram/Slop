@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
@@ -31,6 +31,7 @@ import type { NoteNotebook, NotePage } from '../data/types';
 import { useNotesAppearance } from '../hooks/useNotesAppearance';
 import { useOsShortcuts } from '../hooks/useOsShortcuts';
 import { LiquidIndicator } from '../motion/LiquidIndicator';
+import { InkTrail, InkUnderline } from '../components/DeskArt';
 
 interface DashboardViewProps {
   onOpenPage: (pageId: string) => void;
@@ -52,6 +53,20 @@ function formatRelativeTime(ms: number): string {
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
   return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+function greetingForHour(hour: number): string {
+  if (hour < 5) return 'Working late';
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  if (hour < 23) return 'Good evening';
+  return 'Working late';
+}
+
+/** Page edges shown above a notebook preview: one more sheet each time the page count doubles. */
+function pageEdgeCount(pages: number): number {
+  if (pages <= 1) return 0;
+  return Math.min(5, Math.ceil(Math.log2(pages)));
 }
 
 function formatNotebookBadge(nb: Pick<NoteNotebook, 'title' | 'courseCode'>): string {
@@ -351,12 +366,13 @@ export function DashboardView({
   const todayLabel = useMemo(
     () =>
       new Date().toLocaleDateString('en-GB', {
-        weekday: 'short',
+        weekday: 'long',
         day: 'numeric',
-        month: 'short',
+        month: 'long',
       }),
     [],
   );
+  const greeting = useMemo(() => greetingForHour(new Date().getHours()), []);
 
   return (
     <div
@@ -461,63 +477,70 @@ export function DashboardView({
             {utilitiesOpen && (
               <div
                 data-testid="dashboard-utilities-popover"
-                className="lg-surface-strong absolute right-0 top-12 z-50 w-56 rounded-[28px] p-2 text-xs"
+                className="lg-surface-strong absolute right-0 top-12 z-50 w-72 rounded-[30px] p-2.5 text-xs"
               >
-                <button
-                  type="button"
-                  data-testid="btn-dashboard-import"
-                  onClick={() => {
-                    setUtilitiesOpen(false);
-                    onOpenImport();
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition sn-menu-row"
-                >
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-accent-soft)] text-[var(--sn-accent)]">
-                    <Upload className="h-3.5 w-3.5" />
-                  </span>
-                  <span>Import OneNote / PDF</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="btn-dashboard-backup"
-                  onClick={() => {
-                    setUtilitiesOpen(false);
-                    onOpenBackup();
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition sn-menu-row"
-                >
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]">
-                    <Cloud className="h-3.5 w-3.5" />
-                  </span>
-                  <span>Backup &amp; Restore</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUtilitiesOpen(false);
-                    onOpenFindTags();
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition sn-menu-row"
-                >
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]">
-                    <Tag className="h-3.5 w-3.5" />
-                  </span>
-                  <span>Find Tags</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUtilitiesOpen(false);
-                    onOpenClipper();
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition sn-menu-row"
-                >
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]">
-                    <Globe className="h-3.5 w-3.5" />
-                  </span>
-                  <span>Web Clipper</span>
-                </button>
-                <div className="my-1 h-px bg-[var(--sn-glass-border)]" />
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'btn-dashboard-import',
+                        label: 'Import',
+                        hint: 'OneNote, PDF, Office',
+                        Icon: Upload,
+                        accent: true,
+                        run: onOpenImport,
+                      },
+                      {
+                        id: 'btn-dashboard-backup',
+                        label: 'Backup',
+                        hint: 'Restore or export',
+                        Icon: Cloud,
+                        accent: false,
+                        run: onOpenBackup,
+                      },
+                      {
+                        id: 'btn-dashboard-find-tags',
+                        label: 'Find tags',
+                        hint: 'Across every page',
+                        Icon: Tag,
+                        accent: false,
+                        run: onOpenFindTags,
+                      },
+                      {
+                        id: 'btn-dashboard-clipper',
+                        label: 'Web clipper',
+                        hint: 'Save a page as PDF',
+                        Icon: Globe,
+                        accent: false,
+                        run: onOpenClipper,
+                      },
+                    ] as const
+                  ).map(({ id, label, hint, Icon, accent, run }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      data-testid={id}
+                      onClick={() => {
+                        setUtilitiesOpen(false);
+                        run();
+                      }}
+                      className="sn-tool-tile"
+                    >
+                      <span
+                        className={`lg-orb h-9 w-9 ${
+                          accent ? 'text-[var(--sn-accent)]' : 'text-[var(--sn-muted)]'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <span className="leading-tight">
+                        <span className="block text-[12px] font-semibold text-[var(--sn-ink)]">{label}</span>
+                        <span className="block text-[10.5px] text-[var(--sn-subtle)]">{hint}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <div className="my-2 h-px bg-[var(--sn-glass-border)]" />
                 <button
                   type="button"
                   data-testid="btn-dashboard-recycle-bin"
@@ -549,18 +572,19 @@ export function DashboardView({
       <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-8 px-4 py-6 sm:px-8 sm:py-8 lg:px-10">
         {/* Editorial Masthead + Pill Primary Actions */}
         <section className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--sn-subtle)]">
-              <span>{todayLabel}</span>
-              <span aria-hidden="true">·</span>
-              <span data-testid="dashboard-summary-line">
-                {activeNotebooks.length} {activeNotebooks.length === 1 ? 'notebook' : 'notebooks'} ·{' '}
-                {activePages.length} {activePages.length === 1 ? 'page' : 'pages'}
-              </span>
-            </div>
-            <h1 className="sn-serif text-4xl font-medium leading-none tracking-tight text-[var(--sn-ink)] sm:text-[44px]">
+          <div className="space-y-3">
+            <p className="text-sm text-[var(--sn-muted)]">
+              <span className="font-semibold text-[var(--sn-ink)]">{greeting}.</span> {todayLabel}
+            </p>
+            <h1 className="sn-serif relative inline-block pb-2 text-[44px] font-medium leading-none tracking-tight text-[var(--sn-ink)] sm:text-[56px]">
               Notebooks
+              <InkUnderline className="absolute -bottom-1 left-[-2%] h-3.5 w-[104%]" />
             </h1>
+            <p data-testid="dashboard-summary-line" className="sn-tabular text-xs text-[var(--sn-muted)]">
+              {activeNotebooks.length} {activeNotebooks.length === 1 ? 'notebook' : 'notebooks'},{' '}
+              {activePages.length} {activePages.length === 1 ? 'page' : 'pages'}
+              {openTodos > 0 ? `, ${openTodos} open ${openTodos === 1 ? 'to-do' : 'to-dos'}` : ''}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -642,8 +666,14 @@ export function DashboardView({
           </section>
         ) : (
           spotlightPage && (
-            <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              {/* Left: Continue Writing Liquid Glass Spread */}
+            <section className="relative isolate grid grid-cols-1 gap-5 lg:grid-cols-12">
+              {/* Desk lamp: light tinted by the notebook that is on the desk */}
+              <div
+                aria-hidden="true"
+                className="sn-desk-lamp"
+                style={{ '--sn-lamp': spotlightNb?.coverColor ?? 'var(--sn-accent)' } as CSSProperties}
+              />
+              {/* Left: the page on the desk */}
               <div className="sn-folio flex rounded-[32px] lg:col-span-7 xl:col-span-8">
                 <div
                   className="sn-folio-spine my-4 ml-3.5 w-2 shrink-0 rounded-full"
@@ -653,24 +683,35 @@ export function DashboardView({
                   <div className="p-3 sm:col-span-6">
                     <button
                       type="button"
+                      data-testid="dashboard-desk-page"
                       onClick={() => onOpenPage(spotlightPage.id)}
-                      className="sn-mat group relative flex h-full w-full items-stretch rounded-[22px] p-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-accent)]"
+                      aria-label={`Resume ${spotlightPage.title}`}
+                      className="sn-mat sn-desk-stack group relative flex h-full w-full items-stretch rounded-[22px] p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-accent)]"
                     >
-                      <PageThumbnail
-                        page={spotlightPage}
-                        darkMode={isDark}
-                        framed={false}
-                        showPrintoutBadge={false}
-                        className="h-44 w-full rounded-[16px] sm:h-full sm:min-h-[200px]"
-                      />
+                      <span aria-hidden="true" className="sn-desk-sheet sn-desk-sheet-2" />
+                      <span aria-hidden="true" className="sn-desk-sheet sn-desk-sheet-1" />
+                      <span className="sn-desk-top relative block w-full">
+                        <PageThumbnail
+                          page={spotlightPage}
+                          darkMode={isDark}
+                          framed={false}
+                          showPrintoutBadge={false}
+                          className="h-44 w-full rounded-[16px] sm:h-full sm:min-h-[200px]"
+                        />
+                      </span>
                     </button>
                   </div>
 
                   <div className="flex flex-col justify-between gap-4 p-5 sm:col-span-6 sm:p-6">
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--sn-accent)]">
-                          On Your Desk · {formatRelativeTime(spotlightPage.updatedWallMs)}
+                        <span className="text-xs">
+                          <span className="font-semibold text-[var(--sn-accent)]">On your desk</span>
+                          <span className="text-[var(--sn-subtle)]">
+                            {' '}
+                            edited{' '}
+                            {formatRelativeTime(spotlightPage.updatedWallMs).replace('Just now', 'just now')}
+                          </span>
                         </span>
                         {spotlightPage.printouts.length > 0 && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-[var(--sn-glass-border)] bg-[var(--sn-surface-soft)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--sn-muted)]">
@@ -733,37 +774,18 @@ export function DashboardView({
 
               {/* Right: Liquid Glass Studio Ledger (Responsive 2-col on iPad Portrait) */}
               <aside className="sn-folio flex flex-col justify-between rounded-[32px] p-5 sm:p-6 lg:col-span-5 xl:col-span-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--sn-subtle)]">
-                      Studio Rhythm
-                    </span>
-                    <span className="sn-tabular rounded-full bg-[var(--sn-surface-soft)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--sn-muted)]">
-                      {sevenDayTotal} {sevenDayTotal === 1 ? 'edit' : 'edits'} / 7d
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h2 className="sn-serif text-xl font-medium tracking-tight text-[var(--sn-ink)]">
+                      Your fortnight
+                    </h2>
+                    <span className="sn-tabular rounded-full bg-[var(--sn-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sn-accent)]">
+                      {sevenDayTotal} {sevenDayTotal === 1 ? 'edit' : 'edits'} this week
                     </span>
                   </div>
 
-                  {/* 14-day Capsule Sparkline */}
-                  <div
-                    className="flex h-11 items-end gap-1.5 pt-1"
-                    aria-label="14 day writing activity"
-                  >
-                    {activityBars.map((bar) => (
-                      <div
-                        key={bar.date}
-                        title={`${bar.label}: ${bar.count} ${bar.count === 1 ? 'edit' : 'edits'}`}
-                        className="flex-1 rounded-full transition-all"
-                        style={{
-                          height: `${Math.round(bar.ratio * 100)}%`,
-                          backgroundColor: bar.isToday
-                            ? 'var(--sn-accent)'
-                            : bar.count > 0
-                              ? 'var(--sn-glass-border-strong)'
-                              : 'var(--sn-surface-soft)',
-                        }}
-                      />
-                    ))}
-                  </div>
+                  {/* 14 days of writing, drawn as one ink trail */}
+                  <InkTrail days={activityBars} />
                 </div>
 
                 {upcomingExam && (
@@ -1095,6 +1117,34 @@ export function DashboardView({
                         style={{ backgroundColor: nb.coverColor }}
                       />
 
+                      {/* Index tabs: one per section, on the outer edge */}
+                      {nbSections.length > 0 && (
+                        <div className="sn-index-tabs" aria-label={`${nb.title} sections`}>
+                          {nbSections.slice(0, 6).map((sec, i) => (
+                            <button
+                              key={sec.id}
+                              type="button"
+                              data-testid={`notebook-index-tab-${sec.id}`}
+                              title={`Open ${sec.title}`}
+                              aria-label={`Open section ${sec.title}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleOpenSection(nb.id, sec.id);
+                              }}
+                              className="sn-index-tab"
+                              style={
+                                {
+                                  '--sn-tab': sec.color || nb.coverColor,
+                                  '--sn-i': i,
+                                } as CSSProperties
+                              }
+                            >
+                              <span className="sn-index-tab-label">{sec.title}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
                       <div className="flex min-w-0 flex-1 flex-col p-4 pl-3">
                         {/* Top Header: Glossy Jewel Course Badge + Circular Action Orbs */}
                         <div className="relative mb-3 flex items-center justify-between gap-2">
@@ -1193,12 +1243,22 @@ export function DashboardView({
 
                         {/* Concentric Stacked Paper Preview Stage */}
                         <div className="sn-mat relative rounded-[22px] p-2.5 pt-3">
-                          {nbPages.length > 1 && (
+                          {/* Page edges: one more sheet each time the page count doubles */}
+                          {Array.from({ length: pageEdgeCount(nbPages.length) }).map((_, i, all) => (
                             <div
+                              key={i}
                               aria-hidden="true"
-                              className="mx-3 h-1.5 rounded-t-[14px] border border-b-0 border-[var(--sn-glass-border)] bg-[var(--sn-glass-strong)] opacity-80 transition-transform duration-200 group-hover:-translate-y-0.5"
+                              className="sn-page-edge"
+                              style={
+                                {
+                                  marginLeft: `${12 + (all.length - 1 - i) * 5}px`,
+                                  marginRight: `${12 + (all.length - 1 - i) * 5}px`,
+                                  opacity: 0.55 + (i / Math.max(1, all.length)) * 0.4,
+                                  '--sn-i': all.length - i,
+                                } as CSSProperties
+                              }
                             />
-                          )}
+                          ))}
                           <PageThumbnail
                             page={latestPage}
                             darkMode={isDark}
@@ -1271,8 +1331,13 @@ export function DashboardView({
                                   void handleOpenSection(nb.id, sec.id);
                                 }}
                                 title={`Open ${sec.title}`}
-                                className="inline-flex min-h-[28px] max-w-[96px] items-center truncate rounded-full border border-[var(--sn-glass-border)] bg-[var(--sn-surface-soft)] px-2.5 text-[10px] font-medium text-[var(--sn-muted)] transition hover:border-[var(--sn-glass-border-strong)] hover:text-[var(--sn-ink)]"
+                                className="inline-flex min-h-[28px] max-w-[110px] items-center gap-1.5 truncate rounded-full border border-[var(--sn-glass-border)] bg-[var(--sn-surface-soft)] pl-2 pr-2.5 text-[10px] font-medium text-[var(--sn-muted)] transition hover:border-[var(--sn-glass-border-strong)] hover:text-[var(--sn-ink)]"
                               >
+                                <span
+                                  aria-hidden="true"
+                                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: sec.color || nb.coverColor }}
+                                />
                                 <span className="truncate">{sec.title}</span>
                               </button>
                             ))}
@@ -1312,8 +1377,8 @@ export function DashboardView({
         {recentPages.length > 0 && (
           <section className="space-y-4 pt-1">
             <div className="flex items-center justify-between">
-              <h2 className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--sn-subtle)]">
-                Recent Pages
+              <h2 className="sn-serif text-2xl font-medium tracking-tight text-[var(--sn-ink)]">
+                Recently opened
               </h2>
               <button
                 type="button"

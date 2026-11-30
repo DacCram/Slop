@@ -1,0 +1,289 @@
+/*
+ * The study-desk layer of the dashboard and the way menus and dialogs arrive.
+ * Physical metaphors carry information: index tabs are sections, page edges grow with the
+ * page count, the desk lamp takes the colour of the notebook you were last writing in.
+ */
+
+/* ---- Ink underline under the masthead: writes itself once on load ---- */
+/* Revealed left to right with clip-path (stroke dashes break with non-scaling strokes). */
+.sn-ink-underline path {
+  clip-path: inset(-20% 100% -20% 0);
+  animation: sn-ink-write 1100ms cubic-bezier(0.65, 0, 0.35, 1) 180ms forwards;
+}
+.sn-ink-underline .sn-ink-underline-flick {
+  animation-delay: 1000ms;
+  animation-duration: 520ms;
+}
+@keyframes sn-ink-write {
+  to { clip-path: inset(-20% 0 -20% 0); }
+}
+
+/* ---- Desk lamp: a soft pool of light tinted by the notebook on the desk ---- */
+.sn-desk-lamp {
+  position: absolute;
+  inset: -48px -24px -24px -48px;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 42% 60% at 22% 42%, color-mix(in srgb, var(--sn-lamp, var(--sn-accent)) 34%, transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 30% 40% at 70% 20%, color-mix(in srgb, var(--sn-lamp, var(--sn-accent)) 12%, transparent) 0%, transparent 70%);
+  filter: blur(28px);
+  opacity: 0.9;
+  animation: sn-lamp-on 1400ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-appearance='light'] .sn-desk-lamp {
+  opacity: 0.55;
+}
+@keyframes sn-lamp-on {
+  0% { opacity: 0; }
+  35% { opacity: 0.35; }
+  100% { opacity: 0.9; }
+}
+
+/* ---- Paper stack: the page you were on, resting on the sheets beneath it ---- */
+.sn-desk-stack {
+  isolation: isolate;
+}
+.sn-desk-sheet {
+  position: absolute;
+  inset: 14px 12px 10px 14px;
+  z-index: -1;
+  border-radius: 16px;
+  background: var(--sn-paper-default);
+  border: 1px solid var(--sn-glass-border);
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.55);
+  transition: transform 520ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.sn-desk-sheet-1 {
+  transform: rotate(3.2deg) translate(6px, 4px);
+}
+.sn-desk-sheet-2 {
+  transform: rotate(-4.5deg) translate(-5px, 7px);
+  opacity: 0.85;
+}
+.sn-desk-top {
+  transform: rotate(-1.2deg);
+  transition: transform 520ms cubic-bezier(0.34, 1.4, 0.64, 1), box-shadow 300ms ease;
+  box-shadow: 0 16px 30px -18px rgba(0, 0, 0, 0.6);
+  border-radius: 16px;
+}
+@media (hover: hover) {
+  .sn-desk-stack:hover .sn-desk-top {
+    transform: rotate(0deg) translateY(-4px) scale(1.01);
+    box-shadow: 0 22px 38px -18px rgba(0, 0, 0, 0.6);
+  }
+  .sn-desk-stack:hover .sn-desk-sheet-1 {
+    transform: rotate(5deg) translate(12px, 6px);
+  }
+  .sn-desk-stack:hover .sn-desk-sheet-2 {
+    transform: rotate(-7deg) translate(-11px, 9px);
+  }
+}
+.sn-desk-stack:active .sn-desk-top {
+  transform: rotate(0deg) scale(0.985);
+}
+
+/* ---- Ink trail (fortnight activity) ---- */
+.sn-trail-line {
+  clip-path: inset(-20% 100% -20% 0);
+  animation: sn-ink-write 1300ms cubic-bezier(0.65, 0, 0.35, 1) 300ms forwards;
+}
+.sn-trail-area {
+  opacity: 0;
+  animation: sn-fade-in 700ms ease 1100ms forwards;
+}
+@keyframes sn-fade-in {
+  to { opacity: 1; }
+}
+.sn-trail-dot,
+.sn-trail-drop {
+  position: absolute;
+  border-radius: 9999px;
+  translate: -50% -50%;
+  opacity: 0;
+  animation: sn-dot-land 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 1200ms forwards;
+}
+.sn-trail-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--sn-glass-strong);
+  border: 1.5px solid var(--sn-accent);
+}
+.sn-trail-drop {
+  width: 12px;
+  height: 12px;
+  background: var(--sn-accent);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--sn-accent) 22%, transparent),
+    inset 0 1px 1px rgba(255, 255, 255, 0.55);
+  animation-delay: 1450ms;
+}
+@keyframes sn-dot-land {
+  0% { opacity: 0; scale: 0.2; }
+  100% { opacity: 1; scale: 1; }
+}
+
+/* ---- Notebook index tabs: one per section, on the card's outer edge ---- */
+/* A hovered or focused card rises above its neighbours so an opened tab is never covered. */
+.sn-folio:hover,
+.sn-folio:focus-within {
+  z-index: 4;
+}
+.sn-index-tabs {
+  position: absolute;
+  top: 26px;
+  left: 100%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.sn-index-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  width: 11px;
+  max-width: 11px;
+  overflow: hidden;
+  border-radius: 0 9px 9px 0;
+  background: var(--sn-tab, var(--sn-accent));
+  background-image: linear-gradient(90deg, rgba(0, 0, 0, 0.18), rgba(255, 255, 255, 0.12) 40%, rgba(255, 255, 255, 0));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    3px 4px 10px -6px rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform-origin: left center;
+  transition:
+    max-width 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: sn-tab-slide 520ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  animation-delay: calc(var(--sn-i, 0) * 60ms + 200ms);
+}
+.sn-index-tab-label {
+  padding: 0 10px 0 7px;
+  opacity: 0;
+  transition: opacity 200ms ease;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+@keyframes sn-tab-slide {
+  from { transform: translateX(-12px); }
+}
+@media (hover: hover) {
+  .sn-folio:hover .sn-index-tab {
+    transform: translateX(2px);
+  }
+  .sn-index-tab:hover,
+  .sn-index-tab:focus-visible {
+    width: auto;
+    max-width: 160px;
+    z-index: 2;
+  }
+  .sn-index-tab:hover .sn-index-tab-label,
+  .sn-index-tab:focus-visible .sn-index-tab-label {
+    opacity: 1;
+  }
+}
+.sn-index-tab:focus-visible {
+  outline: 2px solid var(--sn-ink);
+  outline-offset: 1px;
+}
+
+/* ---- Page edges: a thin sheet per "chapter" of pages above the preview ---- */
+.sn-page-edge {
+  height: 6px;
+  margin-bottom: -2px;
+  border: 1px solid color-mix(in srgb, var(--sn-ink) 16%, transparent);
+  border-top-color: color-mix(in srgb, var(--sn-ink) 34%, transparent);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: color-mix(in srgb, var(--sn-ink) 13%, var(--sn-paper-default));
+  box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.12);
+  transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@media (hover: hover) {
+  .sn-folio:hover .sn-page-edge {
+    transform: translateY(calc(var(--sn-i, 0) * -1.5px - 1px));
+  }
+}
+
+/* ---- Menus: open from their trigger like a drop of glass, items arrive in sequence ---- */
+.lg-surface-strong.absolute,
+.sn-pop {
+  animation: sn-menu-in 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top center;
+}
+.lg-surface-strong.absolute.right-0,
+.sn-pop-right {
+  transform-origin: top right;
+}
+.lg-surface-strong.absolute.left-0,
+.sn-pop-left {
+  transform-origin: top left;
+}
+@keyframes sn-menu-in {
+  0% { opacity: 0; scale: 0.9 0.82; filter: blur(6px); }
+  60% { opacity: 1; filter: blur(0); }
+  100% { opacity: 1; scale: 1 1; filter: blur(0); }
+}
+.lg-surface-strong.absolute > :where(button, a, div),
+.sn-pop > :where(button, a, div),
+.lg-surface-strong.absolute .overflow-y-auto > :where(button, a, div) {
+  animation: sn-item-in 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.lg-surface-strong.absolute > :nth-child(2), .sn-pop > :nth-child(2), .lg-surface-strong.absolute .overflow-y-auto > :nth-child(2) { animation-delay: 30ms; }
+.lg-surface-strong.absolute > :nth-child(3), .sn-pop > :nth-child(3), .lg-surface-strong.absolute .overflow-y-auto > :nth-child(3) { animation-delay: 60ms; }
+.lg-surface-strong.absolute > :nth-child(4), .sn-pop > :nth-child(4), .lg-surface-strong.absolute .overflow-y-auto > :nth-child(4) { animation-delay: 90ms; }
+.lg-surface-strong.absolute > :nth-child(5), .sn-pop > :nth-child(5), .lg-surface-strong.absolute .overflow-y-auto > :nth-child(5) { animation-delay: 120ms; }
+.lg-surface-strong.absolute > :nth-child(6), .sn-pop > :nth-child(6), .lg-surface-strong.absolute .overflow-y-auto > :nth-child(6) { animation-delay: 150ms; }
+.lg-surface-strong.absolute > :nth-child(n + 7), .sn-pop > :nth-child(n + 7), .lg-surface-strong.absolute .overflow-y-auto > :nth-child(n + 7) { animation-delay: 180ms; }
+@keyframes sn-item-in {
+  from { opacity: 0; translate: 0 -6px; }
+}
+
+/* ---- Dialogs: the backdrop dims in, the sheet rises and settles ---- */
+[data-modal-backdrop='true'].fixed:not([style*='opacity']) {
+  animation: sn-fade-in-backdrop 240ms ease;
+}
+[data-modal-backdrop='true'].fixed:not([style*='opacity']) > .lg-surface-strong {
+  animation: sn-sheet-in 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes sn-fade-in-backdrop {
+  from { opacity: 0; }
+}
+@keyframes sn-sheet-in {
+  0% { opacity: 0; translate: 0 18px; scale: 0.96; filter: blur(4px); }
+  70% { filter: blur(0); }
+  100% { opacity: 1; translate: 0 0; scale: 1; filter: blur(0); }
+}
+
+/* ---- Utility tiles (dashboard tools menu) ---- */
+.sn-tool-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 22px;
+  background: var(--sn-surface-soft);
+  border: 1px solid transparent;
+  text-align: left;
+  transition:
+    background-color 220ms ease,
+    border-color 220ms ease,
+    transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@media (hover: hover) {
+  .sn-tool-tile:hover {
+    background: var(--sn-surface-soft-hover);
+    border-color: var(--sn-glass-border-strong);
+    transform: translateY(-2px);
+  }
+}
+.sn-tool-tile:active {
+  transform: scale(0.97);
+}

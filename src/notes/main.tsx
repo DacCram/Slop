@@ -13,6 +13,7 @@ import '@fontsource/space-mono/700.css';
 import './notes.css';
 import './motion/iconMotion.css';
 import './motion/surfaceMotion.css';
+import './motion/deskSurfaces.css';
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
