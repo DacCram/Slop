@@ -1023,7 +1023,7 @@ export function StudyHistorySection({
         </div>
 
         {/* CARD 2 (lg:col-span-4): WEEKLY RETENTION & RATING DISTRIBUTION */}
-        <div className="widget-trend-trigger lg:col-span-4 glass-panel relative rounded-[28px] p-5 shadow-card space-y-2.5 flex flex-col justify-between">
+        <div className="widget-trend-trigger lg:col-span-4 glass-panel relative rounded-[28px] p-5 shadow-card flex flex-col gap-2.5">
           {/* Header & View Mode Switcher */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1270,7 +1270,7 @@ export function StudyHistorySection({
               </div>
 
               {/* High-Level Breakdown Strip */}
-              <div className="p-2 px-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-xs font-mono flex items-center justify-between gap-2">
+              <div className="mt-auto p-2 px-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-xs font-mono flex items-center justify-between gap-2">
                 {selectedRating ? (
                   <div className="flex items-center justify-between gap-2 w-full">
                     <span className="text-[11px] text-[var(--text-primary)]">
@@ -1505,7 +1505,7 @@ export function StudyHistorySection({
         </div>
 
         {/* CARD 3 (lg:col-span-4): INTERACTIVE 14-DAY BACKLOG BURN-DOWN & PACE SIMULATOR */}
-        <div className="menu-item-interactive lg:col-span-4 glass-panel relative rounded-[28px] p-5 shadow-card flex flex-col justify-between gap-2.5">
+        <div className="menu-item-interactive lg:col-span-4 glass-panel relative rounded-[28px] p-5 shadow-card flex flex-col gap-2.5">
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
 
           {/* Header & Clear Badge */}
@@ -1597,8 +1597,8 @@ export function StudyHistorySection({
           </div>
 
           {/* Interactive Burn-Down SVG Chart with generous viewBox & X-axis labels */}
-          <div className="space-y-1.5">
-            <div className="h-24 w-full rounded-2xl bg-[var(--surface-inset)]/70 px-2 pt-2 pb-1 flex flex-col justify-between border border-[var(--border-subtle)]/60">
+          <div className="flex flex-1 flex-col justify-center gap-1.5 min-h-0">
+            <div className="h-24 lg:h-32 w-full rounded-2xl bg-[var(--surface-inset)]/70 px-2 pt-2 pb-1 flex flex-col justify-between border border-[var(--border-subtle)]/60">
               <svg className="w-full h-full overflow-visible" viewBox="0 0 320 68" preserveAspectRatio="none">
                 <defs>
                   <linearGradient id="burnDownGrad" x1="0%" y1="0%" x2="0%" y2="100%">

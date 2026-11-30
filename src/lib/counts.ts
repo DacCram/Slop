@@ -141,7 +141,7 @@ export function getDeckCounts(
     } else {
       learned++;
       if (c.interval >= MATURE_INTERVAL) mature++;
-      if (c.dueDate <= today) reviewDue++;
+      if (isReviewDue(c, today, now)) reviewDue++;
     }
   }
 
@@ -208,7 +208,7 @@ export function getFolderCounts(
       } else {
         learned++;
         if (c.interval >= MATURE_INTERVAL) mature++;
-        if (c.dueDate <= today) {
+        if (isReviewDue(c, today, now)) {
           reviewDue++;
           deckReviewDue++;
         }
@@ -400,7 +400,7 @@ export function findNextQueueItem(
       const combinedEligible = d.cards.filter((c) => {
         if (c.hidden) return false;
         if (allowLearning && c.state === 'learning' && (c.dueAt ?? 0) <= now) return true;
-        if (allowReview && isReviewDue(c, today)) return true;
+        if (allowReview && isReviewDue(c, today, now)) return true;
         if (allowNew && c.state === 'new') return true;
         return false;
       });
@@ -443,7 +443,7 @@ export function findNextQueueItem(
       const { reviewLeft } = limitsLeft(d, today);
       if (reviewLeft > 0) {
         let eligible = d.cards
-          .filter((c) => !c.hidden && isReviewDue(c, today));
+          .filter((c) => !c.hidden && isReviewDue(c, today, now));
         if (shuffleQueue) {
           eligible = shuffle(eligible);
         } else {

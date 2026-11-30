@@ -342,7 +342,33 @@ export function limitsLeft(deck: Deck, today: string) {
   };
 }
 
-export const isReviewDue = (c: SRSCard, today: string) => c.state === 'review' && c.dueDate <= today;
+const DAY_MS = 86_400_000;
+
+/**
+ * Exact moment a review card becomes due, measured in 24-hour periods from its last review
+ * (1d = 24h, 2d = 48h ...) instead of "the next calendar day". Derived only from fields that
+ * already sync (lastReviewed + interval, or the FSRS due timestamp), so no schema change.
+ * Returns null when the card's calendar dueDate was moved by something other than a review
+ * (vacation spreading, manual reschedule, imports), in which case the calendar date rules.
+ */
+export function reviewDueMoment(c: SRSCard): number | null {
+  if (c.state !== 'review' || !c.lastReviewed) return null;
+  let moment: number | null = null;
+  if (c.fsrs && c.fsrs.state === 'Review' && c.fsrs.lastReview === c.lastReviewed && c.fsrs.due) {
+    moment = c.fsrs.due;
+  } else if (c.interval > 0) {
+    moment = c.lastReviewed + c.interval * DAY_MS;
+  }
+  if (moment === null) return null;
+  return toDateStr(new Date(moment)) === c.dueDate ? moment : null;
+}
+
+export const isReviewDue = (c: SRSCard, today: string, now: number = Date.now()): boolean => {
+  if (c.state !== 'review') return false;
+  const moment = reviewDueMoment(c);
+  if (moment !== null) return moment <= now;
+  return c.dueDate <= today;
+};
 
 export interface DeckCounts {
   new: number;
@@ -374,7 +400,7 @@ export function deckCounts(deck: Deck, now: number = Date.now()): DeckCounts {
     } else {
       learned++;
       if (c.interval >= MATURE_INTERVAL) mature++;
-      if (c.dueDate <= today) reviewDue++;
+      if (isReviewDue(c, today, now)) reviewDue++;
     }
   }
   return {
@@ -417,7 +443,7 @@ export function pickNext(
 
     if (reviewLeft > 0) {
       const reviews = eligibleCards
-        .filter((c) => isReviewDue(c, today))
+        .filter((c) => isReviewDue(c, today, now))
         .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0));
       if (reviews.length) return reviews[0];
     }
@@ -450,7 +476,11 @@ export function nextDueAt(deck: Deck, now: number = Date.now()): number | null {
   const tomorrowStart = dayStartTimestamp(addDays(today, 1));
   for (const c of deck.cards) {
     if (c.state === 'learning') consider(c.dueAt ?? now);
-    else if (c.state === 'review') consider(c.dueDate > today ? dayStartTimestamp(c.dueDate) : tomorrowStart);
+    else if (c.state === 'review') {
+      const moment = reviewDueMoment(c);
+      if (moment !== null) consider(moment > now ? moment : now);
+      else consider(c.dueDate > today ? dayStartTimestamp(c.dueDate) : tomorrowStart);
+    }
     else if (c.state === 'new' && newLeft === 0) consider(tomorrowStart);
   }
   return best;

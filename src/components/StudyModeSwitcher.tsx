@@ -171,15 +171,15 @@ export function StudyModeSwitcher({
       {/* Mobile-only compact labelled selector (< sm / 640px) */}
       <div className="menu-item-interactive relative inline-flex items-center sm:hidden" data-active="true">
         <div
-          className="flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] rounded-full bg-[var(--surface-card)] border border-[var(--border-subtle)] shadow-xs select-none"
+          className="flex h-9 items-center gap-1.5 pl-2.5 pr-2 rounded-full bg-[var(--surface-card)] border border-[var(--border-subtle)] shadow-xs select-none"
           aria-hidden="true"
         >
           <AnimatedMenuIcon
             icon={currentTab.icon}
             type={currentTab.iconType}
-            className="h-4 w-4 text-[var(--accent)] shrink-0"
+            className="h-3.5 w-3.5 text-[var(--accent)] shrink-0"
           />
-          <span className="text-xs font-semibold text-[var(--text-primary)] truncate max-w-[105px]">
+          <span className="text-xs font-semibold text-[var(--text-primary)] truncate max-w-[96px]">
             {currentTab.shortLabel || currentTab.label}
           </span>
           <ChevronDown className="w-3 h-3 text-[var(--text-muted)] shrink-0 ml-0.5" />
@@ -195,7 +195,7 @@ export function StudyModeSwitcher({
             haptic('selection');
             onSelectMode(e.target.value as StudySwitcherMode);
           }}
-          className="absolute inset-0 w-full h-full min-h-[44px] opacity-0 cursor-pointer text-base"
+          className="absolute inset-x-0 top-1/2 -translate-y-1/2 w-full min-h-[44px] opacity-0 cursor-pointer text-base"
           aria-label="Select study mode"
         >
           {tabs.map((tab) => (

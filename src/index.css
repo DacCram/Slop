@@ -4865,3 +4865,26 @@ svg.menu-icon {
   }
 }
 
+
+
+/* Endless review: light tracing an infinity loop */
+@keyframes menu-infinity-trace {
+  to { stroke-dashoffset: -100; }
+}
+.menu-icon-infinity .menu-infinity-trace {
+  stroke-dashoffset: 0;
+}
+.menu-item-interactive:hover .menu-icon-infinity .menu-infinity-trace,
+.menu-item-interactive:focus-visible .menu-icon-infinity .menu-infinity-trace,
+[data-endless-on='true'] .menu-icon-infinity .menu-infinity-trace {
+  animation: menu-infinity-trace 1.6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-icon-infinity .menu-infinity-trace { animation: none !important; }
+}
+
+/* Horizontal pill rails: fade the ends so pills never look sliced off by the screen edge */
+.edge-fade-x {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 24px), transparent 100%);
+}

@@ -21,6 +21,7 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { StudyOptionsModal } from './components/StudyOptionsModal';
 import { RestoreModal } from './components/RestoreModal';
 import { CommandPalette } from './components/CommandPalette';
+import { QuickTodoPanel } from './components/tasks/QuickTodoPanel';
 import { WeakSpotsModal } from './components/WeakSpotsModal';
 import { CombineDecksModal } from './components/CombineDecksModal';
 import { GamesHubModal, saveGamesHubSourceKey, type GameSource } from './components/GamesHubModal';
@@ -2075,6 +2076,12 @@ export default function App() {
         initialSnapshotText={restoreSnapshotText}
       />
 
+      <QuickTodoPanel
+        onOpenFullList={() => {
+          setActiveDeckId(null);
+          setCurrentNavView('todo');
+        }}
+      />
       <CommandPalette
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}

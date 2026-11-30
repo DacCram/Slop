@@ -39,10 +39,11 @@ import { Modal } from '../components/Modal';
 import { checkWrittenAnswer, cleanQuestionTerm } from '../lib/studyQuestions';
 import { isReviewDue, limitsLeft, dailyFor, nextDueAt, previewGradeLabel, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
 import { GradeScale } from '../components/GradeScale';
+import { CardMemoryInfo } from '../components/CardMemoryInfo';
 import { useFeatureEnabled } from '../hooks/useFeatureEnabled';
-import { getDeckScheduler, sm2EaseToFsrsDifficulty } from '../lib/fsrs';
+import { getDeckScheduler } from '../lib/fsrs';
 import { getDeckCounts, pickNextDeckCard } from '../lib/counts';
-import { formatUntil, srsToday } from '../lib/date';
+import { formatDays, formatUntil, srsToday } from '../lib/date';
 import { haptic } from '../lib/haptics';
 import { speak, ttsSupported } from '../lib/tts';
 import { cx, mulberry32, shouldYieldWheelToScrollableAncestor, shuffle } from '../lib/util';
@@ -369,11 +370,16 @@ export function ReviewMode({
 
       const clampedX = Math.min(Math.max(rawDx, -220), 220);
       const clampedY = Math.min(Math.max(rawDy, -160), 160);
-      const rot = Math.min(Math.max(clampedX * 0.035, -12), 12);
+      // Rubber-band the visual movement so the card (and its rounded corners) stays on screen;
+      // swipe thresholds still use the real finger distance.
+      const band = (d: number, limit: number) => Math.sign(d) * limit * (1 - Math.exp(-Math.abs(d) / limit));
+      const visX = band(rawDx, 150);
+      const visY = band(rawDy, 56);
+      const rot = Math.min(Math.max(visX * 0.04, -8), 8);
       const el = cardContainerRef.current;
       if (el) {
         el.style.transition = 'none';
-        el.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) rotate(${rot.toFixed(2)}deg)`;
+        el.style.transform = `translate3d(${Math.round(visX)}px, ${Math.round(visY)}px, 0) rotate(${rot.toFixed(2)}deg)`;
       }
       dragOffsetRef.current = { x: clampedX, y: clampedY };
       if (dragRafRef.current === null) {
@@ -1175,7 +1181,7 @@ export function ReviewMode({
           <div className="relative w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md flex items-center">
             <div
               ref={secondaryBarRef}
-              className="flex-1 min-w-0 px-2 sm:px-6 py-1 sm:py-1.5 min-h-[38px] sm:min-h-[44px] flex items-center justify-between gap-1 sm:gap-3 text-xs overflow-x-auto no-scrollbar"
+              className="edge-fade-x flex-1 min-w-0 px-2 sm:px-6 py-1 sm:py-1.5 min-h-[38px] sm:min-h-[44px] flex items-center justify-between gap-1 sm:gap-3 text-xs overflow-x-auto no-scrollbar"
             >
               <div className="flex items-center justify-between w-full gap-1 sm:gap-2">
               {/* 1. Cards filter comes FIRST in the bar */}
@@ -1310,6 +1316,7 @@ export function ReviewMode({
                     });
                   }}
                   data-testid="review-endless-toggle"
+                  data-endless-on={isEndless ? 'true' : 'false'}
                   className={cx(
                     'menu-item-interactive inline-flex h-7 w-7 sm:h-8 sm:w-auto sm:px-3 rounded-full items-center justify-center gap-1.5 text-xs font-semibold leading-none transition border border-[var(--border-subtle)] cursor-pointer shrink-0',
                     isEndless
@@ -1456,7 +1463,7 @@ export function ReviewMode({
                 className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-2 z-0 rounded-2xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl pointer-events-none transition-transform duration-200"
                 style={{
                   transform: `translateY(${Math.max(3, 8 - Math.abs(dragOffset.x) * 0.04)}px) scale(${Math.min(0.98, 0.92 + Math.abs(dragOffset.x) * 0.0003)})`,
-                  opacity: Math.min(0.7, 0.35 + Math.abs(dragOffset.x) * 0.002),
+                  opacity: Math.min(0.7, 0.35 + Math.abs(dragOffset.x) * 0.002) * Math.max(0, 1 - Math.abs(dragOffset.y) / 30),
                 }}
                 aria-hidden="true"
               />
@@ -1466,7 +1473,7 @@ export function ReviewMode({
                 className="absolute inset-x-2 sm:inset-x-4 top-1.5 bottom-1 z-0 rounded-2xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-xl pointer-events-none transition-transform duration-200 overflow-hidden"
                 style={{
                   transform: `translateY(${Math.max(2, 5 - Math.abs(dragOffset.x) * 0.02)}px) scale(${Math.min(1, 0.96 + Math.abs(dragOffset.x) * 0.0003)})`,
-                  opacity: Math.min(0.95, 0.6 + Math.abs(dragOffset.x) * 0.0025),
+                  opacity: Math.min(0.95, 0.6 + Math.abs(dragOffset.x) * 0.0025) * Math.max(0, 1 - Math.abs(dragOffset.y) / 30),
                 }}
                 aria-hidden="true"
               >
@@ -1556,12 +1563,12 @@ export function ReviewMode({
                   {Math.abs(dragOffset.x) <= 30 && (
                     <>
                       {dragOffset.y < -40 && (
-                        <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-emerald-700/95 text-white border border-white/20 font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
+                        <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-full bg-emerald-600/95 text-white border border-white/20 font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
                           <span>Easy (4)</span>
                         </div>
                       )}
                       {dragOffset.y > 40 && (
-                        <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-amber-700/95 text-white border border-white/20 font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
+                        <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-full bg-amber-600/95 text-white border border-white/20 font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
                           <span>Hard (2)</span>
                         </div>
                       )}
@@ -1737,18 +1744,7 @@ export function ReviewMode({
                                 </div>
                               </div>
                             )}
-                            <div className="flex items-center justify-between gap-2 whitespace-nowrap text-[10px] sm:text-[11px] font-mono text-[var(--text-secondary)] px-2">
-                              {activeScheduler === 'fsrs' ? (
-                                <span title="Stability · Difficulty">
-                                  <span className="sm:hidden">{`S ${current.fsrs?.stability ? `${current.fsrs.stability}d` : `${current.interval}d`} · D ${current.fsrs?.difficulty ? current.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(current.easeFactor).toFixed(1)}`}</span>
-                                  <span className="hidden sm:inline">{`Stability: ${current.fsrs?.stability ? `${current.fsrs.stability}d` : `${current.interval}d`} · Difficulty: ${current.fsrs?.difficulty ? current.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(current.easeFactor).toFixed(1)}`}</span>
-                                </span>
-                              ) : (
-                                <span>{`Ease: ${Math.round(current.easeFactor * 100)}%`}</span>
-                              )}
-                              <span><span className="hidden sm:inline">Interval: </span><span className="sm:hidden">Ivl </span>{`${current.interval}d`}</span>
-                              <span><span className="hidden sm:inline">Reps: </span>{current.reps}<span className="sm:hidden"> reps</span></span>
-                            </div>
+                            <CardMemoryInfo card={current} scheduler={activeScheduler === 'fsrs' ? 'fsrs' : 'sm2'} />
                           </div>
                         }
                       />
@@ -1761,25 +1757,8 @@ export function ReviewMode({
                       className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center gap-1.5 sm:gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] backdrop-blur-md px-3.5 sm:px-5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-[var(--text-primary)] shadow-md animate-in fade-in max-w-[92%] whitespace-nowrap truncate"
                     >
                       <span>
-                        <span className="sm:hidden">Int: </span>
-                        <span className="hidden sm:inline">Interval: </span>
-                        {gradeConsequence.prevInterval}d → {gradeConsequence.nextInterval}d
+                        Next review in <strong className="font-semibold">{formatDays(Math.max(gradeConsequence.nextInterval, 0.01))}</strong>
                       </span>
-                      {activeScheduler === 'fsrs' ? (
-                        <>
-                          <span className="text-[var(--text-muted)]">·</span>
-                          <span>
-                            <span className="sm:hidden">Stab: </span>
-                            <span className="hidden sm:inline">Stability: </span>
-                            {gradeConsequence.prevStability ? `${gradeConsequence.prevStability}d` : `${gradeConsequence.prevInterval}d`} → {gradeConsequence.nextStability ? `${gradeConsequence.nextStability}d` : `${gradeConsequence.nextInterval}d`}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-[var(--text-muted)]">·</span>
-                          <span>Ease {gradeConsequence.prevEase}% → {gradeConsequence.nextEase}%</span>
-                        </>
-                      )}
                     </div>
                   )}
                 </motion.div>

@@ -32,8 +32,9 @@ import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { previewGradeLabel, previewLabels, RATING_LABELS } from '../lib/sm2';
 import { GradeScale } from '../components/GradeScale';
+import { CardMemoryInfo } from '../components/CardMemoryInfo';
 import { useFeatureEnabled } from '../hooks/useFeatureEnabled';
-import { getDeckScheduler, sm2EaseToFsrsDifficulty } from '../lib/fsrs';
+import { getDeckScheduler } from '../lib/fsrs';
 import { getFolderCounts, getQueueCounts, findNextQueueItem } from '../lib/counts';
 import { haptic } from '../lib/haptics';
 import { speak, ttsSupported } from '../lib/tts';
@@ -1063,6 +1064,7 @@ export function GlobalReviewMode({
             )}
             title="Endless · Keep going until I stop"
             aria-label="Endless Review"
+            data-endless-on={isEndless ? 'true' : 'false'}
           >
             <AnimatedMenuIcon type="endless" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
             <span className="hidden sm:inline">Endless</span>
@@ -1691,15 +1693,7 @@ export function GlobalReviewMode({
                               </p>
                             </div>
                           )}
-                          <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
-                            {getDeckScheduler(currentItem.deck.id, currentItem.deck.settings) === 'fsrs' ? (
-                              <span>{`Stability: ${currentItem.card.fsrs?.stability ? `${currentItem.card.fsrs.stability}d` : `${currentItem.card.interval}d`} · Difficulty: ${currentItem.card.fsrs?.difficulty ? currentItem.card.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(currentItem.card.easeFactor).toFixed(1)}`}</span>
-                            ) : (
-                              <span>{`Ease: ${Math.round(currentItem.card.easeFactor * 100)}%`}</span>
-                            )}
-                            <span>{`Interval: ${currentItem.card.interval}d`}</span>
-                            <span>{`Reps: ${currentItem.card.reps}`}</span>
-                          </div>
+                          <CardMemoryInfo card={currentItem.card} scheduler={getDeckScheduler(currentItem.deck.id, currentItem.deck.settings) === 'fsrs' ? 'fsrs' : 'sm2'} />
                         </div>
                       }
                     />

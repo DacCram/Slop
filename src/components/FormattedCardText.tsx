@@ -4,6 +4,7 @@ import { cx } from '../lib/util';
 import { JournalTable } from './JournalTable';
 import { parseJournalEntry } from '../lib/features/journal';
 import { isFeatureEnabled } from '../lib/features/featureSettings';
+import { splitFormula, type FormulaSplit } from '../lib/formulaFormatter';
 import {
   parseCardBlocks,
   hasStructuredCardFormatting,
@@ -133,6 +134,66 @@ export function parseInlineFormatting(str: string, isAnswer = false): React.Reac
   });
 }
 
+
+/** Ledger-style formula: one term per row, operators in a gutter, the result under a rule. */
+function FormulaBlock({ formula, isAnswer }: { formula: FormulaSplit; isAnswer: boolean }) {
+  const eqIndex = formula.terms.findIndex((t) => t.op === '=');
+  const lhs = formula.terms.slice(0, eqIndex);
+  const rhs = formula.terms.slice(eqIndex);
+
+  if (formula.inline) {
+    return (
+      <div data-testid="card-formula" className="flex flex-wrap items-center justify-center gap-x-2 gap-y-2">
+        {formula.terms.map((t, i) => (
+          <span key={i} className="inline-flex items-center gap-2">
+            {t.op && (
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)] font-mono text-sm text-[var(--accent)]">
+                {t.op}
+              </span>
+            )}
+            <span className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/60 px-3 py-1 font-semibold">
+              {parseInlineFormatting(t.text, isAnswer)}
+            </span>
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  const row = (t: { op: string | null; text: string }, i: number, result = false) => (
+    <div key={i} className={cx('grid grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-3 py-1', result && 'font-semibold')}>
+      <span
+        className={cx(
+          'inline-flex h-7 w-7 items-center justify-center rounded-full font-mono text-sm',
+          t.op
+            ? 'border border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--accent)]'
+            : 'text-transparent',
+        )}
+        aria-hidden={!t.op}
+      >
+        {t.op ?? '+'}
+      </span>
+      <span className="text-left leading-snug">{parseInlineFormatting(t.text, isAnswer)}</span>
+    </div>
+  );
+
+  return (
+    <div
+      data-testid="card-formula"
+      className="mx-auto w-full max-w-md rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/40 px-4 py-3 text-left"
+    >
+      {formula.label && (
+        <div className="mb-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+          {formula.label}
+        </div>
+      )}
+      <div className="text-[0.92em]">{lhs.map((t, i) => row(t, i))}</div>
+      <div className="my-1 border-t border-[var(--border-strong)]" />
+      <div className="text-[0.92em]">{rhs.map((t, i) => row(t, i + 100, true))}</div>
+    </div>
+  );
+}
+
 /**
  * Intelligent Flashcard Text Renderer:
  * - Automatically adapts typography scale based on length & structure.
@@ -186,6 +247,24 @@ export function FormattedCardText({
   // Check if text parses as accounting journal entry
   if (isFeatureEnabled('journalRenderer') && parseJournalEntry(trimmed)) {
     return <JournalTable text={trimmed} className={className} />;
+  }
+
+  // Formulas ("... Formula: A + B - C = D" or a bare "A = B + C") get a readable ledger layout
+  const formula = !isMultiLine && !hasStructuredFormatting ? splitFormula(trimmed) : null;
+  if (formula) {
+    return (
+      <div
+        className={cx(
+          'font-card break-words select-text w-fit max-w-3xl mx-auto px-2 sm:px-4 text-[var(--text-primary)] text-center flex flex-col items-center gap-3',
+          formula.before || formula.after ? 'text-[clamp(1.08rem,1.7vw,1.4rem)] leading-relaxed' : 'text-[clamp(1.2rem,2.1vw,1.6rem)] leading-snug',
+          className,
+        )}
+      >
+        {formula.before && <p className="max-w-2xl">{parseInlineFormatting(formula.before, isAnswer)}</p>}
+        <FormulaBlock formula={formula} isAnswer={isAnswer} />
+        {formula.after && <p className="max-w-2xl text-[0.9em] text-[var(--text-secondary)]">{parseInlineFormatting(formula.after, isAnswer)}</p>}
+      </div>
+    );
   }
 
   // Fast path for simple one-line cards with no special markup

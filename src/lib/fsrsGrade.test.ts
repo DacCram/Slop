@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SRSCard } from '../types';
 import { clampGrade, isWholeGrade, nearestRating, scheduleFsrs, scheduleFsrsGrade } from './fsrs';
-import { previewGradeLabel, scheduleGrade } from './sm2';
+import { isReviewDue, previewGradeLabel, reviewDueMoment, schedule, scheduleGrade } from './sm2';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 20, 12);
@@ -95,5 +95,45 @@ describe('fine-grained FSRS grading', () => {
     expect(previewGradeLabel(card, 3.4, NOW, { scheduler: 'sm2' })).toBe(
       previewGradeLabel(card, 3, NOW, { scheduler: 'sm2' }),
     );
+  });
+
+  it('in-between grades get their own time, never the neighbour time', () => {
+    const card = reviewCard();
+    const good = scheduleFsrs(card, 3, NOW).fsrs!.due;
+    const easy = scheduleFsrs(card, 4, NOW).fsrs!.due;
+    for (const g of [3.1, 3.5, 3.9]) {
+      const due = scheduleFsrsGrade(card, g, NOW).fsrs!.due;
+      expect(due).toBeGreaterThan(good);
+      expect(due).toBeLessThan(easy);
+    }
+  });
+
+  it('blends learning-step times for new cards too', () => {
+    const fresh: SRSCard = { id: 'n', front: 'Q', back: 'A', reps: 0, interval: 0, easeFactor: 2.5, dueDate: '2026-11-20', state: 'new', history: [] };
+    const hard = scheduleFsrs(fresh, 2, NOW);
+    const good = scheduleFsrs(fresh, 3, NOW);
+    const mid = scheduleFsrsGrade(fresh, 2.5, NOW);
+    const t = (c: SRSCard) => c.dueAt ?? c.fsrs!.due;
+    expect(t(mid)).toBeGreaterThan(t(hard));
+    expect(t(mid)).toBeLessThan(t(good));
+  });
+});
+
+describe('24-hour review due moments', () => {
+  it('a 1-day review is due 24h after the review, not at the next midnight', () => {
+    const reviewedAt = new Date(2026, 10, 20, 21, 0).getTime();
+    const card = { ...reviewCard(), fsrs: undefined };
+    const next = schedule(card, 3, reviewedAt, { scheduler: 'sm2' });
+    const moment = reviewDueMoment(next)!;
+    expect(moment).toBe(reviewedAt + next.interval * DAY);
+    const nextMorning = new Date(2026, 10, 20 + next.interval, 9, 0).getTime();
+    expect(isReviewDue(next, next.dueDate, nextMorning)).toBe(false);
+    expect(isReviewDue(next, next.dueDate, moment + 1)).toBe(true);
+  });
+
+  it('falls back to the calendar date when dueDate was moved by something other than a review', () => {
+    const card = { ...reviewCard(), fsrs: undefined, lastReviewed: NOW - 3 * DAY, interval: 10, dueDate: '2026-11-19' };
+    expect(reviewDueMoment(card)).toBeNull();
+    expect(isReviewDue(card, '2026-11-20', NOW)).toBe(true);
   });
 });

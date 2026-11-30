@@ -637,13 +637,22 @@ export function nearestRating(grade: number): Rating {
   return Math.min(4, Math.max(1, Math.round(clampGrade(grade)))) as Rating;
 }
 
+/** Milliseconds from now until the card produced by a scheduling step is next due. */
+function dueDelayMs(card: SRSCard, now: number): number {
+  if (card.state === 'learning' && card.dueAt) return Math.max(60_000, card.dueAt - now);
+  if (card.fsrs?.due) return Math.max(60_000, card.fsrs.due - now);
+  return Math.max(60_000, (card.interval || 1) * 86_400_000);
+}
+
 /**
  * Schedules a card from a fractional grade in [1, 4] by interpolating between the two
  * neighbouring FSRS outcomes:
+ *   - the time until the next review is blended geometrically between the two neighbours
+ *     (so 3.5 lands between Good and Easy, and 2.5 between e.g. 6m and 10m during learning),
+ *     never snapping to either neighbour's exact time
  *   - stability is blended geometrically (FSRS stability is multiplicative), difficulty linearly
  *   - the card follows the nearest whole rating's state transition (lapse vs pass, learning steps)
- *   - when that outcome is a day-scale review, the interval is re-derived from the blended
- *     stability and kept between the two neighbours, so 3.5 genuinely lands between Good and Easy
+ * Review intervals may be fractional days; due moments are exact (24h per day).
  * The review log keeps r as the nearest whole rating (so the optimiser and stats are unaffected)
  * and records the exact value in grade.
  */
@@ -673,43 +682,47 @@ export function scheduleFsrsGrade(
   const stability = round2(blendLog(low.fsrs.stability, high.fsrs.stability));
   const difficulty = round2(low.fsrs.difficulty * (1 - w) + high.fsrs.difficulty * w);
 
-  let nextFsrs: CardFsrsData = { ...base.fsrs, stability, difficulty };
-  let interval = base.interval;
-  let dueDate = base.dueDate;
+  const delayLo = dueDelayMs(low, now);
+  const delayHi = dueDelayMs(high, now);
+  const minDelay = Math.min(delayLo, delayHi);
+  const maxDelay = Math.max(delayLo, delayHi);
+  const delay = Math.min(maxDelay, Math.max(minDelay, blendLog(delayLo, delayHi)));
+  const dueMs = Math.round(now + delay);
+  const days = Math.round((delay / 86_400_000) * 100) / 100;
 
-  if (base.fsrs.state === 'Review') {
-    const f = createFsrsInstance(desiredRetention, customWeights);
-    const lowDays = low.fsrs.state === 'Review' ? low.fsrs.scheduledDays : 1;
-    const highDays = high.fsrs.state === 'Review' ? high.fsrs.scheduledDays : lowDays;
-    const minDays = Math.max(1, Math.min(lowDays, highDays));
-    const maxDays = Math.max(lowDays, highDays, minDays);
-    interval = Math.min(maxDays, Math.max(minDays, f.next_interval(stability, 0)));
-    const dueMs = now + interval * 86_400_000;
-    dueDate = toDateStr(new Date(dueMs));
-    nextFsrs = { ...nextFsrs, scheduledDays: interval, due: dueMs };
+  let next: SRSCard;
+  if (base.state === 'learning') {
+    next = {
+      ...base,
+      dueAt: dueMs,
+      dueDate: toDateStr(new Date(dueMs)),
+      fsrs: { ...base.fsrs, stability, difficulty, due: dueMs },
+    };
+  } else {
+    const interval = Math.max(0.01, days);
+    next = {
+      ...base,
+      interval,
+      dueAt: undefined,
+      dueDate: toDateStr(new Date(dueMs)),
+      fsrs: { ...base.fsrs, stability, difficulty, due: dueMs, scheduledDays: interval },
+    };
   }
 
-  const history = [...(base.history ?? [])];
+  const history = [...(next.history ?? [])];
   const last = history[history.length - 1];
   if (last && last.t === now) {
     history[history.length - 1] = {
       ...last,
       r: nearestRating(g),
       grade: g,
-      ivl: interval,
+      ivl: next.interval,
       stability,
       difficulty,
-      scheduledDays: nextFsrs.scheduledDays,
+      scheduledDays: next.fsrs?.scheduledDays,
     };
   }
-
-  return {
-    ...base,
-    fsrs: nextFsrs,
-    interval,
-    dueDate,
-    history,
-  };
+  return { ...next, history };
 }
 
 /** Next-interval label for a fractional grade under FSRS (used by the grading slider preview). */
@@ -720,10 +733,7 @@ export function fsrsGradePreviewLabel(
   desiredRetention: number = DEFAULT_DESIRED_RETENTION,
 ): string {
   const next = scheduleFsrsGrade(card, grade, now, desiredRetention);
-  if (next.state === 'learning' && next.dueAt) {
-    return formatMinutes(Math.max(1, (next.dueAt - now) / 60_000));
-  }
-  return formatDays(Math.max(1, next.interval));
+  return formatMinutes(Math.max(1, dueDelayMs(next, now) / 60_000));
 }
 
 // =========================================================================================

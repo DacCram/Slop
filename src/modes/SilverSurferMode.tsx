@@ -1040,14 +1040,23 @@ export function SilverSurferMode({
       const root = modeRootRef.current as
         | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
         | null;
-      try {
-        const req = root?.requestFullscreen?.() ?? root?.webkitRequestFullscreen?.();
-        if (req && typeof (req as Promise<void>).catch === 'function') {
-          (req as Promise<void>).catch(() => {});
+      const standalone =
+        typeof window !== 'undefined' &&
+        ((typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) ||
+          Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
+      // Installed iPad apps ignore element fullscreen; the CSS edge-to-edge layout is the fullscreen there.
+      if (!standalone) {
+        try {
+          const req = root?.requestFullscreen?.() ?? root?.webkitRequestFullscreen?.();
+          if (req && typeof (req as Promise<void>).catch === 'function') {
+            (req as Promise<void>).catch(() => {});
+          }
+        } catch {
+          // CSS edge-to-edge fixed fallback remains active on iOS / restricted webviews
         }
-      } catch {
-        // CSS edge-to-edge fixed fallback remains active on iOS / restricted webviews
       }
+      // Let the renderer re-measure once the layout switches to edge-to-edge.
+      window.setTimeout(() => window.dispatchEvent(new Event('resize')), 80);
     } else if (nativeEl && doc) {
       try {
         const ex = doc.exitFullscreen?.() ?? doc.webkitExitFullscreen?.();
@@ -2880,29 +2889,33 @@ export function SilverSurferMode({
                   >
                     <HelpCircle className="h-4 w-4" />
                   </button>
-                  <button
-                    type="button"
-                    data-testid="silversurfer-fullscreen-toggle"
-                    onClick={handleToggleFullscreen}
-                    className={`h-9 w-9 sm:min-h-[36px] sm:min-w-[36px] sm:h-9 sm:w-9 rounded-md border flex items-center justify-center active:scale-95 transition-all duration-150 ease-out cursor-pointer ${
-                      isFullscreen
-                        ? 'border-[#D97757] bg-[#141413] text-[#FAF9F5]'
-                        : 'border-stone-200/20 bg-[#141413]/85 text-stone-200 hover:text-white hover:bg-stone-800'
-                    }`}
-                    aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                    title={isFullscreen ? 'Exit Fullscreen (F)' : 'Enter Fullscreen (F)'}
-                  >
-                    {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="silversurfer-start-mute-toggle"
-                    onClick={handleToggleMute}
-                    className="h-9 w-9 sm:min-h-[36px] sm:min-w-[36px] sm:h-9 sm:w-9 rounded-md border border-stone-200/20 bg-[#141413]/85 text-stone-200 hover:text-white flex items-center justify-center active:scale-95 transition cursor-pointer"
-                    aria-label={muted ? 'Unmute' : 'Mute'}
-                  >
-                    {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                  </button>
+                  {isFullscreen && (
+                    <button
+                      type="button"
+                      data-testid="silversurfer-fullscreen-toggle"
+                      onClick={handleToggleFullscreen}
+                      className={`h-9 w-9 sm:min-h-[36px] sm:min-w-[36px] sm:h-9 sm:w-9 rounded-md border flex items-center justify-center active:scale-95 transition-all duration-150 ease-out cursor-pointer ${
+                        isFullscreen
+                          ? 'border-[#D97757] bg-[#141413] text-[#FAF9F5]'
+                          : 'border-stone-200/20 bg-[#141413]/85 text-stone-200 hover:text-white hover:bg-stone-800'
+                      }`}
+                      aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                      title={isFullscreen ? 'Exit Fullscreen (F)' : 'Enter Fullscreen (F)'}
+                    >
+                      {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                    </button>
+                  )}
+                  {isFullscreen && (
+                    <button
+                      type="button"
+                      data-testid="silversurfer-start-mute-toggle"
+                      onClick={handleToggleMute}
+                      className="h-9 w-9 sm:min-h-[36px] sm:min-w-[36px] sm:h-9 sm:w-9 rounded-md border border-stone-200/20 bg-[#141413]/85 text-stone-200 hover:text-white flex items-center justify-center active:scale-95 transition cursor-pointer"
+                      aria-label={muted ? 'Unmute' : 'Mute'}
+                    >
+                      {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -3086,16 +3099,18 @@ export function SilverSurferMode({
                     <Camera className="h-3.5 w-3.5 text-stone-300" />
                     <span>{cameraLabel}</span>
                   </button>
-                  <button
-                    type="button"
-                    data-testid="silversurfer-pause-fullscreen-toggle"
-                    onClick={handleToggleFullscreen}
-                    className="min-h-[40px] min-w-[40px] h-10 w-10 sm:min-h-[34px] sm:min-w-[34px] sm:h-8 sm:w-8 rounded-md border border-stone-200/20 bg-stone-900/80 text-stone-200 hover:text-white inline-flex items-center justify-center active:scale-95 transition-all duration-150 ease-out cursor-pointer"
-                    aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                    title={isFullscreen ? 'Exit Fullscreen (F)' : 'Enter Fullscreen (F)'}
-                  >
-                    {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-                  </button>
+                  {isFullscreen && (
+                    <button
+                      type="button"
+                      data-testid="silversurfer-pause-fullscreen-toggle"
+                      onClick={handleToggleFullscreen}
+                      className="min-h-[40px] min-w-[40px] h-10 w-10 sm:min-h-[34px] sm:min-w-[34px] sm:h-8 sm:w-8 rounded-md border border-stone-200/20 bg-stone-900/80 text-stone-200 hover:text-white inline-flex items-center justify-center active:scale-95 transition-all duration-150 ease-out cursor-pointer"
+                      aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                      title={isFullscreen ? 'Exit Fullscreen (F)' : 'Enter Fullscreen (F)'}
+                    >
+                      {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                    </button>
+                  )}
                   <button
                     type="button"
                     data-testid="silversurfer-manual-toggle"

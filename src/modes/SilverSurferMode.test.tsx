@@ -91,7 +91,8 @@ describe('SilverSurferMode UI & True Clone Verification (Sections 1–9)', () =>
     expect(container.textContent).toContain('W / UP / SHIFT ACCELERATE • A/D LANES • SPACE HOP AND FLY • Q/E ROLL+TURN • R ROLL');
     expect(container.textContent).toContain('LOADING 100%');
     expect(container.querySelector('[data-testid="silversurfer-loading-label"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="silversurfer-start-mute-toggle"]')).not.toBeNull();
+    // Header owns mute/fullscreen while it is visible; the start overlay does not duplicate them
+    expect(container.querySelector('[data-testid="silversurfer-start-mute-toggle"]')).toBeNull();
     expect(container.querySelector('[data-testid="silversurfer-mute-toggle"]')).not.toBeNull();
 
     // Hub-only negative check: no tablist
@@ -1189,7 +1190,8 @@ describe('SilverSurferMode UI & True Clone Verification (Sections 1–9)', () =>
     });
 
     const modeEl = container.querySelector<HTMLElement>('[data-testid="silver-surfer-mode"]')!;
-    const startFsBtn = container.querySelector<HTMLButtonElement>('[data-testid="silversurfer-fullscreen-toggle"]')!;
+    const startFsBtn = container.querySelector<HTMLButtonElement>('[data-testid="silversurfer-header-fullscreen-toggle"]')!;
+    expect(container.querySelector('[data-testid="silversurfer-fullscreen-toggle"]')).toBeNull();
     expect(modeEl).not.toBeNull();
     expect(startFsBtn).not.toBeNull();
     expect(modeEl.className).not.toContain('fixed inset-0');

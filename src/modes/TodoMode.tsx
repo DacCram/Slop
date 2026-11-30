@@ -51,6 +51,7 @@ import { TaskTimedSessionModal } from '../components/tasks/TaskTimedSessionModal
 import { TemplatePickerModal } from '../components/tasks/TemplatePickerModal';
 import { ShiftsModal, TodayShiftStrip } from '../components/tasks/TodayScheduleTimeline';
 import { WeeklyReviewModal } from '../components/tasks/WeeklyReviewModal';
+import { openQuickTodo } from '../components/tasks/QuickTodoPanel';
 
 export interface TodoModeProps {
   decks: Deck[];
@@ -549,6 +550,16 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => openQuickTodo('open')}
+            title="Quick To-Do (Alt / Option + Q)"
+            aria-label="Open quick to-do"
+            className="menu-item-interactive h-8 w-8 inline-flex items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)]/70 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+          >
+            <AnimatedMenuIcon type="note" className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => onOpenSearch?.()}
             title="Search (Ctrl+K)"
             aria-label="Open search"
@@ -659,7 +670,7 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
         role="tablist"
         aria-label="Task views"
         style={{ WebkitOverflowScrolling: 'touch' }}
-        className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar touch-pan-x overscroll-x-contain shrink-0 py-0.5"
+        className="edge-fade-x -mx-1.5 px-1.5 flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar touch-pan-x overscroll-x-contain shrink-0 py-0.5"
       >
         <button
           type="button"

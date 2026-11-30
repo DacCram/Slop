@@ -71,6 +71,7 @@ export function formatMinutes(mins: number): string {
 
 export function formatDays(days: number): string {
   if (days < 1) return formatMinutes(days * 1440);
+  if (days < 10) return `${trim1(days)}d`;
   if (days < 365) return `${Math.round(days)}d`;
   return `${trim1(days / 365)}y`;
 }
