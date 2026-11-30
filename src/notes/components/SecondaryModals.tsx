@@ -408,7 +408,7 @@ export function SettingsAndSyncModal({
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-[var(--sn-muted)]">Slopcards Tasks Import Token (optional)</span>
+              <span className="text-[var(--sn-muted)]">SlopCards Tasks Import Token (optional)</span>
               <input
                 type="password"
                 value={tasksToken}

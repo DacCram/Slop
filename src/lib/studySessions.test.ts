@@ -61,7 +61,8 @@ describe('studySessions helper', () => {
   });
 
   it('persists endless review setting and resolves session preset limits', () => {
-    expect(isEndlessReviewEnabled()).toBe(false);
+    // Endless is the default until a fixed-size session is explicitly chosen
+    expect(isEndlessReviewEnabled()).toBe(true);
     setEndlessReviewEnabled(true);
     expect(isEndlessReviewEnabled()).toBe(true);
     setEndlessReviewEnabled(false);

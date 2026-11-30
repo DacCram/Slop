@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { AppData, DailyCounters, Deck, DeckSettings, Folder, FolderSettings, MatchScore, ParsedCard, Rating, SRSCard } from '../types';
 import { cardsFromParsed, createCard, createDeck, createFolder } from '../lib/storage';
 import { getRepository, readSetting, writeSetting, type RepoStatus, type Repository } from '../lib/repo';
-import { bumpDaily, dailyFor, resetCard, schedule } from '../lib/sm2';
+import { bumpDaily, dailyFor, resetCard, schedule, scheduleGrade } from '../lib/sm2';
 import { srsToday } from '../lib/date';
 import { uid } from '../lib/util';
 import { getBackupManager } from '../lib/backup';
@@ -47,7 +47,8 @@ interface StoreApi {
   updateDeckCards: (deckId: string, cards: SRSCard[]) => void;
   restoreCards: (deckId: string, cards: SRSCard[]) => void;
   resetCards: (deckId: string, ids: string[] | 'all') => void;
-  answerCard: (deckId: string, cardId: string, rating: Rating, now?: number) => AnswerResult | null;
+  /** grade (optional) is the experimental fine-grained slider value in [1, 4]; rating stays its nearest whole value. */
+  answerCard: (deckId: string, cardId: string, rating: Rating, now?: number, grade?: number) => AnswerResult | null;
   recordCardMiss: (cardId: string, source?: 'test' | 'game' | 'review') => void;
   recordCardMisses: (cardIds: string[], source?: 'test' | 'game' | 'review') => void;
   removeCardMisses: (cardIds: string[], source?: 'test' | 'game' | 'review') => void;
@@ -391,7 +392,7 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
         }));
       },
 
-      answerCard: (deckId, cardId, rating, now = Date.now()) => {
+      answerCard: (deckId, cardId, rating, now = Date.now(), grade) => {
         const cur = repo.getData();
         const isVirtual = deckId === 'all' || deckId.startsWith('folder:') || deckId.startsWith('virtual:') || deckId.startsWith('combined:');
         const deck = isVirtual
@@ -405,11 +406,15 @@ export function StoreProvider({ children, repository }: { children: ReactNode; r
           ...card,
           history: card.history ? [...card.history] : [],
         };
-        const updated = schedule(card, rating, now, {
+        const scheduleOpts = {
           deckId: targetDeckId,
           scheduler: deck.settings.scheduler,
           desiredRetention: deck.settings.desiredRetention,
-        });
+        };
+        const updated =
+          typeof grade === 'number' && Number.isFinite(grade)
+            ? scheduleGrade(card, grade, now, scheduleOpts)
+            : schedule(card, rating, now, scheduleOpts);
         if (rating === 1 && (card.state === 'new' || card.state === 'learning')) {
           updated.lapses = (card.lapses ?? 0) + 1;
         }

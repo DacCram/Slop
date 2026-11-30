@@ -37,10 +37,13 @@ import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { Modal } from '../components/Modal';
 import { checkWrittenAnswer, cleanQuestionTerm } from '../lib/studyQuestions';
-import { isReviewDue, limitsLeft, dailyFor, nextDueAt, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
-import { getDeckScheduler, sm2EaseToFsrsDifficulty } from '../lib/fsrs';
+import { isReviewDue, limitsLeft, dailyFor, nextDueAt, previewGradeLabel, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
+import { GradeScale } from '../components/GradeScale';
+import { CardMemoryInfo } from '../components/CardMemoryInfo';
+import { useFeatureEnabled } from '../hooks/useFeatureEnabled';
+import { getDeckScheduler } from '../lib/fsrs';
 import { getDeckCounts, pickNextDeckCard } from '../lib/counts';
-import { formatUntil, srsToday } from '../lib/date';
+import { formatDays, formatUntil, srsToday } from '../lib/date';
 import { haptic } from '../lib/haptics';
 import { speak, ttsSupported } from '../lib/tts';
 import { cx, mulberry32, shouldYieldWheelToScrollableAncestor, shuffle } from '../lib/util';
@@ -53,7 +56,6 @@ import {
   formatReviewCheckpointBanner,
   getCompletedStudySessions,
   isEndlessReviewEnabled,
-  pickEndlessPracticeCard,
   recordCompletedStudySession,
   REVIEW_CHECKPOINT_INTERVAL,
   setEndlessReviewEnabled,
@@ -284,9 +286,6 @@ export function ReviewMode({
     if (scopedCardIds && scopedCardIds.length > 0 && activeDeckSlice.cards.length > 0) {
       return activeDeckSlice.cards[0].id;
     }
-    if (isEndless) {
-      return pickEndlessPracticeCard(activeDeckSlice.cards, undefined, 'all')?.id ?? null;
-    }
     return null;
   });
 
@@ -367,11 +366,16 @@ export function ReviewMode({
 
       const clampedX = Math.min(Math.max(rawDx, -220), 220);
       const clampedY = Math.min(Math.max(rawDy, -160), 160);
-      const rot = Math.min(Math.max(clampedX * 0.035, -12), 12);
+      // Rubber-band the visual movement so the card (and its rounded corners) stays on screen;
+      // swipe thresholds still use the real finger distance.
+      const band = (d: number, limit: number) => Math.sign(d) * limit * (1 - Math.exp(-Math.abs(d) / limit));
+      const visX = band(rawDx, 150);
+      const visY = band(rawDy, 56);
+      const rot = Math.min(Math.max(visX * 0.04, -8), 8);
       const el = cardContainerRef.current;
       if (el) {
         el.style.transition = 'none';
-        el.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) rotate(${rot.toFixed(2)}deg)`;
+        el.style.transform = `translate3d(${Math.round(visX)}px, ${Math.round(visY)}px, 0) rotate(${rot.toFixed(2)}deg)`;
       }
       dragOffsetRef.current = { x: clampedX, y: clampedY };
       if (dragRafRef.current === null) {
@@ -608,8 +612,7 @@ export function ReviewMode({
     if (current || editing) return;
     const next =
       pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now, filter: cardFilter, shuffle: isShuffled, excludedCardIds: skippedCardIds }) ??
-      (scopedCardIds && scopedCardIds.length > 0 ? activeDeckSlice.cards[0] ?? null : null) ??
-      (isEndless ? pickEndlessPracticeCard(activeDeckSlice.cards, undefined, cardFilter) : null);
+      (scopedCardIds && scopedCardIds.length > 0 ? activeDeckSlice.cards[0] ?? null : null);
     if (next) {
       setCurrentId(next.id);
       setRevealed(false);
@@ -625,18 +628,31 @@ export function ReviewMode({
   );
   const learnedCount = (counts.learning || 0) + (counts.review || 0);
   const allTotal = (counts.new || 0) + learnedCount;
-  const labels = useMemo(() => {
+  const previewOpts = useMemo(() => {
     if (!current) return null;
     const ownerDeck =
       deck.id === 'all' || deck.id.startsWith('folder:') || deck.id.startsWith('virtual:') || deck.id.startsWith('combined:')
         ? store.decks.find((d) => d.cards.some((c) => c.id === current.id)) ?? deck
         : deck;
-    return previewLabels(current, Date.now(), {
+    return {
       deckId: ownerDeck.id,
       scheduler: ownerDeck.settings.scheduler,
       desiredRetention: ownerDeck.settings.desiredRetention,
-    });
+    };
   }, [current, deck, store.decks]);
+  const labels = useMemo(() => {
+    if (!current || !previewOpts) return null;
+    return previewLabels(current, Date.now(), previewOpts);
+  }, [current, previewOpts]);
+  const gradeSliderOn = useFeatureEnabled('gradeSlider');
+  const gradeSubmitRef = useRef<(() => void) | null>(null);
+  const registerGradeSubmit = useCallback((fn: (() => void) | null) => {
+    gradeSubmitRef.current = fn;
+  }, []);
+  const previewForGrade = useCallback(
+    (g: number) => (current && previewOpts ? previewGradeLabel(current, g, Date.now(), previewOpts) : ''),
+    [current, previewOpts],
+  );
 
   const reveal = useCallback(() => {
     flushPendingAdvance();
@@ -645,12 +661,12 @@ export function ReviewMode({
   }, [flushPendingAdvance]);
 
   const rate = useCallback(
-    (r: Rating, force = false, immediate = false) => {
+    (r: Rating, force = false, immediate = false, grade?: number) => {
       flushPendingAdvance();
       if (!current || (!revealed && !force)) return;
       haptic(r === 1 ? 'warning' : r === 2 ? 'light' : r === 4 ? 'success' : 'medium');
       const t = Date.now();
-      const res = store.answerCard(deck.id, current.id, r, t);
+      const res = store.answerCard(deck.id, current.id, r, t, grade);
       if (!res) return;
       undoStack.current = [...undoStack.current.slice(-49), { token: res.token, rating: r }];
       const nextReviewed = session.reviewed + 1;
@@ -693,8 +709,7 @@ export function ReviewMode({
           (scopedCardIds && scopedCardIds.length > 0
             ? nextDeckSlice.cards.find((c) => c.id !== current.id && !skippedCardIds.includes(c.id)) ??
               nextDeckSlice.cards.find((c) => c.id !== current.id) ?? null
-            : null) ??
-          (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, current.id, cardFilter) : null);
+            : null);
         setCurrentId(next?.id ?? null);
         setRevealed(false);
         setTypedAnswer('');
@@ -751,8 +766,7 @@ export function ReviewMode({
       (scopedCardIds && scopedCardIds.length > 0
         ? nextDeckSlice.cards.find((c) => c.id !== current.id && !nextSkipped.includes(c.id)) ??
           nextDeckSlice.cards.find((c) => c.id !== current.id) ?? null
-        : null) ??
-      (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, current.id, cardFilter) : null);
+        : null);
 
     if (next && next.id !== current.id) {
       setCurrentId(next.id);
@@ -898,8 +912,7 @@ export function ReviewMode({
         shuffle: nextShuffled,
         excludedCardIds: skippedCardIds,
       }) ??
-      (scopedCardIds && scopedCardIds.length > 0 ? nextDeckSlice.cards[0] ?? null : null) ??
-      (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, nextShuffled ? (currentId ?? undefined) : undefined, cardFilter) : null);
+      (scopedCardIds && scopedCardIds.length > 0 ? nextDeckSlice.cards[0] ?? null : null);
 
     if (next) {
       setCurrentId(next.id);
@@ -983,6 +996,7 @@ export function ReviewMode({
     if (k === 'Enter') {
       e.preventDefault();
       if (!revealed) setRevealed(true);
+      else if (gradeSliderOn && gradeSubmitRef.current) gradeSubmitRef.current();
       else rate(suggestedRating ?? 3);
       return;
     }
@@ -1132,10 +1146,14 @@ export function ReviewMode({
             </div>
 
             {/* Right: Stopwatch, Card Counter & Focus Mode */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5 sm:flex-1 justify-end min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 justify-end shrink-0 lg:flex-1 lg:min-w-max">
               <StudyStopwatch paused={!current} compact />
-              <span className="hidden sm:inline-flex text-xs font-mono font-medium text-[var(--text-secondary)] px-2 sm:px-2.5 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap">
-                <span>{remaining} remaining in queue</span>
+              <span
+                className="hidden sm:inline-flex text-xs font-mono font-medium text-[var(--text-secondary)] px-2.5 py-1 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)] whitespace-nowrap"
+                title={`${remaining} remaining in queue`}
+              >
+                <span className="xl:hidden">{remaining} left</span>
+                <span className="hidden xl:inline">{remaining} remaining in queue</span>
               </span>
 
               {/* Focus Mode Button */}
@@ -1155,7 +1173,7 @@ export function ReviewMode({
           <div className="relative w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]/70 backdrop-blur-md flex items-center">
             <div
               ref={secondaryBarRef}
-              className="flex-1 min-w-0 px-2 sm:px-6 py-1 sm:py-1.5 min-h-[38px] sm:min-h-[44px] flex items-center justify-between gap-1 sm:gap-3 text-xs overflow-x-auto no-scrollbar"
+              className="edge-fade-x flex-1 min-w-0 px-2 sm:px-6 py-1 sm:py-1.5 min-h-[38px] sm:min-h-[44px] flex items-center justify-between gap-1 sm:gap-3 text-xs overflow-x-auto no-scrollbar"
             >
               <div className="flex items-center justify-between w-full gap-1 sm:gap-2">
               {/* 1. Cards filter comes FIRST in the bar */}
@@ -1283,20 +1301,21 @@ export function ReviewMode({
                       setEndlessReviewEnabled(next);
                       if (next) setForceFinished(false);
                       toast.push(
-                        next ? 'Endless review on · Keep going until you stop' : 'Endless review off',
+                        next ? 'Endless on · No session cap, stops when nothing is due' : 'Endless off',
                         { kind: 'info', duration: 1500 },
                       );
                       return next;
                     });
                   }}
                   data-testid="review-endless-toggle"
+                  data-endless-on={isEndless ? 'true' : 'false'}
                   className={cx(
                     'menu-item-interactive inline-flex h-7 w-7 sm:h-8 sm:w-auto sm:px-3 rounded-full items-center justify-center gap-1.5 text-xs font-semibold leading-none transition border border-[var(--border-subtle)] cursor-pointer shrink-0',
                     isEndless
                       ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
                       : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
                   )}
-                  title="Endless · Keep going until I stop"
+                  title="Endless · No session cap, stops when nothing is due"
                   aria-label="Endless Review"
                 >
                   <AnimatedMenuIcon type="endless" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
@@ -1436,7 +1455,7 @@ export function ReviewMode({
                 className="absolute inset-x-4 sm:inset-x-8 top-3 bottom-2 z-0 rounded-2xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl pointer-events-none transition-transform duration-200"
                 style={{
                   transform: `translateY(${Math.max(3, 8 - Math.abs(dragOffset.x) * 0.04)}px) scale(${Math.min(0.98, 0.92 + Math.abs(dragOffset.x) * 0.0003)})`,
-                  opacity: Math.min(0.7, 0.35 + Math.abs(dragOffset.x) * 0.002),
+                  opacity: Math.min(0.7, 0.35 + Math.abs(dragOffset.x) * 0.002) * Math.max(0, 1 - Math.abs(dragOffset.y) / 30),
                 }}
                 aria-hidden="true"
               />
@@ -1446,7 +1465,7 @@ export function ReviewMode({
                 className="absolute inset-x-2 sm:inset-x-4 top-1.5 bottom-1 z-0 rounded-2xl sm:rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-xl pointer-events-none transition-transform duration-200 overflow-hidden"
                 style={{
                   transform: `translateY(${Math.max(2, 5 - Math.abs(dragOffset.x) * 0.02)}px) scale(${Math.min(1, 0.96 + Math.abs(dragOffset.x) * 0.0003)})`,
-                  opacity: Math.min(0.95, 0.6 + Math.abs(dragOffset.x) * 0.0025),
+                  opacity: Math.min(0.95, 0.6 + Math.abs(dragOffset.x) * 0.0025) * Math.max(0, 1 - Math.abs(dragOffset.y) / 30),
                 }}
                 aria-hidden="true"
               >
@@ -1536,12 +1555,12 @@ export function ReviewMode({
                   {Math.abs(dragOffset.x) <= 30 && (
                     <>
                       {dragOffset.y < -40 && (
-                        <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-emerald-700/95 text-white border border-white/20 font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
+                        <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-full bg-emerald-600/95 text-white border border-white/20 font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
                           <span>Easy (4)</span>
                         </div>
                       )}
                       {dragOffset.y > 40 && (
-                        <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-amber-700/95 text-white border border-white/20 font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
+                        <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-full bg-amber-600/95 text-white border border-white/20 font-bold px-4 py-2 text-sm shadow-xl flex items-center gap-1.5 backdrop-blur-md">
                           <span>Hard (2)</span>
                         </div>
                       )}
@@ -1717,15 +1736,7 @@ export function ReviewMode({
                                 </div>
                               </div>
                             )}
-                            <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-secondary)] px-2">
-                              {activeScheduler === 'fsrs' ? (
-                                <span>{`Stability: ${current.fsrs?.stability ? `${current.fsrs.stability}d` : `${current.interval}d`} · Difficulty: ${current.fsrs?.difficulty ? current.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(current.easeFactor).toFixed(1)}`}</span>
-                              ) : (
-                                <span>{`Ease: ${Math.round(current.easeFactor * 100)}%`}</span>
-                              )}
-                              <span>{`Interval: ${current.interval}d`}</span>
-                              <span>{`Reps: ${current.reps}`}</span>
-                            </div>
+                            <CardMemoryInfo card={current} scheduler={activeScheduler === 'fsrs' ? 'fsrs' : 'sm2'} />
                           </div>
                         }
                       />
@@ -1738,25 +1749,8 @@ export function ReviewMode({
                       className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center gap-1.5 sm:gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] backdrop-blur-md px-3.5 sm:px-5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-[var(--text-primary)] shadow-md animate-in fade-in max-w-[92%] whitespace-nowrap truncate"
                     >
                       <span>
-                        <span className="sm:hidden">Int: </span>
-                        <span className="hidden sm:inline">Interval: </span>
-                        {gradeConsequence.prevInterval}d → {gradeConsequence.nextInterval}d
+                        Next review in <strong className="font-semibold">{formatDays(Math.max(gradeConsequence.nextInterval, 0.01))}</strong>
                       </span>
-                      {activeScheduler === 'fsrs' ? (
-                        <>
-                          <span className="text-[var(--text-muted)]">·</span>
-                          <span>
-                            <span className="sm:hidden">Stab: </span>
-                            <span className="hidden sm:inline">Stability: </span>
-                            {gradeConsequence.prevStability ? `${gradeConsequence.prevStability}d` : `${gradeConsequence.prevInterval}d`} → {gradeConsequence.nextStability ? `${gradeConsequence.nextStability}d` : `${gradeConsequence.nextInterval}d`}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-[var(--text-muted)]">·</span>
-                          <span>Ease {gradeConsequence.prevEase}% → {gradeConsequence.nextEase}%</span>
-                        </>
-                      )}
                     </div>
                   )}
                 </motion.div>
@@ -1843,6 +1837,16 @@ export function ReviewMode({
                         <AnimatedMenuIcon icon={Undo2} type="undo" className="h-4 w-4" />
                       </button>
 
+                      {gradeSliderOn ? (
+                        <GradeScale
+                          key={current?.id ?? 'none'}
+                          labels={labels}
+                          previewFor={previewForGrade}
+                          initial={isTypeIn ? suggestedRating : null}
+                          registerSubmit={registerGradeSubmit}
+                          onRate={(r, g) => rate(r, false, false, g)}
+                        />
+                      ) : (
                       <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
                         {([1, 2, 3, 4] as Rating[]).map((r) => (
                           <button
@@ -1876,6 +1880,7 @@ export function ReviewMode({
                         </button>
                       ))}
                     </div>
+                      )}
 
                     <button
                       type="button"
@@ -2126,106 +2131,161 @@ function CompletionScreen({
     );
   }
 
+  const headline =
+    cardFilter === 'learned' && counts.new > 0
+      ? 'All learned cards recapped'
+      : cardFilter === 'new' && learnedCount > 0
+      ? 'All new cards studied'
+      : counts.learning > 0
+      ? `Session paused · ${counts.learning} ${counts.learning === 1 ? 'card' : 'cards'} still learning`
+      : total > 0
+      ? 'Queue complete · Session complete'
+      : newWaiting > 0
+      ? (counts.started === 0 ? 'New set ready to study' : 'Daily limit reached')
+      : 'Queue complete · All caught up';
+
+  const subline =
+    cardFilter === 'learned' && counts.new > 0
+      ? `You recapped all learned cards. ${counts.new} ${counts.new === 1 ? 'new card is' : 'new cards are'} ready.`
+      : cardFilter === 'new' && learnedCount > 0
+      ? `You completed all new cards. ${learnedCount} ${learnedCount === 1 ? 'learned card is' : 'learned cards are'} due.`
+      : newWaiting > 0 && total === 0
+      ? counts.started === 0
+        ? `You haven't started this set yet (${newWaiting} new ${newWaiting === 1 ? 'card' : 'cards'} waiting). Daily limit for this course was reached.`
+        : `Daily limit reached for this course (${newWaiting} new ${newWaiting === 1 ? 'card' : 'cards'} waiting).`
+      : null;
+
+  const ringPct = total > 0 ? accuracy : 100;
+  const ringR = 34;
+  const ringC = 2 * Math.PI * ringR;
+  const circleBtn =
+    'menu-item-interactive group flex flex-col items-center gap-1.5 cursor-pointer outline-none';
+  const circleFace =
+    'inline-flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition group-hover:text-[var(--text-primary)] group-hover:scale-105 group-active:scale-95 group-focus-visible:ring-2 group-focus-visible:ring-[var(--accent)]';
+
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.98 }}
-      animate={{ opacity: 1, scale: 1 }}
-      className="panel relative w-full overflow-hidden px-6 py-10 text-center sm:px-10 border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-card"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+      data-testid="review-completion"
+      className="relative w-full overflow-hidden rounded-[32px] border border-[var(--border-subtle)] bg-[var(--surface-card)]/90 px-5 py-8 text-center shadow-card backdrop-blur-2xl sm:px-10 sm:py-10"
     >
-      <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-subtle)] text-[var(--accent)] border border-[var(--accent)]/20 shadow-2xs">
-        {counts.started === 0 && newWaiting > 0 ? <Layers className="h-7 w-7" /> : <Sparkles className="h-7 w-7" />}
+      {/* Result ring */}
+      <div className="mx-auto mb-5 relative h-[84px] w-[84px]">
+        <svg viewBox="0 0 84 84" className="absolute inset-0 -rotate-90" aria-hidden>
+          <circle cx="42" cy="42" r={ringR} fill="none" stroke="var(--border-subtle)" strokeWidth="6" />
+          <circle
+            cx="42"
+            cy="42"
+            r={ringR}
+            fill="none"
+            stroke={total > 0 ? (accuracy >= 80 ? 'rgb(16 185 129)' : accuracy >= 60 ? 'rgb(56 189 248)' : 'rgb(245 158 11)') : 'var(--accent)'}
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray={ringC}
+            strokeDashoffset={ringC * (1 - ringPct / 100)}
+            style={{ transition: 'stroke-dashoffset 700ms cubic-bezier(0.22,1,0.36,1)' }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          {total > 0 ? (
+            <>
+              <span className="font-mono text-xl font-bold tabular-nums text-[var(--text-primary)]">{accuracy}%</span>
+              <span className="text-[9px] font-mono uppercase tracking-wider text-[var(--text-tertiary)]">recall</span>
+            </>
+          ) : counts.started === 0 && newWaiting > 0 ? (
+            <Layers className="h-7 w-7 text-[var(--accent)]" />
+          ) : (
+            <Sparkles className="h-7 w-7 text-[var(--accent)]" />
+          )}
+        </div>
       </div>
-      <h2 className="font-serif text-2xl font-bold tracking-tight sm:text-3xl text-[var(--text-primary)]">
-        {cardFilter === 'learned' && counts.new > 0
-          ? 'All learned cards recapped'
-          : cardFilter === 'new' && learnedCount > 0
-          ? 'All new cards studied'
-          : counts.learning > 0
-          ? `Session paused - ${counts.learning} ${counts.learning === 1 ? 'card' : 'cards'} still learning`
-          : total > 0
-          ? 'Queue complete · Session complete'
-          : newWaiting > 0
-          ? (counts.started === 0 ? 'New set ready to study' : 'Daily limit reached')
-          : 'Queue complete · All caught up'}
-      </h2>
-      <p className="mt-2 text-sm text-[var(--text-secondary)] max-w-lg mx-auto">
-        {cardFilter === 'learned' && counts.new > 0 ? (
-          `You recapped all learned cards. You have ${counts.new} ${counts.new === 1 ? 'new card' : 'new cards'} ready to study.`
-        ) : cardFilter === 'new' && learnedCount > 0 ? (
-          `You completed all new cards. You have ${learnedCount} ${learnedCount === 1 ? 'learned card' : 'learned cards'} due for review.`
-        ) : newWaiting > 0 && total === 0 ? (
-          counts.started === 0
-            ? `You haven't started this set yet (${newWaiting} new ${newWaiting === 1 ? 'card' : 'cards'} waiting). Daily limit for this course was reached.`
-            : `Daily limit reached for this course (${newWaiting} new ${newWaiting === 1 ? 'card' : 'cards'} waiting).`
-        ) : next ? (
-          <>
-            Next card due <span className="font-semibold font-mono text-[var(--text-primary)]">{formatUntil(next, now)}</span>
-            <span className="text-[var(--text-tertiary)]"> · {new Date(next).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-          </>
-        ) : (
-          'No cards are currently scheduled.'
-        )}
-      </p>
 
-      {/* Switch filter quick buttons */}
-      {(cardFilter !== 'all' || counts.new > 0 || learnedCount > 0) && (
+      <h2 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl text-[var(--text-primary)]">{headline}</h2>
+      {subline && <p className="mx-auto mt-2 max-w-lg text-sm text-[var(--text-secondary)]">{subline}</p>}
+      {!subline && (
+        <p className="mt-3">
+          {next ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/60 px-3 py-1 text-xs text-[var(--text-secondary)]">
+              <Clock className="h-3.5 w-3.5" />
+              Next card {formatUntil(next, now)}
+              <span className="text-[var(--text-tertiary)]">
+                · {new Date(next).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </span>
+          ) : (
+            <span className="text-sm text-[var(--text-secondary)]">No cards are currently scheduled.</span>
+          )}
+        </p>
+      )}
+
+      {/* Session breakdown */}
+      {total > 0 && (
+        <div className="mx-auto mt-7 max-w-xl">
+          <div className="grid grid-cols-4 gap-2">
+            {[
+              { label: 'Reviewed', value: String(total) },
+              { label: 'Again', value: String(session.counts[1] ?? 0) },
+              { label: 'Due Tomorrow', value: String(countCardsDueTomorrow(deck, now)) },
+              { label: 'Accuracy', value: `${accuracy}%` },
+            ].map((st) => (
+              <div key={st.label} className="rounded-2xl bg-[var(--surface-subtle)]/50 px-2 py-2.5">
+                <div className="font-mono text-lg font-bold tabular-nums text-[var(--text-primary)]">{st.value}</div>
+                <div className="text-[10px] text-[var(--text-tertiary)] leading-tight">{st.label}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+            {([1, 2, 3, 4] as Rating[]).map((r) =>
+              session.counts[r] ? (
+                <div
+                  key={r}
+                  className={cx(
+                    r === 1 && 'bg-rose-500/85',
+                    r === 2 && 'bg-amber-500/85',
+                    r === 3 && 'bg-sky-400/85',
+                    r === 4 && 'bg-emerald-500/85',
+                  )}
+                  style={{ width: `${(session.counts[r] / total) * 100}%` }}
+                />
+              ) : null,
+            )}
+          </div>
+          <div className="mt-1.5 flex justify-between text-[10px] font-mono text-[var(--text-tertiary)]">
+            {([1, 2, 3, 4] as Rating[]).map((r) => (
+              <span key={r}>
+                {RATING_LABELS[r]} · {session.counts[r]}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Filter shortcuts */}
+      {cardFilter !== 'all' && (
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           {cardFilter === 'learned' && counts.new > 0 && onSetCardFilter && (
-            <button className="btn-primary !py-2.5 !px-5 cursor-pointer" onClick={() => onSetCardFilter('new')}>
+            <button className="btn-primary !rounded-full !py-2.5 !px-5 cursor-pointer" onClick={() => onSetCardFilter('new')}>
               <Layers className="h-4 w-4" /> Study New Cards ({counts.new})
             </button>
           )}
           {cardFilter === 'new' && learnedCount > 0 && onSetCardFilter && (
-            <button className="btn-primary !py-2.5 !px-5 cursor-pointer" onClick={() => onSetCardFilter('learned')}>
+            <button className="btn-primary !rounded-full !py-2.5 !px-5 cursor-pointer" onClick={() => onSetCardFilter('learned')}>
               <Layers className="h-4 w-4" /> Recap Learned Cards ({learnedCount})
             </button>
           )}
-          {cardFilter !== 'all' && onSetCardFilter && (
-            <button className="btn-secondary !py-2.5 !px-5 cursor-pointer" onClick={() => onSetCardFilter('all')}>
+          {onSetCardFilter && (
+            <button className="btn-secondary !rounded-full !py-2.5 !px-5 cursor-pointer" onClick={() => onSetCardFilter('all')}>
               <RotateCcw className="h-4 w-4" /> Show All Cards
             </button>
           )}
         </div>
       )}
 
-      {total > 0 && (
-        <>
-          <div className="mx-auto mt-8 grid max-w-xl grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat icon={<BookOpen className="h-4 w-4" />} label="Reviewed" value={String(total)} />
-            <Stat icon={<Clock className="h-4 w-4" />} label="Again" value={String(session.counts[1] ?? 0)} />
-            <Stat icon={<Clock className="h-4 w-4" />} label="Due Tomorrow" value={String(countCardsDueTomorrow(deck, now))} />
-            <Stat icon={<Target className="h-4 w-4" />} label="Accuracy" value={`${accuracy}%`} />
-          </div>
-          <div className="mx-auto mt-6 max-w-xl">
-            <div className="flex h-2.5 overflow-hidden rounded-full bg-[var(--surface-subtle)] border border-[var(--border-subtle)]">
-              {([1, 2, 3, 4] as Rating[]).map((r) =>
-                session.counts[r] ? (
-                  <div
-                    key={r}
-                    className={cx(
-                      r === 1 && 'bg-rose-500/80',
-                      r === 2 && 'bg-[var(--state-learning)]',
-                      r === 3 && 'bg-[var(--state-new)]',
-                      r === 4 && 'bg-[var(--state-review)]',
-                    )}
-                    style={{ width: `${(session.counts[r] / total) * 100}%` }}
-                  />
-                ) : null,
-              )}
-            </div>
-            <div className="mt-2 flex justify-between text-xs font-mono text-[var(--text-tertiary)]">
-              {([1, 2, 3, 4] as Rating[]).map((r) => (
-                <span key={r}>
-                  {RATING_LABELS[r]} · {session.counts[r]}
-                </span>
-              ))}
-            </div>
-          </div>
-        </>
-      )}
-
+      {/* Over-the-limit extensions */}
       {(newWaiting > 0 || reviewsWaiting > 0) && (
-        <div className="mx-auto mt-8 max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--accent-subtle)] p-4 text-sm">
+        <div className="mx-auto mt-6 max-w-xl rounded-3xl border border-[var(--border-subtle)] bg-[var(--accent-subtle)] p-4 text-sm">
           <p className="font-semibold text-[var(--accent)]">
             {counts.started === 0 && newWaiting > 0 ? 'Ready to Start Studying' : 'Daily limit reached'}
           </p>
@@ -2239,7 +2299,7 @@ function CompletionScreen({
                 <button
                   type="button"
                   data-testid="study-more-new-cards-btn"
-                  className="btn-primary !py-2 px-4 text-xs font-semibold cursor-pointer shadow-xs"
+                  className="btn-primary !rounded-full !py-2 px-4 text-xs font-semibold cursor-pointer shadow-xs"
                   onClick={() => (onResume ? onResume('new', Math.min(10, newWaiting)) : store.extendLimits(deck.id, 'new', Math.min(10, newWaiting)))}
                 >
                   <Plus className="h-4 w-4" /> Study {Math.min(10, newWaiting)} new {Math.min(10, newWaiting) === 1 ? 'card' : 'cards'}
@@ -2248,7 +2308,7 @@ function CompletionScreen({
                   <button
                     type="button"
                     data-testid="study-all-new-cards-btn"
-                    className="btn-secondary !py-2 px-4 text-xs font-semibold cursor-pointer"
+                    className="btn-secondary !rounded-full !py-2 px-4 text-xs font-semibold cursor-pointer"
                     onClick={() => (onResume ? onResume('new', newWaiting) : store.extendLimits(deck.id, 'new', newWaiting))}
                   >
                     <Layers className="h-4 w-4" /> Study all {newWaiting} new cards
@@ -2259,7 +2319,7 @@ function CompletionScreen({
             {reviewsWaiting > 0 && (
               <button
                 type="button"
-                className="btn-secondary !py-2 text-xs cursor-pointer"
+                className="btn-secondary !rounded-full !py-2 text-xs cursor-pointer"
                 onClick={() => (onResume ? onResume('review', 50) : store.extendLimits(deck.id, 'review', 50))}
               >
                 <Plus className="h-4 w-4" /> 50 more reviews
@@ -2269,48 +2329,53 @@ function CompletionScreen({
         </div>
       )}
 
-      <div className="mt-8 flex flex-wrap justify-center gap-2">
-        {parentFolder && (
-          <button
-            className="btn-primary cursor-pointer flex items-center gap-1.5"
-            onClick={() => {
+      {/* Primary way back, then everything else as circles */}
+      <div className="mt-8 flex flex-col items-center gap-5">
+        <button
+          type="button"
+          data-testid="completion-primary-back"
+          className="menu-item-interactive inline-flex h-12 items-center gap-2 rounded-full bg-[var(--accent)] px-6 text-sm font-bold text-[var(--accent-foreground)] shadow-md transition hover:opacity-95 active:scale-[0.98] cursor-pointer"
+          onClick={() => {
+            if (parentFolder) {
               if (onExitToFolder) onExitToFolder();
               else onSwitchMode('folder');
-            }}
-          >
-            <Folder className="h-4 w-4" /> Back to {parentFolder.name}
-          </button>
-        )}
-        <button
-          className={cx(parentFolder ? 'btn-secondary' : 'btn-primary', 'cursor-pointer flex items-center gap-1.5')}
-          onClick={() => onSwitchMode('library')}
+            } else {
+              onSwitchMode('library');
+            }
+          }}
         >
-          <Library className="h-4 w-4" /> All decks
+          {parentFolder ? <Folder className="h-4 w-4" /> : <Library className="h-4 w-4" />}
+          {parentFolder ? `Back to ${parentFolder.name}` : 'Back to Library'}
         </button>
-        <button className="btn-secondary cursor-pointer" onClick={() => onSwitchMode('flashcards')}>
-          <BookOpen className="h-4 w-4" /> Flashcards
-        </button>
-        <button className="btn-secondary cursor-pointer" onClick={() => onSwitchMode('match')}>
-          <LayoutGrid className="h-4 w-4" /> Play Match
-        </button>
-        {onUndo && (
-          <button className="btn-ghost cursor-pointer" onClick={onUndo}>
-            <Undo2 className="h-4 w-4" /> Undo last
+
+        <div className="flex flex-wrap items-start justify-center gap-x-5 gap-y-3">
+          {parentFolder && (
+            <button type="button" className={circleBtn} onClick={() => onSwitchMode('library')} aria-label="All decks">
+              <span className={circleFace}><Library className="h-[18px] w-[18px]" /></span>
+              <span className="text-[11px] text-[var(--text-tertiary)]">All decks</span>
+            </button>
+          )}
+          <button type="button" className={circleBtn} onClick={() => onSwitchMode('learn')} aria-label="Learn">
+            <span className={circleFace}><Sparkles className="h-[18px] w-[18px] text-indigo-400" /></span>
+            <span className="text-[11px] text-[var(--text-tertiary)]">Learn</span>
           </button>
-        )}
+          <button type="button" className={circleBtn} onClick={() => onSwitchMode('flashcards')} aria-label="Flashcards">
+            <span className={circleFace}><BookOpen className="h-[18px] w-[18px] text-sky-400" /></span>
+            <span className="text-[11px] text-[var(--text-tertiary)]">Flashcards</span>
+          </button>
+          <button type="button" className={circleBtn} onClick={() => onSwitchMode('match')} aria-label="Play Match">
+            <span className={circleFace}><LayoutGrid className="h-[18px] w-[18px] text-amber-400" /></span>
+            <span className="text-[11px] text-[var(--text-tertiary)]">Play Match</span>
+          </button>
+          {onUndo && (
+            <button type="button" className={circleBtn} onClick={onUndo} aria-label="Undo last">
+              <span className={circleFace}><Undo2 className="h-[18px] w-[18px]" /></span>
+              <span className="text-[11px] text-[var(--text-tertiary)]">Undo last</span>
+            </button>
+          )}
+        </div>
       </div>
     </motion.div>
   );
 }
 
-function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)]/70 p-3 shadow-2xs">
-      <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
-        {icon}
-        {label}
-      </div>
-      <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[var(--text-primary)]">{value}</div>
-    </div>
-  );
-}

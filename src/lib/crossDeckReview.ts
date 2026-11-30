@@ -21,7 +21,7 @@ export function isCardReviewDue(card: SRSCard, now = Date.now()): boolean {
     return (card.dueAt ?? 0) <= now + LEARN_AHEAD_MS;
   }
   if (card.state === 'review' && card.dueDate) {
-    return card.dueDate <= srsToday(now);
+    return isReviewDue(card, srsToday(now), now);
   }
   return false;
 }
@@ -72,7 +72,7 @@ export function buildCrossDeckMixedQueue(
 
       const lapses = card.lapses ?? 0;
       const ease = card.easeFactor ?? 2.5;
-      const isDue = isReviewDue(card, today);
+      const isDue = isReviewDue(card, today, now);
       const isLearningDue = card.state === 'learning' && (card.dueAt ?? 0) <= now + LEARN_AHEAD_MS;
 
       // Only include cards that are actually due for review or within the learning learn-ahead window.

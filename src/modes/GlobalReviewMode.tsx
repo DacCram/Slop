@@ -30,8 +30,12 @@ import { FaceContent, FlipCard, getCardDefinitionImage } from '../components/Fli
 import { toggleKeyTermHighlight } from '../components/FormattedCardText';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
-import { previewLabels, RATING_LABELS } from '../lib/sm2';
-import { getDeckScheduler, sm2EaseToFsrsDifficulty } from '../lib/fsrs';
+import { previewGradeLabel, previewLabels, RATING_LABELS } from '../lib/sm2';
+import { GradeScale } from '../components/GradeScale';
+import { CardMemoryInfo } from '../components/CardMemoryInfo';
+import { useFeatureEnabled } from '../hooks/useFeatureEnabled';
+import { useTouchTablet } from '../hooks/useTouchTablet';
+import { getDeckScheduler } from '../lib/fsrs';
 import { getFolderCounts, getQueueCounts, findNextQueueItem } from '../lib/counts';
 import { haptic } from '../lib/haptics';
 import { speak, ttsSupported } from '../lib/tts';
@@ -43,7 +47,6 @@ import {
   formatReviewCheckpointBanner,
   getCompletedStudySessions,
   isEndlessReviewEnabled,
-  pickEndlessGlobalPracticeItem,
   recordCompletedStudySession,
   REVIEW_CHECKPOINT_INTERVAL,
   setEndlessReviewEnabled,
@@ -288,8 +291,7 @@ export function GlobalReviewMode({
       }
     }
     const initial =
-      findNextGlobalItem(filtered, folders, Date.now(), undefined, initialCardFilter || 'all') ??
-      (isEndless ? pickEndlessGlobalPracticeItem(filtered, undefined, (initialCardFilter === 'mixed' ? 'all' : initialCardFilter) || 'all') : null);
+      findNextGlobalItem(filtered, folders, Date.now(), undefined, initialCardFilter || 'all');
     return initial ? { cardId: initial.card.id, deckId: initial.deck.id } : null;
   });
 
@@ -342,8 +344,7 @@ export function GlobalReviewMode({
     }
     if (currentItem || editing) return;
     const next =
-      findNextGlobalItem(effectiveDecks, folders, now, undefined, cardFilter, isShuffled, skippedCardIds) ??
-      (isEndless ? pickEndlessGlobalPracticeItem(effectiveDecks, undefined, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
+      findNextGlobalItem(effectiveDecks, folders, now, undefined, cardFilter, isShuffled, skippedCardIds);
     if (next) {
       setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
       setFlipped(false);
@@ -570,12 +571,19 @@ export function GlobalReviewMode({
   }, []);
 
   // Answer card helper - ONLY switches to next card AFTER rating/categorizing
+  const gradeSliderOn = useFeatureEnabled('gradeSlider');
+  const touchTablet = useTouchTablet();
+  const gradeSubmitRef = useRef<(() => void) | null>(null);
+  const registerGradeSubmit = useCallback((fn: (() => void) | null) => {
+    gradeSubmitRef.current = fn;
+  }, []);
+
   const handleAnswer = useCallback(
-    (rating: Rating, force = false) => {
+    (rating: Rating, force = false, grade?: number) => {
       if (!currentItem || (!flipped && !force)) return;
       haptic(rating === 1 ? 'warning' : rating === 2 ? 'light' : rating === 4 ? 'success' : 'medium');
       const t = Date.now();
-      const res = store.answerCard(currentItem.deck.id, currentItem.card.id, rating, t);
+      const res = store.answerCard(currentItem.deck.id, currentItem.card.id, rating, t, grade);
       if (res) {
         setHistoryTokens((prev) => [{ token: res.token, rating }, ...prev]);
         setSessionReviewed((c) => c + 1);
@@ -590,8 +598,7 @@ export function GlobalReviewMode({
           ? updatedDecks.map((d) => ({ ...d, cards: shuffle(d.cards) }))
           : updatedDecks;
         const next =
-          findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter, isShuffled, skippedCardIds) ??
-          (isEndless ? pickEndlessGlobalPracticeItem(decksToQuery, currentItem.card.id, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
+          findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter, isShuffled, skippedCardIds);
         if (next) {
           setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
           setShownAt((n) => n + 1);
@@ -617,8 +624,7 @@ export function GlobalReviewMode({
       ? activeDecks.map((d) => ({ ...d, cards: shuffle(d.cards) }))
       : activeDecks;
     const next =
-      findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter, isShuffled, nextSkipped) ??
-      (isEndless ? pickEndlessGlobalPracticeItem(decksToQuery, currentItem.card.id, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
+      findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter, isShuffled, nextSkipped);
     if (next && next.card.id !== currentItem.card.id) {
       setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
       setFlipped(false);
@@ -734,6 +740,7 @@ export function GlobalReviewMode({
     if (k === 'Enter') {
       e.preventDefault();
       if (!flipped) setFlipped(true);
+      else if (gradeSliderOn && gradeSubmitRef.current) gradeSubmitRef.current();
       else handleAnswer(3);
       return;
     }
@@ -770,6 +777,18 @@ export function GlobalReviewMode({
       desiredRetention: currentItem.deck.settings.desiredRetention,
     });
   }, [currentItem, now]);
+
+  const previewForGrade = useCallback(
+    (g: number) =>
+      currentItem
+        ? previewGradeLabel(currentItem.card, g, Date.now(), {
+            deckId: currentItem.deck.id,
+            scheduler: currentItem.deck.settings.scheduler,
+            desiredRetention: currentItem.deck.settings.desiredRetention,
+          })
+        : '',
+    [currentItem],
+  );
 
   const activeFolder = useMemo(() => {
     if (isAllSelected || selectedFolderIds.length !== 1) return null;
@@ -896,7 +915,7 @@ export function GlobalReviewMode({
           </div>
 
         {/* 2. PC Original Horizontal Folder Selection Pills (hidden on mobile, spacious horizontal recap strip on PC) */}
-        {folders.length > 0 && (
+        {folders.length > 0 && !touchTablet && (
           <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5 flex-1 min-w-0 justify-center">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] inline-flex items-center gap-1 shrink-0">
               <AnimatedFolderIcon className="h-3.5 w-3.5" />
@@ -1027,7 +1046,7 @@ export function GlobalReviewMode({
                 setEndlessReviewEnabled(next);
                 if (next) setForceFinished(false);
                 toast.push(
-                  next ? 'Endless review on · Keep going until you stop' : 'Endless review off',
+                  next ? 'Endless on · No session cap, stops when nothing is due' : 'Endless off',
                   { kind: 'info', duration: 1500 },
                 );
                 return next;
@@ -1040,8 +1059,9 @@ export function GlobalReviewMode({
                 ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
                 : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
             )}
-            title="Endless · Keep going until I stop"
+            title="Endless · No session cap, stops when nothing is due"
             aria-label="Endless Review"
+            data-endless-on={isEndless ? 'true' : 'false'}
           >
             <AnimatedMenuIcon type="endless" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
             <span className="hidden sm:inline">Endless</span>
@@ -1308,10 +1328,10 @@ export function GlobalReviewMode({
               <StudyStopwatch paused={!currentItem} compact />
               {/* Mobile Only: Compact proportional folder selector pill */}
               {folders.length > 0 ? (
-                <div className="sm:hidden relative inline-flex items-center shrink-0">
-                  <div className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[11px] font-semibold text-[var(--text-primary)] shadow-2xs">
+                <div className={cx(touchTablet ? 'inline-flex' : 'sm:hidden inline-flex', 'relative items-center shrink-0')}>
+                  <div className="inline-flex items-center gap-1 h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[11px] sm:text-xs font-semibold text-[var(--text-primary)] shadow-2xs">
                     <AnimatedFolderIcon className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" />
-                    <span className="font-semibold text-[var(--text-primary)] truncate max-w-[92px]">
+                    <span className="font-semibold text-[var(--text-primary)] truncate max-w-[92px] sm:max-w-[220px]">
                       {isAllSelected
                         ? `All (${folderCounts['all'] ?? 0})`
                         : !selectedFolderIds[0] || selectedFolderIds[0] === 'all'
@@ -1670,15 +1690,7 @@ export function GlobalReviewMode({
                               </p>
                             </div>
                           )}
-                          <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-tertiary)] px-2">
-                            {getDeckScheduler(currentItem.deck.id, currentItem.deck.settings) === 'fsrs' ? (
-                              <span>{`Stability: ${currentItem.card.fsrs?.stability ? `${currentItem.card.fsrs.stability}d` : `${currentItem.card.interval}d`} · Difficulty: ${currentItem.card.fsrs?.difficulty ? currentItem.card.fsrs.difficulty.toFixed(1) : sm2EaseToFsrsDifficulty(currentItem.card.easeFactor).toFixed(1)}`}</span>
-                            ) : (
-                              <span>{`Ease: ${Math.round(currentItem.card.easeFactor * 100)}%`}</span>
-                            )}
-                            <span>{`Interval: ${currentItem.card.interval}d`}</span>
-                            <span>{`Reps: ${currentItem.card.reps}`}</span>
-                          </div>
+                          <CardMemoryInfo card={currentItem.card} scheduler={getDeckScheduler(currentItem.deck.id, currentItem.deck.settings) === 'fsrs' ? 'fsrs' : 'sm2'} />
                         </div>
                       }
                     />
@@ -1762,6 +1774,15 @@ export function GlobalReviewMode({
                   <AnimatedMenuIcon icon={Undo2} type="undo" className="h-4 w-4" />
                 </button>
 
+                {gradeSliderOn ? (
+                  <GradeScale
+                    key={currentItem?.card.id ?? 'none'}
+                    labels={intervals}
+                    previewFor={previewForGrade}
+                    registerSubmit={registerGradeSubmit}
+                    onRate={(r, g) => handleAnswer(r, false, g)}
+                  />
+                ) : (
                 <div className="grid grid-cols-4 gap-1.5 sm:gap-3 flex-1">
                   {([1, 2, 3, 4] as Rating[]).map((r) => (
                     <button
@@ -1794,6 +1815,7 @@ export function GlobalReviewMode({
                     </button>
                   ))}
                 </div>
+                )}
 
                 <button
                   type="button"

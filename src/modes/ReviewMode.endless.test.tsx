@@ -47,6 +47,16 @@ describe('Endless Review Mode & Non-Blocking Checkpoint Banner (Item 10)', () =>
         dueDate: '2026-10-01',
         state: 'review',
       },
+      {
+        id: 'c3',
+        front: 'What is Control Risk?',
+        back: 'Risk that controls fail to prevent or detect a misstatement',
+        reps: 2,
+        interval: 5,
+        easeFactor: 2.3,
+        dueDate: '2026-10-01',
+        state: 'review',
+      },
     ],
   });
 
@@ -102,7 +112,7 @@ describe('Endless Review Mode & Non-Blocking Checkpoint Banner (Item 10)', () =>
       endlessBtn!.click();
     });
 
-    expect(container.textContent).toContain('Keep going until I stop');
+    expect(container.textContent).toContain('No session cap');
 
     const startBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Start Session'),
@@ -117,7 +127,7 @@ describe('Endless Review Mode & Non-Blocking Checkpoint Banner (Item 10)', () =>
     expect(onStartSession).toHaveBeenCalledWith('deck-endless', 'review', undefined, undefined);
   });
 
-  it('continues cycling cards in Endless mode when due queue is exhausted and surfaces checkpoint banner with Keep Going and Finish Session', () => {
+  it('surfaces a non-blocking checkpoint banner in Endless mode and keeps the next due card on stage', () => {
     const deck = makeFutureDeck();
     setEndlessReviewEnabled(true);
     vi.useFakeTimers();
@@ -153,7 +163,7 @@ describe('Endless Review Mode & Non-Blocking Checkpoint Banner (Item 10)', () =>
         vi.advanceTimersByTime(750);
       });
 
-      // Review card 2 (both cards now have future due dates, but endless mode keeps going!)
+      // Review card 2
       act(() => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
       });
@@ -169,8 +179,8 @@ describe('Endless Review Mode & Non-Blocking Checkpoint Banner (Item 10)', () =>
       expect(banner).not.toBeNull();
       expect(banner?.textContent).toContain('2 reviewed · 100% accuracy · pause and resume anytime');
 
-      // Crucially, the session did NOT auto-terminate: a card is still active on stage
-      expect(container.textContent).toContain('Audit Risk');
+      // The session did not auto-terminate: the third due card is still on stage
+      expect(container.textContent).toContain('Control Risk');
 
       // Clicking "Keep Going" dismisses the banner while keeping the session active
       const keepGoingBtn = container.querySelector('[data-testid="review-checkpoint-keep-going"]') as HTMLButtonElement | null;
@@ -179,7 +189,48 @@ describe('Endless Review Mode & Non-Blocking Checkpoint Banner (Item 10)', () =>
         keepGoingBtn!.click();
       });
       expect(container.querySelector('[data-testid="review-checkpoint-banner"]')).toBeNull();
-      expect(container.textContent).toContain('Audit Risk');
+      expect(container.textContent).toContain('Control Risk');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops once every due card is graded instead of practising ahead of schedule', () => {
+    const deck = makeFutureDeck();
+    setEndlessReviewEnabled(true);
+    vi.useFakeTimers();
+
+    try {
+      act(() => {
+        root.render(
+          createElement(
+            ToastProvider,
+            null,
+            createElement(
+              StoreProvider,
+              null,
+              createElement(ReviewMode, { deck, endlessMode: true, checkpointInterval: 50, onSwitchMode: () => {} }),
+            ),
+          ),
+        );
+      });
+
+      for (let i = 0; i < 3; i++) {
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
+        });
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', code: 'Digit3' }));
+        });
+        act(() => {
+          vi.advanceTimersByTime(750);
+        });
+      }
+
+      const text = container.textContent ?? '';
+      expect(text).not.toContain('What is Audit Risk?');
+      expect(text).not.toContain('What is Inherent Risk?');
+      expect(text).not.toContain('What is Control Risk?');
     } finally {
       vi.useRealTimers();
     }

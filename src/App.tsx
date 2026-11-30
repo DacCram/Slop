@@ -21,6 +21,7 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { StudyOptionsModal } from './components/StudyOptionsModal';
 import { RestoreModal } from './components/RestoreModal';
 import { CommandPalette } from './components/CommandPalette';
+import { QuickTodoPanel } from './components/tasks/QuickTodoPanel';
 import { WeakSpotsModal } from './components/WeakSpotsModal';
 import { CombineDecksModal } from './components/CombineDecksModal';
 import { GamesHubModal, saveGamesHubSourceKey, type GameSource } from './components/GamesHubModal';
@@ -680,20 +681,20 @@ export default function App() {
 
   useEffect(() => {
     if (activeDeck) {
-      document.title = `${activeDeck.name} · Slopcards`;
+      document.title = `${activeDeck.name} · SlopCards`;
     } else if (activeFolderId) {
       const folder = store.getFolder(activeFolderId);
-      document.title = folder ? `${folder.name} · Slopcards` : 'Slopcards';
+      document.title = folder ? `${folder.name} · SlopCards` : 'SlopCards';
     } else if (currentNavView === 'stats') {
-      document.title = 'Stats & Activity · Slopcards';
+      document.title = 'Stats & Activity · SlopCards';
     } else if (currentNavView === 'todo') {
-      document.title = 'To-Do List · Slopcards';
+      document.title = 'To-Do List · SlopCards';
     } else if (currentNavView === 'library') {
-      document.title = 'Library · Slopcards';
+      document.title = 'Library · SlopCards';
     } else if (currentNavView === 'global-srs') {
-      document.title = 'Study Due · Slopcards';
+      document.title = 'Study Due · SlopCards';
     } else {
-      document.title = 'Slopcards · Spaced Repetition & Study Sets';
+      document.title = 'SlopCards · Spaced Repetition & Study Sets';
     }
   }, [activeDeck, activeFolderId, currentNavView, store]);
 
@@ -1409,12 +1410,12 @@ export default function App() {
       {/* -------------------------------------------------------------------------------------- */}
       <div className="flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden relative">
         {/* Top Navigation Header (hidden in study view so study screen gets full height) */}
-        <div className={cx(isStudyView ? 'hidden' : 'relative z-30 shrink-0')}>
+        <div className={cx(isStudyView ? 'hidden' : 'relative z-[35] shrink-0')}>
           <AppHeader
             decks={store.decks}
             folders={store.folders}
             activeDeck={activeDeck}
-            activeFolderId={activeFolderId}
+            activeFolderId={currentNavView === 'home' ? activeFolderId : null}
             mode={mode}
             themeMode={themeState.mode}
             themePreset={themeState.preset}
@@ -1457,12 +1458,15 @@ export default function App() {
             style={{ bottom: 'var(--keyboard-inset-bottom, 0px)' }}
             className="fixed inset-0 z-40 w-full overflow-hidden flex flex-col justify-between bg-[var(--bg-base)] md:relative md:inset-auto md:!bottom-auto md:z-auto md:!h-full md:flex-1 md:min-h-0"
           >
-            <AnimatePresence>
+            {/* initial={false}: no fade on first paint. The outgoing view is lifted out of the flex flow
+                (absolute, pointer-events off) so it never splits the height with the incoming view, even if
+                its fade-out stalls (e.g. the iPad app is backgrounded mid-transition). */}
+            <AnimatePresence initial={false}>
               <motion.div
                 key={viewKey}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                exit={{ opacity: 0, position: 'absolute', inset: 0, pointerEvents: 'none', transition: { duration: 0.12 } }}
                 transition={{ duration: 0.12 }}
                 className="flex-1 flex flex-col h-full min-h-0 w-full overflow-hidden"
               >
@@ -1471,6 +1475,8 @@ export default function App() {
                   mode === 'review' ? (
                     <ReviewMode
                       deck={activeDeck}
+                      // Entering a set's review is Endless unless a fixed-size or scoped session was chosen
+                      endlessMode={studySessionLimit === undefined && !(studySessionCardIds && studySessionCardIds.length > 0)}
                       sessionLimit={studySessionLimit}
                       tagFilter={studySessionTags}
                       scopedCardIds={studySessionCardIds}
@@ -1624,6 +1630,7 @@ export default function App() {
                   )
                 ) : (
                   <GlobalReviewMode
+                    endlessMode
                     decks={store.decks}
                     folders={store.folders}
                     activeFolderId={activeFolderId}
@@ -1652,7 +1659,7 @@ export default function App() {
             className={cx(
               'relative flex-1 min-h-0 overflow-x-hidden px-4 sm:px-6 lg:px-8 bg-[var(--bg-app)]',
               !activeDeck && currentNavView === 'todo'
-                ? 'overflow-y-auto pt-3 pb-24 scrollbar-thin md:overflow-hidden md:flex md:flex-col md:py-4'
+                ? 'overflow-y-auto pt-0 pb-24 md:pb-10 scrollbar-thin'
                 : 'overflow-y-auto pt-3 pb-12 md:pt-5 md:pb-10 scrollbar-thin',
               !activeDeck && currentNavView === 'home' && 'lg:py-4 lg:pb-12',
             )}
@@ -1765,10 +1772,7 @@ export default function App() {
             <AnimatePresence mode="popLayout">
               <motion.div
                 key={viewKey}
-                className={cx(
-                  'w-full',
-                  !activeDeck && currentNavView === 'todo' && 'md:flex-1 md:min-h-0 md:flex md:flex-col',
-                )}
+                className="w-full"
                 initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
@@ -1797,6 +1801,10 @@ export default function App() {
                     activeFolderId={activeFolderId}
                     onOpen={openDeck}
                     onSelectFolder={setActiveFolderId}
+                    onOpenCourse={(folderId) => {
+                      setActiveFolderId(folderId);
+                      setCurrentNavView('home');
+                    }}
                     onNewFolder={() => {
                       setEditingFolder(null);
                       setFolderModalOpen(true);
@@ -2074,6 +2082,12 @@ export default function App() {
         initialSnapshotText={restoreSnapshotText}
       />
 
+      <QuickTodoPanel
+        onOpenFullList={() => {
+          setActiveDeckId(null);
+          setCurrentNavView('todo');
+        }}
+      />
       <CommandPalette
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}

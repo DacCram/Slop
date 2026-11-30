@@ -68,7 +68,7 @@ describe('Daily new-card cap per course', () => {
     expect(getFolderNewCap(f2)).toBe(0);
   });
 
-  it('caps new cards across multiple decks in the same course', () => {
+  it('each set in a course keeps its own daily new-card limit (no shared course cap)', () => {
     const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
     const deck1 = makeDeck(Array.from({ length: 30 }, () => makeCard({ state: 'new' })), {
       folderId: 'course-1',
@@ -79,10 +79,10 @@ describe('Daily new-card cap per course', () => {
 
     const folderCounts = getFolderCounts(folder, [deck1, deck2], NOW);
     expect(folderCounts.newTotal).toBe(60); // 60 total in backlog
-    expect(folderCounts.new).toBe(20); // capped at 20 today
+    expect(folderCounts.new).toBe(40); // 20 per set, not 20 for the whole course
   });
 
-  it('deducts new cards already studied today from the course cap', () => {
+  it('new cards studied in one set do not reduce another set in the course', () => {
     const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
     // 12 new cards already completed today in deck 1
     const deck1 = makeDeck(Array.from({ length: 30 }, () => makeCard({ state: 'new' })), {
@@ -94,10 +94,10 @@ describe('Daily new-card cap per course', () => {
     });
 
     const folderCounts = getFolderCounts(folder, [deck1, deck2], NOW);
-    expect(folderCounts.new).toBe(8); // 20 - 12 = 8 remaining today
+    expect(folderCounts.new).toBe(28); // deck1: 20 - 12 = 8, deck2: its own 20
   });
 
-  it('yields 0 new cards when course cap is exhausted', () => {
+  it('yields 0 new cards when the set has used its own daily limit', () => {
     const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
     const deck1 = makeDeck(Array.from({ length: 30 }, () => makeCard({ state: 'new' })), {
       folderId: 'course-1',
@@ -156,29 +156,29 @@ describe('One source of truth for counts across all screens', () => {
 
     const overall = getQueueCounts(allDecks, allFolders, NOW);
 
-    // Course 1 gives max 20 new cards; Course 2 gives max 10 new cards; Unassigned gives 15 new cards.
-    // Total new ready today: 20 + 10 + 15 = 45.
-    expect(overall.new).toBe(45);
+    // Each set gives up to its own 20: Course 1 = 20 + 20, Course 2 = 20, Unassigned = 15.
+    // Total new ready today: 40 + 20 + 15 = 75.
+    expect(overall.new).toBe(75);
     // Total learning: (1 + 3) + 2 + 1 = 7.
     expect(overall.learning).toBe(7);
     // Total review: (1 + 5) + 4 + 3 = 13.
     expect(overall.review).toBe(13);
-    // Total due: 45 + 7 + 13 = 65.
-    expect(overall.totalDue).toBe(65);
+    // Total due: 75 + 7 + 13 = 95.
+    expect(overall.totalDue).toBe(95);
 
     // Course 1 counts
     const f1Counts = getFolderCounts(f1, [d1, d2], NOW);
-    expect(f1Counts.new).toBe(20);
+    expect(f1Counts.new).toBe(40);
     expect(f1Counts.learning).toBe(4);
     expect(f1Counts.review).toBe(6);
-    expect(f1Counts.totalDue).toBe(30);
+    expect(f1Counts.totalDue).toBe(50);
 
     // Course 2 counts
     const f2Counts = getFolderCounts(f2, [d3], NOW);
-    expect(f2Counts.new).toBe(10);
+    expect(f2Counts.new).toBe(20);
     expect(f2Counts.learning).toBe(2);
     expect(f2Counts.review).toBe(4);
-    expect(f2Counts.totalDue).toBe(16);
+    expect(f2Counts.totalDue).toBe(26);
 
     // Filtered by course in Home or Library matches getFolderCounts:
     const queueF1 = getQueueCounts([d1, d2], allFolders, NOW);
@@ -232,8 +232,8 @@ describe('Course card status: resolves "Not started" vs learning/due contradicti
   });
 });
 
-describe('findNextQueueItem enforces course daily new cap', () => {
-  it('does not yield a new card from a course when the course cap has been reached', () => {
+describe('findNextQueueItem enforces the set daily new limit', () => {
+  it('does not yield a new card from a set that has used its daily limit', () => {
     const folder = makeFolder({ id: 'c1', settings: { newPerDay: 20 } });
     const exhaustedDeck = makeDeck(
       Array.from({ length: 10 }, () => makeCard({ state: 'new' })),
@@ -361,8 +361,8 @@ describe('calculateReviewForecast', () => {
   });
 });
 
-describe('Per-deck review queue respects course daily caps (pickNextDeckCard)', () => {
-  it('blocks new cards in a deck when course daily cap is exhausted by other decks in the course', () => {
+describe('Per-deck review queue ignores other sets in the course (pickNextDeckCard)', () => {
+  it('serves a set its own new cards even when another set in the course used 20 today', () => {
     const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
     // Deck 1 has already completed 20 new cards today
     const deck1 = makeDeck(
@@ -383,24 +383,24 @@ describe('Per-deck review queue respects course daily caps (pickNextDeckCard)', 
     );
 
     const counts = getDeckCounts(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
-    // Course cap is 20, 20 already done in deck1 -> 0 new left for deck2
-    expect(counts.new).toBe(0);
+    // deck1 using its 20 does not reduce deck2's own 20
+    expect(counts.new).toBe(20);
     expect(counts.review).toBe(1);
 
     // When picking next card for deck2, review card must be served
     const first = pickNextDeckCard(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
     expect(first?.id).toBe('rev-due');
 
-    // When review cards are finished (only new cards remain in deck), next card must be null (new cards blocked by course cap)
+    // With no reviews left, deck2 serves its new cards
     const deck2NoReviews = makeDeck(
       Array.from({ length: 25 }, () => makeCard({ state: 'new' })),
       { folderId: 'course-1' },
     );
     const second = pickNextDeckCard(deck2NoReviews, { folder, allDecksInFolder: [deck1, deck2NoReviews], now: NOW });
-    expect(second).toBeNull();
+    expect(second?.state).toBe('new');
   });
 
-  it('allows new cards up to the remaining course cap when partially exhausted', () => {
+  it('gives a set its full limit regardless of other sets studied today', () => {
     const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
     // 15 new cards done in deck 1
     const deck1 = makeDeck([], {
@@ -414,14 +414,14 @@ describe('Per-deck review queue respects course daily caps (pickNextDeckCard)', 
     );
 
     const counts = getDeckCounts(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
-    expect(counts.new).toBe(5); // 20 - 15 = 5 remaining
+    expect(counts.new).toBe(20); // deck2's own limit
 
     const next = pickNextDeckCard(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
     expect(next).not.toBeNull();
     expect(next?.state).toBe('new');
   });
 
-  it('unlocks new cards when limits are extended via newBonus even if course daily cap was reached', () => {
+  it('newBonus adds to the set limit', () => {
     const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 20 } });
     // 20 new cards already completed in deck 1 today (course cap reached)
     const deck1 = makeDeck([], {
@@ -437,11 +437,11 @@ describe('Per-deck review queue respects course daily caps (pickNextDeckCard)', 
       },
     );
 
-    // Course folder has 10 bonus cards allowed
-    expect(getFolderNewLeft(folder, [deck1, deck2], TODAY)).toBe(10);
+    // Courses no longer cap new cards
+    expect(getFolderNewLeft(folder, [deck1, deck2], TODAY)).toBe(Number.POSITIVE_INFINITY);
 
     const counts = getDeckCounts(deck2, { folder, allDecksInFolder: [deck1, deck2], now: NOW });
-    expect(counts.new).toBe(10);
+    expect(counts.new).toBe(25); // 20 + 10 bonus, limited by the 25 cards
     expect(counts.newTotal).toBe(25);
 
     // Next card must be served from deck 2
@@ -507,15 +507,14 @@ describe('Mutation Testing Killer Suite: Behavior & Boundary Invariants', () => 
     expect(counts.isStarted).toBe(true);
   });
 
-  it('getFolderNewLeft strictly clamps to zero when newDone exceeds course cap (kills Mutant 13)', () => {
-    const folder = makeFolder({ id: 'course-1', settings: { newPerDay: 10 } });
-    const deck = makeDeck([], {
+  it('set new count strictly clamps to zero when newDone exceeds the set limit (kills Mutant 13)', () => {
+    const folder = makeFolder({ id: 'course-1' });
+    const deck = makeDeck(Array.from({ length: 5 }, () => makeCard({ state: 'new' })), {
       folderId: 'course-1',
+      settings: { newPerDay: 10, reviewsPerDay: 200 },
       daily: { date: TODAY, newDone: 15, reviewDone: 0, newBonus: 0, reviewBonus: 0 },
     });
-    const remaining = getFolderNewCap(folder) - 15;
-    expect(remaining).toBe(-5); // raw difference is negative
-    expect(getFolderNewLeft(folder, [deck], TODAY)).toBe(0); // must be clamped to 0
+    expect(getDeckCounts(deck, { folder, allDecksInFolder: [deck], now: NOW }).new).toBe(0);
     expect(getFolderCounts(folder, [deck], NOW).new).toBe(0);
   });
 });

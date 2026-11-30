@@ -818,7 +818,7 @@ function readAnkiSqliteDatabase(dbBytes: Uint8Array): AnkiSqliteTables {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 4. Anki Collection -> Slopcards SRSCard Bridge
+// 4. Anki Collection -> SlopCards SRSCard Bridge
 // ---------------------------------------------------------------------------------------------
 
 interface AnkiModelInfo {

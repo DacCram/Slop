@@ -12,7 +12,7 @@ import type { Deck, Folder, SRSCard } from '../../src/types';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe('Unstarted deck in course folder when daily cap reached', () => {
+describe('Unstarted deck in a course where other sets used new cards today', () => {
   let container: HTMLDivElement;
   let root: Root;
   const TODAY = srsToday();
@@ -30,7 +30,7 @@ describe('Unstarted deck in course folder when daily cap reached', () => {
     container.remove();
   });
 
-  it('renders clear status and unlocks card immediately when Study 10 new cards is clicked', async () => {
+  it('opens straight onto its first card (no shared course cap)', async () => {
     const folder: Folder = {
       id: 'f-ac116',
       name: 'AC116',
@@ -93,6 +93,8 @@ describe('Unstarted deck in course folder when daily cap reached', () => {
             null,
             createElement(ReviewMode, {
               deck: deck2,
+              // Daily-cap messaging applies to fixed-size sessions; Endless keeps practising instead
+              endlessMode: false,
               onSwitchMode: vi.fn(),
             }),
           ),
@@ -100,30 +102,10 @@ describe('Unstarted deck in course folder when daily cap reached', () => {
       );
     });
 
-    // 1. Should NOT say "All caught up" or "No cards are currently scheduled"
+    // The set is not held back by new cards studied in other sets of the same course:
+    // it opens straight onto its first card, with its own 20 new cards available.
+    expect(container.textContent).not.toContain('New set ready to study');
     expect(container.textContent).not.toContain('All caught up');
-    expect(container.textContent).not.toContain('No cards are currently scheduled.');
-
-    // 2. Should state that the new set is ready to study and daily limit was reached
-    expect(container.textContent).toContain('New set ready to study');
-    expect(container.textContent).toContain('25 new cards waiting');
-
-    // 3. Both Study 10 new cards and Study all 25 new cards buttons should be present
-    const study10Btn = container.querySelector('[data-testid="study-more-new-cards-btn"]') as HTMLButtonElement | null;
-    const studyAllBtn = container.querySelector('[data-testid="study-all-new-cards-btn"]') as HTMLButtonElement | null;
-    expect(study10Btn).not.toBeNull();
-    expect(studyAllBtn).not.toBeNull();
-
-    // 4. Click "+ Study 10 new cards"
-    await act(async () => {
-      study10Btn!.click();
-    });
-
-    // 5. Card 1 must now be displayed! Not stuck on completion screen!
     expect(container.textContent).toContain('What is concept 1?');
-
-    // 6. Limits in repo must be updated with newBonus = 10
-    const repoDeck2 = repo.getData().decks.find((d) => d.id === 'd-week5');
-    expect(repoDeck2?.daily.newBonus).toBe(10);
   });
 });

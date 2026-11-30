@@ -8,11 +8,15 @@
 
 import type { Deck, SRSCard } from '../types';
 import { srsToday } from './date';
+import { isReviewDue } from './sm2';
 import { readSetting, writeSetting } from './repo';
 
 export const WARM_UP_CARD_COUNT = 8;
 
 export function isWarmUpCandidateDue(card: SRSCard, now = Date.now()): boolean {
+  if (card.state === 'review') {
+    return isReviewDue(card, srsToday(now), now);
+  }
   if (card.dueDate) {
     return card.dueDate <= srsToday(now);
   }

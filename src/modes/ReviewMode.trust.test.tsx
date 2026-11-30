@@ -113,8 +113,8 @@ describe('ReviewMode Trust & Pedagogical Fixes (Section 2)', () => {
     // Check that consequence banner is displayed on the card
     const consequence = container.querySelector('[data-testid="review-grade-consequence"]');
     expect(consequence).not.toBeNull();
-    expect(consequence?.textContent).toContain('Interval:');
-    expect(consequence?.textContent).toContain('Ease 250%');
+    // Plain-language consequence; raw stability/ease live behind the card's memory info
+    expect(consequence?.textContent).toContain('Next review in');
   });
 
   it('Item 2: shows exit summary modal mid-session and displays Queue Complete on finish', () => {

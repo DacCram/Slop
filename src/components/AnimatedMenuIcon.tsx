@@ -1074,6 +1074,31 @@ export function AnimatedFallingFigureIcon({ className, ...props }: React.SVGProp
 /* ============================================================================================== */
 /* 31C. THE MARATHON RUNNER - Runner striding forward continuously (Endless Mode)                 */
 /* ============================================================================================== */
+/**
+ * Endless review: an infinity loop with a light that keeps tracing it. The trace runs while the
+ * control is hovered/focused or switched on (aria-pressed / accent background) and rests otherwise.
+ */
+export function AnimatedInfinityIcon({ className, ...props }: React.SVGProps<SVGSVGElement>) {
+  const d = 'M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z';
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cx('menu-icon menu-icon-infinity shrink-0 overflow-visible', className)}
+      aria-hidden="true"
+      {...props}
+    >
+      <path d={d} opacity="0.4" />
+      <path d={d} pathLength={100} strokeDasharray="22 78" className="menu-infinity-trace" />
+    </svg>
+  );
+}
+
 export function AnimatedRunnerIcon({ className, ...props }: React.SVGProps<SVGSVGElement>) {
   return (
     <svg
@@ -1840,7 +1865,8 @@ export function AnimatedMenuIcon({
   if (normType === 'cards' || normType === 'document' || normType === 'book') return <AnimatedDocumentFlipIcon className={className} style={style} />;
   if (normType === 'sprout') return <AnimatedSproutIcon className={className} style={style} />;
   if (normType === 'phone') return <AnimatedPhoneIcon className={className} style={style} />;
-  if (normType === 'runner' || normType === 'endless') return <AnimatedRunnerIcon className={className} style={style} />;
+  if (normType === 'endless') return <AnimatedInfinityIcon className={className} style={style} />;
+  if (normType === 'runner') return <AnimatedRunnerIcon className={className} style={style} />;
   if (normType === 'watch' || normType === 'due' || normType === 'check') return <AnimatedWatchIcon className={className} style={style} />;
   if (normType === 'match') return <AnimatedMatchIcon className={className} style={style} />;
   if (normType === 'eye') return <AnimatedEyeIcon className={className} style={style} />;

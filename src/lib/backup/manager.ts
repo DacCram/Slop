@@ -232,9 +232,18 @@ export class BackupManager {
   getStatus(): BackupStatus {
     const now = this.getNow();
     const intervalMs = INTERVAL_MS_MAP[this.intervalSetting];
-    const isStale = isBackupStale(this.lastBackupAt, intervalMs, now);
     const hasDrive = this.destinations.some((d) => d.id === 'drive');
     const driveLast = this.destLastSuccess['drive'] ?? null;
+    // A backup is only stale when there is something unprotected: data changed after the last
+    // successful backup and that backup is overdue (or no backup has ever been made). Quiet
+    // periods with no changes used to flag "Stale" forever even with Drive connected.
+    const lastProtectedAt = Math.max(this.lastBackupAt ?? 0, driveLast ?? 0) || null;
+    const hasUnsavedChanges =
+      this.lastChangeAt !== null && (lastProtectedAt === null || this.lastChangeAt > lastProtectedAt);
+    const isStale =
+      lastProtectedAt === null
+        ? true
+        : hasUnsavedChanges && isBackupStale(lastProtectedAt, intervalMs, now);
 
     return {
       lastBackupAt: this.lastBackupAt,

@@ -151,7 +151,7 @@ describe('PWA Study Reminders (src/lib/pwa/reminders.ts)', () => {
       expect(res.channel).toBe('sw');
       expect(res.body).toBe('Your 12 reviews are due');
       expect(showNotification).toHaveBeenCalledWith(
-        'Slopcards Study Reminder',
+        'SlopCards Study Reminder',
         expect.objectContaining({
           body: 'Your 12 reviews are due',
           tag: 'recall-daily-reminder',

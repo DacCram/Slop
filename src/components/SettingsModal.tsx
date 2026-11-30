@@ -269,7 +269,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           ? 'JetBrains Mono'
           : nextFont === 'brutalist-mono'
             ? 'Space Mono'
-            : 'Newsreader Serif';
+            : nextFont === 'apple'
+              ? 'SF Pro (Apple System)'
+              : nextFont === 'garamond'
+                ? 'EB Garamond'
+                : 'Newsreader Serif';
     toast.push(`Typography set to ${label}`);
   };
 
@@ -870,12 +874,14 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
                   Card & UI Typography
                 </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {[
                     { id: 'default' as const, label: 'Newsreader', desc: 'Editorial Serif', family: 'var(--font-serif)' },
                     { id: 'sans' as const, label: 'Plus Jakarta', desc: 'Clean Geometric', family: 'var(--font-sans)' },
                     { id: 'mono' as const, label: 'JetBrains', desc: 'Technical Mono', family: 'var(--font-mono)' },
                     { id: 'brutalist-mono' as const, label: 'Space Mono', desc: 'Full Brutalist', family: 'var(--font-brutalist-mono)' },
+                    { id: 'apple' as const, label: 'SF Pro', desc: 'Apple System', family: 'var(--font-apple)' },
+                    { id: 'garamond' as const, label: 'EB Garamond', desc: 'Book Serif', family: 'var(--font-garamond)' },
                   ].map((font) => {
                     const active = fontMode === font.id;
                     return (

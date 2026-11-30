@@ -88,7 +88,7 @@ export async function fireTaskReminderNotification(
   swRegistration?: ServiceWorkerRegistration | null,
 ): Promise<boolean> {
   const spaceLabel = SPACE_META[task.space]?.label || task.space;
-  const title = 'Slopcards Task Reminder';
+  const title = 'SlopCards Task Reminder';
   const timeNote = task.dueTime ? ` at ${task.dueTime}` : '';
   const prefix = spaceLabel ? `${spaceLabel}: ` : '';
   const body = `${prefix}${task.title}${task.dueDate ? ` (due ${task.dueDate}${timeNote})` : ''}`;

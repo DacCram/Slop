@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { motion, useReducedMotion, type Transition } from 'framer-motion';
-import { GripVertical, X } from 'lucide-react';
+import { motion, useMotionValue, useReducedMotion, useTransform, type PanInfo, type Transition } from 'framer-motion';
+import { Check, GripVertical, Trash2, X } from 'lucide-react';
 import type { Deck } from '../../types';
 import { cx } from '../../lib/util';
 import {
@@ -75,6 +75,17 @@ const REMINDER_OPTIONS = [
   { value: '60', label: '1h' },
   { value: '1440', label: '1d' },
 ] as const;
+
+const SWIPE_COMMIT_PX = 96;
+
+function useCoarsePointer(): boolean {
+  const [coarse] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(pointer: coarse)').matches
+      : false,
+  );
+  return coarse;
+}
 
 function useTiming() {
   const reduced = useReducedMotion() ?? false;
@@ -222,6 +233,10 @@ export function AnimatedTaskItem({
   dropIndicator = null,
 }: AnimatedTaskItemProps) {
   const timing = useTiming();
+  const coarsePointer = useCoarsePointer();
+  const swipeX = useMotionValue(0);
+  const completeHintOpacity = useTransform(swipeX, [16, SWIPE_COMMIT_PX], [0, 1]);
+  const deleteHintOpacity = useTransform(swipeX, [-SWIPE_COMMIT_PX, -16], [1, 0]);
   const done = task.done;
   const [stage, setStage] = useState<Stage>(done ? STAGE.settled : STAGE.idle);
   const [was, setWas] = useState(done);
@@ -391,6 +406,22 @@ export function AnimatedTaskItem({
     ...decks.map((d) => ({ value: d.id, label: d.name })),
   ];
 
+  const swipeEnabled =
+    coarsePointer && !editingTitle && !editingDetails && !editingSubtaskId && !addingSubtask && !draggableProps;
+
+  const handleSwipeEnd = (_: unknown, info: PanInfo) => {
+    if (info.offset.x > SWIPE_COMMIT_PX) {
+      onToggleDone(task);
+    } else if (info.offset.x < -SWIPE_COMMIT_PX) {
+      onDelete(task.id);
+    }
+  };
+
+  const dueLabel = task.dueDate ? formatDueLabel(task.dueDate, task.dueTime) : null;
+  const hasMobileMeta =
+    Boolean((dueLabel && !done) || task.recurrence || linkedDeck || (showSpaceBadge && labelVisual)) ||
+    (!done && (task.priority === 'urgent' || task.priority === 'high'));
+
   const showNotesArea = Boolean(task.details) || editingDetails;
   const showSubtasksArea = task.subtasks.length > 0 || addingSubtask;
 
@@ -432,8 +463,41 @@ export function AnimatedTaskItem({
         </div>
       )}
 
+      {/* Swipe affordances (touch only): right = complete, left = delete */}
+      {swipeEnabled && (
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
+          <motion.div
+            style={{ opacity: completeHintOpacity }}
+            className="absolute inset-y-0 left-0 flex w-1/2 items-center gap-2 bg-gradient-to-r from-emerald-500/25 to-transparent pl-4 text-xs font-semibold text-emerald-500"
+          >
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500 text-white">
+              <Check className="h-3.5 w-3.5" />
+            </span>
+            {done ? 'Undo' : 'Done'}
+          </motion.div>
+          <motion.div
+            style={{ opacity: deleteHintOpacity }}
+            className="absolute inset-y-0 right-0 flex w-1/2 items-center justify-end gap-2 bg-gradient-to-l from-rose-500/25 to-transparent pr-4 text-xs font-semibold text-rose-500"
+          >
+            Delete
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-rose-500 text-white">
+              <Trash2 className="h-3.5 w-3.5" />
+            </span>
+          </motion.div>
+        </div>
+      )}
+
       {/* Main Row */}
-      <div className="px-3 py-2.5 space-y-1.5">
+      <motion.div
+        className="relative px-3 py-2.5 space-y-1.5"
+        drag={swipeEnabled ? 'x' : false}
+        dragDirectionLock
+        dragSnapToOrigin
+        dragElastic={0.6}
+        dragConstraints={{ left: 0, right: 0 }}
+        style={swipeEnabled ? { x: swipeX } : undefined}
+        onDragEnd={swipeEnabled ? handleSwipeEnd : undefined}
+      >
         <div className="flex items-center justify-between gap-2 sm:gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {draggableProps && (
@@ -479,12 +543,52 @@ export function AnimatedTaskItem({
                   className="flex-1 rounded-xl border border-[var(--accent)] bg-[var(--surface-inset)] px-2.5 py-1 text-sm font-medium text-[var(--text-primary)] outline-none"
                 />
               ) : (
-                <TaskLabel
-                  label={task.title}
-                  struck={STRUCK.includes(stage)}
-                  onStruck={onStruck}
-                  onClick={() => setEditingTitle(true)}
-                />
+                <div className="min-w-0 flex-1">
+                  <TaskLabel
+                    label={task.title}
+                    struck={STRUCK.includes(stage)}
+                    onStruck={onStruck}
+                    onClick={() => setEditingTitle(true)}
+                  />
+                  {hasMobileMeta && (
+                    <div
+                      data-testid={`task-meta-${task.id}`}
+                      className="sm:hidden mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-[var(--text-tertiary)]"
+                    >
+                      {!done && (task.priority === 'urgent' || task.priority === 'high') && (
+                        <span className="inline-flex items-center gap-1">
+                          <span className={cx('h-1.5 w-1.5 rounded-full', PRIORITY_META[task.priority].dotClass)} />
+                          {PRIORITY_META[task.priority].label}
+                        </span>
+                      )}
+                      {dueLabel && !done && (
+                        <span className={cx(overdue && 'text-rose-500 font-semibold')}>{dueLabel}</span>
+                      )}
+                      {task.recurrence && (
+                        <span className="inline-flex items-center gap-0.5">
+                          <AnimatedMenuIcon type="repeat" className="h-3 w-3" />
+                          {formatRecurrenceLabel(task.recurrence)}
+                        </span>
+                      )}
+                      {showSpaceBadge && labelVisual && (
+                        <span className="inline-flex items-center gap-1">
+                          <span className={cx('h-1.5 w-1.5 rounded-full', labelVisual.dotClass)} />
+                          {labelVisual.label}
+                        </span>
+                      )}
+                      {linkedDeck && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenDeck?.(linkedDeck.id)}
+                          className="inline-flex items-center gap-1 text-[var(--accent)] max-w-[140px] truncate cursor-pointer"
+                        >
+                          <AnimatedMenuIcon type="book" className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{linkedDeck.name}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -495,7 +599,7 @@ export function AnimatedTaskItem({
               <span
                 title={`${PRIORITY_META[task.priority].label} priority`}
                 className={cx(
-                  'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11px] font-mono font-medium',
+                  'hidden sm:inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11px] font-mono font-medium',
                   PRIORITY_META[task.priority].badgeClass,
                 )}
               >
@@ -509,7 +613,7 @@ export function AnimatedTaskItem({
                 title={labelVisual.label}
                 aria-label={labelVisual.label}
                 className={cx(
-                  'inline-flex h-6 items-center gap-1 rounded-full border px-1.5 sm:px-2 text-[11px] font-mono',
+                  'hidden sm:inline-flex h-6 items-center gap-1 rounded-full border px-1.5 sm:px-2 text-[11px] font-mono',
                   labelVisual.pillClass,
                 )}
               >
@@ -564,7 +668,7 @@ export function AnimatedTaskItem({
                 onClick={() => setAddingSubtask(true)}
                 title="Add subtask"
                 aria-label="Add subtask"
-                className="menu-item-interactive h-6 w-6 inline-flex items-center justify-center rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition cursor-pointer"
+                className="menu-item-interactive h-6 w-6 hidden sm:inline-flex items-center justify-center rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition cursor-pointer"
               >
                 <AnimatedMenuIcon type="subtask" className="h-3.5 w-3.5" />
               </button>
@@ -576,7 +680,7 @@ export function AnimatedTaskItem({
                 onClick={() => onStartTimer(task)}
                 title="Focus timer"
                 aria-label={`Start timer for ${task.title}`}
-                className="menu-item-interactive h-6 w-6 inline-flex items-center justify-center rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition cursor-pointer"
+                className="menu-item-interactive h-6 w-6 hidden sm:inline-flex items-center justify-center rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition cursor-pointer"
               >
                 <AnimatedMenuIcon type="play" className="h-3 w-3" />
               </button>
@@ -589,7 +693,7 @@ export function AnimatedTaskItem({
               aria-label={optionsOpen ? 'Hide options' : 'Task options'}
               title="Task options"
               className={cx(
-                'menu-item-interactive h-6 w-6 inline-flex items-center justify-center rounded-full transition cursor-pointer',
+                'menu-item-interactive h-8 w-8 sm:h-6 sm:w-6 inline-flex items-center justify-center rounded-full transition cursor-pointer',
                 optionsOpen
                   ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
                   : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]',
@@ -743,7 +847,7 @@ export function AnimatedTaskItem({
             )}
           </div>
         )}
-      </div>
+      </motion.div>
 
       {/* Collapsible Task Options Drawer */}
       {optionsOpen && (
@@ -813,6 +917,39 @@ export function AnimatedTaskItem({
               />
             )}
           </div>
+
+          {!done && (
+            <div className="flex sm:hidden flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAddingSubtask(true)}
+                className="menu-item-interactive inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 text-xs text-[var(--text-secondary)] cursor-pointer"
+              >
+                <AnimatedMenuIcon type="subtask" className="h-3.5 w-3.5" />
+                Add step
+              </button>
+              {!editingDetails && !task.details && (
+                <button
+                  type="button"
+                  onClick={() => setEditingDetails(true)}
+                  className="menu-item-interactive inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 text-xs text-[var(--text-secondary)] cursor-pointer"
+                >
+                  <AnimatedMenuIcon type="note" className="h-3.5 w-3.5" />
+                  Add note
+                </button>
+              )}
+              {onStartTimer && (
+                <button
+                  type="button"
+                  onClick={() => onStartTimer(task)}
+                  className="menu-item-interactive inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 text-xs text-[var(--text-secondary)] cursor-pointer"
+                >
+                  <AnimatedMenuIcon type="play" className="h-3 w-3" />
+                  Focus timer
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-between pt-0.5">
             <span className="text-[10px] font-mono text-[var(--text-tertiary)]">

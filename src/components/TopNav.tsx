@@ -68,7 +68,7 @@ export function TopNav(p: TopNavProps) {
           <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-b from-white/[0.08] to-transparent dark:from-white/[0.12] border border-white/20 shadow-xs">
             <BrandLogo size={22} />
           </div>
-          <span className="hidden text-[15px] font-semibold tracking-[-0.02em] sm:inline">Slopcards</span>
+          <span className="hidden text-[15px] font-semibold tracking-[-0.02em] sm:inline">SlopCards</span>
         </button>
 
         {/* Deck switcher */}

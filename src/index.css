@@ -21,6 +21,9 @@
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-brutalist-mono: 'Space Mono', 'Courier New', Courier, monospace;
+  /* Apple system type: SF Pro on Apple devices, the platform UI font elsewhere */
+  --font-apple: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-garamond: 'EB Garamond', Garamond, 'Adobe Garamond Pro', Georgia, serif;
 
   /* Semantic Font Roles */
   --font-card: var(--font-serif);
@@ -402,6 +405,37 @@ html[data-theme="monochrome"],
   --font-ui: var(--font-mono);
   --font-figure: var(--font-mono);
   --font-meta: var(--font-mono);
+}
+
+:root[data-font-mode="apple"],
+[data-font-mode="apple"] {
+  --font-card: var(--font-apple);
+  --font-ui: var(--font-apple);
+  -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * EB Garamond everywhere: Regular, Italic and Bold with oldstyle figures throughout and true small
+ * caps for the uppercase micro-labels. Labels, numbers and charts use Garamond too.
+ */
+:root[data-font-mode="garamond"],
+[data-font-mode="garamond"] {
+  --font-card: var(--font-garamond);
+  --font-ui: var(--font-garamond);
+  --font-mono: var(--font-garamond);
+  --font-meta: var(--font-garamond);
+  --font-figure: var(--font-garamond);
+  font-variant-numeric: oldstyle-nums proportional-nums;
+  font-feature-settings: 'onum' 1, 'kern' 1, 'liga' 1;
+}
+[data-font-mode="garamond"] svg text {
+  font-family: var(--font-garamond);
+}
+[data-font-mode="garamond"] .uppercase {
+  font-variant-caps: all-small-caps;
+  text-transform: none;
+  letter-spacing: 0.06em;
+  font-feature-settings: 'onum' 1, 'c2sc' 1, 'smcp' 1;
 }
 
 :root[data-font-mode="brutalist-mono"],
@@ -3595,7 +3629,7 @@ svg.menu-icon {
     transform: translateY(-5.5px);
   }
 
-  /* Slopcards Brand Logo: cards fan out like a hand of cards */
+  /* SlopCards Brand Logo: cards fan out like a hand of cards */
   .menu-item-interactive:hover .brand-logo-card-back {
     transform: rotate(-24deg) translate(-2px, -1px);
   }
@@ -4865,3 +4899,43 @@ svg.menu-icon {
   }
 }
 
+
+
+/* Endless review: light tracing an infinity loop */
+@keyframes menu-infinity-trace {
+  to { stroke-dashoffset: -100; }
+}
+.menu-icon-infinity .menu-infinity-trace {
+  stroke-dashoffset: 0;
+}
+.menu-item-interactive:hover .menu-icon-infinity .menu-infinity-trace,
+.menu-item-interactive:focus-visible .menu-icon-infinity .menu-infinity-trace,
+[data-endless-on='true'] .menu-icon-infinity .menu-infinity-trace {
+  animation: menu-infinity-trace 1.6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-icon-infinity .menu-infinity-trace { animation: none !important; }
+}
+
+/* Horizontal pill rails: fade the ends so pills never look sliced off by the screen edge */
+.edge-fade-x {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 24px), transparent 100%);
+}
+
+/*
+ * Phones: small controls read as Apple-style circles and capsules. Only compact buttons/links
+ * (not full-width rows or stacked card-like buttons) are rounded; opt out with data-keep-shape.
+ */
+@media (max-width: 767px) {
+  :is(button, a, [role='button'], [role='tab'], select):is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl):not([data-keep-shape]):not(.w-full):not(.flex-col):not(.grid) {
+    border-radius: 9999px;
+  }
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .icon-btn {
+    border-radius: 9999px;
+  }
+}

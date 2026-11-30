@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 describe('User Requests Polish: Shuffle in all modes, Half-wipe flip fix, and Homepage CSV widget removal', () => {
-  it('guarantees "+ Drop CSV to Add Deck" is removed from Homepage (DashboardHome) but preserved in LibraryView', () => {
+  it('guarantees "+ Drop CSV to Add Deck" is removed from Homepage (DashboardHome) and LibraryView keeps an import entry point', () => {
     const dashboardHomeSrc = fs.readFileSync(
       path.resolve(__dirname, '../../src/modes/DashboardHome.tsx'),
       'utf8',
@@ -17,9 +17,9 @@ describe('User Requests Polish: Shuffle in all modes, Half-wipe flip fix, and Ho
     expect(dashboardHomeSrc).not.toContain('+ Drop CSV to Add Deck');
     expect(dashboardHomeSrc).not.toContain('Gemini Notebook CSV');
 
-    // LibraryView must preserve "+ Drop CSV to Add Deck" card
-    expect(libraryViewSrc).toContain('+ Drop CSV to Add Deck');
-    expect(libraryViewSrc).toContain('Gemini Notebook 2-column format');
+    // LibraryView keeps a CSV import entry point (header circle + empty state); drag-and-drop is app-wide
+    expect(libraryViewSrc).toContain('Import CSV');
+    expect(libraryViewSrc).toContain('Import a CSV');
   });
 
   it('guarantees half-wipe card flip logic is completely removed from ReviewMode and GlobalReviewMode', () => {

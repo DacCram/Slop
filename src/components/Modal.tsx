@@ -17,7 +17,12 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
-const SIZES = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' };
+const SIZES = {
+  sm: 'max-w-md',
+  md: 'max-w-lg xl:max-w-xl',
+  lg: 'max-w-2xl xl:max-w-3xl 2xl:max-w-4xl',
+  xl: 'max-w-4xl xl:max-w-5xl 2xl:max-w-6xl',
+};
 
 export function Modal({ open, onClose, title, subtitle, icon, children, footer, size = 'md' }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);

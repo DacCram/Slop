@@ -2103,7 +2103,7 @@ export function EditorView({
                 setExportModalTab('export');
                 setExportModalOpen(true);
               }}
-              title="Share, Vector PDF Export & Slopcards"
+              title="Share, Vector PDF Export & SlopCards"
               aria-label="Share and Export"
               className="lg-orb h-10 w-10 text-[var(--sn-ink)]"
             >
@@ -2601,7 +2601,7 @@ export function EditorView({
                     }}
                     className="flex items-center gap-1.5 rounded-full bg-[var(--sn-accent-soft)] px-3 py-2 font-medium text-[var(--sn-accent)]"
                   >
-                    <Sparkles className="h-3.5 w-3.5" /> To Slopcards
+                    <Sparkles className="h-3.5 w-3.5" /> To SlopCards
                   </button>
                   <button
                     type="button"

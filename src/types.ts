@@ -61,6 +61,11 @@ export interface ReviewLogEntry {
   scheduledDays?: number;
   /** Scheduler in use at review time */
   scheduler?: 'sm2' | 'fsrs';
+  /**
+   * Fine-grained grade in [1, 4] when the experimental grading slider was used (e.g. 2.6).
+   * `r` always holds the nearest whole rating so optimisers and stats keep working.
+   */
+  grade?: number;
 }
 
 /** Core SM-2 card model (as specified) + Anki/FSRS extensions. */

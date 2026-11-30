@@ -615,6 +615,128 @@ export function scheduleFsrs(
 }
 
 // =========================================================================================
+// Experimental fine-grained grading (grading slider)
+// =========================================================================================
+
+export const MIN_GRADE = 1;
+export const MAX_GRADE = 4;
+
+/** Clamp a slider grade to [1, 4] at one-decimal resolution. */
+export function clampGrade(grade: number): number {
+  if (!Number.isFinite(grade)) return 3;
+  return Math.min(MAX_GRADE, Math.max(MIN_GRADE, Math.round(grade * 10) / 10));
+}
+
+/** True when a slider grade sits on (or within 0.05 of) one of the four standard ratings. */
+export function isWholeGrade(grade: number): boolean {
+  return Math.abs(grade - Math.round(grade)) < 0.05;
+}
+
+/** Nearest standard rating for a fractional grade (what gets logged as r). */
+export function nearestRating(grade: number): Rating {
+  return Math.min(4, Math.max(1, Math.round(clampGrade(grade)))) as Rating;
+}
+
+/** Milliseconds from now until the card produced by a scheduling step is next due. */
+function dueDelayMs(card: SRSCard, now: number): number {
+  if (card.state === 'learning' && card.dueAt) return Math.max(60_000, card.dueAt - now);
+  if (card.fsrs?.due) return Math.max(60_000, card.fsrs.due - now);
+  return Math.max(60_000, (card.interval || 1) * 86_400_000);
+}
+
+/**
+ * Schedules a card from a fractional grade in [1, 4] by interpolating between the two
+ * neighbouring FSRS outcomes:
+ *   - the time until the next review is blended geometrically between the two neighbours
+ *     (so 3.5 lands between Good and Easy, and 2.5 between e.g. 6m and 10m during learning),
+ *     never snapping to either neighbour's exact time
+ *   - stability is blended geometrically (FSRS stability is multiplicative), difficulty linearly
+ *   - the card follows the nearest whole rating's state transition (lapse vs pass, learning steps)
+ * Review intervals may be fractional days; due moments are exact (24h per day).
+ * The review log keeps r as the nearest whole rating (so the optimiser and stats are unaffected)
+ * and records the exact value in grade.
+ */
+export function scheduleFsrsGrade(
+  card: SRSCard,
+  grade: number,
+  now: number = Date.now(),
+  desiredRetention: number = DEFAULT_DESIRED_RETENTION,
+  customWeights?: readonly number[] | null,
+): SRSCard {
+  const g = clampGrade(grade);
+  if (isWholeGrade(g)) {
+    return scheduleFsrs(card, nearestRating(g), now, desiredRetention, customWeights);
+  }
+
+  const lo = Math.floor(g) as Rating;
+  const hi = Math.ceil(g) as Rating;
+  const w = g - lo;
+
+  const low = scheduleFsrs(card, lo, now, desiredRetention, customWeights);
+  const high = scheduleFsrs(card, hi, now, desiredRetention, customWeights);
+  const base = w < 0.5 ? low : high;
+  if (!low.fsrs || !high.fsrs || !base.fsrs) return base;
+
+  const blendLog = (a: number, b: number) =>
+    a > 0 && b > 0 ? Math.exp(Math.log(a) * (1 - w) + Math.log(b) * w) : a * (1 - w) + b * w;
+  const stability = round2(blendLog(low.fsrs.stability, high.fsrs.stability));
+  const difficulty = round2(low.fsrs.difficulty * (1 - w) + high.fsrs.difficulty * w);
+
+  const delayLo = dueDelayMs(low, now);
+  const delayHi = dueDelayMs(high, now);
+  const minDelay = Math.min(delayLo, delayHi);
+  const maxDelay = Math.max(delayLo, delayHi);
+  const delay = Math.min(maxDelay, Math.max(minDelay, blendLog(delayLo, delayHi)));
+  const dueMs = Math.round(now + delay);
+  const days = Math.round((delay / 86_400_000) * 100) / 100;
+
+  let next: SRSCard;
+  if (base.state === 'learning') {
+    next = {
+      ...base,
+      dueAt: dueMs,
+      dueDate: toDateStr(new Date(dueMs)),
+      fsrs: { ...base.fsrs, stability, difficulty, due: dueMs },
+    };
+  } else {
+    const interval = Math.max(0.01, days);
+    next = {
+      ...base,
+      interval,
+      dueAt: undefined,
+      dueDate: toDateStr(new Date(dueMs)),
+      fsrs: { ...base.fsrs, stability, difficulty, due: dueMs, scheduledDays: interval },
+    };
+  }
+
+  const history = [...(next.history ?? [])];
+  const last = history[history.length - 1];
+  if (last && last.t === now) {
+    history[history.length - 1] = {
+      ...last,
+      r: nearestRating(g),
+      grade: g,
+      ivl: next.interval,
+      stability,
+      difficulty,
+      scheduledDays: next.fsrs?.scheduledDays,
+    };
+  }
+  return { ...next, history };
+}
+
+/** Next-interval label for a fractional grade under FSRS (used by the grading slider preview). */
+export function fsrsGradePreviewLabel(
+  card: SRSCard,
+  grade: number,
+  now: number = Date.now(),
+  desiredRetention: number = DEFAULT_DESIRED_RETENTION,
+): string {
+  const next = scheduleFsrsGrade(card, grade, now, desiredRetention);
+  return formatMinutes(Math.max(1, dueDelayMs(next, now) / 60_000));
+}
+
+// =========================================================================================
 // Scheduler Diagnostics (Section 1 Step 6)
 // =========================================================================================
 

@@ -239,8 +239,8 @@ export async function subscribeToWebPush(options?: {
 
 export function buildReminderMailtoUrl(email: string, dueCount: number): string {
   const body = formatReminderBody(dueCount);
-  const subject = `Slopcards Reminder: ${body}`;
-  const fullBody = `${body}.\n\nOpen Slopcards to complete your daily spaced repetition session.`;
+  const subject = `SlopCards Reminder: ${body}`;
+  const fullBody = `${body}.\n\nOpen SlopCards to complete your daily spaced repetition session.`;
   return `mailto:${encodeURIComponent(email.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fullBody)}`;
 }
 
@@ -267,7 +267,7 @@ export async function fireReminderNotification(
   dueCount: number,
   options?: FireReminderOptions,
 ): Promise<FireReminderResult> {
-  const title = options?.title ?? 'Slopcards Study Reminder';
+  const title = options?.title ?? 'SlopCards Study Reminder';
   const body = formatReminderBody(dueCount);
   const notificationOptions: NotificationOptions = {
     body,

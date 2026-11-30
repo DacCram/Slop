@@ -195,14 +195,26 @@ export function SurfMode({ onExit }: SurfModeProps) {
       return;
     }
 
+    // Installed home-screen apps on iPad ignore element fullscreen: go edge-to-edge directly.
+    const standalone =
+      (typeof window.matchMedia === 'function' &&
+        (window.matchMedia('(display-mode: standalone)').matches ||
+          window.matchMedia('(display-mode: fullscreen)').matches)) ||
+      Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
     const stage = stageRef.current as FullscreenElement | null;
-    if (stage && (stage.requestFullscreen || stage.webkitRequestFullscreen)) {
+    if (!standalone && stage && (stage.requestFullscreen || stage.webkitRequestFullscreen)) {
+      // iPad Safari's webkitRequestFullscreen returns nothing and can silently refuse,
+      // so confirm shortly after and fall back to CSS fullscreen if it did not take.
+      const verify = () =>
+        window.setTimeout(() => {
+          if (!doc.fullscreenElement && !doc.webkitFullscreenElement) setIsFallbackFullscreen(true);
+        }, 450);
       try {
         const req = stage.requestFullscreen?.() ?? stage.webkitRequestFullscreen?.();
-        if (req && typeof (req as Promise<void>).catch === 'function') {
-          (req as Promise<void>).catch(() => {
-            setIsFallbackFullscreen(true);
-          });
+        if (req && typeof (req as Promise<void>).then === 'function') {
+          (req as Promise<void>).then(verify, () => setIsFallbackFullscreen(true));
+        } else {
+          verify();
         }
         return;
       } catch {
@@ -316,7 +328,7 @@ export function SurfMode({ onExit }: SurfModeProps) {
                   Keyboard &amp; Mouse Required
                 </h2>
                 <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                  Surf uses mouse pointer lock and keyboard controls, so it does not run on phone touch screens. Open Slopcards on a desktop browser or an iPad with a keyboard to play.
+                  Surf uses mouse pointer lock and keyboard controls, so it does not run on phone touch screens. Open SlopCards on a desktop browser or an iPad with a keyboard to play.
                 </p>
               </div>
               <button

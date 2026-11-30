@@ -11,7 +11,7 @@ import { ToastProvider } from '../store/ToastContext';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe('LibraryView - Redesigned Command Header, Table View, and Deep Search', () => {
+describe('LibraryView - course shelves', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -116,178 +116,106 @@ describe('LibraryView - Redesigned Command Header, Table View, and Deep Search',
       );
     });
   }
-
-  it('renders unified Library Command Header with micro-label and mono summary', () => {
+  it('renders the course-first header with a library summary', () => {
     renderLibrary();
-
-    expect(container.textContent).toContain('Study Library');
-    expect(container.textContent).toContain('2 sets · 2 cards');
-    expect(container.textContent).toContain('All Sets');
-    expect(container.textContent).toContain('AC116');
+    expect(container.querySelector('[data-testid="library-view"]')).toBeTruthy();
+    expect(container.textContent).toContain('Your courses');
+    const summary = container.querySelector('[data-testid="library-summary"]');
+    expect(summary?.textContent).toContain('1 course');
+    expect(summary?.textContent).toContain('2 sets');
   });
 
-  it('toggles between Grid View and Compact Table View', () => {
+  it('groups sets under their course and keeps loose sets in their own shelf', () => {
     renderLibrary();
+    const course = container.querySelector('[data-testid="library-course-folder-ac116"]');
+    expect(course?.textContent).toContain('AC116');
+    expect(course?.textContent).toContain('Financial Accounting Concepts');
+    expect(course?.textContent).not.toContain('Business Law Foundations');
 
-    // Initially in grid view: table is not rendered
-    expect(container.querySelector('table')).toBeNull();
-
-    // Find and click the table view button
-    const tableBtn = container.querySelector('button[aria-label="Compact Table View"]') as HTMLButtonElement;
-    expect(tableBtn).toBeTruthy();
-
-    act(() => {
-      tableBtn.click();
-    });
-
-    // Table view is now active
-    const table = container.querySelector('table');
-    expect(table).toBeTruthy();
-    expect(container.textContent).toContain('Deck Name');
-    expect(container.textContent).toContain('Course');
-    expect(container.textContent).toContain('Mastery');
+    const unfiled = container.querySelector('[data-testid="library-course-__unfiled__"]');
+    expect(unfiled?.textContent).toContain('Sets without a course');
+    expect(unfiled?.textContent).toContain('Business Law Foundations');
   });
 
-  it('performs deep card search and renders matching flashcards section', () => {
-    renderLibrary();
-
-    const searchInput = container.querySelector('input[aria-label="Search study sets or cards"]') as HTMLInputElement;
-    expect(searchInput).toBeTruthy();
-
-    // Search for a term that only exists in a card back ("willingness to contract")
-    act(() => {
-      searchInput.value = 'willingness to contract';
-      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-      // Also trigger change event for React
-      const tracker = (searchInput as any)._valueTracker;
-      if (tracker) tracker.setValue('');
-      searchInput.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-
-    expect(container.textContent).toContain('Matching Flashcards');
-    expect(container.textContent).toContain('What constitutes an Offer in English Law?');
-    expect(container.textContent).toContain('An expression of willingness to contract on specified terms');
-    expect(container.textContent).toContain('Edit card');
-    expect(container.textContent).toContain('Open in Browse');
+  it('shows full set names (no truncation classes) and opens study from the row', () => {
+    const onOpen = vi.fn();
+    const onOpenStudyOptions = vi.fn();
+    renderLibrary({ onOpen, onOpenStudyOptions });
+    const row = container.querySelector('[data-testid="library-set-deck-1"]');
+    const studyBtn = row?.querySelector('button[aria-label="Study Financial Accounting Concepts"]') as HTMLButtonElement;
+    expect(studyBtn).toBeTruthy();
+    expect(studyBtn.innerHTML).not.toContain('truncate');
+    act(() => studyBtn.click());
+    expect(onOpenStudyOptions).toHaveBeenCalledWith(expect.objectContaining({ id: 'deck-1' }));
   });
 
-  it('contains zero macOS traffic lights and zero Command symbols', () => {
-    renderLibrary();
-
-    const html = container.innerHTML;
-    expect(html).not.toContain('#ff5f56');
-    expect(html).not.toContain('#febc2e');
-    expect(html).not.toContain('#27c93f');
-    expect(html).not.toContain('\u2318');
-    // Enforce no em dashes
-    expect(container.textContent).not.toMatch(/[\u2014]/);
-  });
-
-  it('provides Learn, Test, and Blocks mode buttons on deck cards and table rows', () => {
+  it('offers every study mode as circles in the set action sheet', () => {
     const onOpen = vi.fn();
     renderLibrary({ onOpen });
-
-    // Grid View: check for Learn, Test, Blocks buttons
-    const learnButtons = Array.from(container.querySelectorAll('button[aria-label="Learn Mode"]')) as HTMLButtonElement[];
-    const testButtons = Array.from(container.querySelectorAll('button[aria-label="Practice Test"]')) as HTMLButtonElement[];
-    const blocksButtons = Array.from(container.querySelectorAll('button[aria-label="Blocks Game"]')) as HTMLButtonElement[];
-
-    expect(learnButtons.length).toBeGreaterThan(0);
-    expect(testButtons.length).toBeGreaterThan(0);
-    expect(blocksButtons.length).toBeGreaterThan(0);
-
     act(() => {
-      learnButtons[0].click();
+      (container.querySelector('[data-testid="library-set-more-deck-1"]') as HTMLButtonElement).click();
     });
-    expect(onOpen).toHaveBeenCalledWith('deck-1', 'learn');
-
+    const sheet = document.querySelector('[data-testid="library-set-sheet"]');
+    expect(sheet).toBeTruthy();
+    for (const key of ['study', 'learn', 'test', 'flashcards', 'match', 'blocks', 'edit', 'settings']) {
+      expect(document.querySelector(`[data-testid="library-sheet-${key}"]`)).toBeTruthy();
+    }
     act(() => {
-      testButtons[0].click();
-    });
-    expect(onOpen).toHaveBeenCalledWith('deck-1', 'test');
-
-    act(() => {
-      blocksButtons[0].click();
+      (document.querySelector('[data-testid="library-sheet-blocks"]') as HTMLButtonElement).click();
     });
     expect(onOpen).toHaveBeenCalledWith('deck-1', 'blocks');
-
-    // Switch to table view and verify action buttons
-    const tableBtn = container.querySelector('button[aria-label="Compact Table View"]') as HTMLButtonElement;
-    act(() => {
-      tableBtn.click();
-    });
-
-    const tableLearnButtons = Array.from(container.querySelectorAll('button[aria-label="Learn Mode"]')) as HTMLButtonElement[];
-    expect(tableLearnButtons.length).toBeGreaterThan(0);
-
-    act(() => {
-      tableLearnButtons[0].click();
-    });
-    expect(onOpen).toHaveBeenCalledWith('deck-1', 'learn');
   });
 
-  it('renders Duplicate Sets Detected banner and toolbar button when duplicate sets exist', () => {
-    // Duplicate deck-1 to simulate duplicate CSV imports
-    const duplicateDeck1: Deck = {
-      ...sampleDeck1,
-      id: 'deck-1-copy',
-      name: 'Financial Accounting Concepts',
-    };
+  it('starts a course-wide review from the course study button', () => {
+    const onOpen = vi.fn();
+    renderLibrary({ onOpen });
+    const btn = container.querySelector('[data-testid="library-course-study-folder-ac116"]') as HTMLButtonElement;
+    expect(btn).toBeTruthy();
+    act(() => btn.click());
+    expect(onOpen).toHaveBeenCalledWith('folder:folder-ac116', 'review');
+  });
 
+  it('performs deep card search and lists matching flashcards', () => {
+    renderLibrary();
+    const input = container.querySelector('[data-testid="library-search"]') as HTMLInputElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, 'offer');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const matches = container.querySelector('[data-testid="library-card-matches"]');
+    expect(matches?.textContent).toContain('What constitutes an Offer in English Law?');
+  });
+
+  it('filters sets by Due and New', () => {
+    renderLibrary();
+    act(() => {
+      (container.querySelector('[data-testid="library-filter-new"]') as HTMLButtonElement).click();
+    });
+    expect(container.textContent).toContain('Business Law Foundations');
+    expect(container.textContent).not.toContain('Financial Accounting Concepts');
+
+    act(() => {
+      (container.querySelector('[data-testid="library-filter-due"]') as HTMLButtonElement).click();
+    });
+    expect(container.textContent).toContain('Financial Accounting Concepts');
+  });
+
+  it('flags duplicate sets with a review banner', () => {
     const duplicateData: AppData = {
       ...sampleData,
-      decks: [sampleDeck1, duplicateDeck1, sampleDeck2],
+      decks: [sampleDeck1, { ...sampleDeck1, id: 'deck-1-copy' }, sampleDeck2],
     };
-
     renderLibrary({ data: duplicateData });
-
-    const banner = container.querySelector('[data-testid="duplicate-sets-banner"]');
-    expect(banner).toBeTruthy();
-    expect(banner?.textContent).toContain('Duplicate Study Sets Detected');
-
-    const toolbarDeduplicateBtn = container.querySelector('[data-testid="library-deduplicate-sets-btn"]');
-    expect(toolbarDeduplicateBtn).toBeTruthy();
+    const banner = container.querySelector('[data-testid="library-duplicates-banner"]');
+    expect(banner?.textContent).toContain('look duplicated');
   });
 
-  it('renders Exam Target button when folder is active and opens ExamCountdownModal', () => {
-    renderLibrary({ activeFolderId: 'folder-ac116' });
-
-    const buttons = Array.from(container.querySelectorAll('button'));
-    const examBtn = buttons.find((b) => b.textContent?.includes('Set Exam') || b.textContent?.includes('to Exam'));
-    expect(examBtn).toBeTruthy();
-
-    act(() => {
-      examBtn?.click();
-    });
-
-    expect(container.textContent).toContain('Course Exam Countdown');
-    expect(container.textContent).toContain('AC116');
-  });
-
-  it('supports Due Now / Mastered triage filters and groups decks by course in All Decks view', () => {
+  it('opens the exam planner from the course circles', () => {
     renderLibrary();
-
-    expect(container.textContent).toContain('AC116');
-    expect(container.textContent).toContain('Standalone');
-    expect(container.textContent).toContain('Financial Accounting Concepts');
-    expect(container.textContent).toContain('Business Law Foundations');
-
-    const masteredFilterBtn = container.querySelector('[data-testid="library-filter-mastered"]') as HTMLButtonElement;
-    expect(masteredFilterBtn).toBeTruthy();
-    act(() => {
-      masteredFilterBtn.click();
-    });
-    expect(container.textContent).toContain('Financial Accounting Concepts');
-    expect(container.textContent).not.toContain('Business Law Foundations');
-
-    const dueFilterBtn = container.querySelector('[data-testid="library-filter-due"]') as HTMLButtonElement;
-    expect(dueFilterBtn).toBeTruthy();
-    act(() => {
-      dueFilterBtn.click();
-    });
-    expect(container.textContent).toContain('Financial Accounting Concepts');
-    expect(container.textContent).toContain('Business Law Foundations');
+    const examBtn = container.querySelector('[data-testid="library-exam-btn-folder-ac116"]') as HTMLButtonElement;
+    expect(examBtn).toBeTruthy();
+    act(() => examBtn.click());
+    expect(document.body.textContent).toContain('Course Exam Countdown');
   });
 });
-
-

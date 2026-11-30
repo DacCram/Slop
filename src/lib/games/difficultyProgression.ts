@@ -1,7 +1,7 @@
 /**
  * src/lib/games/difficultyProgression.ts
  *
- * Difficulty progression logic for Slopcards Arcade Modes:
+ * Difficulty progression logic for SlopCards Arcade Modes:
  * - Match Mode: progressive grid levels (3x4 -> 4x4 -> 4x5 -> 5x6 -> 6x6), target completion times (Gold/Silver/Bronze),
  *   and level unlock gating persisted via repository settings.
  * - Blocks Mode: escalating piece complexity (polyomino shape tiers, levels 1-5+) based on score and lines cleared.

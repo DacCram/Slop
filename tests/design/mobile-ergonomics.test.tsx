@@ -141,7 +141,7 @@ describe('Mobile Ergonomics & Viewport Native Overhaul', () => {
     expect(onOpenSearch).toHaveBeenCalled();
   });
 
-  it('renders LibraryView with deduplicated Course Bento Shelf and labelled deck action pills', () => {
+  it('renders LibraryView course shelves with round labelled set actions', () => {
     act(() => {
       root.render(
         createElement(
@@ -163,28 +163,18 @@ describe('Mobile Ergonomics & Viewport Native Overhaul', () => {
       );
     });
 
-    // Course Bento Shelf renders with All Sets and AC116
-    expect(container.textContent).toContain('All Sets');
+    // Course shelf renders and set actions are reachable through round, labelled controls
+    expect(container.textContent).toContain('Your courses');
     expect(container.textContent).toContain('AC116');
-    expect(container.textContent).toContain('New Course');
+    const more = container.querySelector('[data-testid^="library-set-more-"]') as HTMLButtonElement;
+    expect(more).toBeTruthy();
+    expect(more.className).toContain('rounded-full');
+    expect(more.getAttribute('aria-label')).toMatch(/^More ways to study /);
 
-    // Deck card action buttons feature visible text labels
-    const buttons = Array.from(container.querySelectorAll('button'));
-    const cardsBtn = buttons.find((btn) => btn.textContent?.includes('Cards'));
-    const matchBtn = buttons.find((btn) => btn.textContent?.includes('Match'));
-    const editBtn = buttons.find((btn) => btn.textContent?.includes('Edit'));
-
-    expect(cardsBtn).toBeDefined();
-    expect(cardsBtn?.getAttribute('aria-label')).toBe('Casual Flashcards');
-    expect(matchBtn).toBeDefined();
-    expect(matchBtn?.getAttribute('aria-label')).toBe('Match Game');
-    expect(editBtn).toBeDefined();
-    expect(['Cards', 'Cards / Edit', 'Edit']).toContain(editBtn?.getAttribute('aria-label'));
-
-    // Search input has full-width class on mobile
-    const searchInput = container.querySelector('input[placeholder="Search decks & cards..."]');
+    // Search input spans the full width on mobile
+    const searchInput = container.querySelector('input[placeholder="Search sets and cards"]') as HTMLInputElement;
     expect(searchInput).toBeTruthy();
-    expect(searchInput?.className).toContain('w-full');
+    expect(searchInput.className).toContain('w-full');
   });
 
   it('constrains FlashcardMode root container and pagination dots to prevent horizontal viewport overflow', () => {

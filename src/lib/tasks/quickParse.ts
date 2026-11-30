@@ -142,7 +142,27 @@ export function parseQuickTaskInput(
     return ' ';
   });
 
-  text = text.replace(/(?:^|\s)(today|tomorrow)\b/gi, (_, kw: string) => {
+  // Relative offsets: "in 3 days", "in 2 weeks", "next week" (7 days out), "tonight"
+  text = text.replace(/(?:^|\s)in\s+(\d{1,3})\s+(days?|weeks?)\b/gi, (match, nStr: string, unit: string) => {
+    if (dueDate) return match;
+    const n = Number(nStr);
+    dueDate = addDays(baseDateStr, unit.toLowerCase().startsWith('week') ? n * 7 : n);
+    return ' ';
+  });
+  text = text.replace(/(?:^|\s)next\s+week\b/gi, (match) => {
+    if (dueDate) return match;
+    dueDate = addDays(baseDateStr, 7);
+    return ' ';
+  });
+  text = text.replace(/(?:^|\s)tonight\b/gi, (match) => {
+    if (dueDate) return match;
+    dueDate = baseDateStr;
+    if (!dueTime) dueTime = '20:00';
+    return ' ';
+  });
+
+  text = text.replace(/(?:^|\s)(today|tomorrow|tmrw|tmr)\b/gi, (match, kw: string) => {
+    if (dueDate) return match;
     dueDate = kw.toLowerCase() === 'today' ? baseDateStr : addDays(baseDateStr, 1);
     return ' ';
   });
@@ -191,6 +211,10 @@ export function parseQuickTaskInput(
     dueDate = baseDateStr;
   }
 
-  const title = text.replace(/\s+/g, ' ').trim();
+  let title = text.replace(/\s+/g, ' ').trim();
+  // Drop connector words left dangling once a date/time was lifted out ("Essay due", "Pay rent by").
+  if (dueDate || dueTime) {
+    title = title.replace(/\s+(due|by|on|at|before)$/i, '').trim();
+  }
   return { title, space, priority, effort, dueDate, dueTime, recurrence };
 }

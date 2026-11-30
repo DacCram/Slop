@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { openQuickTodo } from './tasks/QuickTodoPanel';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
@@ -210,6 +211,19 @@ export function CommandPalette({
           },
         });
       }
+
+      list.push({
+        id: 'quick-todo',
+        category: 'Actions',
+        title: 'Quick To-Do',
+        subtitle: 'Floating to-do over anything (Alt / Option + Q)',
+        badge: 'Alt+Q',
+        icon: <AnimatedMenuIcon icon={CheckSquare} type="todo" className="h-4 w-4 text-[var(--accent)]" />,
+        onSelect: () => {
+          onClose();
+          openQuickTodo('open');
+        },
+      });
 
       if (onQuickAddTask) {
         const parsed = parseQuickTaskInput(query);

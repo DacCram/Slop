@@ -527,17 +527,17 @@ export function ImportModal({
       open={open}
       onClose={onClose}
       size="lg"
-      icon={<Upload className="h-5 w-5" />}
+      icon={<Upload className="h-5 w-5"/>}
       title="Import Flashcards"
       subtitle="Lossless import for Gemini Notebook CSV/TSV or pasted text."
       footer={
         tab === 'history' ? (
-          <button className="btn-secondary min-h-[44px] sm:min-h-0" onClick={() => setTab('paste')}>
+          <button className="btn-secondary min-h-[44px] sm:min-h-0"onClick={() => setTab('paste')}>
             Back to Paste
           </button>
         ) : (
           <>
-            <button className="btn-ghost min-h-[44px] sm:min-h-0" onClick={onClose}>
+            <button className="btn-ghost min-h-[44px] sm:min-h-0"onClick={onClose}>
               Cancel
             </button>
             <button
@@ -546,7 +546,7 @@ export function ImportModal({
               onClick={handleCommitImport}
               data-testid="import-commit-button"
             >
-              <CheckCircle2 className="h-4 w-4" />
+              <CheckCircle2 className="h-4 w-4"/>
               {isCommitting
                 ? 'Importing...'
                 : isParsing
@@ -584,7 +584,7 @@ export function ImportModal({
                 transition={{ type: 'spring', stiffness: 500, damping: 35 }}
               />
             )}
-            <Icon className="h-4 w-4 shrink-0" />
+            <Icon className="h-4 w-4 shrink-0"/>
             <span className="truncate max-w-full">{label}</span>
           </button>
         ))}
@@ -602,7 +602,7 @@ export function ImportModal({
 
           {historyList.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-8 text-center text-[var(--text-tertiary)] text-sm">
-              <History className="h-8 w-8 mx-auto mb-2 opacity-40" />
+              <History className="h-8 w-8 mx-auto mb-2 opacity-40"/>
               <p>No recent import history.</p>
               <p className="text-xs mt-1">Raw pasted text is saved with each import for 30 days of 1-click undo.</p>
             </div>
@@ -633,7 +633,7 @@ export function ImportModal({
                       )}
                     </div>
                     <div className="text-[var(--text-secondary)] text-xs flex items-center gap-2">
-                      <Clock className="h-3 w-3" />
+                      <Clock className="h-3 w-3"/>
                       <span>{new Date(entry.timestamp).toLocaleString()}</span>
                       <span>·</span>
                       <span>{entry.cardCount} cards</span>
@@ -720,7 +720,7 @@ export function ImportModal({
                   />
                 </div>
                 <div className="space-y-1 sm:w-56">
-                  <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300">Course / Folder</label>
+                  <label className="block text-xs font-bold text-[var(--text-secondary)]">Course / Folder</label>
                   <select
                     className="input w-full min-h-[44px] sm:min-h-0 cursor-pointer text-xs"
                     value={targetFolderId}
@@ -738,7 +738,7 @@ export function ImportModal({
               </div>
             ) : (
               <div className="space-y-1">
-                <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300">
+                <label className="block text-xs font-bold text-[var(--text-secondary)]">
                   Target Deck <span className="text-rose-500">*</span>
                 </label>
                 <select
@@ -761,7 +761,7 @@ export function ImportModal({
           {tab === 'paste' && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-bold text-slate-700 dark:text-zinc-300">
+                <label className="text-xs font-bold text-[var(--text-secondary)]">
                   Paste Question,Answer Text (Gemini Notebook / CSV / TSV)
                 </label>
                 <button
@@ -769,7 +769,7 @@ export function ImportModal({
                   onClick={handlePasteClipboard}
                   className="flex items-center gap-1.5 text-xs text-[var(--accent-primary)] hover:underline font-semibold min-h-[44px] sm:min-h-0 px-1.5 sm:px-0"
                 >
-                  <ClipboardPaste className="h-3.5 w-3.5 shrink-0" />
+                  <ClipboardPaste className="h-3.5 w-3.5 shrink-0"/>
                   <span>Paste from clipboard</span>
                 </button>
               </div>
@@ -847,16 +847,16 @@ export function ImportModal({
               {fileText || apkgBytes ? (
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-500/20 dark:bg-emerald-500/10">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white">
-                    <FileSpreadsheet className="h-5 w-5" />
+                    <FileSpreadsheet className="h-5 w-5"/>
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{fileName}</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-[var(--text-secondary)]">
                       {(fileSize / 1024).toFixed(1)} KB ·{' '}
                       {apkgBytes ? 'Anki .apkg package' : parseResult ? DELIM_LABEL[parseResult.delimiter] : 'Delimited'}
                     </p>
                   </div>
-                  <button className="btn-secondary min-h-[44px] sm:min-h-0 !px-3 !py-2 text-xs" onClick={() => fileInput.current?.click()}>
+                  <button className="btn-secondary min-h-[44px] sm:min-h-0 !px-3 !py-2 text-xs"onClick={() => fileInput.current?.click()}>
                     Change file
                   </button>
                   <button
@@ -871,7 +871,7 @@ export function ImportModal({
                       setFileName('');
                     }}
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-4 w-4"/>
                   </button>
                 </div>
               ) : (
@@ -881,11 +881,11 @@ export function ImportModal({
                   className="group flex w-full flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-slate-300 bg-slate-50/60 px-6 py-12 text-center transition hover:border-[var(--accent-primary)] hover:bg-[var(--accent-subtle)] dark:border-white/10 dark:bg-white/[0.02]"
                 >
                   <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-primary)] text-[var(--accent-foreground)] shadow-md">
-                    <FileUp className="h-7 w-7" />
+                    <FileUp className="h-7 w-7"/>
                   </div>
                   <div>
                     <p className="text-base font-bold">Drag & drop Anki .apkg, CSV, or TSV file here</p>
-                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    <p className="mt-1 text-sm text-[var(--text-secondary)]">
                       or browse files · .apkg, .csv, .tsv, .txt
                     </p>
                   </div>
@@ -933,7 +933,7 @@ export function ImportModal({
               {parseResult.delimiterWarning?.singleColumnSuspected && (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs space-y-2">
                   <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-bold">
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500"/>
                     <span>{parseResult.delimiterWarning.message}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -944,7 +944,7 @@ export function ImportModal({
                         'rounded-lg min-h-[44px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold border transition',
                         overrideDelimiter === '\t'
                           ? 'bg-amber-600 text-white border-amber-700'
-                          : 'bg-white dark:bg-zinc-800 text-amber-800 dark:text-amber-200 border-amber-500/30 hover:bg-amber-100'
+                          : 'bg-[var(--surface-card)] text-amber-800 dark:text-amber-200 border-amber-500/30 hover:bg-amber-100'
                       )}
                     >
                       Use Tab Delimiter (\t)
@@ -956,7 +956,7 @@ export function ImportModal({
                         'rounded-lg min-h-[44px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold border transition',
                         overrideDelimiter === ';'
                           ? 'bg-amber-600 text-white border-amber-700'
-                          : 'bg-white dark:bg-zinc-800 text-amber-800 dark:text-amber-200 border-amber-500/30 hover:bg-amber-100'
+                          : 'bg-[var(--surface-card)] text-amber-800 dark:text-amber-200 border-amber-500/30 hover:bg-amber-100'
                       )}
                     >
                       Use Semicolon Delimiter (;)
@@ -965,7 +965,7 @@ export function ImportModal({
                       <button
                         type="button"
                         onClick={() => setOverrideDelimiter(undefined)}
-                        className="text-xs text-slate-500 hover:underline min-h-[44px] sm:min-h-0 px-2 sm:px-0"
+                        className="text-xs text-[var(--text-secondary)] hover:underline min-h-[44px] sm:min-h-0 px-2 sm:px-0"
                       >
                         Reset to auto
                       </button>
@@ -979,17 +979,17 @@ export function ImportModal({
                 <div className="flex items-center gap-2">
                   {roundTripResult?.isLossless ? (
                     <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
-                      <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                      <ShieldCheck className="h-4 w-4 text-emerald-500"/>
                       <span>✓ Lossless check passed (exact round-trip verification)</span>
                     </div>
                   ) : (
                     <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-semibold">
-                      <AlertTriangle className="h-4 w-4 text-amber-500" />
+                      <AlertTriangle className="h-4 w-4 text-amber-500"/>
                       <span>Round-trip difference detected</span>
                     </div>
                   )}
                 </div>
-                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                   {DELIM_LABEL[parseResult.delimiter] || 'Delimited'}
                 </span>
               </div>
@@ -1007,16 +1007,16 @@ export function ImportModal({
                         ⚠ Reconciliation discrepancy:
                       </span>
                     )}
-                    <span className="font-mono text-slate-700 dark:text-zinc-300">
+                    <span className="font-mono text-[var(--text-secondary)]">
                       {parseResult.reconciliation.totalPhysicalLines} physical lines in
                     </span>
                   </div>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] text-[var(--text-secondary)]">
                     {cardsCount} card{cardsCount === 1 ? '' : 's'} ready
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono text-slate-600 dark:text-zinc-400">
+                <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono text-[var(--text-secondary)]">
                   <span>{parseResult.reconciliation.counts.cardLines} card lines</span>
                   <span>+</span>
                   <span>{parseResult.reconciliation.counts.header} header</span>
@@ -1027,7 +1027,7 @@ export function ImportModal({
                   <span>+</span>
                   <span>{parseResult.reconciliation.counts.attention} attention</span>
                   <span>=</span>
-                  <span className="font-bold text-slate-900 dark:text-white">
+                  <span className="font-bold text-[var(--text-primary)]">
                     {parseResult.reconciliation.counts.total} total
                   </span>
                 </div>
@@ -1038,7 +1038,7 @@ export function ImportModal({
                 <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-3 text-xs space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-blue-700 dark:text-blue-300 font-bold">
-                      <FileText className="h-4 w-4 text-blue-500" />
+                      <FileText className="h-4 w-4 text-blue-500"/>
                       <span>
                         Ignored wrapper content: {parseResult.ignored.length} line(s) detected (markdown code fences /
                         Gemini prose)
@@ -1050,11 +1050,11 @@ export function ImportModal({
                       className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5"
                     >
                       <span>{ignoredExpanded ? 'Hide' : 'Review'}</span>
-                      {ignoredExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                      {ignoredExpanded ? <ChevronUp className="h-3 w-3"/> : <ChevronDown className="h-3 w-3"/>}
                     </button>
                   </div>
 
-                  <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-700 dark:text-zinc-300">
+                  <label className="flex items-center gap-2 cursor-pointer font-medium text-[var(--text-secondary)]">
                     <input
                       type="checkbox"
                       checked={ignoredConfirmed}
@@ -1069,8 +1069,8 @@ export function ImportModal({
                       {parseResult.ignored.map((item, idx) => (
                         <div key={idx} className="flex items-start gap-2">
                           <span className="font-bold text-blue-500 shrink-0">Line #{item.lineNumber}</span>
-                          <span className="text-slate-500 uppercase text-[9px] shrink-0">[{item.reason}]</span>
-                          <span className="truncate text-slate-700 dark:text-zinc-300">{item.text}</span>
+                          <span className="text-[var(--text-secondary)] uppercase text-[9px] shrink-0">[{item.reason}]</span>
+                          <span className="truncate text-[var(--text-secondary)]">{item.text}</span>
                         </div>
                       ))}
                     </div>
@@ -1087,14 +1087,14 @@ export function ImportModal({
                     className="w-full flex items-center justify-between p-3 font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/5 transition text-left"
                   >
                     <div className="flex items-center gap-2">
-                      <AlertTriangle className="h-4 w-4 shrink-0" />
+                      <AlertTriangle className="h-4 w-4 shrink-0"/>
                       <span>
                         ⚠ {parseResult.needsAttention.length} line(s) need attention (malformed or wrong field count)
                       </span>
                     </div>
                     <div className="flex items-center gap-1 text-[11px] font-normal">
                       <span>{malformedExpanded ? 'Hide' : 'Review & Fix'}</span>
-                      {malformedExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                      {malformedExpanded ? <ChevronUp className="h-3.5 w-3.5"/> : <ChevronDown className="h-3.5 w-3.5"/>}
                     </div>
                   </button>
 
@@ -1110,13 +1110,13 @@ export function ImportModal({
                             className={cx(
                               'rounded-lg p-2.5 space-y-2 border transition',
                               isSkipped
-                                ? 'opacity-50 border-slate-200 dark:border-white/5 bg-black/5'
-                                : 'border-rose-500/20 bg-white/70 dark:bg-zinc-900/80'
+                                ? 'opacity-50 border-[var(--border-subtle)] bg-black/5'
+                                : 'border-rose-500/20 bg-[var(--surface-card)]'
                             )}
                           >
                             <div className="flex items-center justify-between font-mono text-[11px]">
                               <span className="font-bold text-rose-500">Line #{row.lineNumber}</span>
-                              <span className="text-slate-500 dark:text-zinc-400 capitalize">
+                              <span className="text-[var(--text-secondary)] capitalize">
                                 {row.reason.replace(/_/g, ' ')}
                               </span>
                             </div>
@@ -1127,9 +1127,9 @@ export function ImportModal({
 
                             {/* Inline Edit Form for Malformed Row */}
                             {isEditing ? (
-                              <div className="space-y-2 pt-1 border-t border-slate-200 dark:border-white/10">
+                              <div className="space-y-2 pt-1 border-t border-[var(--border-subtle)]">
                                 <div>
-                                  <label className="text-[10px] font-bold text-slate-500">Front (Question)</label>
+                                  <label className="text-[10px] font-bold text-[var(--text-secondary)]">Front (Question)</label>
                                   <input
                                     className="input w-full text-xs font-mono"
                                     value={editingAttentionRow.question}
@@ -1141,7 +1141,7 @@ export function ImportModal({
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-[10px] font-bold text-slate-500">Back (Answer)</label>
+                                  <label className="text-[10px] font-bold text-[var(--text-secondary)]">Back (Answer)</label>
                                   <input
                                     className="input w-full text-xs font-mono"
                                     value={editingAttentionRow.answer}
@@ -1176,7 +1176,7 @@ export function ImportModal({
                                   onClick={() => handleFixAttentionRow(row)}
                                   className="btn-secondary !py-1 !px-2 text-xs flex items-center gap-1"
                                 >
-                                  <Edit2 className="h-3 w-3" />
+                                  <Edit2 className="h-3 w-3"/>
                                   <span>Fix inline</span>
                                 </button>
                                 <button
@@ -1208,7 +1208,7 @@ export function ImportModal({
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 overflow-hidden text-xs">
                   <div className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-semibold">
-                      <Zap className="h-4 w-4 shrink-0 text-amber-500" />
+                      <Zap className="h-4 w-4 shrink-0 text-amber-500"/>
                       <span>
                         ⚡ {parseResult.duplicates.length} duplicate match(es) detected (in paste or target deck)
                       </span>
@@ -1216,7 +1216,7 @@ export function ImportModal({
 
                     <div className="flex items-center gap-2 flex-wrap">
                       <select
-                        className="input !py-1 !px-2 text-xs bg-white dark:bg-zinc-800"
+                        className="input !py-1 !px-2 text-xs bg-[var(--surface-card)]"
                         value={duplicateOption}
                         onChange={(e) => setDuplicateOption(e.target.value as any)}
                         aria-label="Duplicate strategy"
@@ -1233,7 +1233,7 @@ export function ImportModal({
                         className="text-[11px] text-amber-800 dark:text-amber-200 hover:underline flex items-center gap-0.5"
                       >
                         <span>{duplicatesExpanded ? 'Hide' : 'Review'}</span>
-                        {duplicatesExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                        {duplicatesExpanded ? <ChevronUp className="h-3.5 w-3.5"/> : <ChevronDown className="h-3.5 w-3.5"/>}
                       </button>
                     </div>
                   </div>
@@ -1245,12 +1245,12 @@ export function ImportModal({
                         return (
                           <div
                             key={idx}
-                            className="flex items-center justify-between gap-2 p-1.5 rounded bg-white/60 dark:bg-zinc-900/60"
+                            className="flex items-center justify-between gap-2 p-1.5 rounded bg-[var(--surface-card)]"
                           >
                             <div className="min-w-0 flex-1 truncate">
                               <span className="font-bold text-amber-600 mr-1.5">#{dup.lineNumber}</span>
                               <span>“{dup.question}”</span>
-                              <span className="text-[10px] text-slate-400 ml-1.5">[{dup.type}]</span>
+                              <span className="text-[10px] text-[var(--text-tertiary)] ml-1.5">[{dup.type}]</span>
                             </div>
                             <button
                               type="button"
@@ -1278,20 +1278,20 @@ export function ImportModal({
               {activeCards.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl border border-slate-200 bg-white/70 p-2.5 dark:border-white/10 dark:bg-zinc-900/60 space-y-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">First Card</span>
-                    <p className="font-medium text-slate-800 dark:text-zinc-100 truncate">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">First Card</span>
+                    <p className="font-medium text-[var(--text-primary)] truncate">
                       Q: {activeCards[0].question}
                     </p>
-                    <p className="text-slate-500 dark:text-zinc-400 truncate">A: {activeCards[0].answer}</p>
+                    <p className="text-[var(--text-secondary)] truncate">A: {activeCards[0].answer}</p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-white/70 p-2.5 dark:border-white/10 dark:bg-zinc-900/60 space-y-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
                       Last Card (#{activeCards.length})
                     </span>
-                    <p className="font-medium text-slate-800 dark:text-zinc-100 truncate">
+                    <p className="font-medium text-[var(--text-primary)] truncate">
                       Q: {activeCards[activeCards.length - 1].question}
                     </p>
-                    <p className="text-slate-500 dark:text-zinc-400 truncate">
+                    <p className="text-[var(--text-secondary)] truncate">
                       A: {activeCards[activeCards.length - 1].answer}
                     </p>
                   </div>
@@ -1300,14 +1300,14 @@ export function ImportModal({
 
               {/* 8. Virtualised Cards Preview with Search & Inline Edit */}
               {activeCards.length > 0 && (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-zinc-900/40 space-y-2 p-3">
+                <div className="rounded-2xl border border-[var(--border-subtle)] overflow-hidden bg-[var(--surface-card)] space-y-2 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                       Parsed Cards Preview ({filteredPreviewCards.length})
                     </span>
 
                     <div className="relative w-full sm:w-60">
-                      <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]"/>
                       <input
                         type="text"
                         placeholder="Search cards..."
@@ -1383,7 +1383,7 @@ function VirtualizedCardList({
     <div
       ref={containerRef}
       onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-      className="overflow-y-auto scrollbar-thin rounded-xl border border-slate-100 dark:border-white/5 bg-slate-50/50 dark:bg-black/20"
+      className="overflow-y-auto scrollbar-thin rounded-xl border border-[var(--border-subtle)] bg-slate-50/50 dark:bg-black/20"
       style={{ height: CONTAINER_HEIGHT }}
       data-testid="virtualized-card-container"
     >
@@ -1396,10 +1396,10 @@ function VirtualizedCardList({
             return (
               <div
                 key={actualIndex}
-                className="grid grid-cols-[2rem,1fr,1.3fr,auto] gap-2.5 px-3 py-2 border-b border-slate-100 dark:border-white/[0.04] text-xs items-center hover:bg-white/70 dark:hover:bg-zinc-800/40 transition"
+                className="grid grid-cols-[2rem,1fr,1.3fr,auto] gap-2.5 px-3 py-2 border-b border-[var(--border-subtle)] text-xs items-center hover:bg-white/70 dark:hover:bg-zinc-800/40 transition"
                 style={{ minHeight: ROW_HEIGHT }}
               >
-                <span className="text-slate-400 font-mono text-[11px]">{actualIndex + 1}</span>
+                <span className="text-[var(--text-tertiary)] font-mono text-[11px]">{actualIndex + 1}</span>
 
                 {isEditing ? (
                   <>
@@ -1421,7 +1421,7 @@ function VirtualizedCardList({
                         className="btn-primary min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 !p-2 sm:!p-1 text-xs"
                         title="Save inline edit"
                       >
-                        <Check className="h-3.5 w-3.5" />
+                        <Check className="h-3.5 w-3.5"/>
                       </button>
                       <button
                         type="button"
@@ -1429,16 +1429,16 @@ function VirtualizedCardList({
                         className="btn-ghost min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 !p-2 sm:!p-1 text-xs"
                         title="Cancel edit"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        <X className="h-3.5 w-3.5"/>
                       </button>
                     </div>
                   </>
                 ) : (
                   <>
-                    <span className="font-medium text-slate-800 dark:text-zinc-200 line-clamp-2 select-text">
+                    <span className="font-medium text-[var(--text-primary)] line-clamp-2 select-text">
                       {card.question}
                     </span>
-                    <span className="text-slate-600 dark:text-zinc-400 line-clamp-2 select-text">
+                    <span className="text-[var(--text-secondary)] line-clamp-2 select-text">
                       {card.answer}
                     </span>
                     <button
@@ -1447,7 +1447,7 @@ function VirtualizedCardList({
                       className="icon-btn min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 !p-2 sm:!p-1 opacity-60 hover:opacity-100"
                       title="Edit card text"
                     >
-                      <Edit2 className="h-3 w-3" />
+                      <Edit2 className="h-3 w-3"/>
                     </button>
                   </>
                 )}

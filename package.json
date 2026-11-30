@@ -21,6 +21,7 @@
     "test:notes": "vitest run src/notes"
   },
   "dependencies": {
+    "@fontsource/eb-garamond": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/newsreader": "^5.3.0",
     "@fontsource/plus-jakarta-sans": "^5.3.0",

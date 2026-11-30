@@ -3,7 +3,7 @@ import { reconstructOneNoteStructureFromOutline } from './onenoteImporter';
 import { generateDeterministicSlopcardsCsv, resolveSlopcardsDeckTarget } from '../features/slopcardsBridge';
 import type { NotePage } from '../data/types';
 
-describe('OneNote Outline Importer & Deterministic Slopcards CSV', () => {
+describe('OneNote Outline Importer & Deterministic SlopCards CSV', () => {
   it('reconstructs sections and per-page names from PDF outline hierarchy', () => {
     const pageTexts = [
       { pageNum: 1, strings: ['Cost behaviour slides'] },
@@ -33,7 +33,7 @@ describe('OneNote Outline Importer & Deterministic Slopcards CSV', () => {
     expect(parsed!.sections[1].pages[0].title).toBe('Seminar 1 Pack');
   });
 
-  it('exports valid RFC-4180 CSV with blank card_id for Slopcards', () => {
+  it('exports valid RFC-4180 CSV with blank card_id for SlopCards', () => {
     const page: NotePage = {
       id: 'pg1',
       notebookId: 'nb1',
