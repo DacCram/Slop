@@ -478,7 +478,8 @@ export function nextDueAt(deck: Deck, now: number = Date.now()): number | null {
     if (c.state === 'learning') consider(c.dueAt ?? now);
     else if (c.state === 'review') {
       const moment = reviewDueMoment(c);
-      if (moment !== null) consider(moment > now ? moment : now);
+      // Already due but not shown means a daily limit is holding it back: it comes back tomorrow.
+      if (moment !== null) consider(moment > now ? moment : tomorrowStart);
       else consider(c.dueDate > today ? dayStartTimestamp(c.dueDate) : tomorrowStart);
     }
     else if (c.state === 'new' && newLeft === 0) consider(tomorrowStart);

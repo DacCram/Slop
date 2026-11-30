@@ -504,7 +504,7 @@ export function DeckEditorView({
   }, [filteredCards, displayLimit]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 pb-32 sm:pb-24">
+    <div className="mx-auto w-full max-w-5xl xl:max-w-6xl 2xl:max-w-7xl space-y-6 pb-32 sm:pb-24">
       {/* ---------------------------------------------------------------------------------- */}
       {/* 1. Header & Controls */}
       {/* ---------------------------------------------------------------------------------- */}

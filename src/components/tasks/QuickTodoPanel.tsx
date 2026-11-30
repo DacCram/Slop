@@ -193,11 +193,13 @@ export function QuickTodoPanel({ onOpenFullList }: { onOpenFullList: () => void 
               setOffset(next);
               writeSetting(POS_KEY, JSON.stringify(next));
             }}
-            className="fixed z-[61] flex w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[var(--surface-elevated)]/90 shadow-[0_24px_60px_rgba(0,0,0,0.45)] backdrop-blur-2xl"
+            className="fixed z-[61] flex w-[min(26rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-[30px] border border-white/10 shadow-[0_28px_70px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl"
             style={{
               right: 'max(1rem, env(safe-area-inset-right))',
               bottom: 'calc(var(--safe-bottom, 0px) + 5.5rem)',
-              maxHeight: 'min(30rem, calc(100dvh - 8rem))',
+              maxHeight: 'min(36rem, calc(100dvh - 8rem))',
+              // Near-opaque surface: the glass edge stays, but bright content behind can't wash out the text
+              background: 'color-mix(in srgb, var(--surface-elevated) 97%, transparent)',
             }}
           >
             {/* Grabber + header (drag handle) */}
@@ -236,7 +238,7 @@ export function QuickTodoPanel({ onOpenFullList }: { onOpenFullList: () => void 
 
             {/* Quick add */}
             <form
-              className="mx-3 mt-1 flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] py-1 pl-3 pr-1"
+              className="mx-3 mt-1 flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] py-1.5 pl-4 pr-1.5"
               onSubmit={(e) => {
                 e.preventDefault();
                 submit();
@@ -255,7 +257,7 @@ export function QuickTodoPanel({ onOpenFullList }: { onOpenFullList: () => void 
                 placeholder="Jot a task, e.g. Essay fri 3pm"
                 aria-label="New quick task"
                 enterKeyHint="done"
-                className="min-w-0 flex-1 bg-transparent text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
+                className="min-w-0 flex-1 bg-transparent text-base text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
               />
               <button
                 type="submit"
@@ -283,7 +285,7 @@ export function QuickTodoPanel({ onOpenFullList }: { onOpenFullList: () => void 
                 const lbl = getLabelVisual(t.space, labels);
                 const overdue = isTaskOverdue(t);
                 return (
-                  <li key={t.id} className="flex items-center gap-2.5 rounded-2xl px-2 py-1.5 hover:bg-[var(--surface-subtle)]/60">
+                  <li key={t.id} className="flex items-center gap-3 rounded-2xl px-2.5 py-2 hover:bg-[var(--surface-subtle)]">
                     <button
                       type="button"
                       role="checkbox"
@@ -304,7 +306,7 @@ export function QuickTodoPanel({ onOpenFullList }: { onOpenFullList: () => void 
                       <Check className="h-3 w-3 text-[var(--accent)] opacity-0 group-hover:opacity-100" />
                     </button>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm text-[var(--text-primary)]">{t.title}</div>
+                      <div className="truncate text-[15px] text-[var(--text-primary)]">{t.title}</div>
                       {(t.dueDate || lbl) && (
                         <div className="flex items-center gap-1.5 text-[10px] font-mono text-[var(--text-tertiary)]">
                           {lbl && <span className={cx('h-1.5 w-1.5 rounded-full', lbl.dotClass)} />}
@@ -317,7 +319,7 @@ export function QuickTodoPanel({ onOpenFullList }: { onOpenFullList: () => void 
                 );
               })}
             </ul>
-            <div className="border-t border-[var(--border-subtle)] px-4 py-1.5 text-center text-[10px] font-mono text-[var(--text-tertiary)]">
+            <div className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-2 text-center text-[10px] font-mono text-[var(--text-tertiary)]">
               Alt / Option + Q to toggle · drag the bar to move
             </div>
           </motion.div>

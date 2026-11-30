@@ -1372,3 +1372,14 @@ describe('SilverSurferMode UI & True Clone Verification (Sections 1–9)', () =>
     }
   });
 });
+
+describe('keyCodeOf (iPad hardware keyboard fallback)', () => {
+  it('derives codes from key when code is empty', async () => {
+    const { keyCodeOf } = await import('./SilverSurferMode');
+    expect(keyCodeOf({ code: '', key: ' ', location: 0 })).toBe('Space');
+    expect(keyCodeOf({ code: '', key: 'a', location: 0 })).toBe('KeyA');
+    expect(keyCodeOf({ code: '', key: 'ArrowLeft', location: 0 })).toBe('ArrowLeft');
+    expect(keyCodeOf({ code: '', key: 'Shift', location: 2 })).toBe('ShiftRight');
+    expect(keyCodeOf({ code: 'KeyW', key: 'w', location: 0 })).toBe('KeyW');
+  });
+});

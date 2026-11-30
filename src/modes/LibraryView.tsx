@@ -501,7 +501,7 @@ export function LibraryView({
 
   /* ---------- Render ---------- */
   return (
-    <div data-testid="library-view" className="mx-auto w-full max-w-5xl space-y-5 pb-6">
+    <div data-testid="library-view" className="mx-auto w-full max-w-[1440px] space-y-5 pb-6">
       {/* Header */}
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -846,7 +846,7 @@ export function LibraryView({
                         </button>
                       </div>
                     ) : (
-                      <ul className="border-t border-[var(--border-subtle)] sm:grid sm:grid-cols-2 sm:gap-px sm:bg-[var(--border-subtle)]">
+                      <ul className="border-t border-[var(--border-subtle)] sm:grid sm:grid-cols-2 2xl:grid-cols-3 sm:gap-px sm:bg-[var(--border-subtle)]">
                         {g.sets.map(({ deck, counts }) => {
                           const mastery = counts.total > 0 ? Math.round((counts.learned / counts.total) * 100) : 0;
                           return (
@@ -906,7 +906,19 @@ export function LibraryView({
                             </li>
                           );
                         })}
-                        {g.sets.length % 2 === 1 && <li aria-hidden className="hidden sm:block bg-[var(--surface-card)]" />}
+                        {/* Fillers so the last row of the 2- or 3-column grid stays a clean surface */}
+                        {[0, 1].map((i) => {
+                          const f2 = g.sets.length % 2;
+                          const f3 = (3 - (g.sets.length % 3)) % 3;
+                          if (i >= Math.max(f2, f3)) return null;
+                          return (
+                            <li
+                              key={`filler-${i}`}
+                              aria-hidden
+                              className={cx('hidden bg-[var(--surface-card)]', i < f2 ? 'sm:block' : 'sm:hidden', i < f3 ? '2xl:block' : '2xl:hidden')}
+                            />
+                          );
+                        })}
                       </ul>
                     )}
                   </motion.div>

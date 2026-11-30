@@ -292,6 +292,23 @@ export interface SilverSurferModeProps {
   enableFlashcards?: boolean;
 }
 
+/**
+ * KeyboardEvent.code, with a fallback derived from KeyboardEvent.key. Hardware keyboards on
+ * iPad Safari can report an empty code, which left the game ignoring every key there.
+ */
+export function keyCodeOf(e: Pick<KeyboardEvent, 'code' | 'key' | 'location'>): string {
+  if (e.code) return e.code;
+  const k = e.key;
+  if (k === ' ' || k === 'Spacebar') return 'Space';
+  if (k === 'Shift') return e.location === 2 ? 'ShiftRight' : 'ShiftLeft';
+  if (k === 'Up' || k === 'Down' || k === 'Left' || k === 'Right') return `Arrow${k}`;
+  if (/^Arrow(Up|Down|Left|Right)$/.test(k) || k === 'Enter' || k === 'Escape') return k;
+  if (k === 'Esc') return 'Escape';
+  if (/^[a-z]$/i.test(k)) return `Key${k.toUpperCase()}`;
+  if (/^[0-9]$/.test(k)) return `Digit${k}`;
+  return k;
+}
+
 export function SilverSurferMode({
   deck,
   onExit,
@@ -872,6 +889,7 @@ export function SilverSurferMode({
   }, [onBackToStudy, onExit]);
 
   const handleStartOrRestart = useCallback(() => {
+    modeRootRef.current?.focus({ preventScroll: true });
     const nextState = createInitialSilverSurferState();
     engineRef.current = nextState;
     careerRecordedRef.current = false;
@@ -1184,9 +1202,15 @@ export function SilverSurferMode({
     return () => observer.disconnect();
   }, []);
 
+  // Take keyboard focus on open so an iPad hardware keyboard drives the game straight away
+  useEffect(() => {
+    modeRootRef.current?.focus({ preventScroll: true });
+  }, []);
+
   // Keyboard controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const code = keyCodeOf(e);
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -1196,7 +1220,7 @@ export function SilverSurferMode({
       }
       if (isBreakPausedRef.current) return;
 
-      if (e.code === 'Escape') {
+      if (code === 'Escape') {
         if (manualOpenRef.current && (status === 'start' || status === 'paused')) {
           setManualOpen(false);
           return;
@@ -1208,32 +1232,32 @@ export function SilverSurferMode({
         return;
       }
 
-      if (e.code === 'KeyF' && (status === 'start' || status === 'playing' || status === 'paused')) {
+      if (code === 'KeyF' && (status === 'start' || status === 'playing' || status === 'paused')) {
         e.preventDefault();
         handleToggleFullscreen();
         return;
       }
 
-      if (e.code === 'KeyP') {
+      if (code === 'KeyP') {
         e.preventDefault();
         handleTogglePause();
         return;
       }
 
-      if (e.code === 'KeyN' && (status === 'start' || status === 'playing' || status === 'paused')) {
+      if (code === 'KeyN' && (status === 'start' || status === 'playing' || status === 'paused')) {
         e.preventDefault();
         handleToggleNightMode();
         return;
       }
 
-      if (e.code === 'KeyC' && (status === 'start' || status === 'playing' || status === 'paused')) {
+      if (code === 'KeyC' && (status === 'start' || status === 'playing' || status === 'paused')) {
         e.preventDefault();
         handleToggleCameraMode();
         return;
       }
 
       if (status === 'start') {
-        if (e.code === 'Space' || e.code === 'Enter') {
+        if (code === 'Space' || code === 'Enter') {
           e.preventDefault();
           handleStartOrRestart();
         }
@@ -1241,7 +1265,7 @@ export function SilverSurferMode({
       }
 
       if (status === 'paused') {
-        if (e.code === 'Space') {
+        if (code === 'Space') {
           e.preventDefault();
           handleTogglePause();
         }
@@ -1249,7 +1273,7 @@ export function SilverSurferMode({
       }
 
       if (status === 'gameover') {
-        if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyR') {
+        if (code === 'Space' || code === 'Enter' || code === 'KeyR') {
           e.preventDefault();
           handleStartOrRestart();
         }
@@ -1268,29 +1292,29 @@ export function SilverSurferMode({
       }
 
       if (status === 'playing') {
-        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
+        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(code)) {
           e.preventDefault();
         }
 
-        const wasDown = Boolean(keysDownRef.current[e.code]);
-        keysDownRef.current[e.code] = true;
+        const wasDown = Boolean(keysDownRef.current[code]);
+        keysDownRef.current[code] = true;
 
         if (!wasDown) {
-          if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+          if (code === 'KeyA' || code === 'ArrowLeft') {
             inputRef.current.steerLeftTrigger = true;
-          } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+          } else if (code === 'KeyD' || code === 'ArrowRight') {
             inputRef.current.steerRightTrigger = true;
-          } else if (e.code === 'KeyQ') {
+          } else if (code === 'KeyQ') {
             inputRef.current.rollLeftTrigger = true;
-          } else if (e.code === 'KeyE') {
+          } else if (code === 'KeyE') {
             inputRef.current.rollRightTrigger = true;
-          } else if (e.code === 'KeyR') {
+          } else if (code === 'KeyR') {
             inputRef.current.rollInPlaceTrigger = true;
-          } else if (e.code === 'KeyB') {
+          } else if (code === 'KeyB') {
             if (activateHoverboardCharge(engineRef.current, muted)) {
               syncHudFromEngine(engineRef.current);
             }
-          } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
+          } else if (code === 'KeyS' || code === 'ArrowDown') {
             flySuppressedUntilReleaseRef.current = true;
             flyButtonPressTimeRef.current = null;
             gestureFlyRef.current = false;
@@ -1300,7 +1324,7 @@ export function SilverSurferMode({
             if (!engineRef.current.player.grounded || engineRef.current.player.y > 0.05) {
               playSilverSurferSound('dive', muted);
             }
-          } else if (e.code === 'Space') {
+          } else if (code === 'Space') {
             flySuppressedUntilReleaseRef.current = false;
             inputRef.current.hopTrigger = true; // Hop lifts immediately on Space tap
             inputRef.current.flyHeld = true; // hold = fly: thrust + AIR drain from the first frame
@@ -1329,9 +1353,10 @@ export function SilverSurferMode({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      keysDownRef.current[e.code] = false;
+      const code = keyCodeOf(e);
+      keysDownRef.current[code] = false;
 
-      if (status === 'playing' && e.code === 'Space') {
+      if (status === 'playing' && code === 'Space') {
         e.preventDefault();
         spacePressTimeRef.current = null;
         flySuppressedUntilReleaseRef.current = false;
@@ -1956,7 +1981,15 @@ export function SilverSurferMode({
     <div
       ref={modeRootRef}
       data-testid="silver-surfer-mode"
-      style={{ touchAction: 'none' }}
+      // Focusable so hardware keyboards (iPad) deliver key events to the game after a tap
+      tabIndex={-1}
+      onPointerDown={(e) => {
+        const t = e.target as HTMLElement;
+        if (!t.closest('input, textarea, select, [contenteditable="true"]')) {
+          modeRootRef.current?.focus({ preventScroll: true });
+        }
+      }}
+      style={{ touchAction: 'none', outline: 'none' }}
       className={
         isFullscreen
           ? 'fixed inset-0 z-[100] w-screen h-dvh max-h-dvh overflow-hidden touch-none select-none flex flex-col justify-between p-0 bg-[#141413] text-[#FAF9F5]'

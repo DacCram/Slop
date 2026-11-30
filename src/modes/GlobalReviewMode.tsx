@@ -34,6 +34,7 @@ import { previewGradeLabel, previewLabels, RATING_LABELS } from '../lib/sm2';
 import { GradeScale } from '../components/GradeScale';
 import { CardMemoryInfo } from '../components/CardMemoryInfo';
 import { useFeatureEnabled } from '../hooks/useFeatureEnabled';
+import { useTouchTablet } from '../hooks/useTouchTablet';
 import { getDeckScheduler } from '../lib/fsrs';
 import { getFolderCounts, getQueueCounts, findNextQueueItem } from '../lib/counts';
 import { haptic } from '../lib/haptics';
@@ -574,6 +575,7 @@ export function GlobalReviewMode({
 
   // Answer card helper - ONLY switches to next card AFTER rating/categorizing
   const gradeSliderOn = useFeatureEnabled('gradeSlider');
+  const touchTablet = useTouchTablet();
   const gradeSubmitRef = useRef<(() => void) | null>(null);
   const registerGradeSubmit = useCallback((fn: (() => void) | null) => {
     gradeSubmitRef.current = fn;
@@ -918,7 +920,7 @@ export function GlobalReviewMode({
           </div>
 
         {/* 2. PC Original Horizontal Folder Selection Pills (hidden on mobile, spacious horizontal recap strip on PC) */}
-        {folders.length > 0 && (
+        {folders.length > 0 && !touchTablet && (
           <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5 flex-1 min-w-0 justify-center">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] inline-flex items-center gap-1 shrink-0">
               <AnimatedFolderIcon className="h-3.5 w-3.5" />
@@ -1331,10 +1333,10 @@ export function GlobalReviewMode({
               <StudyStopwatch paused={!currentItem} compact />
               {/* Mobile Only: Compact proportional folder selector pill */}
               {folders.length > 0 ? (
-                <div className="sm:hidden relative inline-flex items-center shrink-0">
-                  <div className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[11px] font-semibold text-[var(--text-primary)] shadow-2xs">
+                <div className={cx(touchTablet ? 'inline-flex' : 'sm:hidden inline-flex', 'relative items-center shrink-0')}>
+                  <div className="inline-flex items-center gap-1 h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[11px] sm:text-xs font-semibold text-[var(--text-primary)] shadow-2xs">
                     <AnimatedFolderIcon className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" />
-                    <span className="font-semibold text-[var(--text-primary)] truncate max-w-[92px]">
+                    <span className="font-semibold text-[var(--text-primary)] truncate max-w-[92px] sm:max-w-[220px]">
                       {isAllSelected
                         ? `All (${folderCounts['all'] ?? 0})`
                         : !selectedFolderIds[0] || selectedFolderIds[0] === 'all'

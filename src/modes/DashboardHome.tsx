@@ -1725,46 +1725,9 @@ export function DashboardHome({
 
               <div className="flex items-center gap-2 flex-wrap">
                 {selectedForecastDay ? (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-mono bg-[var(--accent-subtle)] text-[var(--accent)] border border-[var(--accent)]/30">
-                    <span className="font-bold">
-                      {selectedForecastDay.isToday
-                        ? `${selectedForecastDay.label}: ${selectedForecastDay.reviewCount ?? 0} due reviews · ${selectedForecastDay.learningCount ?? 0} learning · ${selectedForecastDay.newCount ?? 0} new`
-                        : `${selectedForecastDay.label} (${selectedForecastDay.count} scheduled)`}:
-                    </span>
-                    {forecastCourseBreakdown.length > 0 ? (
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {forecastCourseBreakdown.map((item, idx) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              if (item.isCourse) {
-                                onSelectFolder(item.id);
-                              } else {
-                                onOpenDeck(item.id, 'review');
-                              }
-                            }}
-                            className="hover:underline font-semibold text-[var(--text-primary)] cursor-pointer inline-flex items-center gap-0.5"
-                            title={item.isCourse ? `Jump to course: ${item.name}` : `Study deck: ${item.name}`}
-                          >
-                            <span>{item.name} ({item.count})</span>
-                            {idx < forecastCourseBreakdown.length - 1 && <span className="opacity-40">·</span>}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <span>All courses caught up</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedForecastDate(null)}
-                      className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center ml-1 p-2 sm:p-0.5 rounded-full hover:bg-[var(--accent)]/20 transition cursor-pointer"
-                      title="Clear forecast day filter"
-                      aria-label="Clear day filter"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
+                  <span className="text-xs font-mono text-[var(--text-secondary)]">
+                    {selectedForecastDay.label} · {selectedForecastDay.count} scheduled
+                  </span>
                 ) : (
                   <span className="text-xs font-mono text-[var(--text-secondary)]" title="Bar heights are normalized to a maximum cap to prevent outliers from compressing the chart">
                     {`Capped scale · ${forecast.totalScheduled} scheduled`}
@@ -1782,6 +1745,68 @@ export function DashboardHome({
                 setSelectedForecastDate((curr) => (curr === dateStr ? null : dateStr))
               }
             />
+
+            {selectedForecastDay && (
+              <div
+                data-testid="forecast-day-detail"
+                className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/50 p-3.5 sm:p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[var(--text-primary)]">
+                      {selectedForecastDay.isToday ? 'Today' : selectedForecastDay.label}
+                    </div>
+                    <div className="text-[11px] font-mono text-[var(--text-tertiary)]">
+                      {selectedForecastDay.count} scheduled
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedForecastDate(null)}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                    title="Clear forecast day filter"
+                    aria-label="Clear day filter"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {selectedForecastDay.isToday && (
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { label: 'Due', value: selectedForecastDay.reviewCount ?? 0, tone: 'text-emerald-500' },
+                      { label: 'Learning', value: selectedForecastDay.learningCount ?? 0, tone: 'text-amber-500' },
+                      { label: 'New', value: selectedForecastDay.newCount ?? 0, tone: 'text-sky-500' },
+                    ].map((st) => (
+                      <div key={st.label} className="rounded-2xl bg-[var(--surface-card)] px-2 py-2 text-center">
+                        <div className={cx('font-mono text-lg font-bold tabular-nums', st.tone)}>{st.value}</div>
+                        <div className="text-[10px] text-[var(--text-tertiary)]">{st.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {forecastCourseBreakdown.length > 0 ? (
+                  <ul className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl bg-[var(--surface-card)]">
+                    {forecastCourseBreakdown.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => (item.isCourse ? onSelectFolder(item.id) : onOpenDeck(item.id, 'review'))}
+                          className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition cursor-pointer"
+                          title={item.isCourse ? `Jump to course: ${item.name}` : `Study deck: ${item.name}`}
+                        >
+                          <span className="min-w-0 truncate">{item.name}</span>
+                          <span className="shrink-0 rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
+                            {item.count}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-[var(--text-secondary)]">All courses caught up</p>
+                )}
+              </div>
+            )}
           </section>
 
           {/* Analytics Bento Row (12-Week Activity + Accuracy, Weekly Retention, 14-Day Backlog Burn-Down) */}

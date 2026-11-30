@@ -1458,12 +1458,15 @@ export default function App() {
             style={{ bottom: 'var(--keyboard-inset-bottom, 0px)' }}
             className="fixed inset-0 z-40 w-full overflow-hidden flex flex-col justify-between bg-[var(--bg-base)] md:relative md:inset-auto md:!bottom-auto md:z-auto md:!h-full md:flex-1 md:min-h-0"
           >
-            <AnimatePresence>
+            {/* initial={false}: no fade on first paint. The outgoing view is lifted out of the flex flow
+                (absolute, pointer-events off) so it never splits the height with the incoming view, even if
+                its fade-out stalls (e.g. the iPad app is backgrounded mid-transition). */}
+            <AnimatePresence initial={false}>
               <motion.div
                 key={viewKey}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                exit={{ opacity: 0, position: 'absolute', inset: 0, pointerEvents: 'none', transition: { duration: 0.12 } }}
                 transition={{ duration: 0.12 }}
                 className="flex-1 flex flex-col h-full min-h-0 w-full overflow-hidden"
               >

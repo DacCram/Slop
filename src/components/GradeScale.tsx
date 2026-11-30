@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import type { Rating } from '../types';
 import { clampGrade, isWholeGrade, nearestRating } from '../lib/fsrs';
 import { RATING_LABELS } from '../lib/sm2';
@@ -14,13 +15,15 @@ const STOP_RGB: Record<Rating, [number, number, number]> = {
 };
 
 const STOPS: Rating[] = [1, 2, 3, 4];
-/** Stops sit in the centre of four equal zones, so a tap on a label is exactly that grade. */
+/** Grades sit in the centre of four equal zones, so a tap on a label is exactly that grade. */
 const EDGE = 12.5;
 const SPAN = 75;
-/** Vertical drag distance (px) that cancels a slide without rating. */
-const CANCEL_PX = 56;
-/** Movement (px) below which a press counts as a tap on a preset. */
+/** Movement (px) below which a press counts as a tap. */
 const TAP_PX = 6;
+/** A second tap within this many grade units of the pending pick confirms it. */
+const CONFIRM_RADIUS = 0.35;
+/** Taps this close to a whole grade snap onto it. */
+const SNAP = 0.15;
 
 function gradeToPct(g: number): number {
   return EDGE + ((g - 1) / 3) * SPAN;
@@ -36,7 +39,7 @@ function colorFor(g: number, alpha = 1): string {
   return `rgba(${mix[0]}, ${mix[1]}, ${mix[2]}, ${alpha})`;
 }
 
-function describeGrade(g: number): string {
+export function describeGrade(g: number): string {
   if (isWholeGrade(g)) return RATING_LABELS[nearestRating(g)];
   const lo = Math.floor(g) as Rating;
   const w = g - lo;
@@ -49,46 +52,34 @@ export interface GradeScaleProps {
   labels: Record<Rating, string> | null;
   /** Interval preview for any grade on the scale. */
   previewFor: (grade: number) => string;
-  /** Rate with a whole rating; grade is passed when the user released between two grades. */
+  /** Rate with a whole rating; grade is passed for an in-between pick. */
   onRate: (rating: Rating, grade?: number) => void;
-  /** Grade to highlight as a suggestion (e.g. from a typed answer). */
+  /** Grade to suggest (e.g. from a typed answer); shown as the starting pick. */
   initial?: Rating | null;
-  /** Kept for API compatibility; the scale rates on release so there is nothing pending. */
+  /** Lets the host's Enter key confirm the current pick. */
   registerSubmit?: (submit: (() => void) | null) => void;
 }
 
 /**
- * Experimental FSRS grading capsule.
- * - Tap a grade: rates it instantly (keys 1 to 4 still work).
- * - Press, slide and release: rates the exact in-between grade in one motion.
- * - Slide away vertically before releasing to cancel.
+ * Experimental FSRS grading capsule, two deliberate steps:
+ *   1. Tap a grade or slide anywhere along the capsule to pick a point (nothing is rated yet).
+ *   2. Tap the same spot again, tap the check bubble, or press Enter to rate it.
+ * Tapping somewhere else moves the pick. Keys 1 to 4 still rate instantly.
  */
 export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit }: GradeScaleProps) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const press = useRef<{ x: number; y: number; moved: boolean; id: number } | null>(null);
+  const press = useRef<{ x: number; id: number; moved: boolean } | null>(null);
   const lastStop = useRef<number>(0);
-  const [value, setValue] = useState<number | null>(null);
-  const [cancelling, setCancelling] = useState(false);
-  const [focusValue, setFocusValue] = useState<number>(initial ?? 3);
+  const [live, setLive] = useState<number | null>(null);
+  const [pending, setPending] = useState<number | null>(initial ?? null);
+  const [pulse, setPulse] = useState(0);
 
   useEffect(() => {
-    registerSubmit?.(null);
-  }, [registerSubmit]);
+    setPending(initial ?? null);
+  }, [initial]);
 
-  const active = value !== null;
-  const shown = value ?? focusValue;
-  const preview = useMemo(() => (active ? previewFor(shown) : ''), [active, previewFor, shown]);
-
-  const gradeAt = useCallback((clientX: number): number => {
-    const el = trackRef.current;
-    if (!el) return 3;
-    const rect = el.getBoundingClientRect();
-    const pct = ((clientX - rect.left) / rect.width) * 100;
-    const g = 1 + ((pct - EDGE) / SPAN) * 3;
-    const clamped = clampGrade(g);
-    const whole = Math.round(clamped);
-    return Math.abs(clamped - whole) <= 0.08 ? whole : clamped;
-  }, []);
+  const shown = live ?? pending;
+  const preview = useMemo(() => (shown !== null ? previewFor(shown) : ''), [previewFor, shown]);
 
   const commit = useCallback(
     (g: number) => {
@@ -99,130 +90,180 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
     [onRate],
   );
 
+  useEffect(() => {
+    registerSubmit?.(pending !== null ? () => commit(pending) : null);
+    return () => registerSubmit?.(null);
+  }, [registerSubmit, pending, commit]);
+
+  const gradeAt = useCallback((clientX: number, snap: boolean): number => {
+    const el = trackRef.current;
+    if (!el) return 3;
+    const rect = el.getBoundingClientRect();
+    const pct = ((clientX - rect.left) / rect.width) * 100;
+    const g = clampGrade(1 + ((pct - EDGE) / SPAN) * 3);
+    const whole = Math.round(g);
+    return Math.abs(g - whole) <= (snap ? SNAP : 0.06) ? whole : g;
+  }, []);
+
   const track = (g: number) => {
     const whole = isWholeGrade(g) ? Math.round(g) : -1;
     if (whole !== lastStop.current) {
       lastStop.current = whole;
       if (whole > 0) haptic('selection');
     }
-    setValue(g);
+    setLive(g);
+  };
+
+  const pick = (g: number) => {
+    setPending(g);
+    setPulse((n) => n + 1);
+    haptic('selection');
   };
 
   return (
     <div className="relative flex-1 min-w-0 select-none" data-testid="grade-scale">
-      {/* Floating readout while sliding */}
+      {/* Pick bubble: shows the grade and time; tapping it confirms */}
       <div
-        aria-hidden
         className={cx(
-          'pointer-events-none absolute -top-9 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 px-3 py-1 text-[11px] font-semibold text-white shadow-lg backdrop-blur-xl transition-opacity duration-150',
-          active && !cancelling ? 'opacity-100' : 'opacity-0',
+          'absolute -top-11 z-20 -translate-x-1/2 transition-[left,opacity,transform] duration-150 ease-out',
+          shown !== null ? 'opacity-100' : 'pointer-events-none opacity-0 translate-y-1',
         )}
-        style={{ left: `${gradeToPct(shown)}%`, background: colorFor(shown, 0.85) }}
+        // Keep the bubble fully on screen at the Again/Easy ends
+        style={{ left: `clamp(78px, ${gradeToPct(shown ?? 3)}%, calc(100% - 78px))` }}
       >
-        {describeGrade(shown)} <span className="font-mono opacity-85">· {preview}</span>
+        <button
+          type="button"
+          key={pulse}
+          data-testid="grade-scale-confirm"
+          disabled={pending === null || live !== null}
+          onClick={() => pending !== null && commit(pending)}
+          className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 py-1 pl-3 pr-1 text-[11px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 cursor-pointer disabled:cursor-default"
+          style={{ background: colorFor(shown ?? 3, 0.92) }}
+        >
+          <span>{shown !== null ? describeGrade(shown) : ''}</span>
+          <span className="font-mono opacity-85">{preview}</span>
+          <span
+            className={cx(
+              'inline-flex h-6 items-center gap-1 rounded-full bg-black/25 px-2 text-[10px] font-bold uppercase tracking-wide transition-opacity',
+              live !== null ? 'opacity-40' : 'opacity-100',
+            )}
+          >
+            <Check className="h-3 w-3" />
+            Rate
+          </span>
+        </button>
       </div>
 
       <div
         ref={trackRef}
         role="slider"
         tabIndex={0}
-        aria-label="Grade this card. Tap a grade, or slide and release for an in-between grade."
+        aria-label="Grade this card. Tap or slide to pick, then tap again to rate."
         aria-valuemin={1}
         aria-valuemax={4}
-        aria-valuenow={shown}
-        aria-valuetext={describeGrade(shown)}
-        className={cx(
-          'relative h-[58px] sm:h-16 w-full overflow-hidden rounded-full border border-white/10 bg-[var(--surface-card)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_8px_24px_rgba(0,0,0,0.25)] backdrop-blur-xl touch-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
-          cancelling && 'opacity-60',
-        )}
+        aria-valuenow={shown ?? 3}
+        aria-valuetext={shown !== null ? `${describeGrade(shown)}, next review ${preview}` : 'No grade picked'}
+        className="relative h-[60px] sm:h-16 w-full overflow-hidden rounded-full border border-white/10 bg-[var(--surface-card)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_30px_rgba(0,0,0,0.28)] backdrop-blur-xl touch-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         onPointerDown={(e) => {
           if (e.button !== 0 && e.pointerType === 'mouse') return;
           try {
             e.currentTarget.setPointerCapture?.(e.pointerId);
           } catch {
-            /* synthetic or already-released pointer: carry on without capture */
+            /* synthetic or already-released pointer */
           }
-          press.current = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+          press.current = { x: e.clientX, id: e.pointerId, moved: false };
           lastStop.current = 0;
-          setCancelling(false);
-          track(gradeAt(e.clientX));
         }}
         onPointerMove={(e) => {
           const p = press.current;
           if (!p || p.id !== e.pointerId) return;
-          if (Math.abs(e.clientX - p.x) > TAP_PX) p.moved = true;
-          setCancelling(Math.abs(e.clientY - p.y) > CANCEL_PX);
-          track(gradeAt(e.clientX));
+          if (!p.moved && Math.abs(e.clientX - p.x) <= TAP_PX) return;
+          p.moved = true;
+          track(gradeAt(e.clientX, false));
         }}
         onPointerUp={(e) => {
           const p = press.current;
           press.current = null;
           if (!p) return;
-          const g = gradeAt(e.clientX);
-          const cancelled = Math.abs(e.clientY - p.y) > CANCEL_PX;
-          setValue(null);
-          setCancelling(false);
-          if (cancelled) return;
-          // A tap always picks the preset under the finger; a slide keeps the exact value.
-          commit(p.moved ? g : Math.round(g));
+          setLive(null);
+          if (p.moved) {
+            pick(gradeAt(e.clientX, false));
+            return;
+          }
+          const g = gradeAt(e.clientX, true);
+          if (pending !== null && Math.abs(g - pending) <= CONFIRM_RADIUS) {
+            commit(pending);
+          } else {
+            pick(g);
+          }
         }}
         onPointerCancel={() => {
           press.current = null;
-          setValue(null);
-          setCancelling(false);
+          setLive(null);
         }}
         onKeyDown={(e) => {
           const step = e.shiftKey ? 0.5 : 0.1;
+          const base = pending ?? 3;
           if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
             e.preventDefault();
             e.stopPropagation();
-            setFocusValue((v) => clampGrade(v - step));
+            setPending(clampGrade(base - step));
           } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
             e.preventDefault();
             e.stopPropagation();
-            setFocusValue((v) => clampGrade(v + step));
+            setPending(clampGrade(base + step));
           } else if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             e.stopPropagation();
-            commit(focusValue);
+            if (pending !== null) commit(pending);
+            else setPending(3);
+          } else if (e.key === 'Escape') {
+            setPending(null);
           }
         }}
       >
-        {/* Soft colour wash that follows the finger */}
+        {/* Resting tint so the four zones read as one continuous scale */}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 transition-[background] duration-150"
+          className="pointer-events-none absolute inset-0"
           style={{
-            background: active
-              ? `radial-gradient(120px 80px at ${gradeToPct(shown)}% 50%, ${colorFor(shown, 0.35)}, transparent 70%)`
-              : `linear-gradient(90deg, ${colorFor(1, 0.08)}, ${colorFor(2, 0.06)} 37%, ${colorFor(3, 0.06)} 63%, ${colorFor(4, 0.08)})`,
+            background: `linear-gradient(90deg, ${colorFor(1, 0.1)}, ${colorFor(2, 0.07)} 37%, ${colorFor(3, 0.07)} 63%, ${colorFor(4, 0.1)})`,
           }}
         />
 
-        {/* Lens: a glass capsule that slides between the four grades */}
-        <div
-          aria-hidden
-          className={cx(
-            'pointer-events-none absolute top-1 bottom-1 w-[24%] -translate-x-1/2 rounded-full border border-white/20 bg-white/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] backdrop-blur-md',
-            active ? 'opacity-100' : 'opacity-0',
-            press.current?.moved ? '' : 'transition-[left,opacity] duration-150 ease-out',
-          )}
-          style={{ left: `${gradeToPct(shown)}%`, boxShadow: `0 0 0 1px ${colorFor(shown, 0.45)} inset` }}
-        />
+        {/* Lens: glass pill marking the picked point */}
+        {shown !== null && (
+          <div
+            aria-hidden
+            className={cx(
+              'pointer-events-none absolute top-1.5 bottom-1.5 w-[23%] -translate-x-1/2 rounded-full border backdrop-blur-md',
+              live !== null ? '' : 'transition-[left,background,border-color] duration-200 ease-out',
+            )}
+            style={{
+              left: `${gradeToPct(shown)}%`,
+              background: colorFor(shown, 0.16),
+              borderColor: colorFor(shown, 0.55),
+              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.22), 0 0 24px ${colorFor(shown, 0.25)}`,
+            }}
+          />
+        )}
 
-        {/* The four grades, each a quarter of the capsule */}
+        {/* The four grades */}
         <div className="relative grid h-full grid-cols-4">
           {STOPS.map((r) => {
-            const near = active ? Math.max(0, 1 - Math.abs(shown - r)) : initial === r ? 0.6 : 0;
+            const near = shown !== null ? Math.max(0, 1 - Math.abs(shown - r) * 1.4) : 0;
             return (
               <div key={r} className="flex flex-col items-center justify-center leading-tight" data-testid={`grade-stop-${r}`}>
                 <span
-                  className="font-mono text-[12px] sm:text-[13px] font-bold tabular-nums transition-colors"
-                  style={{ color: colorFor(r, 0.55 + near * 0.45) }}
+                  className="font-mono text-[12px] sm:text-[13px] font-bold tabular-nums"
+                  style={{ color: colorFor(r, 0.6 + near * 0.4) }}
                 >
                   {labels?.[r] ?? ''}
                 </span>
-                <span className="mt-0.5 text-[11px] sm:text-xs font-semibold text-[var(--text-primary)]" style={{ opacity: 0.6 + near * 0.4 }}>
+                <span
+                  className="mt-0.5 text-[11px] sm:text-xs font-semibold text-[var(--text-primary)]"
+                  style={{ opacity: 0.55 + near * 0.45 }}
+                >
                   {RATING_LABELS[r]}
                   <span className="hidden sm:inline font-mono text-[9px] text-[var(--text-tertiary)]"> {r}</span>
                 </span>
@@ -231,12 +272,10 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           })}
         </div>
 
-        {/* Thin progress line along the bottom edge marking the exact grade */}
-        <div
-          aria-hidden
-          className={cx('pointer-events-none absolute bottom-[3px] h-[3px] w-6 -translate-x-1/2 rounded-full', active ? 'opacity-100' : 'opacity-0')}
-          style={{ left: `${gradeToPct(shown)}%`, background: colorFor(shown) }}
-        />
+        {/* Hairline ticks between zones */}
+        {[25, 50, 75].map((x) => (
+          <span key={x} aria-hidden className="pointer-events-none absolute top-1/2 h-5 w-px -translate-y-1/2 bg-[var(--border-subtle)]" style={{ left: `${x}%` }} />
+        ))}
       </div>
     </div>
   );

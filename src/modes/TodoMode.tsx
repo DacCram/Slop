@@ -528,7 +528,7 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
   return (
     <div
       data-testid="todo-mode-view"
-      className="mx-auto w-full max-w-6xl flex flex-col gap-3"
+      className="mx-auto w-full max-w-[1440px] flex flex-col gap-3"
       style={{ ['--todo-sticky-h' as string]: `${stickyHeight}px` }}
     >
       {/* Sticky header block: stays pinned while the whole page scrolls, so the wheel works anywhere on screen */}
@@ -792,7 +792,7 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
       </div>
 
       {/* Main Responsive Workspace: Spacious 2-Column on Desktop (lg+), Single Column on Mobile */}
-      <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_350px] xl:grid-cols-[minmax(0,1fr)_380px] gap-3 lg:gap-6 lg:items-start">
+      <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_350px] xl:grid-cols-[minmax(0,1fr)_400px] 2xl:grid-cols-[minmax(0,1fr)_440px] gap-3 lg:gap-6 lg:items-start">
         {/* Mobile Composer + Banners */}
         <div className="lg:hidden shrink-0 space-y-2">
           <TaskComposer
