@@ -76,12 +76,13 @@ export function getFolderNewBonus(folder: Folder, decks: Deck[], today: string):
   return bonus;
 }
 
-/** Remaining new cards available for a course folder today. */
-export function getFolderNewLeft(folder: Folder, decks: Deck[], today: string): number {
-  const cap = getFolderNewCap(folder);
-  const done = getFolderNewDone(folder, decks, today);
-  const bonus = getFolderNewBonus(folder, decks, today);
-  return Math.max(0, cap + bonus - done);
+/**
+ * Remaining new cards available for a course folder today.
+ * Courses no longer share a daily new-card cap: each set follows its own New cards / day setting,
+ * so a set is never cut short because another set in the same course was studied first.
+ */
+export function getFolderNewLeft(_folder: Folder, _decks: Deck[], _today: string): number {
+  return Number.POSITIVE_INFINITY;
 }
 
 /**
@@ -193,15 +194,18 @@ export function getFolderCounts(
   let totalCards = 0;
   let reviewCount = 0;
 
+  let newAvailable = 0;
   for (const d of folderDecks) {
-    const { reviewLeft } = limitsLeft(d, today);
+    const { reviewLeft, newLeft } = limitsLeft(d, today);
     let deckReviewDue = 0;
+    let deckNew = 0;
 
     for (const c of d.cards) {
       if (c.hidden) continue;
       totalCards++;
       if (c.state === 'new') {
         newTotal++;
+        deckNew++;
       } else if (c.state === 'learning') {
         learningTotal++;
         if ((c.dueAt ?? 0) <= now + LEARN_AHEAD_MS) learningSoon++;
@@ -216,10 +220,12 @@ export function getFolderCounts(
     }
 
     reviewCount += Math.min(deckReviewDue, reviewLeft);
+    // Each set introduces new cards up to its own daily limit
+    newAvailable += Math.min(deckNew, Math.max(0, newLeft));
   }
 
   const vacationPaused = isVacationActive(today);
-  const newCount = vacationPaused ? 0 : Math.max(0, Math.min(newTotal, folderNewLimit));
+  const newCount = vacationPaused ? 0 : Math.max(0, Math.min(newAvailable, folderNewLimit));
   const started = learningTotal + learned;
   const totalDue = newCount + learningSoon + reviewCount;
 
@@ -649,7 +655,8 @@ export function calculateReviewForecast(
   for (const [folderId, fDecks] of folderDecksMap.entries()) {
     const folder = folderMap.get(folderId)!;
     const fCounts = getFolderCounts(folder, fDecks, now);
-    const cap = getFolderNewCap(folder);
+    // Each set introduces up to its own daily limit, so the course pace is their sum
+    const cap = fDecks.reduce((sum, d) => sum + Math.max(0, d.settings.newPerDay), 0);
     const remainingNew = Math.max(0, fCounts.newTotal - fCounts.new);
     backlogItems.push({ remainingNew, dailyCap: cap });
   }

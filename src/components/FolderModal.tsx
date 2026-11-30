@@ -96,23 +96,6 @@ export function FolderModal({ open, folder, onClose, onSave, onDelete, onOpenAiE
 
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-            Daily New Cards Limit
-          </label>
-          <input
-            type="number"
-            min={0}
-            max={9999}
-            className="input"
-            value={newPerDay}
-            onChange={(e) => setNewPerDay(Math.max(0, Number(e.target.value) || 0))}
-          />
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Daily new cards cap across all decks in this course (default: 20).
-          </p>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
             Target Exam Date (Optional) <span className="normal-case text-[var(--text-muted)] font-normal">(YYYY-MM-DD)</span>
           </label>
           <input

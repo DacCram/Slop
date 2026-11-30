@@ -14,8 +14,6 @@ import {
   getFolderCounts,
   getDeckCounts,
   findNextQueueItem,
-  getFolderNewCap,
-  getFolderNewDone,
   calculateReviewForecast,
   type CountsBreakdown,
   type ReviewForecast,
@@ -311,30 +309,16 @@ export function verifyDayInvariants(
     }
   }
 
-  // Invariant 3: The new-card cap is never exceeded within a study day
-  for (const f of folders) {
-    const fDecks = decks.filter((d) => d.folderId === f.id);
-    const done = getFolderNewDone(f, fDecks, todayStr);
-    const cap = getFolderNewCap(f);
-    if (done > cap) {
-      violations.push({
-        day,
-        dateStr: todayStr,
-        invariant: 'Invariant 3: Course folder new-card cap respected',
-        details: `Folder ${f.id} has newDone ${done} exceeding cap ${cap}`,
-      });
-    }
-  }
-
+  // Invariant 3: Each set's own new-card cap is never exceeded within a study day
   for (const d of decks) {
-    if (!d.folderId) {
+    {
       const daily = d.daily?.date === todayStr ? d.daily : { newDone: 0, newBonus: 0 };
       const limit = d.settings.newPerDay + (daily.newBonus ?? 0);
       if (daily.newDone > limit) {
         violations.push({
           day,
           dateStr: todayStr,
-          invariant: 'Invariant 3: Unassigned deck new-card cap respected',
+          invariant: 'Invariant 3: Deck new-card cap respected',
           details: `Deck ${d.id} has newDone ${daily.newDone} exceeding limit ${limit}`,
         });
       }

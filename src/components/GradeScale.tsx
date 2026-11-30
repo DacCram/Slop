@@ -311,10 +311,6 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           })}
         </div>
 
-        {/* Hairline ticks between zones */}
-        {[25, 50, 75].map((x) => (
-          <span key={x} aria-hidden className="pointer-events-none absolute top-1/2 h-5 w-px -translate-y-1/2 bg-white/10" style={{ left: `${x}%` }} />
-        ))}
       </div>
     </div>
   );

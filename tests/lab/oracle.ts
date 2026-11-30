@@ -189,22 +189,10 @@ export function oracleDeckCounts(
   const deckNewLeft = Math.max(0, deck.settings.newPerDay + (daily.newBonus ?? 0) - daily.newDone);
   const deckReviewLeft = Math.max(0, deck.settings.reviewsPerDay + (daily.reviewBonus ?? 0) - daily.reviewDone);
 
-  let folderRemainingNew = Number.POSITIVE_INFINITY;
-  if (folder) {
-    const cap = folder.settings?.newPerDay !== undefined
-      ? Math.max(0, Math.round(folder.settings.newPerDay))
-      : ORACLE_DEFAULT_FOLDER_CAP;
-    const fDecks = allDecksInFolder ?? [deck];
-    let done = 0;
-    let bonus = 0;
-    for (const d of fDecks) {
-      if (d.folderId === folder.id && d.daily && d.daily.date === today) {
-        done += d.daily.newDone;
-        bonus += d.daily.newBonus || 0;
-      }
-    }
-    folderRemainingNew = Math.max(0, cap + bonus - done);
-  }
+  // Courses do not share a daily new-card cap: each set follows its own limit
+  const folderRemainingNew = Number.POSITIVE_INFINITY;
+  void folder;
+  void allDecksInFolder;
 
   let newTotal = 0;
   let learningSoon = 0;
@@ -289,19 +277,9 @@ export function oracleQueueCounts(
   for (const [folderId, fDecks] of folderDecksMap.entries()) {
     const folder = folderMap.get(folderId)!;
     const today = srsToday(now);
-    const cap = folder.settings?.newPerDay !== undefined
-      ? Math.max(0, Math.round(folder.settings.newPerDay))
-      : ORACLE_DEFAULT_FOLDER_CAP;
-
-    let folderNewDone = 0;
-    let folderNewBonus = 0;
-    for (const d of fDecks) {
-      if (d.daily?.date === today) {
-        folderNewDone += d.daily.newDone;
-        folderNewBonus += d.daily.newBonus || 0;
-      }
-    }
-    const folderNewLimit = Math.max(0, cap + folderNewBonus - folderNewDone);
+    void folder;
+    // Each set introduces new cards up to its own daily limit
+    let folderNewAvailable = 0;
 
     let folderNewTotal = 0;
     let folderLearningSoon = 0;
@@ -313,15 +291,18 @@ export function oracleQueueCounts(
     let folderReviewCount = 0;
 
     for (const d of fDecks) {
-      const daily = d.daily?.date === today ? d.daily : { reviewDone: 0, reviewBonus: 0 };
+      const daily = d.daily?.date === today ? d.daily : { reviewDone: 0, reviewBonus: 0, newDone: 0, newBonus: 0 };
       const reviewLeft = Math.max(0, d.settings.reviewsPerDay + (daily.reviewBonus ?? 0) - daily.reviewDone);
+      const newLeft = Math.max(0, d.settings.newPerDay + (daily.newBonus ?? 0) - daily.newDone);
       let deckReviewDue = 0;
+      let deckNew = 0;
 
       for (const c of d.cards) {
         if (c.hidden) continue;
         folderTotalCards++;
         if (c.state === 'new') {
           folderNewTotal++;
+          deckNew++;
         } else if (c.state === 'learning') {
           folderLearningTotal++;
           if ((c.dueAt ?? 0) <= now + ORACLE_LEARN_AHEAD_MS) {
@@ -337,9 +318,10 @@ export function oracleQueueCounts(
         }
       }
       folderReviewCount += Math.min(deckReviewDue, reviewLeft);
+      folderNewAvailable += Math.min(deckNew, newLeft);
     }
 
-    const folderNewCount = Math.max(0, Math.min(folderNewTotal, folderNewLimit));
+    const folderNewCount = Math.max(0, folderNewAvailable);
     totalNew += folderNewCount;
     totalLearning += folderLearningSoon;
     totalReview += folderReviewCount;
