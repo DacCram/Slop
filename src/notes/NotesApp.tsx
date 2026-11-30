@@ -57,6 +57,20 @@ type ActiveRoute =
 
 const SETTING_LAST_ROUTE = 'slopnotes.lastRoute';
 
+const QUICK_NOTES_TITLE = 'Quick Notes';
+const SETTING_QUICK_NOTES_NOTEBOOK = 'slopnotes.quickNotes.notebookId';
+
+function findQuickNotesNotebook<T extends { id: string; title: string; deleted?: boolean }>(
+  notebooks: readonly T[],
+): T | undefined {
+  const live = notebooks.filter((n) => !n.deleted);
+  const savedId = readNotesSetting(SETTING_QUICK_NOTES_NOTEBOOK);
+  return (
+    (savedId ? live.find((n) => n.id === savedId) : undefined) ??
+    live.find((n) => n.title.trim().toLowerCase() === QUICK_NOTES_TITLE.toLowerCase())
+  );
+}
+
 function NotesShell() {
   const {
     loaded,
@@ -67,6 +81,7 @@ function NotesShell() {
     createNotebookWithStarter,
     createSection,
     createPage,
+    renamePage,
   } = useNotes();
   const viewport = useNotesViewport();
   const [route, setRoute] = useState<ActiveRoute>({ view: 'dashboard' });
@@ -180,26 +195,34 @@ function NotesShell() {
     }
   }, [loaded, activeEditorPageId, pages]);
 
+  // Quick notes never land in a course notebook: they go to a dedicated "Quick Notes" inbox
+  // notebook (created on first use) and can be moved into a notebook later from the editor.
+  const quickNoteBusyRef = useRef(false);
   const handleQuickNote = useCallback(async () => {
-    const nb = notebooks.find((n) => !n.deleted);
-    if (!nb) {
-      const { page } = await createNotebookWithStarter('Quick Notes', {
-        coverColor: '#D97757',
-      });
-      setRoute({ view: 'editor', pageId: page.id });
-      return;
+    if (quickNoteBusyRef.current) return;
+    quickNoteBusyRef.current = true;
+    try {
+      const title = `Quick Note ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      const nb = findQuickNotesNotebook(notebooks);
+      if (!nb) {
+        const { notebook, page } = await createNotebookWithStarter(QUICK_NOTES_TITLE, {
+          coverColor: '#D97757',
+        });
+        writeNotesSetting(SETTING_QUICK_NOTES_NOTEBOOK, notebook.id);
+        await renamePage(page.id, title);
+        setRoute({ view: 'editor', pageId: page.id });
+        return;
+      }
+      let sec = sections.find((s) => s.notebookId === nb.id && !s.deleted);
+      if (!sec) {
+        sec = await createSection(nb.id, 'Inbox', nb.coverColor);
+      }
+      const pg = await createPage(nb.id, sec.id, title);
+      setRoute({ view: 'editor', pageId: pg.id });
+    } finally {
+      quickNoteBusyRef.current = false;
     }
-    let sec = sections.find((s) => s.notebookId === nb.id && !s.deleted);
-    if (!sec) {
-      sec = await createSection(nb.id, 'General', nb.coverColor);
-    }
-    const pg = await createPage(
-      nb.id,
-      sec.id,
-      `Quick Note ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-    );
-    setRoute({ view: 'editor', pageId: pg.id });
-  }, [notebooks, sections, createNotebookWithStarter, createSection, createPage]);
+  }, [notebooks, sections, createNotebookWithStarter, createSection, createPage, renamePage]);
 
   const handleOpenNotebook = useCallback(
     async (notebookId: string) => {

@@ -70,7 +70,7 @@ export function ContentsOutlineDrawer({
       onTouchStart={(e) => e.stopPropagation()}
       aria-hidden={!open}
       style={{ touchAction: 'none', overscrollBehavior: 'none' }}
-      className={`lg-surface-strong fixed bottom-24 right-3 top-[72px] z-30 flex w-[300px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-[28px] p-3.5 text-xs text-[var(--sn-ink)] transition-all duration-200 ease-out ${
+      className={`lg-surface-strong fixed bottom-24 right-3 z-30 flex w-[300px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-[32px] sn-float-drawer p-3.5 text-xs text-[var(--sn-ink)] transition-all duration-200 ease-out ${
         open
           ? 'visible translate-x-0 opacity-100'
           : 'pointer-events-none invisible translate-x-[320px] opacity-0'

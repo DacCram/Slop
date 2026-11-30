@@ -67,8 +67,18 @@ export interface ContinuousPageStageHandle {
   scrollToTop: () => void;
   getCurrentWorldY: () => number;
   getViewportCenterWorld: () => { x: number; y: number };
+  clientToWorld: (clientX: number, clientY: number) => { x: number; y: number };
+  /** Apply a tool/brush change to the input pipeline at once, before React re-renders. */
+  primeBrush: (next: Partial<StageBrush>) => void;
   getPlacedPages: () => PlacedPageRect[];
   captureViewportPreview: () => string | null;
+}
+
+export interface StageBrush {
+  tool: ToolKind;
+  color: string;
+  size: number;
+  opacity: number;
 }
 
 interface ContinuousPageStageProps {
@@ -150,6 +160,23 @@ function isIpadDevice(): boolean {
   const platform = navigator.platform || '';
   const maxTouchPoints = navigator.maxTouchPoints || 0;
   return /iPad/i.test(ua) || ((platform === 'MacIntel' || /Macintosh/i.test(ua)) && maxTouchPoints > 1);
+}
+
+/**
+ * Zoom factor for a Ctrl/Cmd + wheel event. A mouse-wheel notch (deltaY ~100, or line mode)
+ * steps ~10%, like browsers and Office apps; trackpad pinch (small fractional deltas) maps
+ * continuously so it still tracks the fingers.
+ */
+export function wheelZoomFactor(e: Pick<WheelEvent, 'deltaY' | 'deltaMode'>): number {
+  const dy = e.deltaY;
+  if (!Number.isFinite(dy) || dy === 0) return 1;
+  const isNotch = e.deltaMode === 1 || e.deltaMode === 2 || (Math.abs(dy) >= 50 && Number.isInteger(dy));
+  if (isNotch) {
+    const notches = e.deltaMode === 0 ? Math.min(3, Math.max(1, Math.round(Math.abs(dy) / 100))) : Math.min(3, Math.max(1, Math.abs(dy)));
+    return Math.pow(dy < 0 ? 1.1 : 1 / 1.1, notches);
+  }
+  const clamped = Math.max(-30, Math.min(30, dy));
+  return Math.exp(-clamped * 0.01);
 }
 
 function getSupersampledDpr(viewportW: number, viewportH: number): number {
@@ -820,6 +847,29 @@ export const ContinuousPageStage = React.forwardRef<
   const onScrolledDownChangeRef = useRef(onScrolledDownChange);
   onScrolledDownChangeRef.current = onScrolledDownChange;
   const scrolledDownRef = useRef(false);
+
+  // Live brush used by the input pipeline. Tool buttons prime it synchronously so the next
+  // Pencil touch uses the new tool even while the editor is still re-rendering.
+  const brushRef = useRef<StageBrush>({
+    tool: activeTool,
+    color: activeColor,
+    size: activeSize,
+    opacity: activeOpacity,
+  });
+  const lastBrushPropsRef = useRef<StageBrush>(brushRef.current);
+  {
+    const last = lastBrushPropsRef.current;
+    if (
+      last.tool !== activeTool ||
+      last.color !== activeColor ||
+      last.size !== activeSize ||
+      last.opacity !== activeOpacity
+    ) {
+      const next = { tool: activeTool, color: activeColor, size: activeSize, opacity: activeOpacity };
+      lastBrushPropsRef.current = next;
+      brushRef.current = next;
+    }
+  }
 
   // Hoisted core page, ink, spatial-index, and overlay refs (declared before any useMemo/useEffect)
   const pageRef = useRef(page);
@@ -1824,6 +1874,18 @@ export const ContinuousPageStage = React.forwardRef<
           y: Math.max(40, Math.round((h * 0.5 - ty) / s)),
         };
       },
+      clientToWorld: (clientX: number, clientY: number) => {
+        const rect = containerRef.current?.getBoundingClientRect();
+        const { tx, ty, scale } = transformRef.current;
+        const s = Math.max(0.1, scale);
+        return {
+          x: (clientX - (rect?.left ?? 0) - tx) / s,
+          y: (clientY - (rect?.top ?? 0) - ty) / s,
+        };
+      },
+      primeBrush: (next: Partial<StageBrush>) => {
+        brushRef.current = { ...brushRef.current, ...next };
+      },
       getPlacedPages: () => placedPageRectsRef.current,
       captureViewportPreview: () => {
         if (activeModeRef.current !== 'none') {
@@ -2439,7 +2501,7 @@ export const ContinuousPageStage = React.forwardRef<
 
       if (activeModeRef.current === 'ink' && livePtsRef.current.length > 0) {
         const pts = snappedShapeRef.current?.points ?? livePtsRef.current;
-        const tool = (activeTool === 'highlighter' ? 'highlighter' : 'pen') as PenTool;
+        const tool = (brushRef.current.tool === 'highlighter' ? 'highlighter' : 'pen') as PenTool;
         if (tool === 'highlighter') {
           ctx.save();
           ctx.globalAlpha = darkPaper ? 0.42 : 0.58;
@@ -2450,9 +2512,9 @@ export const ContinuousPageStage = React.forwardRef<
           {
             id: 'live',
             tool,
-            color: activeColor,
-            size: activeSize,
-            opacity: activeOpacity,
+            color: brushRef.current.color,
+            size: brushRef.current.size,
+            opacity: brushRef.current.opacity,
             points: pts,
             createdAt: 0,
             bbox: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
@@ -2466,7 +2528,7 @@ export const ContinuousPageStage = React.forwardRef<
         ctx.lineWidth = 2 / scale;
         ctx.setLineDash([6 / scale, 4 / scale]);
         ctx.beginPath();
-        if (activeTool === 'lasso-rect') {
+        if (brushRef.current.tool === 'lasso-rect') {
           const p0 = lassoPtsRef.current[0];
           const p1 = lassoPtsRef.current[lassoPtsRef.current.length - 1];
           ctx.rect(
@@ -2499,7 +2561,7 @@ export const ContinuousPageStage = React.forwardRef<
         ctx.restore();
       }
     },
-    [viewportSize, activeTool, activeColor, activeSize, activeOpacity, darkPaper],
+    [viewportSize, darkPaper],
   );
 
   const scheduleLiveOverlayDraw = useCallback(
@@ -2515,7 +2577,7 @@ export const ContinuousPageStage = React.forwardRef<
 
   const eraseAtPoint = useCallback(
     (x: number, y: number, mode: 'eraser-stroke' | 'eraser-pixel') => {
-      const r = Math.max(6, activeSize);
+      const r = Math.max(6, brushRef.current.size);
       const strokes = erasingWorkingStrokesRef.current ?? resolvedStrokesRef.current;
       const next: InkStroke[] = [];
       let changed = false;
@@ -2536,7 +2598,7 @@ export const ContinuousPageStage = React.forwardRef<
       }
       if (mode === 'eraser-pixel') scheduleLiveOverlayDraw({ x, y, r });
     },
-    [activeSize, scheduleRenderFrame, scheduleLiveOverlayDraw],
+    [scheduleRenderFrame, scheduleLiveOverlayDraw],
   );
 
   const beginInkSession = useCallback(
@@ -2549,7 +2611,7 @@ export const ContinuousPageStage = React.forwardRef<
       pointerType: string,
       t: number,
     ): boolean => {
-      const effectiveTool = activeTool;
+      const effectiveTool = brushRef.current.tool;
       const rawPt = clientToWorld(clientX, clientY);
       rulerEdgeRef.current = undefined;
       const snapped = snapPointToRuler(rawPt.x, rawPt.y, ruler);
@@ -2593,10 +2655,10 @@ export const ContinuousPageStage = React.forwardRef<
 
       if (effectiveTool === 'eraser-stroke' || effectiveTool === 'eraser-pixel') {
         const isNativeEraserTool =
-          activeTool === 'eraser-stroke' || activeTool === 'eraser-pixel';
+          brushRef.current.tool === 'eraser-stroke' || brushRef.current.tool === 'eraser-pixel';
         const effectiveRadius = isNativeEraserTool
-          ? Math.max(8, activeSize)
-          : Math.max(14, activeSize * 3);
+          ? Math.max(8, brushRef.current.size)
+          : Math.max(14, brushRef.current.size * 3);
         eraserModeRef.current = effectiveTool;
         activeModeRef.current = 'eraser';
         erasingWorkingStrokesRef.current = [...resolvedStrokesRef.current];
@@ -2713,7 +2775,7 @@ export const ContinuousPageStage = React.forwardRef<
               10,
             );
             onSelectionChange(hit.strokeIds, hit.textBoxIds);
-          } else if (activeTool === 'lasso-rect') {
+          } else if (brushRef.current.tool === 'lasso-rect') {
             const p0 = pts[0];
             const p1 = pts[pts.length - 1];
             const rect = {
@@ -2741,7 +2803,7 @@ export const ContinuousPageStage = React.forwardRef<
         snappedShapeRef.current = null;
         if (rawPts.length === 0) return;
 
-        if (scribbleEraseEnabled && !shapeKind && activeTool !== 'highlighter') {
+        if (scribbleEraseEnabled && !shapeKind && brushRef.current.tool !== 'highlighter') {
           const erasedIds = detectScribbleToErase(rawPts, resolvedStrokesRef.current);
           if (erasedIds.length > 0) {
             const removeSet = new Set(erasedIds);
@@ -2757,19 +2819,19 @@ export const ContinuousPageStage = React.forwardRef<
         }
 
         const finalPts =
-          handwritingCleanup && !shapeKind && activeTool !== 'highlighter'
-            ? cleanupHandwritingStroke(rawPts)
+          handwritingCleanup && !shapeKind && brushRef.current.tool !== 'highlighter'
+            ? cleanupHandwritingStroke(rawPts, { scale: transformRef.current.scale })
             : rawPts;
-        const tool = (activeTool === 'highlighter' ? 'highlighter' : 'pen') as PenTool;
+        const tool = (brushRef.current.tool === 'highlighter' ? 'highlighter' : 'pen') as PenTool;
         const baseStroke: InkStroke = {
           id: `stk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
           tool,
-          color: activeColor,
-          size: activeSize,
-          opacity: activeOpacity,
+          color: brushRef.current.color,
+          size: brushRef.current.size,
+          opacity: brushRef.current.opacity,
           points: finalPts,
           createdAt: Date.now(),
-          bbox: computeStrokeBBox(finalPts, Math.max(4, activeSize)),
+          bbox: computeStrokeBBox(finalPts, Math.max(4, brushRef.current.size)),
           shapeKind,
           audioClipId: activeAudioClipId ?? undefined,
           audioOffsetMs: activeAudioStartedAt ? Date.now() - activeAudioStartedAt : undefined,
@@ -2860,7 +2922,7 @@ export const ContinuousPageStage = React.forwardRef<
           lastSigPosRef.current = { x: pt.x, y: pt.y };
           snappedShapeRef.current = null;
           if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
-          if (shapeSnapEnabled && activeTool !== 'highlighter') {
+          if (shapeSnapEnabled && brushRef.current.tool !== 'highlighter') {
             holdTimerRef.current = window.setTimeout(() => {
               const recognized = detectAndSnapShape(livePtsRef.current);
               if (recognized) {
@@ -2953,8 +3015,19 @@ export const ContinuousPageStage = React.forwardRef<
       return { mx: clientX - rect.left, my: clientY - rect.top };
     };
 
+    // A finger on an accounting template drags the template (its own pointer handlers); the
+    // Pencil still writes over it, so only direct touches are handed off.
+    const isTemplateFingerTouch = (target: EventTarget | null, touches: TouchList): boolean => {
+      if (!(target instanceof Element) || !target.closest('[data-accounting-shape="true"]')) return false;
+      for (let i = 0; i < touches.length; i++) {
+        if (getTouchType(touches[i]) === 'stylus') return false;
+      }
+      return directTouchesRef.current.size === 0 && stylusTouchIdRef.current === null;
+    };
+
     const onTouchStart = (e: TouchEvent) => {
       if (isInteractiveTarget(e.target)) return;
+      if (isTemplateFingerTouch(e.target, e.changedTouches)) return;
       e.preventDefault();
       cancelMomentum();
       const ir = current();
@@ -2966,7 +3039,7 @@ export const ContinuousPageStage = React.forwardRef<
         const type = getTouchType(touch);
         if (type === 'stylus') lastStylusTouchTsRef.current = performance.now();
         if (
-          ir.activeTool !== 'pan' &&
+          brushRef.current.tool !== 'pan' &&
           (type === 'stylus' || (ir.fingerDrawing && directTouchesRef.current.size === 0))
         ) {
           if (stylusTouchIdRef.current !== null) ir.endInkSession(false);
@@ -3229,15 +3302,15 @@ export const ContinuousPageStage = React.forwardRef<
     const ipadTrackpadPan =
       isIpadDevice() &&
       e.pointerType === 'mouse' &&
-      (activeTool === 'pen' ||
-        activeTool === 'highlighter' ||
-        activeTool === 'eraser-stroke' ||
-        activeTool === 'eraser-pixel');
+      (brushRef.current.tool === 'pen' ||
+        brushRef.current.tool === 'highlighter' ||
+        brushRef.current.tool === 'eraser-stroke' ||
+        brushRef.current.tool === 'eraser-pixel');
     if (
       e.button === 1 ||
       spaceHeldRef.current ||
       ipadTrackpadPan ||
-      (activeTool === 'pan' && e.button === 0)
+      (brushRef.current.tool === 'pan' && e.button === 0)
     ) {
       activeModeRef.current = 'pan';
       activePointerIdRef.current = e.pointerId;
@@ -3257,7 +3330,7 @@ export const ContinuousPageStage = React.forwardRef<
         onTogglePenEraser?.();
       }
       activePointerIdRef.current = e.pointerId;
-      if (activeTool !== 'text') {
+      if (brushRef.current.tool !== 'text') {
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
@@ -3352,8 +3425,8 @@ export const ContinuousPageStage = React.forwardRef<
 
     const zoomAt = (e: WheelEvent) => {
       const rect = el.getBoundingClientRect();
-      const dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
-      const factor = Math.exp(-dy * 8e-3);
+      const factor = wheelZoomFactor(e);
+      if (factor === 1) return;
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
       lastWheelZoomTsRef.current = performance.now();

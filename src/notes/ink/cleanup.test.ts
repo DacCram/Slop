@@ -99,4 +99,81 @@ describe('cleanupHandwritingStroke', () => {
     expect(run1[2].p).toBeLessThan(0.98);
     expect(run1[2].p).toBeGreaterThan(0.45);
   });
+
+  // Deterministic pseudo-random tremor so the dense-sampling tests are repeatable.
+  function tremor(seed: number): () => number {
+    let x = seed;
+    return () => {
+      x = (x * 1103515245 + 12345) % 2147483648;
+      return x / 2147483648 - 0.5;
+    };
+  }
+
+  /** RMS distance of points from their least-squares line x = a + b*y. */
+  function lineResidual(pts: InkPoint[]): number {
+    const n = pts.length;
+    const my = pts.reduce((a, p) => a + p.y, 0) / n;
+    const mx = pts.reduce((a, p) => a + p.x, 0) / n;
+    let num = 0;
+    let den = 0;
+    for (const p of pts) {
+      num += (p.y - my) * (p.x - mx);
+      den += (p.y - my) ** 2;
+    }
+    const b = den > 0 ? num / den : 0;
+    const a = mx - b * my;
+    return Math.sqrt(pts.reduce((acc, p) => acc + (p.x - (a + b * p.y)) ** 2, 0) / n);
+  }
+
+  /** An "L" drawn at Pencil sampling density (~0.6px steps) with sub-pixel tremor. */
+  function denseL(scale = 1): InkPoint[] {
+    const rnd = tremor(7);
+    const pts: InkPoint[] = [];
+    let t = 0;
+    for (let y = 0; y <= 60; y += 0.6) pts.push(pt(rnd() * 1.2, y, 0.6, (t += 4)));
+    for (let x = 0.6; x <= 60; x += 0.6) pts.push(pt(x, 60 + rnd() * 1.2, 0.6, (t += 4)));
+    return pts.map((p) => ({ ...p, x: p.x / scale, y: p.y / scale }));
+  }
+
+  it('keeps a corner crisp and damps tremor on densely sampled Pencil input', () => {
+    const raw = denseL();
+    const cleaned = cleanupHandwritingStroke(raw);
+    // The corner of the L survives (some point stays within 1.5px of (0, 60)).
+    const nearCorner = Math.min(...cleaned.map((p) => Math.hypot(p.x - 0, p.y - 60)));
+    expect(nearCorner).toBeLessThan(1.5);
+    // Tremor on the vertical bar is reduced: residual from the bar's own best-fit line.
+    const bar = (pts: InkPoint[]) => pts.filter((p) => p.y > 5 && p.y < 50);
+    expect(lineResidual(bar(cleaned))).toBeLessThan(lineResidual(bar(raw)) * 0.5);
+  });
+
+  it('behaves the same at any zoom level (thresholds are in screen pixels)', () => {
+    const at1 = cleanupHandwritingStroke(denseL(1), { scale: 1 });
+    const at2 = cleanupHandwritingStroke(denseL(2), { scale: 2 });
+    expect(at2.length).toBe(at1.length);
+    at1.forEach((p, i) => {
+      expect(at2[i].x * 2).toBeCloseTo(p.x, 6);
+      expect(at2[i].y * 2).toBeCloseTo(p.y, 6);
+    });
+  });
+
+  it('trims a tiny landing hook but keeps the rest of the stroke', () => {
+    const raw: InkPoint[] = [
+      // nib lands, flicks up-left ~2px, then reverses into the down-stroke
+      pt(2, 1, 0.4, 0),
+      pt(1, 0.5, 0.45, 4),
+      pt(0, 0, 0.5, 8),
+      ...Array.from({ length: 40 }, (_, i) => pt(0, (i + 1) * 1.5, 0.6, 12 + i * 4)),
+    ];
+    const cleaned = cleanupHandwritingStroke(raw);
+    expect(cleaned[0]).toEqual(raw[2]);
+    expect(cleaned[cleaned.length - 1]).toEqual(raw[raw.length - 1]);
+  });
+
+  it('applies stronger smoothing for the explicit Tidy action', () => {
+    const raw = denseL();
+    const bar = (pts: InkPoint[]) => pts.filter((p) => p.y > 8 && p.y < 48);
+    const gentle = lineResidual(bar(cleanupHandwritingStroke(raw)));
+    const strong = lineResidual(bar(cleanupHandwritingStroke(raw, { strength: 'strong' })));
+    expect(strong).toBeLessThan(gentle);
+  });
 });

@@ -1,4 +1,13 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -48,6 +57,8 @@ import {
   Type,
   Undo2,
   Wand2,
+  FolderInput,
+  X,
 } from 'lucide-react';
 import {
   createSofpShape,
@@ -62,6 +73,8 @@ import { NotesThemePicker } from '../components/NotesThemePicker';
 import { PageThumbnail } from '../components/PageThumbnail';
 import { storeFileAsBlob } from '../components/SecondaryModals';
 
+import { TemplateTray, type AccountingTemplateKind } from '../components/TemplateTray';
+import { tidyStroke } from '../ink/tidy';
 const ContentsOutlineDrawer = lazy(() =>
   import('../components/ContentsOutlineDrawer').then((m) => ({ default: m.ContentsOutlineDrawer })),
 );
@@ -119,7 +132,6 @@ import {
   getStoredGeminiKey,
   recognizeHandwritingWithGemini,
 } from '../features/ocrAndSearch';
-import { useNotesViewport } from '../hooks/useNotesViewport';
 import { useOsShortcuts } from '../hooks/useOsShortcuts';
 import type { PlacedPageRect } from '../ink/coordinates';
 import {
@@ -169,6 +181,7 @@ const SETTING_HIGHLIGHTER_THICKNESS = 'slopnotes.tool.highlighterThickness';
 const SETTING_ERASER_THICKNESS = 'slopnotes.tool.eraserThickness';
 const SETTING_SHAPE_SNAP = 'slopnotes.tool.shapeSnap';
 const SETTING_HANDWRITING_CLEANUP = 'slopnotes.tool.handwritingCleanup';
+const SETTING_OVERVIEW_PINNED = 'slopnotes.editor.overviewPinned';
 const SETTING_SCRIBBLE_ERASE = 'slopnotes.tool.scribbleErase';
 const SETTING_FINGER_DRAWING = 'slopnotes.tool.fingerDrawing';
 const SETTING_PEN_COLOR = 'slopnotes.tool.penColor';
@@ -245,7 +258,6 @@ export function EditorView({
     savePageAsTemplate,
   } = useNotes();
 
-  const viewport = useNotesViewport();
   const { isApple, formatShortcut } = useOsShortcuts();
   const stageRef = useRef<ContinuousPageStageHandle | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
@@ -264,8 +276,17 @@ export function EditorView({
     [sections, page?.sectionId],
   );
 
-  const [sidebarPinned, setSidebarPinned] = useState<boolean>(false);
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => viewport.tier === 'wide');
+  // The page overview drawer starts closed (the top bar already switches notebook, section and
+  // page); it stays open across visits only if the user pins it.
+  const [sidebarPinned, setSidebarPinned] = useState<boolean>(() =>
+    readStoredBool(SETTING_OVERVIEW_PINNED, false),
+  );
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+    readStoredBool(SETTING_OVERVIEW_PINNED, false),
+  );
+  useEffect(() => {
+    writeNotesSetting(SETTING_OVERVIEW_PINNED, sidebarPinned ? '1' : '0');
+  }, [sidebarPinned]);
   const [outlinePinned, setOutlinePinned] = useState<boolean>(false);
   const [outlineOpen, setOutlineOpen] = useState<boolean>(false);
   const [activeOutlineEntryId, setActiveOutlineEntryId] = useState<string | null>(null);
@@ -345,7 +366,7 @@ export function EditorView({
   }, [redoStack, updatePage]);
 
   // Drawing tools state (PC opens in View/Pan mode; iPad/touch opens in Pen mode)
-  const [activeTool, setActiveTool] = useState<ToolKind>(() => getDefaultEditorTool());
+  const [activeTool, setActiveToolState] = useState<ToolKind>(() => getDefaultEditorTool());
   const [penColor, setPenColor] = useState<string>(() =>
     readStoredString(SETTING_PEN_COLOR, '#000000'),
   );
@@ -473,6 +494,45 @@ export function EditorView({
   const fallbackPrintout = page?.printouts.find(
     (pr) => pr.conversionMode === 'client-fallback',
   );
+
+  // Tool switches prime the canvas input pipeline synchronously, then let React catch up in a
+  // transition, so the very next Pencil stroke uses the new tool with no perceptible lag.
+  const brushSettingsRef = useRef({
+    penColor,
+    highlighterColor,
+    penThickness,
+    highlighterThickness,
+    eraserThickness,
+  });
+  brushSettingsRef.current = {
+    penColor,
+    highlighterColor,
+    penThickness,
+    highlighterThickness,
+    eraserThickness,
+  };
+  const intendedToolRef = useRef<ToolKind>(activeTool);
+  const lastRenderedToolRef = useRef<ToolKind>(activeTool);
+  if (lastRenderedToolRef.current !== activeTool) {
+    lastRenderedToolRef.current = activeTool;
+    intendedToolRef.current = activeTool;
+  }
+  const setActiveTool = useCallback((next: ToolKind | ((cur: ToolKind) => ToolKind)) => {
+    const resolved = typeof next === 'function' ? next(intendedToolRef.current) : next;
+    intendedToolRef.current = resolved;
+    const b = brushSettingsRef.current;
+    const nextIsEraser = resolved === 'eraser-stroke' || resolved === 'eraser-pixel';
+    stageRef.current?.primeBrush({
+      tool: resolved,
+      color: resolved === 'highlighter' ? b.highlighterColor : b.penColor,
+      size: nextIsEraser
+        ? b.eraserThickness
+        : resolved === 'highlighter'
+          ? b.highlighterThickness
+          : b.penThickness,
+    });
+    startTransition(() => setActiveToolState(resolved));
+  }, []);
 
   const isEraser = activeTool === 'eraser-stroke' || activeTool === 'eraser-pixel';
   const activeSize = isEraser
@@ -827,12 +887,21 @@ export function EditorView({
   );
 
   const handleInsertAccountingShape = useCallback(
-    (template: 't-keyboard' | 't-stylus' | 'spl' | 'sofp') => {
+    (template: AccountingTemplateKind, at?: { clientX: number; clientY: number }) => {
       if (!page) return;
-      const center = stageRef.current?.getViewportCenterWorld() ?? { x: 320, y: 260 };
-      const offset = ((page.accountingShapes?.length ?? 0) % 4) * 24;
-      const x = Math.max(40, Math.round(center.x - 160 + offset));
-      const y = Math.max(40, Math.round(center.y - 120 + offset));
+      let x: number;
+      let y: number;
+      const dropped = at ? stageRef.current?.clientToWorld(at.clientX, at.clientY) : undefined;
+      if (dropped) {
+        // Dropped from the tray: put the card's top-left just under the pointer.
+        x = Math.round(dropped.x - 24);
+        y = Math.max(0, Math.round(dropped.y - 18));
+      } else {
+        const center = stageRef.current?.getViewportCenterWorld() ?? { x: 320, y: 260 };
+        const offset = ((page.accountingShapes?.length ?? 0) % 4) * 24;
+        x = Math.max(40, Math.round(center.x - 260 + offset));
+        y = Math.max(40, Math.round(center.y - 120 + offset));
+      }
       const item =
         template === 't-keyboard'
           ? createTAccountShape(x, y, { titleInputMode: 'keyboard' })
@@ -1165,7 +1234,37 @@ export function EditorView({
     setTimeout(() => setStatusBanner(null), 1800);
   }, []);
 
-  const handleExitTextTool = useCallback(() => setActiveTool('pen'), []);
+  const handleExitTextTool = useCallback(() => setActiveTool('pen'), [setActiveTool]);
+
+  // File the current page (e.g. a Quick Note) into another notebook's first section.
+  const handleMovePageToNotebook = useCallback(
+    async (targetNotebookId: string) => {
+      const cur = pageRef.current;
+      if (!cur || cur.notebookId === targetNotebookId) return;
+      const targetNb = activeNotebooks.find((n) => n.id === targetNotebookId);
+      if (!targetNb) return;
+      let targetSec = sections
+        .filter((s) => s.notebookId === targetNotebookId && !s.deleted)
+        .sort((a, b) => a.order - b.order)[0];
+      if (!targetSec) {
+        targetSec = await createSection(targetNotebookId, 'General', targetNb.coverColor);
+      }
+      const destOrder = pages.filter((p) => p.sectionId === targetSec!.id && !p.deleted).length;
+      mutatePage(
+        {
+          ...cur,
+          notebookId: targetNotebookId,
+          sectionId: targetSec.id,
+          parentPageId: undefined,
+          order: destOrder,
+        },
+        { undoable: true },
+      );
+      setStatusBanner(`Moved to ${targetNb.title} · ${targetSec.title}`);
+      window.setTimeout(() => setStatusBanner(null), 2400);
+    },
+    [activeNotebooks, sections, pages, createSection, mutatePage],
+  );
 
   const handleHandwritingConvert = async (mode: 'text' | 'math') => {
     if (!page) return;
@@ -1640,8 +1739,8 @@ export function EditorView({
                 closeAllPopovers();
                 setSidebarOpen((s) => !s);
               }}
-              title="Toggle Pages & Sections Drawer"
-              aria-label="Toggle Pages Drawer"
+              title="Page overview"
+              aria-label="Toggle page overview"
               className={`lg-orb h-8 w-8 shrink-0 ${
                 sidebarOpen ? 'lg-orb-active' : 'text-[var(--sn-muted)]'
               }`}
@@ -1680,32 +1779,51 @@ export function EditorView({
                   </div>
                   <div className="max-h-64 space-y-0.5 overflow-y-auto sn-scrollbar-thin">
                     {activeNotebooks.map((nb) => (
-                      <button
-                        key={nb.id}
-                        type="button"
-                        data-testid={`switch-notebook-${nb.id}`}
-                        onClick={() => {
-                          setNbSwitcherOpen(false);
-                          onOpenNotebook(nb.id);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-full px-3 py-2 text-left text-xs transition ${
-                          nb.id === notebook?.id
-                            ? 'bg-[var(--sn-active-bg)] font-semibold text-[var(--sn-active-ink)]'
-                            : 'text-[var(--sn-ink)] hover:bg-[var(--sn-surface-soft)]'
-                        }`}
-                      >
-                        <span className="inline-flex min-w-0 items-center gap-2">
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: nb.coverColor }}
-                          />
-                          <span className="truncate">{nb.title}</span>
-                        </span>
-                        {nb.folder && (
-                          <span className="ml-2 shrink-0 text-[10px] opacity-70">{nb.folder}</span>
+                      <div key={nb.id} className="group/nbrow flex items-center gap-1">
+                        <button
+                          type="button"
+                          data-testid={`switch-notebook-${nb.id}`}
+                          onClick={() => {
+                            setNbSwitcherOpen(false);
+                            onOpenNotebook(nb.id);
+                          }}
+                          className={`flex min-w-0 flex-1 items-center justify-between rounded-full px-3 py-2 text-left text-xs transition ${
+                            nb.id === notebook?.id
+                              ? 'bg-[var(--sn-active-bg)] font-semibold text-[var(--sn-active-ink)]'
+                              : 'text-[var(--sn-ink)] hover:bg-[var(--sn-surface-soft)]'
+                          }`}
+                        >
+                          <span className="inline-flex min-w-0 items-center gap-2">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: nb.coverColor }}
+                            />
+                            <span className="truncate">{nb.title}</span>
+                          </span>
+                          {nb.folder && (
+                            <span className="ml-2 shrink-0 text-[10px] opacity-70">{nb.folder}</span>
+                          )}
+                        </button>
+                        {nb.id !== notebook?.id && (
+                          <button
+                            type="button"
+                            data-testid={`move-page-to-notebook-${nb.id}`}
+                            title={`Move this page to ${nb.title}`}
+                            aria-label={`Move this page to ${nb.title}`}
+                            onClick={() => {
+                              setNbSwitcherOpen(false);
+                              void handleMovePageToNotebook(nb.id);
+                            }}
+                            className="lg-orb h-7 w-7 shrink-0 text-[var(--sn-muted)] opacity-70 transition group-hover/nbrow:opacity-100 hover:text-[var(--sn-accent)]"
+                          >
+                            <FolderInput className="h-3.5 w-3.5" />
+                          </button>
                         )}
-                      </button>
+                      </div>
                     ))}
+                  </div>
+                  <div className="px-3 pb-1 pt-1.5 text-[10px] leading-snug text-[var(--sn-subtle)]">
+                    Tap a notebook to open it, or <FolderInput className="inline h-3 w-3" /> to move this page there.
                   </div>
                 </div>
               )}
@@ -2657,6 +2775,34 @@ export function EditorView({
             >
               Recolour
             </button>
+            {validSelectedStrokeIds.length > 0 && (
+              <button
+                type="button"
+                data-testid="lasso-tidy-btn"
+                title="Tidy handwriting: smooth tremor, straighten lines and trim Pencil hooks"
+                onClick={() => {
+                  const set = new Set(validSelectedStrokeIds);
+                  const rects = stageRef.current?.getPlacedPages() ?? [];
+                  let changed = 0;
+                  const strokes = page.strokes.map((st) => {
+                    if (!set.has(st.id)) return st;
+                    const next = tidyStroke(st, rects, zoom);
+                    if (next !== st) changed++;
+                    return next;
+                  });
+                  if (changed === 0) {
+                    setStatusBanner('Nothing to tidy: highlighter and snapped shapes are left as drawn.');
+                    return;
+                  }
+                  mutatePage({ ...page, strokes }, { undoable: true });
+                  setStatusBanner(`Tidied ${changed} stroke${changed === 1 ? '' : 's'}.`);
+                  window.setTimeout(() => setStatusBanner(null), 2000);
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--sn-accent-soft)] px-2.5 py-1 font-semibold text-[var(--sn-accent)] hover:brightness-95"
+              >
+                <Wand2 className="h-3 w-3" /> Tidy
+              </button>
+            )}
             <button
               type="button"
               disabled={ocrBusy}
@@ -2748,34 +2894,26 @@ export function EditorView({
           )}
       </div>
 
-      {/* Left-Edge Auto-Return Sensor Strip & Subtle Tab when Sidebar is Collapsed */}
+      {/* Subtle edge tab to reveal the Overview drawer (click only: no hover-open, so Pencil hover never pops it) */}
       {!sidebarOpen && !fullscreen && (
-        <>
-          <div
-            data-testid="sidebar-edge-sensor"
-            onPointerEnter={() => setSidebarOpen(true)}
-            onClick={() => setSidebarOpen(true)}
-            className="fixed bottom-24 left-0 top-20 z-30 w-4 cursor-e-resize"
-            aria-hidden="true"
-          />
-          <button
-            type="button"
-            data-testid="sidebar-edge-tab"
-            onClick={() => setSidebarOpen(true)}
-            title="Show Pages & Sections"
-            aria-label="Open Pages Drawer"
-            className="lg-pill fixed left-2 top-1/2 z-30 flex h-12 w-5 -translate-y-1/2 items-center justify-center text-[var(--sn-muted)] opacity-75 transition hover:w-6 hover:opacity-100"
-          >
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </>
+        <button
+          type="button"
+          data-testid="sidebar-edge-tab"
+          onClick={() => setSidebarOpen(true)}
+          title="Page overview"
+          aria-label="Open page overview"
+          className="lg-pill fixed left-1.5 top-1/2 z-30 flex h-14 w-[18px] -translate-y-1/2 items-center justify-center text-[var(--sn-muted)] opacity-60 transition hover:w-6 hover:opacity-100"
+        >
+          <ChevronRight className="h-3.5 w-3.5" />
+        </button>
       )}
 
-      {/* Floating Liquid Glass Pages & Sections Drawer (Auto-collapsing & Pinnable) */}
-      {sidebarOpen && !fullscreen && viewport.width < 900 && (
+      {/* Page Overview drawer: a visual map of the section, not a second copy of the top-bar switchers */}
+      {sidebarOpen && !fullscreen && !sidebarPinned && (
         <div
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-20 bg-black/15 backdrop-blur-[2px]"
+          className="fixed inset-0 z-20"
+          aria-hidden="true"
         />
       )}
       {!fullscreen && (
@@ -2786,216 +2924,204 @@ export function EditorView({
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
           aria-hidden={!sidebarOpen}
-          style={{ touchAction: 'none', overscrollBehavior: 'none' }}
-          className={`lg-surface-strong fixed bottom-24 left-3 top-[72px] z-30 flex w-[276px] flex-col overflow-hidden rounded-[28px] p-3 text-xs transition-all duration-200 ease-out ${
+          style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
+          className={`lg-surface-strong fixed bottom-24 left-3 z-30 flex w-[300px] flex-col overflow-hidden rounded-[32px] p-3 text-xs transition-all duration-200 ease-out sn-float-drawer ${
             sidebarOpen
               ? 'visible translate-x-0 opacity-100'
-              : 'pointer-events-none invisible -translate-x-[310px] opacity-0'
+              : 'pointer-events-none invisible -translate-x-[330px] opacity-0'
           }`}
         >
-          {/* Section Dropdown + Pin/Unpin Orb */}
-          <div className="relative mb-3 flex items-center gap-1.5">
-            <div className="relative min-w-0 flex-1" data-popover-root="true">
+          {/* Header: Pages | Contents segmented pill + pin + close */}
+          <div className="mb-3 flex items-center gap-1.5">
+            <div className="lg-input flex flex-1 items-center gap-0.5 rounded-full p-0.5">
               <button
                 type="button"
-                data-testid="sidebar-section-select"
-                onClick={() => {
-                  const next = !sidebarSecSwitcherOpen;
-                  closeAllPopovers();
-                  setSidebarSecSwitcherOpen(next);
-                }}
-                className="lg-input flex w-full items-center justify-between gap-2 rounded-full px-3 py-2 text-xs font-semibold text-[var(--sn-ink)]"
+                className="flex-1 rounded-full bg-[var(--sn-active-bg)] px-3 py-1.5 text-[11px] font-semibold text-[var(--sn-active-ink)]"
               >
-                <span className="inline-flex min-w-0 items-center gap-2">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: section?.color ?? 'var(--sn-accent)' }}
-                  />
-                  <span className="truncate">{section?.title ?? 'Section'}</span>
-                </span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--sn-subtle)]" />
+                Pages
               </button>
-
-              {sidebarSecSwitcherOpen && (
-                <div
-                  data-testid="sidebar-section-menu"
-                  className="lg-surface-strong absolute left-0 right-0 top-11 z-50 rounded-[22px] p-1.5"
-                >
-                  <div className="max-h-56 space-y-0.5 overflow-y-auto sn-scrollbar-thin">
-                    {nbSections.map((s) => {
-                      const active = s.id === page.sectionId;
-                      return (
-                        <div
-                          key={s.id}
-                          className={`group flex items-center justify-between rounded-full px-2.5 py-1.5 text-xs transition ${
-                            active
-                              ? 'bg-[var(--sn-active-bg)] font-semibold text-[var(--sn-active-ink)]'
-                              : 'text-[var(--sn-ink)] hover:bg-[var(--sn-surface-soft)]'
-                          }`}
-                        >
-                          {renamingTarget?.kind === 'section' && renamingTarget.id === s.id ? (
-                            <input
-                              value={renameDraft}
-                              onChange={(e) => setRenameDraft(e.target.value)}
-                              onBlur={() => {
-                                if (renameDraft.trim()) void renameSection(s.id, renameDraft);
-                                setRenamingTarget(null);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  if (renameDraft.trim()) void renameSection(s.id, renameDraft);
-                                  setRenamingTarget(null);
-                                } else if (e.key === 'Escape') {
-                                  setRenamingTarget(null);
-                                }
-                              }}
-                              autoFocus
-                              className="lg-input w-full rounded-full px-2 py-0.5 text-[11px]"
-                            />
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSidebarSecSwitcherOpen(false);
-                                  const firstPage = pages.find((p) => p.sectionId === s.id && !p.deleted);
-                                  if (firstPage) onSelectPage(firstPage.id);
-                                  else void createPage(page.notebookId, s.id).then((np) => onSelectPage(np.id));
-                                }}
-                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                              >
-                                <span
-                                  className="h-2 w-2 shrink-0 rounded-full"
-                                  style={{ backgroundColor: s.color }}
-                                />
-                                <span className="truncate">{s.title}</span>
-                                {s.passwordHash && <Lock className="h-2.5 w-2.5 shrink-0 opacity-70" />}
-                              </button>
-                              <button
-                                type="button"
-                                title="Rename section"
-                                aria-label="Rename section"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setRenamingTarget({ kind: 'section', id: s.id });
-                                  setRenameDraft(s.title);
-                                }}
-                                className="ml-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-60 transition group-hover:opacity-100 hover:bg-black/10"
-                              >
-                                <Pencil className="h-2.5 w-2.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div className="my-1 h-px bg-[var(--sn-glass-border)]" />
-                  <button
-                    type="button"
-                    data-testid="sidebar-add-section"
-                    onClick={() => {
-                      setSidebarSecSwitcherOpen(false);
-                      void createSection(page.notebookId, `Section ${nbSections.length + 1}`).then((ns) => {
-                        void createPage(page.notebookId, ns.id).then((np) => onSelectPage(np.id));
-                      });
-                    }}
-                    className="flex w-full items-center gap-2 rounded-full px-3 py-1.5 text-left text-xs font-medium text-[var(--sn-accent)] transition hover:bg-[var(--sn-accent-soft)]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>New Section</span>
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                data-testid="sidebar-open-contents"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setOutlineOpen(true);
+                }}
+                className="flex-1 rounded-full px-3 py-1.5 text-[11px] font-medium text-[var(--sn-muted)] transition hover:text-[var(--sn-ink)]"
+              >
+                Contents
+              </button>
             </div>
-
             <button
               type="button"
               data-testid="btn-pin-sidebar"
               onClick={() => setSidebarPinned((p) => !p)}
-              title={sidebarPinned ? 'Unpin sidebar (auto-hide when drawing)' : 'Pin sidebar open'}
-              aria-label={sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar'}
+              title={sidebarPinned ? 'Unpin (hide while writing)' : 'Keep open'}
+              aria-label={sidebarPinned ? 'Unpin overview' : 'Pin overview'}
               className={`lg-orb h-8 w-8 shrink-0 ${
                 sidebarPinned ? 'lg-orb-active' : 'text-[var(--sn-muted)]'
               }`}
             >
               {sidebarPinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
             </button>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              title="Close overview"
+              aria-label="Close overview"
+              className="lg-orb h-8 w-8 shrink-0 text-[var(--sn-muted)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
 
-          {/* Pages Visual List (mounted only when drawer is open to avoid thumbnail overhead while writing) */}
-          <div className="mb-1.5 px-1 font-mono text-[10px] uppercase tracking-wider text-[var(--sn-subtle)]">
-            Pages ({secPages.length})
-          </div>
-          <div className="flex-1 space-y-1.5 overflow-y-auto px-1 py-0.5 sn-scrollbar-thin">
-            {sidebarOpen && secPages.map((p) => {
-              const isRenaming = renamingTarget?.kind === 'page' && renamingTarget.id === p.id;
-              const active = p.id === page.id;
+          {/* Section chips (scrollable) */}
+          <div className="-mx-1 mb-2.5 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 sn-scrollbar-thin">
+            {nbSections.map((s) => {
+              const active = s.id === page.sectionId;
+              if (renamingTarget?.kind === 'section' && renamingTarget.id === s.id) {
+                return (
+                  <input
+                    key={s.id}
+                    value={renameDraft}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    onBlur={() => {
+                      if (renameDraft.trim()) void renameSection(s.id, renameDraft);
+                      setRenamingTarget(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        if (renameDraft.trim()) void renameSection(s.id, renameDraft);
+                        setRenamingTarget(null);
+                      } else if (e.key === 'Escape') {
+                        setRenamingTarget(null);
+                      }
+                    }}
+                    autoFocus
+                    className="lg-input w-28 shrink-0 rounded-full px-2.5 py-1 text-[11px]"
+                  />
+                );
+              }
               return (
-                <div
-                  key={p.id}
+                <button
+                  key={s.id}
+                  type="button"
+                  data-testid={`sidebar-section-chip-${s.id}`}
+                  title="Tap to open · double-tap to rename"
+                  onClick={() => {
+                    if (active) return;
+                    const firstPage = pages.find((p) => p.sectionId === s.id && !p.deleted);
+                    if (firstPage) onSelectPage(firstPage.id);
+                    else void createPage(page.notebookId, s.id).then((np) => onSelectPage(np.id));
+                  }}
                   onDoubleClick={() => {
-                    setRenamingTarget({ kind: 'page', id: p.id });
-                    setRenameDraft(p.title);
+                    setRenamingTarget({ kind: 'section', id: s.id });
+                    setRenameDraft(s.title);
                   }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setRenamingTarget({ kind: 'page', id: p.id });
-                    setRenameDraft(p.title);
-                  }}
-                  className={`group flex items-center gap-2.5 rounded-[18px] border p-1.5 transition ${
-                    p.parentPageId ? 'ml-3' : ''
-                  } ${
+                  className={`inline-flex max-w-[150px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] transition ${
                     active
-                      ? 'border-[var(--sn-accent)]/45 bg-[var(--sn-accent-soft)]'
-                      : 'border-transparent hover:bg-[var(--sn-surface-soft)]'
+                      ? 'bg-[var(--sn-active-bg)] font-semibold text-[var(--sn-active-ink)]'
+                      : 'bg-[var(--sn-surface-soft)] font-medium text-[var(--sn-ink)] hover:bg-[var(--sn-surface-soft-hover)]'
                   }`}
                 >
-                  <PageThumbnail
-                    page={p}
-                    darkMode={darkPaper}
-                    className="h-9 w-12 shrink-0 rounded-[10px]"
-                  />
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+                  <span className="truncate">{s.title}</span>
+                  {s.passwordHash && <Lock className="h-2.5 w-2.5 shrink-0 opacity-70" />}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              data-testid="sidebar-add-section"
+              title="New section"
+              aria-label="New section"
+              onClick={() => {
+                void createSection(page.notebookId, `Section ${nbSections.length + 1}`).then((ns) => {
+                  void createPage(page.notebookId, ns.id).then((np) => onSelectPage(np.id));
+                });
+              }}
+              className="lg-orb h-7 w-7 shrink-0 text-[var(--sn-accent)]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-                  {isRenaming ? (
-                    <input
-                      data-testid={`sidebar-rename-input-${p.id}`}
-                      value={renameDraft}
-                      onChange={(e) => setRenameDraft(e.target.value)}
-                      onBlur={() => {
-                        if (renameDraft.trim()) void renamePage(p.id, renameDraft);
-                        setRenamingTarget(null);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          if (renameDraft.trim()) void renamePage(p.id, renameDraft);
-                          setRenamingTarget(null);
-                        } else if (e.key === 'Escape') {
-                          setRenamingTarget(null);
-                        }
-                      }}
-                      autoFocus
-                      className="lg-input w-full rounded-full px-2.5 py-1 text-xs"
-                    />
-                  ) : (
-                    <>
+          <div className="mb-1.5 flex items-baseline justify-between px-1">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--sn-subtle)]">
+              {secPages.length} {secPages.length === 1 ? 'page' : 'pages'}
+            </span>
+            <span className="text-[10px] text-[var(--sn-subtle)]">Double-tap a title to rename</span>
+          </div>
+
+          {/* Visual thumbnail grid (mounted only while open so thumbnails cost nothing while writing) */}
+          <div className="-mx-1 flex-1 overflow-y-auto px-1 py-0.5 sn-scrollbar-thin">
+            <div className="grid grid-cols-2 gap-2">
+              {sidebarOpen &&
+                secPages.map((p) => {
+                  const isRenaming = renamingTarget?.kind === 'page' && renamingTarget.id === p.id;
+                  const active = p.id === page.id;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`group relative flex flex-col gap-1.5 rounded-[22px] p-1.5 transition ${
+                        active
+                          ? 'bg-[var(--sn-accent-soft)] ring-1 ring-[var(--sn-accent)]/50'
+                          : 'hover:bg-[var(--sn-surface-soft)]'
+                      }`}
+                    >
                       <button
                         type="button"
                         onClick={() => handleSelectPage(p.id)}
-                        className="min-w-0 flex-1 text-left"
+                        aria-label={`Open ${p.title}`}
+                        className="block w-full overflow-hidden rounded-[16px]"
                       >
-                        <div
-                          className={`truncate text-xs ${
-                            active ? 'font-semibold text-[var(--sn-ink)]' : 'font-medium text-[var(--sn-ink)]'
-                          }`}
+                        <PageThumbnail
+                          page={p}
+                          darkMode={darkPaper}
+                          className="aspect-[3/4] w-full rounded-[16px]"
+                        />
+                      </button>
+                      {isRenaming ? (
+                        <input
+                          data-testid={`sidebar-rename-input-${p.id}`}
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onBlur={() => {
+                            if (renameDraft.trim()) void renamePage(p.id, renameDraft);
+                            setRenamingTarget(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              if (renameDraft.trim()) void renamePage(p.id, renameDraft);
+                              setRenamingTarget(null);
+                            } else if (e.key === 'Escape') {
+                              setRenamingTarget(null);
+                            }
+                          }}
+                          autoFocus
+                          className="lg-input w-full rounded-full px-2.5 py-1 text-[11px]"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPage(p.id)}
+                          onDoubleClick={() => {
+                            setRenamingTarget({ kind: 'page', id: p.id });
+                            setRenameDraft(p.title);
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setRenamingTarget({ kind: 'page', id: p.id });
+                            setRenameDraft(p.title);
+                          }}
+                          className={`truncate px-1 text-left text-[11px] text-[var(--sn-ink)] ${
+                            p.parentPageId ? 'pl-3' : ''
+                          } ${active ? 'font-semibold' : 'font-medium'}`}
                         >
                           {p.title}
-                        </div>
-                        <div className="sn-tabular text-[10px] text-[var(--sn-subtle)]">
-                          {p.strokes.length} strokes · {p.printouts.length} docs
-                        </div>
-                      </button>
-                      <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition group-hover:opacity-100">
+                        </button>
+                      )}
+                      <div className="absolute right-2.5 top-2.5 flex gap-1 opacity-0 transition group-hover:opacity-100 sn-touch-visible">
                         <button
                           type="button"
                           data-testid={`sidebar-rename-page-${p.id}`}
@@ -3031,14 +3157,12 @@ export function EditorView({
                           <Trash2 className="h-2.5 w-2.5" />
                         </button>
                       </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
+                    </div>
+                  );
+                })}
+            </div>
           </div>
 
-          {/* New Page Pill CTA */}
           <button
             type="button"
             data-testid="sidebar-add-page"
@@ -3047,7 +3171,7 @@ export function EditorView({
                 (np) => onSelectPage(np.id),
               )
             }
-            className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[var(--sn-active-bg)] py-2 text-xs font-semibold text-[var(--sn-active-ink)] transition hover:opacity-92"
+            className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[var(--sn-active-bg)] py-2.5 text-xs font-semibold text-[var(--sn-active-ink)] transition hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" /> New Page
           </button>
@@ -3261,43 +3385,13 @@ export function EditorView({
               </div>
 
               <div className="h-px bg-[var(--sn-glass-border)]" />
-              <div className="px-1 font-mono text-[10px] uppercase tracking-wider text-[var(--sn-subtle)]">
-                Accounting Templates (Editable Vector)
+              <div className="flex items-baseline justify-between px-1">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--sn-subtle)]">
+                  Accounting templates
+                </span>
+                <span className="text-[10px] text-[var(--sn-subtle)]">Tap or drag onto the page</span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  data-testid="insert-accounting-t-keyboard"
-                  onClick={() => handleInsertAccountingShape('t-keyboard')}
-                  className="rounded-full bg-[var(--sn-accent-soft)] px-3 py-1.5 text-left text-[11px] font-semibold text-[var(--sn-accent)] transition hover:brightness-95"
-                >
-                  T-Account (Keyboard)
-                </button>
-                <button
-                  type="button"
-                  data-testid="insert-accounting-t-stylus"
-                  onClick={() => handleInsertAccountingShape('t-stylus')}
-                  className="rounded-full bg-[var(--sn-surface-soft)] px-3 py-1.5 text-left text-[11px] font-medium text-[var(--sn-ink)] transition hover:bg-[var(--sn-accent-soft)] hover:text-[var(--sn-accent)]"
-                >
-                  T-Account (Stylus Title)
-                </button>
-                <button
-                  type="button"
-                  data-testid="insert-accounting-spl"
-                  onClick={() => handleInsertAccountingShape('spl')}
-                  className="rounded-full bg-[var(--sn-surface-soft)] px-3 py-1.5 text-left text-[11px] font-medium text-[var(--sn-ink)] transition hover:bg-[var(--sn-accent-soft)] hover:text-[var(--sn-accent)]"
-                >
-                  SPL (Profit &amp; Loss)
-                </button>
-                <button
-                  type="button"
-                  data-testid="insert-accounting-sofp"
-                  onClick={() => handleInsertAccountingShape('sofp')}
-                  className="rounded-full bg-[var(--sn-surface-soft)] px-3 py-1.5 text-left text-[11px] font-medium text-[var(--sn-ink)] transition hover:bg-[var(--sn-accent-soft)] hover:text-[var(--sn-accent)]"
-                >
-                  SOFP (Balance Sheet)
-                </button>
-              </div>
+              <TemplateTray onPlace={handleInsertAccountingShape} />
             </div>
           )}
 
@@ -3676,8 +3770,8 @@ export function EditorView({
                 onClick={() => setHandwritingCleanup((v) => !v)}
                 title={
                   handwritingCleanup
-                    ? 'Handwriting Cleanup On (smooths micro-jitter, preserves sharp corners)'
-                    : 'Handwriting Cleanup Off'
+                    ? 'Live handwriting cleanup on: smooths tremor, trims Pencil hooks, keeps corners crisp. Lasso + Tidy cleans earlier ink.'
+                    : 'Live handwriting cleanup off (Lasso + Tidy still cleans selected ink)'
                 }
                 aria-label="Toggle handwriting cleanup"
                 className={`lg-orb hidden h-9 w-9 shrink-0 md:inline-flex md:h-10 md:w-10 ${
@@ -3749,7 +3843,7 @@ export function EditorView({
           onClick={() => stageRef.current?.scrollToTop()}
           title="Scroll to top"
           aria-label="Scroll to top"
-          className="lg-orb pointer-events-auto fixed bottom-16 right-3 z-30 h-10 w-10 text-[var(--sn-ink)] shadow-lg sn-safe-bottom"
+          className="lg-orb pointer-events-auto fixed bottom-16 right-3 z-30 h-10 w-10 text-[var(--sn-ink)] shadow-lg sn-safe-bottom lg:bottom-[124px] xl:bottom-16"
         >
           <ArrowUp className="h-4 w-4" />
         </button>
@@ -3763,7 +3857,7 @@ export function EditorView({
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
           style={{ touchAction: 'none', overscrollBehavior: 'none' }}
-          className="lg-pill pointer-events-auto fixed bottom-4 right-3 z-30 hidden items-center gap-0.5 px-1.5 py-1 font-mono text-[11px] lg:flex"
+          className="lg-pill pointer-events-auto fixed bottom-[78px] right-3 z-30 hidden items-center gap-0.5 px-1.5 py-1 font-mono text-[11px] lg:flex xl:bottom-4"
         >
           <button
             type="button"

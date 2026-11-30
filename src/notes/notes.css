@@ -194,6 +194,68 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
     -webkit-backdrop-filter: none;
   }
 
+  /* Liquid-glass translucency for floating chrome (menus keep their denser fill for legibility) */
+  @supports (background-color: color-mix(in srgb, red 50%, transparent)) {
+    .lg-pill {
+      background-color: color-mix(in srgb, var(--sn-glass-bg) 80%, transparent);
+    }
+    .lg-orb {
+      background-color: color-mix(in srgb, var(--sn-glass-orb) 82%, transparent);
+    }
+  }
+
+  /* Refractive rim: a bright top-left edge fading to a faint lower edge, like light catching
+     the lip of a glass lens. Purely decorative and never intercepts input. */
+  .lg-pill,
+  .lg-orb,
+  .lg-surface-strong {
+    position: relative;
+  }
+  .lg-pill::after,
+  .lg-orb::after,
+  .lg-surface-strong::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: linear-gradient(
+      150deg,
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0.08) 28%,
+      rgba(255, 255, 255, 0) 55%,
+      rgba(255, 255, 255, 0.1) 100%
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+  :root[data-appearance='light'] .lg-pill::after,
+  :root[data-appearance='light'] .lg-orb::after,
+  :root[data-appearance='light'] .lg-surface-strong::after {
+    background: linear-gradient(
+      150deg,
+      rgba(255, 255, 255, 0.95) 0%,
+      rgba(255, 255, 255, 0.3) 30%,
+      rgba(255, 255, 255, 0) 55%,
+      rgba(20, 20, 19, 0.05) 100%
+    );
+  }
+  .lg-orb-active::after,
+  .lg-orb-accent::after {
+    background: linear-gradient(
+      150deg,
+      rgba(255, 255, 255, 0.5) 0%,
+      rgba(255, 255, 255, 0) 45%
+    ) !important;
+  }
+
   /* Circular Liquid Glass Orb Button */
   .lg-orb {
     display: inline-flex;
@@ -457,6 +519,10 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
   .sn-float-top {
     top: max(18px, calc(env(safe-area-inset-top, 0px) + 12px));
   }
+}
+
+.sn-float-drawer {
+  top: calc(max(14px, calc(env(safe-area-inset-top, 0px) + 10px)) + 62px);
 }
 
 .sn-tabular {

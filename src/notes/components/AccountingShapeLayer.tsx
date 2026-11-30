@@ -1,7 +1,8 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Copy,
   GripHorizontal,
+  Move,
   PenLine,
   Plus,
   Trash2,
@@ -31,6 +32,7 @@ export interface AccountingShapeLayerProps {
 
 const GRID_X = 24;
 const GRID_Y = 28;
+const DRAG_SLOP_PX = 5;
 const MIN_WIDTH = 320;
 const MAX_WIDTH = 1080;
 
@@ -63,15 +65,20 @@ function AccountingShapeCard({
   onDuplicate,
   onDelete,
 }: TAccountCardProps) {
+  // Free drag: the card follows the finger/mouse via a local offset (cheap re-render of this card
+  // only) and commits one undoable change on release. Hold Shift to snap to the paper grid.
   const dragRef = useRef<{
+    pointerId: number;
     startClientX: number;
     startClientY: number;
     origX: number;
     origY: number;
-    lastX: number;
-    lastY: number;
+    lastDx: number;
+    lastDy: number;
     moved: boolean;
+    armed: boolean;
   } | null>(null);
+  const [dragOffset, setDragOffset] = useState<{ dx: number; dy: number } | null>(null);
 
   const resizeRef = useRef<{
     startClientX: number;
@@ -81,6 +88,7 @@ function AccountingShapeCard({
     origX: number;
     lastX: number;
   } | null>(null);
+  const [resizePreview, setResizePreview] = useState<{ x: number; width: number } | null>(null);
 
   const inkColor = darkPaper ? '#F5F3EE' : '#141413';
   const mutedInk = darkPaper ? 'rgba(245, 243, 238, 0.62)' : 'rgba(20, 20, 19, 0.58)';
@@ -93,48 +101,73 @@ function AccountingShapeCard({
   const cellPadY = Math.round(5 * widthScale);
   const currency = item.currencySymbol ?? '£';
 
-  const startMove = (e: React.PointerEvent<HTMLElement>) => {
+  const beginDrag = (e: React.PointerEvent<HTMLElement>, armed: boolean, capture = true) => {
     e.stopPropagation();
     onSelect();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
+    if (capture) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
     }
     dragRef.current = {
+      pointerId: e.pointerId,
       startClientX: e.clientX,
       startClientY: e.clientY,
       origX: item.x,
       origY: item.y,
-      lastX: item.x,
-      lastY: item.y,
+      lastDx: 0,
+      lastDy: 0,
       moved: false,
+      armed,
     };
   };
 
+  // Grip handle: drag immediately, with any pointer (including Apple Pencil).
+  const startMove = (e: React.PointerEvent<HTMLElement>) => beginDrag(e, true);
+
   const moveDrag = (e: React.PointerEvent<HTMLElement>) => {
     const d = dragRef.current;
-    if (!d) return;
+    if (!d || d.pointerId !== e.pointerId) return;
     e.stopPropagation();
-    const dx = (e.clientX - d.startClientX) / Math.max(0.25, scale);
-    const dy = (e.clientY - d.startClientY) / Math.max(0.25, scale);
-    const nextX = snapCoord(d.origX + dx, GRID_X, e.altKey);
-    const nextY = snapCoord(d.origY + dy, GRID_Y, e.altKey);
-    if (nextX !== d.lastX || nextY !== d.lastY) {
+    const s = Math.max(0.25, scale);
+    const rawDx = (e.clientX - d.startClientX) / s;
+    const rawDy = (e.clientY - d.startClientY) / s;
+    if (!d.armed) {
+      // Card body: wait for a small movement so taps still select / focus fields.
+      if (Math.hypot(e.clientX - d.startClientX, e.clientY - d.startClientY) < DRAG_SLOP_PX) return;
+      d.armed = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      if (document.activeElement instanceof HTMLElement && e.currentTarget.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
+    }
+    const dx = snapCoord(d.origX + rawDx, GRID_X, !e.shiftKey) - d.origX;
+    const dy = snapCoord(d.origY + rawDy, GRID_Y, !e.shiftKey) - d.origY;
+    if (dx !== d.lastDx || dy !== d.lastDy) {
       d.moved = true;
-      d.lastX = nextX;
-      d.lastY = nextY;
-      onChange({ ...item, x: nextX, y: nextY }, { undoable: false });
+      d.lastDx = dx;
+      d.lastDy = dy;
+      setDragOffset({ dx, dy });
     }
   };
 
   const endDrag = (e: React.PointerEvent<HTMLElement>) => {
     const d = dragRef.current;
-    if (!d) return;
+    if (!d || d.pointerId !== e.pointerId) return;
     e.stopPropagation();
     dragRef.current = null;
-    if (d.moved) {
-      onChange({ ...item, x: d.lastX, y: d.lastY }, { undoable: true });
+    setDragOffset(null);
+    if (d.moved && e.type !== 'pointercancel') {
+      onChange(
+        { ...item, x: Math.round(d.origX + d.lastDx), y: Math.max(0, Math.round(d.origY + d.lastDy)) },
+        { undoable: true },
+      );
     }
   };
 
@@ -165,7 +198,7 @@ function AccountingShapeCard({
       const w = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(r.origW + dx)));
       if (w !== r.lastW) {
         r.lastW = w;
-        onChange({ ...item, width: w }, { undoable: false });
+        setResizePreview({ x: r.origX, width: w });
       }
     } else {
       const w = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(r.origW - dx)));
@@ -173,7 +206,7 @@ function AccountingShapeCard({
       if (w !== r.lastW) {
         r.lastW = w;
         r.lastX = nextX;
-        onChange({ ...item, x: nextX, width: w }, { undoable: false });
+        setResizePreview({ x: nextX, width: w });
       }
     }
   };
@@ -183,6 +216,7 @@ function AccountingShapeCard({
     if (!r) return;
     e.stopPropagation();
     resizeRef.current = null;
+    setResizePreview(null);
     if (r.lastW !== r.origW) {
       onChange({ ...item, x: r.lastX, width: r.lastW }, { undoable: true });
     }
@@ -254,7 +288,7 @@ function AccountingShapeCard({
                   e.preventDefault();
                   return;
                 }
-                e.stopPropagation();
+                if (e.pointerType !== 'touch') e.stopPropagation();
               }}
               onChange={(e) => updateSideRow(side, row.id, { date: e.target.value })}
               style={{ color: mutedInk }}
@@ -271,7 +305,7 @@ function AccountingShapeCard({
                   e.preventDefault();
                   return;
                 }
-                e.stopPropagation();
+                if (e.pointerType !== 'touch') e.stopPropagation();
               }}
               onChange={(e) => updateSideRow(side, row.id, { details: e.target.value })}
               style={{ color: inkColor }}
@@ -289,7 +323,7 @@ function AccountingShapeCard({
                   e.preventDefault();
                   return;
                 }
-                e.stopPropagation();
+                if (e.pointerType !== 'touch') e.stopPropagation();
               }}
               onChange={(e) => updateSideRow(side, row.id, { amount: e.target.value })}
               style={{ color: inkColor, fontVariantNumeric: 'tabular-nums' }}
@@ -360,7 +394,7 @@ function AccountingShapeCard({
                   e.preventDefault();
                   return;
                 }
-                e.stopPropagation();
+                if (e.pointerType !== 'touch') e.stopPropagation();
               }}
               onChange={(e) => onChange({ ...item, title: e.target.value })}
               style={{ color: inkColor }}
@@ -581,7 +615,7 @@ function AccountingShapeCard({
                   e.preventDefault();
                   return;
                 }
-                e.stopPropagation();
+                if (e.pointerType !== 'touch') e.stopPropagation();
               }}
               onChange={(e) => onChange({ ...item, title: e.target.value })}
               style={{ color: inkColor }}
@@ -618,7 +652,7 @@ function AccountingShapeCard({
                         e.preventDefault();
                         return;
                       }
-                      e.stopPropagation();
+                      if (e.pointerType !== 'touch') e.stopPropagation();
                     }}
                     onChange={(e) => updateRow(row.id, { label: e.target.value })}
                     style={{ color: inkColor }}
@@ -659,7 +693,7 @@ function AccountingShapeCard({
                       e.preventDefault();
                       return;
                     }
-                    e.stopPropagation();
+                    if (e.pointerType !== 'touch') e.stopPropagation();
                   }}
                   onChange={(e) => updateRow(row.id, { label: e.target.value })}
                   style={{
@@ -706,7 +740,7 @@ function AccountingShapeCard({
                           e.preventDefault();
                           return;
                         }
-                        e.stopPropagation();
+                        if (e.pointerType !== 'touch') e.stopPropagation();
                       }}
                       onChange={(e) => updateRow(row.id, { amount: e.target.value })}
                       style={{ color: inkColor, fontVariantNumeric: 'tabular-nums' }}
@@ -800,17 +834,23 @@ function AccountingShapeCard({
   const showBalanceAndTotals = (item.showTotals ?? true) && (item.showBalanceLines ?? true);
   const autoCalc = item.autoComputeTotals ?? true;
 
+  const isDragging = dragOffset !== null;
+  const liveX = resizePreview?.x ?? item.x;
+  const liveWidth = resizePreview?.width ?? item.width;
+
   return (
     <div
       data-testid={`accounting-shape-${item.id}`}
       data-accounting-shape="true"
       style={{
-        left: `${item.x}px`,
+        left: `${liveX}px`,
         top: `${item.y}px`,
-        width: `${item.width}px`,
+        width: `${liveWidth}px`,
+        transform: dragOffset ? `translate3d(${dragOffset.dx}px, ${dragOffset.dy}px, 0)` : undefined,
         backgroundColor: surfaceBg,
         borderColor: isSelected ? 'var(--sn-accent)' : ruleHairline,
         padding: `${Math.round(10 * widthScale)}px ${Math.round(12 * widthScale)}px`,
+        touchAction: 'none',
       }}
       onPointerDown={(e) => {
         const target = e.target as HTMLElement;
@@ -818,12 +858,34 @@ function AccountingShapeCard({
         if (e.pointerType === 'pen' && !target.closest('[data-accounting-toolbar="true"]')) return;
         // Allow Apple Pencil / pen events inside stylus-blank band to pass through to canvas
         if (target.closest('[data-stylus-passthrough="true"]')) return;
-        e.stopPropagation();
-        onSelect();
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        // Fields, buttons and the toolbar keep their own behaviour; anywhere else on the card is
+        // a drag surface for finger and mouse.
+        if (target.closest('button, [data-accounting-toolbar="true"]')) {
+          e.stopPropagation();
+          onSelect();
+          return;
+        }
+        if (target.closest('input, textarea')) {
+          // Mouse: normal text editing. Finger: a tap still focuses the field, but sliding
+          // past the slop distance drags the whole template.
+          if (e.pointerType === 'touch') beginDrag(e, false, false);
+          else {
+            e.stopPropagation();
+            onSelect();
+          }
+          return;
+        }
+        beginDrag(e, false);
       }}
-      className={`group/acc absolute z-20 rounded-xl border transition-shadow ${
-        isSelected ? 'ring-1 ring-[var(--sn-accent)]' : 'hover:border-[var(--sn-accent)]/50'
-      }`}
+      onPointerMove={moveDrag}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      className={`group/acc absolute rounded-[18px] border ${
+        isDragging
+          ? 'z-40 cursor-grabbing shadow-[0_18px_40px_-18px_rgba(0,0,0,0.45)]'
+          : 'z-20 cursor-grab transition-shadow'
+      } ${isSelected ? 'ring-1 ring-[var(--sn-accent)]' : 'hover:border-[var(--sn-accent)]/50'}`}
     >
       {/* Floating Liquid Glass Mini-Toolbar when Selected */}
       {isSelected && (
@@ -831,7 +893,7 @@ function AccountingShapeCard({
           data-testid={`accounting-toolbar-${item.id}`}
           data-accounting-toolbar="true"
           onPointerDown={(e) => e.stopPropagation()}
-          className="lg-surface-strong absolute -top-11 left-0 z-30 flex flex-wrap items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-[var(--sn-ink)]"
+          className="lg-surface-strong absolute -top-12 left-7 z-30 flex flex-wrap items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-[var(--sn-ink)]"
         >
           {/* Drag Handle */}
           <button
@@ -997,49 +1059,45 @@ function AccountingShapeCard({
         </div>
       )}
 
-      {/* Subtle corner drag handle even when hovered */}
+      {/* Round move orb: works with Apple Pencil too (the card body is drag-to-move for finger/mouse) */}
       <div
+        data-accounting-toolbar="true"
+        data-testid={`accounting-move-${item.id}`}
         onPointerDown={startMove}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        title="Drag to move (hold Alt to skip grid snap)"
-        className={`absolute -left-2 -top-2 flex h-5 w-5 cursor-grab items-center justify-center rounded-full border border-[var(--sn-glass-border-strong)] bg-[var(--sn-glass-strong)] shadow-sm transition-opacity active:cursor-grabbing ${
-          isSelected ? 'opacity-100' : 'opacity-0 group-hover/acc:opacity-100'
+        title="Drag to move (hold Shift to snap to the grid)"
+        style={{ touchAction: 'none' }}
+        className={`lg-orb absolute -left-4 -top-4 z-30 h-9 w-9 cursor-grab text-[var(--sn-accent)] transition-opacity active:cursor-grabbing ${
+          isSelected || isDragging ? 'opacity-100' : 'opacity-0 group-hover/acc:opacity-100 sn-touch-visible'
         }`}
       >
-        <GripHorizontal className="h-3 w-3 text-[var(--sn-accent)]" />
+        <Move className="h-4 w-4" />
       </div>
 
       {/* Main Content */}
       {isTAccount ? renderTAccount() : renderFinancialStatement()}
 
       {/* Left & Right Width Resize Handles */}
-      <div
-        onPointerDown={startResize('left')}
-        onPointerMove={moveResize}
-        onPointerUp={endResize}
-        onPointerCancel={endResize}
-        title="Resize width"
-        className={`absolute bottom-3 left-0 top-3 w-2 cursor-ew-resize transition-opacity ${
-          isSelected ? 'opacity-100' : 'opacity-0 group-hover/acc:opacity-100'
-        }`}
-      >
-        <div className="mx-auto mt-6 h-8 w-1 rounded-full bg-[var(--sn-accent)]/60" />
-      </div>
-      <div
-        data-testid={`accounting-resize-right-${item.id}`}
-        onPointerDown={startResize('right')}
-        onPointerMove={moveResize}
-        onPointerUp={endResize}
-        onPointerCancel={endResize}
-        title="Resize width"
-        className={`absolute bottom-3 right-0 top-3 w-2 cursor-ew-resize transition-opacity ${
-          isSelected ? 'opacity-100' : 'opacity-0 group-hover/acc:opacity-100'
-        }`}
-      >
-        <div className="mx-auto mt-6 h-8 w-1 rounded-full bg-[var(--sn-accent)]/60" />
-      </div>
+      {(['left', 'right'] as const).map((side) => (
+        <div
+          key={side}
+          data-accounting-toolbar="true"
+          data-testid={side === 'right' ? `accounting-resize-right-${item.id}` : undefined}
+          onPointerDown={startResize(side)}
+          onPointerMove={moveResize}
+          onPointerUp={endResize}
+          onPointerCancel={endResize}
+          title="Drag to resize width"
+          style={{ touchAction: 'none' }}
+          className={`absolute top-1/2 z-30 flex h-12 w-5 -translate-y-1/2 cursor-ew-resize items-center justify-center transition-opacity ${
+            side === 'left' ? '-left-2.5' : '-right-2.5'
+          } ${isSelected ? 'opacity-100' : 'opacity-0 group-hover/acc:opacity-100'}`}
+        >
+          <div className="lg-pill h-10 w-2.5 rounded-full bg-[var(--sn-accent)]/70" />
+        </div>
+      ))}
     </div>
   );
 }

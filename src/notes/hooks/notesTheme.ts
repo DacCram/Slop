@@ -257,6 +257,7 @@ export const NOTES_THEME_PRESET_KEY = 'slopnotes.theme.preset';
 export const NOTES_THEME_SHADE_KEY = 'slopnotes.theme.shade';
 export const NOTES_FONT_MODE_KEY = 'slopnotes.theme.fontMode';
 export const LEGACY_APPEARANCE_KEY = 'slopnotes.appearance';
+export const NOTES_TOP_BAR_COLOR_KEY = 'slopnotes.theme.topBarColor';
 
 const ALL_SURFACE_IDS = new Set<string>(NOTES_SURFACE_MODES.map((m) => m.id));
 
@@ -757,10 +758,15 @@ export function setDocumentTopBarColor(hexColor: string, isDarkSurface: boolean)
   if (metaTheme) {
     metaTheme.setAttribute('content', normalized.toLowerCase());
   }
+  // iPadOS saves the status-bar style when the app is added to the Home Screen. Keep it
+  // translucent so the page (and whichever surface mode is active) paints behind the clock
+  // instead of a fixed white or cream bar.
   const metaStatusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-  if (metaStatusBar) {
-    metaStatusBar.setAttribute('content', isDarkSurface ? 'black-translucent' : 'default');
+  if (metaStatusBar && metaStatusBar.getAttribute('content') !== 'black-translucent') {
+    metaStatusBar.setAttribute('content', 'black-translucent');
   }
+  root.dataset.statusBarInk = isDarkSurface ? 'light' : 'dark';
+  writeLocalSetting(NOTES_TOP_BAR_COLOR_KEY, normalized);
 }
 
 function applyResolvedVariables(

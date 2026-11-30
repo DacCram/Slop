@@ -21,7 +21,27 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <title>SlopNotes</title>
+    <script>
+      // Paint the saved surface colour before React boots so the iPad status-bar area
+      // never flashes the default parchment on dark surface modes.
+      (function () {
+        try {
+          var c = window.localStorage.getItem('slopnotes.theme.topBarColor');
+          if (!c || !/^#[0-9a-f]{6}$/i.test(c)) return;
+          var r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+          var dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 140;
+          var root = document.documentElement;
+          root.style.backgroundColor = c;
+          root.setAttribute('data-appearance', dark ? 'dark' : 'light');
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', c);
+        } catch (e) {}
+      })();
+    </script>
     <style>
+      html {
+        background-color: #f3f1eb;
+      }
       html,
       body,
       #root {
@@ -32,16 +52,21 @@
         min-height: 100dvh;
         overscroll-behavior: none;
         overscroll-behavior-x: none;
-        background-color: #f3f1eb;
         color: #141413;
         -webkit-user-select: none;
         user-select: none;
         -webkit-touch-callout: none;
       }
+      body,
+      #root {
+        background-color: transparent;
+      }
+      html[data-appearance='dark'] {
+        background-color: #111110;
+      }
       html[data-appearance='dark'],
       html[data-appearance='dark'] body,
       html[data-appearance='dark'] #root {
-        background-color: #111110;
         color: #f5f3ee;
       }
     </style>
