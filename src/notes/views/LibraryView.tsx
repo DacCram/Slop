@@ -19,6 +19,7 @@ import { getNotebookLastPageId } from '../data/idbStore';
 import { useNotes } from '../data/NotesContext';
 import type { NoteNotebook } from '../data/types';
 import { useNotesAppearance } from '../hooks/useNotesAppearance';
+import { LiquidIndicator } from '../motion/LiquidIndicator';
 
 interface LibraryViewProps {
   initialTab?: 'all' | 'favourites' | 'templates' | 'trash';
@@ -70,6 +71,7 @@ export function LibraryView({
   const { isDark } = useNotesAppearance();
 
   const [tab, setTab] = useState<'all' | 'favourites' | 'templates' | 'trash'>(initialTab);
+  const tabRowRef = useRef<HTMLDivElement | null>(null);
   const [selectedFolder, setSelectedFolder] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'date' | 'name'>('date');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -301,11 +303,15 @@ export function LibraryView({
       <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-6 sm:px-8 lg:px-10">
         {/* Segmented Liquid Glass Tabs + Notebook Creation Pill */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="lg-pill inline-flex flex-wrap gap-1 p-1 text-xs">
+          <div ref={tabRowRef} role="tablist" className="sn-liquid-group lg-pill relative inline-flex flex-wrap gap-1 p-1 text-xs">
+            <LiquidIndicator containerRef={tabRowRef} activeKey={tab} />
             {(['all', 'favourites', 'templates', 'trash'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
+                role="tab"
+                aria-selected={tab === t}
+                data-seg-active={tab === t ? 'true' : undefined}
                 data-testid={`library-tab-${t}`}
                 onClick={() => setTab(t)}
                 className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 capitalize transition ${

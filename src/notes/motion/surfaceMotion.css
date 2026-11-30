@@ -1,0 +1,181 @@
+/*
+ * Surface motion: state changes for tools, tabs and menu rows, plus light on the glass.
+ * Icon-level behaviour lives in iconMotion.css (generated). Reduced motion is honoured by the
+ * global rule in notes.css, which collapses every animation and transition.
+ */
+
+/* ---- Activation: a selected orb lands with a small liquid bounce and sends out a ripple ---- */
+.lg-orb-active,
+.lg-orb-accent {
+  animation: sn-orb-on 520ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+/* Only real orbs (already positioned by .lg-orb) get the ripple ring. */
+.lg-orb.lg-orb-active::before,
+.lg-orb.lg-orb-accent::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1.5px solid var(--sn-accent);
+  opacity: 0;
+  pointer-events: none;
+  animation: sn-ripple 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes sn-orb-on {
+  0% { transform: scale(0.88); }
+  55% { transform: scale(1.07); }
+  100% { transform: scale(1); }
+}
+@keyframes sn-ripple {
+  0% { opacity: 0.6; transform: scale(0.92); }
+  100% { opacity: 0; transform: scale(1.5); }
+}
+
+/* ---- Liquid indicator: one drop of ink that flows between options (see LiquidIndicator) ---- */
+/* The container must be positioned by its own classes (e.g. `relative`). */
+.sn-liquid-group {
+  isolation: isolate;
+}
+.sn-liquid-group > :where(button, [role='tab']) {
+  position: relative;
+  z-index: 1;
+}
+.sn-liquid-blob {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 9999px;
+  background-color: var(--sn-active-bg);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0) 55%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.16),
+    0 8px 18px -8px rgba(0, 0, 0, 0.45);
+}
+.sn-liquid-blob[data-accent='true'] {
+  background-color: var(--sn-accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.14),
+    0 8px 20px -8px var(--sn-accent);
+}
+.sn-liquid-blob::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 45%);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+/* The selected option itself goes clear so the drop shows through; only its ink colour flips. */
+.sn-liquid-group [data-seg-active='true'] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--sn-active-ink) !important;
+}
+.sn-liquid-group [data-seg-active='true'].lg-orb-accent {
+  color: var(--sn-accent-fg, #ffffff) !important;
+}
+.sn-liquid-group [data-seg-active='true']::before,
+.sn-liquid-group [data-seg-active='true']::after {
+  opacity: 0 !important;
+}
+
+/* ---- Menu rows: hovering sweeps a highlighter stroke behind the row ---- */
+.sn-menu-row {
+  position: relative;
+  isolation: isolate;
+}
+.sn-menu-row::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0;
+  z-index: -1;
+  border-radius: 10px 16px 12px 18px / 14px 10px 16px 12px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sn-accent) 26%, transparent) 0%,
+    color-mix(in srgb, var(--sn-accent) 16%, transparent) 70%,
+    color-mix(in srgb, var(--sn-accent) 4%, transparent) 100%
+  );
+  transform: scaleX(0) rotate(-0.6deg);
+  transform-origin: 0 50%;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .sn-menu-row:hover::before {
+    transform: scaleX(1) rotate(-0.6deg);
+  }
+}
+.sn-menu-row:focus-visible::before,
+.sn-menu-row[data-sn-play]::before {
+  transform: scaleX(1) rotate(-0.6deg);
+}
+/* The current row keeps a short ink tick on its leading edge. */
+.sn-menu-row[data-current='true']::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: 999px;
+  background: var(--sn-accent);
+  transform: translateY(-50%);
+  animation: sn-tick-in 420ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  pointer-events: none;
+}
+@keyframes sn-tick-in {
+  to { height: 55%; }
+}
+
+/* ---- Light on the glass: a highlight that follows the pointer and a gentle tilt ---- */
+.sn-folio[data-sn-lit],
+.lg-vessel[data-sn-lit],
+[data-sn-sheen][data-sn-lit] {
+  background-image:
+    radial-gradient(
+      circle at var(--sn-mx, 50%) var(--sn-my, 0%),
+      rgba(255, 255, 255, 0.13) 0%,
+      rgba(255, 255, 255, 0.04) 28%,
+      transparent 55%
+    ),
+    var(--sn-glass-sheen);
+  transform: perspective(1100px) rotateX(var(--sn-rx, 0deg)) rotateY(var(--sn-ry, 0deg)) translateY(-2px);
+}
+:root[data-appearance='light'] .sn-folio[data-sn-lit],
+:root[data-appearance='light'] .lg-vessel[data-sn-lit],
+:root[data-appearance='light'] [data-sn-sheen][data-sn-lit] {
+  background-image:
+    radial-gradient(
+      circle at var(--sn-mx, 50%) var(--sn-my, 0%),
+      rgba(255, 255, 255, 0.85) 0%,
+      rgba(255, 255, 255, 0.25) 30%,
+      transparent 58%
+    ),
+    var(--sn-glass-sheen);
+}
+.sn-folio,
+.lg-vessel {
+  transition:
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms cubic-bezier(0.32, 0.72, 0, 1),
+    border-color 220ms cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Keyboard selection (command palette) keeps the highlighter stroke on the selected row. */
+.sn-menu-row[aria-selected='true']::before {
+  transform: scaleX(1) rotate(-0.6deg);
+}

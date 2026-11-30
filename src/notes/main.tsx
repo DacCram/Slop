@@ -11,11 +11,14 @@ import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/space-mono/400.css';
 import '@fontsource/space-mono/700.css';
 import './notes.css';
+import './motion/iconMotion.css';
+import './motion/surfaceMotion.css';
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { NotesApp } from './NotesApp';
 import { applyStoredNotesTheme } from './hooks/notesTheme';
+import { installMotionRuntime } from './motion/motionRuntime';
 
 // Polyfill Promise.withResolvers for iPadOS 17.0-17.3 Safari compatibility with pdfjs-dist
 if (typeof (Promise as unknown as { withResolvers?: unknown }).withResolvers !== 'function') {
@@ -37,6 +40,7 @@ if (typeof (Promise as unknown as { withResolvers?: unknown }).withResolvers !==
 }
 
 applyStoredNotesTheme();
+installMotionRuntime();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -276,10 +276,10 @@ export function NotesCommandPalette({
                         onClose();
                         onOpenNotebook(nb.id);
                       }}
-                      className={`flex w-full items-center justify-between gap-3 rounded-[20px] px-4 py-3 text-left transition ${
-                        isActive
-                          ? 'bg-[var(--sn-surface-soft)] ring-1 ring-[var(--sn-glass-border-strong)]'
-                          : 'hover:bg-[var(--sn-surface-soft)]'
+                      role="option"
+                      aria-selected={isActive}
+                      className={`sn-menu-row flex w-full items-center justify-between gap-3 rounded-[20px] px-4 py-3 text-left transition ${
+                        isActive ? 'ring-1 ring-[var(--sn-glass-border-strong)]' : ''
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-3">
@@ -326,10 +326,10 @@ export function NotesCommandPalette({
                         onClose();
                         onOpenPage(r.pageId);
                       }}
-                      className={`flex w-full items-center justify-between gap-3 rounded-[20px] px-4 py-3 text-left transition ${
-                        isActive
-                          ? 'bg-[var(--sn-surface-soft)] ring-1 ring-[var(--sn-glass-border-strong)]'
-                          : 'hover:bg-[var(--sn-surface-soft)]'
+                      role="option"
+                      aria-selected={isActive}
+                      className={`sn-menu-row flex w-full items-center justify-between gap-3 rounded-[20px] px-4 py-3 text-left transition ${
+                        isActive ? 'ring-1 ring-[var(--sn-glass-border-strong)]' : ''
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-3">

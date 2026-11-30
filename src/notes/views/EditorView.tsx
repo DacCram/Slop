@@ -75,6 +75,7 @@ import { storeFileAsBlob } from '../components/SecondaryModals';
 
 import { TemplateTray, type AccountingTemplateKind } from '../components/TemplateTray';
 import { tidyStroke } from '../ink/tidy';
+import { LiquidIndicator } from '../motion/LiquidIndicator';
 const ContentsOutlineDrawer = lazy(() =>
   import('../components/ContentsOutlineDrawer').then((m) => ({ default: m.ContentsOutlineDrawer })),
 );
@@ -260,6 +261,9 @@ export function EditorView({
 
   const { isApple, formatShortcut } = useOsShortcuts();
   const stageRef = useRef<ContinuousPageStageHandle | null>(null);
+  const dockRowRef = useRef<HTMLDivElement | null>(null);
+  const eraserModeRowRef = useRef<HTMLDivElement | null>(null);
+  const lassoModeRowRef = useRef<HTMLDivElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const imgInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1783,6 +1787,7 @@ export function EditorView({
                         <button
                           type="button"
                           data-testid={`switch-notebook-${nb.id}`}
+                          data-current={nb.id === notebook?.id ? 'true' : undefined}
                           onClick={() => {
                             setNbSwitcherOpen(false);
                             onOpenNotebook(nb.id);
@@ -1790,7 +1795,7 @@ export function EditorView({
                           className={`flex min-w-0 flex-1 items-center justify-between rounded-full px-3 py-2 text-left text-xs transition ${
                             nb.id === notebook?.id
                               ? 'bg-[var(--sn-active-bg)] font-semibold text-[var(--sn-active-ink)]'
-                              : 'text-[var(--sn-ink)] hover:bg-[var(--sn-surface-soft)]'
+                              : 'sn-menu-row text-[var(--sn-ink)]'
                           }`}
                         >
                           <span className="inline-flex min-w-0 items-center gap-2">
@@ -1866,6 +1871,7 @@ export function EditorView({
                         key={s.id}
                         type="button"
                         data-testid={`switch-section-${s.id}`}
+                        data-current={s.id === page.sectionId ? 'true' : undefined}
                         onClick={() => {
                           setSecSwitcherOpen(false);
                           const firstPage = pages.find((p) => p.sectionId === s.id && !p.deleted);
@@ -1875,7 +1881,7 @@ export function EditorView({
                         className={`flex w-full items-center justify-between rounded-full px-3 py-2 text-left text-xs transition ${
                           s.id === page.sectionId
                             ? 'bg-[var(--sn-active-bg)] font-semibold text-[var(--sn-active-ink)]'
-                            : 'text-[var(--sn-ink)] hover:bg-[var(--sn-surface-soft)]'
+                            : 'sn-menu-row text-[var(--sn-ink)]'
                         }`}
                       >
                         <span className="inline-flex min-w-0 items-center gap-2">
@@ -1967,6 +1973,7 @@ export function EditorView({
                         key={p.id}
                         type="button"
                         data-testid={`switch-page-${p.id}`}
+                        data-current={p.id === page.id ? 'true' : undefined}
                         onClick={() => {
                           setPageSwitcherOpen(false);
                           onSelectPage(p.id);
@@ -1974,7 +1981,7 @@ export function EditorView({
                         className={`flex w-full items-center justify-between rounded-full px-3 py-2 text-left text-xs transition ${
                           p.id === page.id
                             ? 'bg-[var(--sn-active-bg)] font-semibold text-[var(--sn-active-ink)]'
-                            : 'text-[var(--sn-ink)] hover:bg-[var(--sn-surface-soft)]'
+                            : 'sn-menu-row text-[var(--sn-ink)]'
                         }`}
                       >
                         <span className="truncate">{p.title}</span>
@@ -3236,7 +3243,11 @@ export function EditorView({
         >
           {/* Sub-pills above dock (Eraser / Lasso / Shapes & Accounting / Thickness) */}
           {!dockCollapsed && (toolSubmenu === 'eraser' || isEraser) && (
-            <div className="lg-surface-strong pointer-events-auto flex items-center gap-1 rounded-full p-1 text-xs">
+            <div
+              ref={eraserModeRowRef}
+              className="sn-liquid-group lg-surface-strong pointer-events-auto relative flex items-center gap-1 rounded-full p-1 text-xs"
+            >
+              <LiquidIndicator containerRef={eraserModeRowRef} activeKey={activeTool} />
               <button
                 type="button"
                 onPointerDown={(e) =>
@@ -3250,6 +3261,7 @@ export function EditorView({
                   setLastEraserMode('eraser-stroke');
                   setActiveTool('eraser-stroke');
                 }}
+                data-seg-active={activeTool === 'eraser-stroke' ? 'true' : undefined}
                 className={`rounded-full px-3 py-1 font-medium transition ${
                   activeTool === 'eraser-stroke'
                     ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
@@ -3272,6 +3284,7 @@ export function EditorView({
                   setLastEraserMode('eraser-pixel');
                   setActiveTool('eraser-pixel');
                 }}
+                data-seg-active={activeTool === 'eraser-pixel' ? 'true' : undefined}
                 className={`rounded-full px-3 py-1 font-medium transition ${
                   activeTool === 'eraser-pixel'
                     ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
@@ -3284,7 +3297,11 @@ export function EditorView({
           )}
 
           {!dockCollapsed && (toolSubmenu === 'lasso' || isLasso) && (
-            <div className="lg-surface-strong pointer-events-auto flex items-center gap-1 rounded-full p-1 text-xs">
+            <div
+              ref={lassoModeRowRef}
+              className="sn-liquid-group lg-surface-strong pointer-events-auto relative flex items-center gap-1 rounded-full p-1 text-xs"
+            >
+              <LiquidIndicator containerRef={lassoModeRowRef} activeKey={activeTool} />
               <button
                 type="button"
                 onPointerDown={(e) =>
@@ -3298,6 +3315,7 @@ export function EditorView({
                   setLastLassoMode('lasso-freeform');
                   setActiveTool('lasso-freeform');
                 }}
+                data-seg-active={activeTool === 'lasso-freeform' ? 'true' : undefined}
                 className={`rounded-full px-3 py-1 font-medium transition ${
                   activeTool === 'lasso-freeform'
                     ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
@@ -3320,6 +3338,7 @@ export function EditorView({
                   setLastLassoMode('lasso-rect');
                   setActiveTool('lasso-rect');
                 }}
+                data-seg-active={activeTool === 'lasso-rect' ? 'true' : undefined}
                 className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-medium transition ${
                   activeTool === 'lasso-rect'
                     ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
@@ -3450,9 +3469,11 @@ export function EditorView({
             </button>
           ) : (
             <div
+              ref={dockRowRef}
               data-testid="editor-creative-dock"
-              className="lg-surface-strong pointer-events-auto flex max-w-[calc(100vw-24px)] items-center gap-1 overflow-x-auto rounded-full px-2 py-1.5 sn-scrollbar-thin sm:gap-1.5 sm:px-2.5 sm:py-2"
+              className="sn-liquid-group lg-surface-strong pointer-events-auto relative flex max-w-[calc(100vw-24px)] items-center gap-1 overflow-x-auto rounded-full px-2 py-1.5 sn-scrollbar-thin sm:gap-1.5 sm:px-2.5 sm:py-2"
             >
+              <LiquidIndicator containerRef={dockRowRef} activeKey={`${activeTool}:${dockCollapsed}`} />
               {/* Undo / Redo */}
               <button
                 type="button"
@@ -3483,6 +3504,7 @@ export function EditorView({
               <button
                 type="button"
                 data-testid="tool-pan"
+                data-seg-active={activeTool === 'pan' ? 'true' : undefined}
                 title="Pan / View Mode (V) — Drag without drawing"
                 aria-label="Pan / View"
                 onPointerDown={(e) =>
@@ -3507,6 +3529,7 @@ export function EditorView({
               <button
                 type="button"
                 data-testid="tool-pen"
+                data-seg-active={activeTool === 'pen' ? 'true' : undefined}
                 title="Pen (B)"
                 aria-label="Pen"
                 onPointerDown={(e) =>
@@ -3535,6 +3558,7 @@ export function EditorView({
               <button
                 type="button"
                 data-testid="tool-highlighter"
+                data-seg-active={activeTool === 'highlighter' ? 'true' : undefined}
                 title="Highlighter (H)"
                 aria-label="Highlighter"
                 onPointerDown={(e) =>
@@ -3562,6 +3586,7 @@ export function EditorView({
               <button
                 type="button"
                 data-testid="tool-eraser-stroke"
+                data-seg-active={isEraser ? 'true' : undefined}
                 title="Eraser (E) — Stroke or Pixel"
                 aria-label="Eraser"
                 onPointerDown={(e) =>
@@ -3594,6 +3619,7 @@ export function EditorView({
               <button
                 type="button"
                 data-testid="tool-lasso-freeform"
+                data-seg-active={isLasso ? 'true' : undefined}
                 title="Lasso Selection (L)"
                 aria-label="Lasso"
                 onPointerDown={(e) =>
@@ -3626,6 +3652,7 @@ export function EditorView({
               <button
                 type="button"
                 data-testid="tool-text"
+                data-seg-active={activeTool === 'text' ? 'true' : undefined}
                 title="Insert Text Box (T)"
                 aria-label="Text Box"
                 onPointerDown={(e) =>

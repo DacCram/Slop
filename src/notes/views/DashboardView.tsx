@@ -30,6 +30,7 @@ import { useNotes } from '../data/NotesContext';
 import type { NoteNotebook, NotePage } from '../data/types';
 import { useNotesAppearance } from '../hooks/useNotesAppearance';
 import { useOsShortcuts } from '../hooks/useOsShortcuts';
+import { LiquidIndicator } from '../motion/LiquidIndicator';
 
 interface DashboardViewProps {
   onOpenPage: (pageId: string) => void;
@@ -154,6 +155,8 @@ export function DashboardView({
   const [folderFilter, setFolderFilter] = useState<'all' | 'favourites' | string>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'name' | 'pages'>('recent');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const filterRowRef = useRef<HTMLDivElement | null>(null);
+  const viewToggleRef = useRef<HTMLDivElement | null>(null);
   const [renamingNbId, setRenamingNbId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
@@ -467,7 +470,7 @@ export function DashboardView({
                     setUtilitiesOpen(false);
                     onOpenImport();
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition hover:bg-[var(--sn-surface-soft)]"
+                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition sn-menu-row"
                 >
                   <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-accent-soft)] text-[var(--sn-accent)]">
                     <Upload className="h-3.5 w-3.5" />
@@ -481,7 +484,7 @@ export function DashboardView({
                     setUtilitiesOpen(false);
                     onOpenBackup();
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition hover:bg-[var(--sn-surface-soft)]"
+                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition sn-menu-row"
                 >
                   <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]">
                     <Cloud className="h-3.5 w-3.5" />
@@ -494,7 +497,7 @@ export function DashboardView({
                     setUtilitiesOpen(false);
                     onOpenFindTags();
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition hover:bg-[var(--sn-surface-soft)]"
+                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition sn-menu-row"
                 >
                   <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]">
                     <Tag className="h-3.5 w-3.5" />
@@ -507,7 +510,7 @@ export function DashboardView({
                     setUtilitiesOpen(false);
                     onOpenClipper();
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition hover:bg-[var(--sn-surface-soft)]"
+                  className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-ink)] transition sn-menu-row"
                 >
                   <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]">
                     <Globe className="h-3.5 w-3.5" />
@@ -522,7 +525,7 @@ export function DashboardView({
                     setUtilitiesOpen(false);
                     onOpenLibrary('trash');
                   }}
-                  className="flex w-full items-center justify-between gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-muted)] transition hover:bg-[var(--sn-surface-soft)] hover:text-[var(--sn-ink)]"
+                  className="flex w-full items-center justify-between gap-2.5 rounded-full px-3 py-2 text-left text-[var(--sn-muted)] transition sn-menu-row hover:text-[var(--sn-ink)]"
                 >
                   <span className="inline-flex items-center gap-2.5">
                     <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)]">
@@ -784,7 +787,7 @@ export function DashboardView({
                     type="button"
                     data-testid="btn-open-todos"
                     onClick={() => (onOpenTodos ?? onOpenFindTags)()}
-                    className="flex w-full items-center justify-between rounded-full px-2 py-2 text-left text-[var(--sn-muted)] transition hover:bg-[var(--sn-surface-soft)] hover:text-[var(--sn-ink)]"
+                    className="flex w-full items-center justify-between rounded-full px-2 py-2 text-left text-[var(--sn-muted)] transition sn-menu-row hover:text-[var(--sn-ink)]"
                   >
                     <span className="inline-flex items-center gap-2.5">
                       <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-accent-soft)] text-[var(--sn-accent)]">
@@ -799,7 +802,7 @@ export function DashboardView({
                   <button
                     type="button"
                     onClick={onOpenImport}
-                    className="flex w-full items-center justify-between rounded-full px-2 py-2 text-left text-[var(--sn-muted)] transition hover:bg-[var(--sn-surface-soft)] hover:text-[var(--sn-ink)]"
+                    className="flex w-full items-center justify-between rounded-full px-2 py-2 text-left text-[var(--sn-muted)] transition sn-menu-row hover:text-[var(--sn-ink)]"
                   >
                     <span className="inline-flex items-center gap-2.5">
                       <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]">
@@ -812,7 +815,7 @@ export function DashboardView({
                   <button
                     type="button"
                     onClick={onOpenClipper}
-                    className="flex w-full items-center justify-between rounded-full px-2 py-2 text-left text-[var(--sn-muted)] transition hover:bg-[var(--sn-surface-soft)] hover:text-[var(--sn-ink)]"
+                    className="flex w-full items-center justify-between rounded-full px-2 py-2 text-left text-[var(--sn-muted)] transition sn-menu-row hover:text-[var(--sn-ink)]"
                   >
                     <span className="inline-flex items-center gap-2.5">
                       <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]">
@@ -825,7 +828,7 @@ export function DashboardView({
                   <button
                     type="button"
                     onClick={() => onOpenLibrary('all')}
-                    className="flex w-full items-center justify-between rounded-full px-2 py-2 text-left text-[var(--sn-muted)] transition hover:bg-[var(--sn-surface-soft)] hover:text-[var(--sn-ink)]"
+                    className="flex w-full items-center justify-between rounded-full px-2 py-2 text-left text-[var(--sn-muted)] transition sn-menu-row hover:text-[var(--sn-ink)]"
                   >
                     <span className="inline-flex items-center gap-2.5">
                       <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]">
@@ -841,7 +844,7 @@ export function DashboardView({
                     type="button"
                     data-testid="btn-ledger-recycle-bin"
                     onClick={() => onOpenLibrary('trash')}
-                    className="flex w-full items-center justify-between rounded-full px-2 py-2 text-left text-[var(--sn-muted)] transition hover:bg-[var(--sn-surface-soft)] hover:text-[var(--sn-ink)]"
+                    className="flex w-full items-center justify-between rounded-full px-2 py-2 text-left text-[var(--sn-muted)] transition sn-menu-row hover:text-[var(--sn-ink)]"
                   >
                     <span className="inline-flex items-center gap-2.5">
                       <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]">
@@ -864,7 +867,11 @@ export function DashboardView({
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               {/* Horizontally Scrollable Circular-Pill Filter Bar */}
-              <div className="flex max-w-full items-center gap-2 overflow-x-auto pb-1 sn-scrollbar-thin">
+              <div
+                ref={filterRowRef}
+                className="sn-liquid-group relative flex max-w-full items-center gap-2 overflow-x-auto pb-1 sn-scrollbar-thin"
+              >
+                <LiquidIndicator containerRef={filterRowRef} activeKey={folderFilter} />
                 {(
                   [
                     { id: 'all', label: 'All' },
@@ -874,10 +881,13 @@ export function DashboardView({
                   <button
                     key={item.id}
                     type="button"
+                    role="tab"
+                    aria-selected={folderFilter === item.id}
+                    data-seg-active={folderFilter === item.id ? 'true' : undefined}
                     onClick={() => setFolderFilter(item.id)}
                     className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-medium transition ${
                       folderFilter === item.id
-                        ? 'lg-orb-active'
+                        ? 'lg-pill font-semibold'
                         : 'lg-pill text-[var(--sn-muted)] hover:text-[var(--sn-ink)]'
                     }`}
                   >
@@ -888,10 +898,13 @@ export function DashboardView({
                   <button
                     key={f}
                     type="button"
+                    role="tab"
+                    aria-selected={folderFilter === f}
+                    data-seg-active={folderFilter === f ? 'true' : undefined}
                     onClick={() => setFolderFilter(f)}
                     className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-medium transition ${
                       folderFilter === f
-                        ? 'lg-orb-active'
+                        ? 'lg-pill font-semibold'
                         : 'lg-pill text-[var(--sn-muted)] hover:text-[var(--sn-ink)]'
                     }`}
                   >
@@ -913,9 +926,11 @@ export function DashboardView({
                   <option value="pages">Sort: Most Pages</option>
                 </select>
 
-                <div className="lg-pill inline-flex items-center gap-0.5 p-1">
+                <div ref={viewToggleRef} className="sn-liquid-group lg-pill relative inline-flex items-center gap-0.5 p-1">
+                  <LiquidIndicator containerRef={viewToggleRef} activeKey={viewMode} />
                   <button
                     type="button"
+                    data-seg-active={viewMode === 'grid' ? 'true' : undefined}
                     onClick={() => setViewMode('grid')}
                     aria-label="Grid view"
                     title="Grid view"
@@ -929,6 +944,7 @@ export function DashboardView({
                   </button>
                   <button
                     type="button"
+                    data-seg-active={viewMode === 'list' ? 'true' : undefined}
                     onClick={() => setViewMode('list')}
                     aria-label="Index list view"
                     title="Index list view"
