@@ -3858,70 +3858,74 @@ export function EditorView({
         </div>
       )}
 
-      {/* Floating Scroll-to-Top Liquid Glass Orb */}
-      {!fullscreen && scrolledDown && (
-        <button
-          type="button"
-          data-testid="btn-scroll-to-top"
-          data-popover-root="true"
-          data-no-canvas-touch="true"
-          onPointerDown={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
-          onClick={() => stageRef.current?.scrollToTop()}
-          title="Scroll to top"
-          aria-label="Scroll to top"
-          className="lg-orb pointer-events-auto fixed bottom-16 right-3 z-30 h-10 w-10 text-[var(--sn-ink)] shadow-lg sn-safe-bottom lg:bottom-[124px] xl:bottom-16"
-        >
-          <ArrowUp className="h-4 w-4" />
-        </button>
-      )}
-
-      {/* Bottom-Right Floating Liquid Glass Zoom Pill */}
+      {/* Bottom-right stack: scroll-to-top orb above the zoom pill, both clear of the
+          home indicator and the stage scrollbar. */}
       {!fullscreen && (
-        <div
-          data-popover-root="true"
-          data-no-canvas-touch="true"
-          onPointerDown={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
-          style={{ touchAction: 'none', overscrollBehavior: 'none' }}
-          className="lg-pill pointer-events-auto fixed bottom-[78px] right-3 z-30 hidden items-center gap-0.5 px-1.5 py-1 font-mono text-[11px] lg:flex xl:bottom-4"
-        >
-          <button
-            type="button"
-            data-testid="btn-zoom-out"
-            title="Zoom out 10%"
-            onClick={() => stageRef.current?.stepZoom(-0.1)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--sn-muted)] hover:bg-[var(--sn-surface-soft)] hover:text-[var(--sn-ink)]"
+        <div className="sn-editor-br-stack pointer-events-none fixed z-30 flex flex-col items-end gap-2">
+          {scrolledDown && (
+            <button
+              type="button"
+              data-testid="btn-scroll-to-top"
+              data-popover-root="true"
+              data-no-canvas-touch="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              onClick={() => stageRef.current?.scrollToTop()}
+              title="Scroll to top"
+              aria-label="Scroll to top"
+              className="lg-orb pointer-events-auto h-10 w-10 text-[var(--sn-ink)] shadow-lg"
+            >
+              <ArrowUp className="h-4 w-4" />
+            </button>
+          )}
+
+          <div
+            data-popover-root="true"
+            data-no-canvas-touch="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            style={{ touchAction: 'none', overscrollBehavior: 'none' }}
+            className="lg-pill pointer-events-auto hidden items-center gap-0.5 px-1.5 py-1 font-mono text-[11px] lg:flex"
           >
-            -
-          </button>
-          <button
-            type="button"
-            data-testid="btn-zoom-reset"
-            title="Reset zoom to 100%"
-            onClick={() => stageRef.current?.resetZoom()}
-            className="sn-tabular rounded-full px-2 py-1 font-medium text-[var(--sn-ink)] hover:bg-[var(--sn-surface-soft)]"
-          >
-            {Math.round(zoom * 100)}%
-          </button>
-          <button
-            type="button"
-            data-testid="btn-zoom-in"
-            title="Zoom in 10%"
-            onClick={() => stageRef.current?.stepZoom(0.1)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--sn-muted)] hover:bg-[var(--sn-surface-soft)] hover:text-[var(--sn-ink)]"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            data-testid="btn-zoom-fit"
-            title="Fit content width"
-            onClick={() => stageRef.current?.fitToWidth()}
-            className="rounded-full px-2 py-1 text-[var(--sn-accent)] hover:bg-[var(--sn-accent-soft)]"
-          >
-            Fit
-          </button>
+            <button
+              type="button"
+              data-testid="btn-zoom-out"
+              title="Zoom out 10%"
+              aria-label="Zoom out"
+              onClick={() => stageRef.current?.stepZoom(-0.1)}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--sn-muted)] hover:bg-[var(--sn-surface-soft)] hover:text-[var(--sn-ink)] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              data-testid="btn-zoom-reset"
+              title="Zoom to 100% (keeps your place)"
+              onClick={() => stageRef.current?.resetZoom()}
+              className="sn-tabular min-w-[3.25rem] rounded-full px-2 py-1 text-center font-medium text-[var(--sn-ink)] hover:bg-[var(--sn-surface-soft)]"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              data-testid="btn-zoom-in"
+              title="Zoom in 10%"
+              aria-label="Zoom in"
+              onClick={() => stageRef.current?.stepZoom(0.1)}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--sn-muted)] hover:bg-[var(--sn-surface-soft)] hover:text-[var(--sn-ink)] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              data-testid="btn-zoom-fit"
+              title="Fit content width"
+              onClick={() => stageRef.current?.fitToWidth()}
+              className="rounded-full px-2 py-1 text-[var(--sn-accent)] hover:bg-[var(--sn-accent-soft)]"
+            >
+              Fit
+            </button>
+          </div>
         </div>
       )}
 

@@ -640,6 +640,21 @@ export function clampStagePan(
   };
 }
 
+/**
+ * Zoom to `nextScale` so the world point under stage-local point (ax, ay) stays put.
+ * Same maths as Ctrl+wheel and pinch; used by the zoom buttons and keyboard shortcuts.
+ */
+export function zoomTransformAround(
+  prev: ViewportTransform,
+  nextScale: number,
+  ax: number,
+  ay: number,
+): ViewportTransform {
+  const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextScale));
+  const ratio = scale / Math.max(0.0001, prev.scale);
+  return { tx: ax - (ax - prev.tx) * ratio, ty: ay - (ay - prev.ty) * ratio, scale };
+}
+
 const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
   item,
   darkPaper,
@@ -1787,41 +1802,34 @@ export const ContinuousPageStage = React.forwardRef<
     );
   }, [page.printouts, placedPageRects, worldWidth, cancelMomentum, applyLiveTransform]);
 
+  // Buttons and shortcuts zoom around the middle of the visible stage, like pinch and
+  // Ctrl+wheel zoom around the fingers/cursor, so the reading position never jumps.
+  const zoomAroundViewportCentre = useCallback(
+    (pick: (scale: number) => number) => {
+      cancelMomentum();
+      const el = containerRef.current;
+      const w = el && el.clientWidth > 0 ? el.clientWidth : viewportSizeRef.current.width;
+      const h = el && el.clientHeight > 0 ? el.clientHeight : viewportSizeRef.current.height;
+      applyLiveTransform((prev) => zoomTransformAround(prev, pick(prev.scale), w / 2, h / 2), {
+        immediateCommit: true,
+      });
+    },
+    [cancelMomentum, applyLiveTransform],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
       fitToWidth,
       setZoom: (z: number) => {
-        cancelMomentum();
-        applyLiveTransform(
-          (prev) => ({
-            ...prev,
-            scale: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(z.toFixed(2)))),
-          }),
-          { immediateCommit: true },
-        );
+        zoomAroundViewportCentre(() => Number(z.toFixed(2)));
       },
       stepZoom: (delta: number) => {
-        cancelMomentum();
-        applyLiveTransform(
-          (prev) => {
-            const next = Math.min(
-              MAX_ZOOM,
-              Math.max(MIN_ZOOM, Number((prev.scale + delta).toFixed(2))),
-            );
-            const wd = worldDimsRef.current;
-            return {
-              tx: Math.max(-(wd.width * next - 160), Math.min(240, prev.tx)),
-              ty: Math.max(-(wd.height * next - 160), Math.min(180, prev.ty)),
-              scale: next,
-            };
-          },
-          { immediateCommit: true },
-        );
+        // Snap to the 10% grid so 206% steps to 220% / 200%, and 100% -> 110% -> 100% stays exact.
+        zoomAroundViewportCentre((s) => Math.round((s + delta) * 10) / 10);
       },
       resetZoom: () => {
-        cancelMomentum();
-        applyLiveTransform(defaultTransform(), { immediateCommit: true });
+        zoomAroundViewportCentre(() => 1);
       },
       scrollToWorldY: (y: number) => {
         cancelMomentum();
@@ -2303,7 +2311,7 @@ export const ContinuousPageStage = React.forwardRef<
         }
       },
     }),
-    [fitToWidth, worldWidth, worldHeight, darkPaper],
+    [fitToWidth, zoomAroundViewportCentre, worldWidth, worldHeight, darkPaper],
   );
 
   // Measure container immediately via ResizeObserver + visualViewport for crisp Split View / rotation

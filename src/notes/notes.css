@@ -538,6 +538,24 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* Editor bottom-right stack (back-to-top orb above the zoom pill). Lifted by the
+   home-indicator inset with `bottom`, never padded, so icons stay centred. Clears the
+   full-width dock below lg, sits beside the centred dock from xl. */
+.sn-editor-br-stack {
+  right: calc(22px + env(safe-area-inset-right, 0px));
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 1280px) {
+  .sn-editor-br-stack {
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.sn-safe-float-br {
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
 .sn-scrollbar-thin::-webkit-scrollbar {
   width: 5px;
   height: 5px;
