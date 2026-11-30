@@ -120,6 +120,7 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
       icon={<Settings2 className="h-5 w-5" />}
       title="Deck settings"
       subtitle={`${deck.cards.length} cards${deck.source ? ` · from ${deck.source}` : ''}`}
+      size="xl"
       footer={
         <>
           <button className="btn-ghost" onClick={onClose}>
@@ -131,7 +132,10 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
         </>
       }
     >
-      <div className="space-y-5">
+      {/* Phones: one column (basics, scheduler, pause, backups, danger). Large screens: scheduler on the right. */}
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-6">
+        <div className="contents lg:flex lg:flex-col lg:gap-5">
+        <div className="order-1 space-y-5">
         <label className="block">
           <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">Deck name</span>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
@@ -159,9 +163,11 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
             <input type="number" min={0} className="input" value={reviewsPerDay} onChange={(e) => setReviewsPerDay(Number(e.target.value))} />
           </label>
         </div>
+        </div>
+        </div>
 
         {/* Spaced Repetition Scheduler Selector */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset,var(--surface-subtle))] p-4 space-y-3.5">
+        <div className="order-2 lg:order-none lg:col-start-2 lg:row-start-1 lg:row-span-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset,var(--surface-subtle))] p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary,theme(colors.slate.500))]">
               Spaced repetition scheduler
@@ -337,8 +343,9 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
           )}
         </div>
 
+        <div className="contents lg:col-start-1 lg:flex lg:flex-col lg:gap-5">
         {/* Vacation / Pause New Cards */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset,var(--surface-subtle))] p-4 space-y-3">
+        <div className="order-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset,var(--surface-subtle))] p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Vacation &amp; New Cards Pause
@@ -389,7 +396,7 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
         </div>
 
         {/* Specific Deck Backups */}
-        <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-[var(--bg-inset,var(--surface-subtle))] p-4 space-y-3">
+        <div className="order-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-inset,var(--surface-subtle))] p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary,theme(colors.slate.500))]">
               Deck backups
@@ -484,7 +491,7 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
         </div>
 
         {/* Danger zone */}
-        <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4 dark:border-rose-500/20 dark:bg-rose-500/5">
+        <div className="order-3 rounded-2xl border border-rose-200 bg-rose-50/50 p-4 dark:border-rose-500/20 dark:bg-rose-500/5">
           <p className="text-sm font-bold text-rose-700 dark:text-rose-300">Danger zone</p>
           {confirm === null && (
             <div className="mt-3 flex flex-wrap gap-2">
@@ -544,6 +551,7 @@ export function DeckSettingsModal({ open, deck, onClose, onDeleted }: DeckSettin
               </button>
             </div>
           )}
+        </div>
         </div>
       </div>
     </Modal>

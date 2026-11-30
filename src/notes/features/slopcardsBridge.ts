@@ -34,9 +34,9 @@ export function buildSlopcards30CardPrompt(params: {
   return [
     `Generate exactly 30 high-yield flashcards from these university lecture/seminar notes for "${params.target.deckName}" (page: "${params.pageTitle}").`,
     ``,
-    `STRICT CSV OUTPUT FORMAT (for Slopcards import):`,
+    `STRICT CSV OUTPUT FORMAT (for SlopCards import):`,
     `1. Output ONLY valid RFC-4180 CSV with exact header: card_id,deck,front,back,tags,hidden`,
-    `2. Leave card_id BLANK on every row (so Slopcards creates new cards in the deck without touching any existing SRS cards).`,
+    `2. Leave card_id BLANK on every row (so SlopCards creates new cards in the deck without touching any existing SRS cards).`,
     `3. Set deck to: ${params.target.deckName}`,
     `4. Quote any field containing commas, quotes, or newlines.`,
     `5. Leave hidden blank.`,
@@ -68,7 +68,7 @@ export async function generateSlopcardsCsvWithGemini(params: {
   const fence = csv.match(/```(?:csv)?\s*\r?\n([\s\S]*?)```/i);
   if (fence?.[1]) csv = fence[1].trim();
   if (!csv.toLowerCase().startsWith('card_id,deck,front,back')) {
-    throw new Error('Gemini output did not match expected Slopcards CSV header.');
+    throw new Error('Gemini output did not match expected SlopCards CSV header.');
   }
   return csv;
 }
@@ -82,7 +82,7 @@ function csvEscape(val: string): string {
 }
 
 /**
- * Generates an offline, deterministic RFC-4180 Slopcards CSV from page tables,
+ * Generates an offline, deterministic RFC-4180 SlopCards CSV from page tables,
  * tags, text boxes, OCR text, and printouts without touching SRS state.
  */
 export function generateDeterministicSlopcardsCsv(
@@ -221,7 +221,7 @@ export async function pushTasksToSlopcards(
   importToken: string,
 ): Promise<{ created: number; updated: number; unchanged: number }> {
   if (!importToken.trim()) {
-    throw new Error('Slopcards Tasks Import token is required in Settings.');
+    throw new Error('SlopCards Tasks Import token is required in Settings.');
   }
   const res = await fetch(getSlopcardsApiEndpoint('/api/tasks/import'), {
     method: 'POST',

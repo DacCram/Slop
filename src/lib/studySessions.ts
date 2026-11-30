@@ -41,7 +41,7 @@ export function shouldFadeKeyboardHints(sessionsCount: number): boolean {
 }
 
 /**
- * Returns whether endless review mode ("Keep going until I stop") is enabled.
+ * Returns whether endless review mode (no session cap; stops when nothing is due) is enabled.
  */
 export function isEndlessReviewEnabled(): boolean {
   try {

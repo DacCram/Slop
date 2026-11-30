@@ -56,7 +56,6 @@ import {
   formatReviewCheckpointBanner,
   getCompletedStudySessions,
   isEndlessReviewEnabled,
-  pickEndlessPracticeCard,
   recordCompletedStudySession,
   REVIEW_CHECKPOINT_INTERVAL,
   setEndlessReviewEnabled,
@@ -286,9 +285,6 @@ export function ReviewMode({
     if (dueCard) return dueCard.id;
     if (scopedCardIds && scopedCardIds.length > 0 && activeDeckSlice.cards.length > 0) {
       return activeDeckSlice.cards[0].id;
-    }
-    if (isEndless) {
-      return pickEndlessPracticeCard(activeDeckSlice.cards, undefined, 'all')?.id ?? null;
     }
     return null;
   });
@@ -616,8 +612,7 @@ export function ReviewMode({
     if (current || editing) return;
     const next =
       pickNextDeckCard(activeDeckSlice, { folder: parentFolder, allDecksInFolder, now, filter: cardFilter, shuffle: isShuffled, excludedCardIds: skippedCardIds }) ??
-      (scopedCardIds && scopedCardIds.length > 0 ? activeDeckSlice.cards[0] ?? null : null) ??
-      (isEndless ? pickEndlessPracticeCard(activeDeckSlice.cards, undefined, cardFilter) : null);
+      (scopedCardIds && scopedCardIds.length > 0 ? activeDeckSlice.cards[0] ?? null : null);
     if (next) {
       setCurrentId(next.id);
       setRevealed(false);
@@ -714,8 +709,7 @@ export function ReviewMode({
           (scopedCardIds && scopedCardIds.length > 0
             ? nextDeckSlice.cards.find((c) => c.id !== current.id && !skippedCardIds.includes(c.id)) ??
               nextDeckSlice.cards.find((c) => c.id !== current.id) ?? null
-            : null) ??
-          (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, current.id, cardFilter) : null);
+            : null);
         setCurrentId(next?.id ?? null);
         setRevealed(false);
         setTypedAnswer('');
@@ -772,8 +766,7 @@ export function ReviewMode({
       (scopedCardIds && scopedCardIds.length > 0
         ? nextDeckSlice.cards.find((c) => c.id !== current.id && !nextSkipped.includes(c.id)) ??
           nextDeckSlice.cards.find((c) => c.id !== current.id) ?? null
-        : null) ??
-      (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, current.id, cardFilter) : null);
+        : null);
 
     if (next && next.id !== current.id) {
       setCurrentId(next.id);
@@ -919,8 +912,7 @@ export function ReviewMode({
         shuffle: nextShuffled,
         excludedCardIds: skippedCardIds,
       }) ??
-      (scopedCardIds && scopedCardIds.length > 0 ? nextDeckSlice.cards[0] ?? null : null) ??
-      (isEndless ? pickEndlessPracticeCard(nextDeckSlice.cards, nextShuffled ? (currentId ?? undefined) : undefined, cardFilter) : null);
+      (scopedCardIds && scopedCardIds.length > 0 ? nextDeckSlice.cards[0] ?? null : null);
 
     if (next) {
       setCurrentId(next.id);
@@ -1309,7 +1301,7 @@ export function ReviewMode({
                       setEndlessReviewEnabled(next);
                       if (next) setForceFinished(false);
                       toast.push(
-                        next ? 'Endless review on · Keep going until you stop' : 'Endless review off',
+                        next ? 'Endless on · No session cap, stops when nothing is due' : 'Endless off',
                         { kind: 'info', duration: 1500 },
                       );
                       return next;
@@ -1323,7 +1315,7 @@ export function ReviewMode({
                       ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
                       : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
                   )}
-                  title="Endless · Keep going until I stop"
+                  title="Endless · No session cap, stops when nothing is due"
                   aria-label="Endless Review"
                 >
                   <AnimatedMenuIcon type="endless" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />

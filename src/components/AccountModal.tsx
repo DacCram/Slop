@@ -302,9 +302,9 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
         </div>
       }
       subtitle="Local-first synchronization and off-site Google Drive backups"
-      size="md"
+      size="xl"
     >
-      <div className="space-y-5 text-sm">
+      <div className="space-y-5 text-sm lg:grid lg:grid-cols-2 lg:items-start lg:gap-5 lg:space-y-0">
         {/* ========================================================= */}
         {/* SECTION 1: GOOGLE DRIVE BACKUP (PRIMARY OFF-SITE SAFETY) */}
         {/* ========================================================= */}

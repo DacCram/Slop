@@ -20,11 +20,11 @@ describe('Phase 2: Brand Identity, Studio Header & Sidebar Polish', () => {
     expect(svg).toContain('rx="5"');
   });
 
-  it('updates index.html with favicon.svg link and razor-sharp Slopcards title', () => {
+  it('updates index.html with favicon.svg link and razor-sharp SlopCards title', () => {
     const htmlPath = path.resolve(__dirname, '../../index.html');
     const html = fs.readFileSync(htmlPath, 'utf8');
     expect(html).toContain('href="/favicon.svg"');
-    expect(html).toContain('<title>Slopcards</title>');
+    expect(html).toContain('<title>SlopCards</title>');
     expect(html).not.toContain('Recall · Flashcards & Spaced Repetition');
   });
 

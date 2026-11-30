@@ -150,7 +150,7 @@ export function StudyOptionsModal({
   const getSubtext = () => {
     if (selectedMode === 'review') {
       if (preset === 'endless') {
-        return 'Endless · Keep going until I stop. Cycles due, new, and practice-ahead cards seamlessly with non-blocking checkpoints every 20 cards.';
+        return 'Endless · No session cap. Works through everything due and new, then stops until cards are due again, with checkpoints every 20 cards.';
       }
       const limitNum = effectiveLimit ?? targetCardsCount;
       const totalDueOrLearning = counts.learning + counts.review;
@@ -364,7 +364,7 @@ export function StudyOptionsModal({
                   <h3 className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--text-tertiary)]">Session</h3>
                   <span className="text-xs font-mono font-semibold text-[var(--accent)] tabular-nums">{countLabel}</span>
                 </div>
-                {presetChip('endless', 'Endless · keep going', 'w-full mb-2')}
+                {presetChip('endless', 'Endless · until done', 'w-full mb-2')}
                 <div className="grid grid-cols-4 gap-1.5">
                   {presetChip('10', '10')}
                   {presetChip('20', '20')}

@@ -381,13 +381,13 @@ export function AppHeader({
                 }
               }}
               className="menu-item-interactive group flex items-center gap-2 min-h-[44px] pr-1.5 text-left shrink-0 cursor-pointer outline-none no-underline"
-              aria-label="Slopcards Home"
+              aria-label="SlopCards Home"
             >
               <div className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-b from-white/[0.08] to-transparent dark:from-white/[0.12] border border-white/20 shadow-2xs transition-transform duration-150 group-hover:scale-105">
                 <BrandLogo size={18} />
               </div>
               <span className="text-sm font-bold tracking-tight text-[var(--text-primary)] font-sans">
-                Slopcards
+                SlopCards
               </span>
             </a>
           )}
@@ -1041,7 +1041,7 @@ export function AppHeader({
                     className="menu-item-interactive flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-subtle)] transition cursor-pointer"
                   >
                     <AnimatedMenuIcon icon={Smartphone} type="phone" className="h-4 w-4" />
-                    <span>Install Slopcards App</span>
+                    <span>Install SlopCards App</span>
                   </button>
                 )}
 

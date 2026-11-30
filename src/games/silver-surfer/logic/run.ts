@@ -1492,7 +1492,7 @@ export function clearCloseTrafficOnResume(run: Run): void {
 }
 
 /**
- * Revive (Slopcards rule, 1 per run): respawn on the ground in a SAFE lane, centred exactly on
+ * Revive (SlopCards rule, 1 per run): respawn on the ground in a SAFE lane, centred exactly on
  * the lane (never on an edge line), with no traffic on or right around the car, 3 s invulnerable.
  */
 export function reviveRun(run: Run): void {

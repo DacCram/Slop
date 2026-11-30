@@ -131,7 +131,7 @@ export function ExportAndSlopcardsModal({
         apiKey: getStoredGeminiKey(),
       });
       setCsvOutput(csv);
-      setStatus(`Generated 30-card CSV for Slopcards deck "${target.deckName}".`);
+      setStatus(`Generated 30-card CSV for SlopCards deck "${target.deckName}".`);
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err));
     } finally {
@@ -145,7 +145,7 @@ export function ExportAndSlopcardsModal({
     try {
       const token = readNotesSetting('slopnotes.slopcards.tasks_token') ?? '';
       const res = await pushTasksToSlopcards(taskItems, token);
-      setStatus(`Pushed to Slopcards Tasks: ${res.created} created, ${res.updated} updated.`);
+      setStatus(`Pushed to SlopCards Tasks: ${res.created} created, ${res.updated} updated.`);
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err));
     } finally {
@@ -160,7 +160,7 @@ export function ExportAndSlopcardsModal({
       new Blob([csv], { type: 'text/csv;charset=utf-8' }),
       `${target.deckName.replace(/[^a-z0-9_-]+/gi, '_')}.csv`,
     );
-    setStatus(`Exported Slopcards CSV for "${target.deckName}" (zero SRS writes).`);
+    setStatus(`Exported SlopCards CSV for "${target.deckName}" (zero SRS writes).`);
   };
 
   return (
@@ -187,7 +187,7 @@ export function ExportAndSlopcardsModal({
                     : 'text-[var(--sn-muted)] hover:text-[var(--sn-ink)]'
                 }`}
               >
-                {t === 'flashcards' ? 'Notes → Slopcards' : t === 'tasks' ? 'To-Do → Tasks' : 'Export'}
+                {t === 'flashcards' ? 'Notes → SlopCards' : t === 'tasks' ? 'To-Do → Tasks' : 'Export'}
               </button>
             ))}
           </div>
@@ -245,7 +245,7 @@ export function ExportAndSlopcardsModal({
                 onClick={handleExportSlopcardsCsv}
                 className="inline-flex items-center gap-1.5 rounded-full bg-[var(--sn-accent-soft)] px-4 py-2 font-medium text-[var(--sn-accent)]"
               >
-                <Download className="h-3.5 w-3.5" /> Slopcards CSV
+                <Download className="h-3.5 w-3.5" /> SlopCards CSV
               </button>
             </div>
           )}
@@ -253,7 +253,7 @@ export function ExportAndSlopcardsModal({
           {tab === 'flashcards' && (
             <div className="space-y-3">
               <p className="text-[var(--sn-muted)]">
-                Target Slopcards deck: <strong className="text-[var(--sn-ink)]">{target.deckName}</strong>{' '}
+                Target SlopCards deck: <strong className="text-[var(--sn-ink)]">{target.deckName}</strong>{' '}
                 (creates new cards only; never touches SRS state).
               </p>
               <div className="flex flex-wrap gap-2">
@@ -263,7 +263,7 @@ export function ExportAndSlopcardsModal({
                   onClick={handleExportSlopcardsCsv}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[var(--sn-active-bg)] px-4 py-2 font-semibold text-[var(--sn-active-ink)]"
                 >
-                  <Download className="h-3.5 w-3.5" /> Export Slopcards CSV
+                  <Download className="h-3.5 w-3.5" /> Export SlopCards CSV
                 </button>
                 <button
                   type="button"
@@ -307,7 +307,7 @@ export function ExportAndSlopcardsModal({
                     }
                     className="rounded-full bg-[var(--sn-active-bg)] px-4 py-1.5 font-semibold text-[var(--sn-active-ink)]"
                   >
-                    Download Slopcards CSV
+                    Download SlopCards CSV
                   </button>
                 </div>
               )}
@@ -338,7 +338,7 @@ export function ExportAndSlopcardsModal({
                   onClick={() => void handlePushTasks()}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[var(--sn-accent)] px-4 py-2 font-semibold text-white disabled:opacity-40"
                 >
-                  <CheckSquare className="h-3.5 w-3.5" /> Send to Slopcards To-Do
+                  <CheckSquare className="h-3.5 w-3.5" /> Send to SlopCards To-Do
                 </button>
                 <button
                   type="button"

@@ -328,7 +328,7 @@ export function SurfMode({ onExit }: SurfModeProps) {
                   Keyboard &amp; Mouse Required
                 </h2>
                 <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                  Surf uses mouse pointer lock and keyboard controls, so it does not run on phone touch screens. Open Slopcards on a desktop browser or an iPad with a keyboard to play.
+                  Surf uses mouse pointer lock and keyboard controls, so it does not run on phone touch screens. Open SlopCards on a desktop browser or an iPad with a keyboard to play.
                 </p>
               </div>
               <button

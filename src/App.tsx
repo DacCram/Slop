@@ -681,20 +681,20 @@ export default function App() {
 
   useEffect(() => {
     if (activeDeck) {
-      document.title = `${activeDeck.name} · Slopcards`;
+      document.title = `${activeDeck.name} · SlopCards`;
     } else if (activeFolderId) {
       const folder = store.getFolder(activeFolderId);
-      document.title = folder ? `${folder.name} · Slopcards` : 'Slopcards';
+      document.title = folder ? `${folder.name} · SlopCards` : 'SlopCards';
     } else if (currentNavView === 'stats') {
-      document.title = 'Stats & Activity · Slopcards';
+      document.title = 'Stats & Activity · SlopCards';
     } else if (currentNavView === 'todo') {
-      document.title = 'To-Do List · Slopcards';
+      document.title = 'To-Do List · SlopCards';
     } else if (currentNavView === 'library') {
-      document.title = 'Library · Slopcards';
+      document.title = 'Library · SlopCards';
     } else if (currentNavView === 'global-srs') {
-      document.title = 'Study Due · Slopcards';
+      document.title = 'Study Due · SlopCards';
     } else {
-      document.title = 'Slopcards · Spaced Repetition & Study Sets';
+      document.title = 'SlopCards · Spaced Repetition & Study Sets';
     }
   }, [activeDeck, activeFolderId, currentNavView, store]);
 

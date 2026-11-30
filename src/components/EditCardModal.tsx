@@ -168,7 +168,7 @@ export function EditCardModal({
         aria-modal="true"
         aria-labelledby="card-editor-title"
         className={cx(
-          'relative w-full max-w-lg rounded-3xl border border-[var(--border-subtle)]',
+          'relative w-full max-w-lg lg:max-w-4xl rounded-3xl border border-[var(--border-subtle)]',
           'bg-[var(--surface-card)] text-[var(--text-primary)]',
           'shadow-[0_24px_50px_-12px_rgba(0,0,0,0.5),inset_0_1px_1px_rgba(255,255,255,0.08)]',
           'backdrop-blur-2xl overflow-hidden z-10 flex flex-col my-auto',
@@ -218,6 +218,7 @@ export function EditCardModal({
 
         {/* Modal Scrollable Form Body */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 scrollbar-thin">
+          <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-5 lg:space-y-0">
           {/* 1. Frontside Section */}
           <div className="space-y-2" data-side="front">
             <div className="flex items-center justify-between">
@@ -244,7 +245,7 @@ export function EditCardModal({
           </div>
 
           {/* 2. Backside Section */}
-          <div className="space-y-2 pt-2" data-side="back">
+          <div className="space-y-2 pt-2 lg:pt-0" data-side="back">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Backside
@@ -265,6 +266,7 @@ export function EditCardModal({
               value={backContext}
               onChange={(e) => setBackContext(e.target.value)}
             />
+          </div>
           </div>
 
           {/* 3. Answer / Definition Image Upload Section */}

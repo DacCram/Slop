@@ -384,8 +384,8 @@ export function Sidebar({
               onCloseMobile?.();
             }
           }}
-          title="Slopcards Home"
-          aria-label="Slopcards Home"
+          title="SlopCards Home"
+          aria-label="SlopCards Home"
           className="menu-item-interactive group flex items-center gap-2.5 min-h-[44px] md:min-h-0 text-left min-w-0 flex-1 outline-none no-underline cursor-pointer"
         >
           <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-b from-white/[0.08] to-transparent dark:from-white/[0.12] border border-white/20 shadow-xs transition-transform duration-200 group-hover:scale-105">
@@ -393,7 +393,7 @@ export function Sidebar({
           </div>
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] font-sans">
-              Slopcards
+              SlopCards
             </span>
           </div>
         </a>

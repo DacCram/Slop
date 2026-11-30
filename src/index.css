@@ -3629,7 +3629,7 @@ svg.menu-icon {
     transform: translateY(-5.5px);
   }
 
-  /* Slopcards Brand Logo: cards fan out like a hand of cards */
+  /* SlopCards Brand Logo: cards fan out like a hand of cards */
   .menu-item-interactive:hover .brand-logo-card-back {
     transform: rotate(-24deg) translate(-2px, -1px);
   }

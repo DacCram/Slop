@@ -63,6 +63,7 @@ export function RecycleBinModal({ open, onClose }: RecycleBinModalProps) {
       onClose={onClose}
       icon={<Trash2 className="h-5 w-5" />}
       title="Recycle Bin"
+      size="lg"
       subtitle="Deleted decks are kept for 30 days with all card progress intact."
       footer={
         <div className="flex w-full items-center justify-between gap-3">

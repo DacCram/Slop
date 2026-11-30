@@ -47,7 +47,6 @@ import {
   formatReviewCheckpointBanner,
   getCompletedStudySessions,
   isEndlessReviewEnabled,
-  pickEndlessGlobalPracticeItem,
   recordCompletedStudySession,
   REVIEW_CHECKPOINT_INTERVAL,
   setEndlessReviewEnabled,
@@ -292,8 +291,7 @@ export function GlobalReviewMode({
       }
     }
     const initial =
-      findNextGlobalItem(filtered, folders, Date.now(), undefined, initialCardFilter || 'all') ??
-      (isEndless ? pickEndlessGlobalPracticeItem(filtered, undefined, (initialCardFilter === 'mixed' ? 'all' : initialCardFilter) || 'all') : null);
+      findNextGlobalItem(filtered, folders, Date.now(), undefined, initialCardFilter || 'all');
     return initial ? { cardId: initial.card.id, deckId: initial.deck.id } : null;
   });
 
@@ -346,8 +344,7 @@ export function GlobalReviewMode({
     }
     if (currentItem || editing) return;
     const next =
-      findNextGlobalItem(effectiveDecks, folders, now, undefined, cardFilter, isShuffled, skippedCardIds) ??
-      (isEndless ? pickEndlessGlobalPracticeItem(effectiveDecks, undefined, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
+      findNextGlobalItem(effectiveDecks, folders, now, undefined, cardFilter, isShuffled, skippedCardIds);
     if (next) {
       setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
       setFlipped(false);
@@ -601,8 +598,7 @@ export function GlobalReviewMode({
           ? updatedDecks.map((d) => ({ ...d, cards: shuffle(d.cards) }))
           : updatedDecks;
         const next =
-          findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter, isShuffled, skippedCardIds) ??
-          (isEndless ? pickEndlessGlobalPracticeItem(decksToQuery, currentItem.card.id, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
+          findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter, isShuffled, skippedCardIds);
         if (next) {
           setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
           setShownAt((n) => n + 1);
@@ -628,8 +624,7 @@ export function GlobalReviewMode({
       ? activeDecks.map((d) => ({ ...d, cards: shuffle(d.cards) }))
       : activeDecks;
     const next =
-      findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter, isShuffled, nextSkipped) ??
-      (isEndless ? pickEndlessGlobalPracticeItem(decksToQuery, currentItem.card.id, cardFilter === 'mixed' ? 'all' : cardFilter) : null);
+      findNextGlobalItem(decksToQuery, folders, t, currentItem.card.id, cardFilter, isShuffled, nextSkipped);
     if (next && next.card.id !== currentItem.card.id) {
       setActiveItemRef({ cardId: next.card.id, deckId: next.deck.id });
       setFlipped(false);
@@ -1051,7 +1046,7 @@ export function GlobalReviewMode({
                 setEndlessReviewEnabled(next);
                 if (next) setForceFinished(false);
                 toast.push(
-                  next ? 'Endless review on · Keep going until you stop' : 'Endless review off',
+                  next ? 'Endless on · No session cap, stops when nothing is due' : 'Endless off',
                   { kind: 'info', duration: 1500 },
                 );
                 return next;
@@ -1064,7 +1059,7 @@ export function GlobalReviewMode({
                 ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs font-bold'
                 : 'bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]',
             )}
-            title="Endless · Keep going until I stop"
+            title="Endless · No session cap, stops when nothing is due"
             aria-label="Endless Review"
             data-endless-on={isEndless ? 'true' : 'false'}
           >

@@ -6,7 +6,7 @@ import {
   resolveSlopcardsDeckTarget,
 } from './slopcardsBridge';
 
-describe('Slopcards Bridge (Zero SRS Writes)', () => {
+describe('SlopCards Bridge (Zero SRS Writes)', () => {
   const nb: NoteNotebook = {
     id: 'nb_ac116',
     title: 'AC116',
@@ -66,7 +66,7 @@ describe('Slopcards Bridge (Zero SRS Writes)', () => {
     updatedWallMs: 1000,
   };
 
-  it('targets matching Slopcards course deck and builds 30-card Gemini prompt with blank card_id', () => {
+  it('targets matching SlopCards course deck and builds 30-card Gemini prompt with blank card_id', () => {
     const target = resolveSlopcardsDeckTarget(nb, sec, page);
     expect(target.courseCode).toBe('AC116');
     expect(target.deckName).toBe('AC116 - Accounting Equation');
@@ -81,7 +81,7 @@ describe('Slopcards Bridge (Zero SRS Writes)', () => {
     expect(prompt).toContain('Leave card_id BLANK');
   });
 
-  it('exports To-Do tags and checklists in exact Slopcards /api/tasks/import shape', () => {
+  it('exports To-Do tags and checklists in exact SlopCards /api/tasks/import shape', () => {
     const tasks = buildTasksImportPayloadFromPage(page, nb);
     expect(tasks.length).toBe(2);
     expect(tasks[0].space).toBe('uni');
