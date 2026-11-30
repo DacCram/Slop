@@ -45,9 +45,10 @@ export function shouldFadeKeyboardHints(sessionsCount: number): boolean {
  */
 export function isEndlessReviewEnabled(): boolean {
   try {
-    return readSetting(ENDLESS_MODE_SETTING_KEY) === 'true';
+    // Endless is the default way to study; only an explicit choice of a fixed-size session turns it off.
+    return readSetting(ENDLESS_MODE_SETTING_KEY) !== 'false';
   } catch {
-    return false;
+    return true;
   }
 }
 

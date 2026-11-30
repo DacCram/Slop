@@ -218,6 +218,8 @@ export function ThemePicker({
                       { id: 'sans' as const, label: 'Plus Jakarta', sub: 'Clean Sans', family: 'var(--font-sans)' },
                       { id: 'mono' as const, label: 'JetBrains', sub: 'Tabular Mono', family: 'var(--font-mono)' },
                       { id: 'brutalist-mono' as const, label: 'Space Mono', sub: 'Brutalist Tech', family: 'var(--font-brutalist-mono)' },
+                      { id: 'apple' as const, label: 'SF Pro', sub: 'Apple System', family: 'var(--font-apple)' },
+                      { id: 'garamond' as const, label: 'EB Garamond', sub: 'Book Serif', family: 'var(--font-garamond)' },
                     ].map((font) => {
                       const active = fontMode === font.id;
                       return (

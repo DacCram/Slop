@@ -21,6 +21,10 @@
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-brutalist-mono: 'Space Mono', 'Courier New', Courier, monospace;
+  /* Apple system type: SF Pro on Apple devices, the platform UI font elsewhere */
+  --font-apple: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-garamond: 'EB Garamond', Garamond, 'Adobe Garamond Pro', Georgia, serif;
+  --font-helvetica: 'Helvetica Neue', Helvetica, Arial, sans-serif;
 
   /* Semantic Font Roles */
   --font-card: var(--font-serif);
@@ -402,6 +406,44 @@ html[data-theme="monochrome"],
   --font-ui: var(--font-mono);
   --font-figure: var(--font-mono);
   --font-meta: var(--font-mono);
+}
+
+:root[data-font-mode="apple"],
+[data-font-mode="apple"] {
+  --font-card: var(--font-apple);
+  --font-ui: var(--font-apple);
+  -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * EB Garamond: Regular, Italic and Bold with oldstyle figures throughout and true small caps for
+ * the uppercase micro-labels. Chart titles, labels and footnotes switch to Helvetica.
+ */
+:root[data-font-mode="garamond"],
+[data-font-mode="garamond"] {
+  --font-card: var(--font-garamond);
+  --font-ui: var(--font-garamond);
+  --font-mono: var(--font-helvetica);
+  --font-meta: var(--font-helvetica);
+  --font-figure: var(--font-helvetica);
+  font-variant-numeric: oldstyle-nums proportional-nums;
+  font-feature-settings: 'onum' 1, 'kern' 1, 'liga' 1;
+}
+[data-font-mode="garamond"] .uppercase:not(.font-mono) {
+  font-variant-caps: all-small-caps;
+  text-transform: none;
+  letter-spacing: 0.06em;
+  font-feature-settings: 'onum' 1, 'c2sc' 1, 'smcp' 1;
+}
+/* Chart titles, labels and footnotes in Helvetica (tabular lining figures read better in data) */
+[data-font-mode="garamond"] .font-mono,
+[data-font-mode="garamond"] svg text,
+[data-font-mode="garamond"] .glass-panel h3,
+[data-font-mode="garamond"] [data-chart-title],
+[data-font-mode="garamond"] footer small {
+  font-family: var(--font-helvetica);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: 'lnum' 1, 'tnum' 1;
 }
 
 :root[data-font-mode="brutalist-mono"],

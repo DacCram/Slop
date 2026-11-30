@@ -93,6 +93,8 @@ describe('Unstarted deck in course folder when daily cap reached', () => {
             null,
             createElement(ReviewMode, {
               deck: deck2,
+              // Daily-cap messaging applies to fixed-size sessions; Endless keeps practising instead
+              endlessMode: false,
               onSwitchMode: vi.fn(),
             }),
           ),

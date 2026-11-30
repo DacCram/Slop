@@ -341,7 +341,7 @@ export function AppHeader({
 
   return (
     <header
-      className="relative z-30 flex flex-col justify-center gap-1.5 px-3.5 sm:px-6 lg:px-8 border-b border-[var(--border-subtle)] app-header-surface transition-colors duration-200 box-border shrink-0 min-h-[48px] md:min-h-[56px] lg:h-[56px]"
+      className="relative z-[35] flex flex-col justify-center gap-1.5 px-3.5 sm:px-6 lg:px-8 border-b border-[var(--border-subtle)] app-header-surface transition-colors duration-200 box-border shrink-0 min-h-[48px] md:min-h-[56px] lg:h-[56px]"
       style={{
         paddingTop: 'var(--header-pad-top, var(--safe-top, env(safe-area-inset-top, 0px)))',
         paddingBottom: '0.5rem',

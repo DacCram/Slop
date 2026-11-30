@@ -535,7 +535,7 @@ export function TodoMode({ decks, onOpenDeck, onOpenSearch }: TodoModeProps) {
       <div
         ref={stickyRef}
         data-testid="todo-sticky-header"
-        className="sticky top-0 z-30 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 pt-3 md:pt-5 pb-2 space-y-2.5 backdrop-blur-xl"
+        className="sticky top-0 z-20 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 pt-3 md:pt-5 pb-2 space-y-2.5 backdrop-blur-xl"
         style={{ background: 'color-mix(in srgb, var(--bg-app) 94%, transparent)' }}
       >
       {/* Row 1: Clean Header (To-Do List + Search (Ctrl+K) + Filters + Menu) */}

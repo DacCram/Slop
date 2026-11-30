@@ -38,19 +38,36 @@ describe('GradeScale two-step grading', () => {
     container.remove();
   });
 
-  it('first tap only picks; a second tap on the same spot rates', () => {
-    const track = container.querySelector('[role="slider"]')!;
-    act(() => tap(track));
-    expect(onRate).not.toHaveBeenCalled();
-    expect(container.querySelector('[data-testid="grade-scale-confirm"]')?.textContent).toContain('Good');
+  function setTrackRect(track: Element) {
+    (track as HTMLElement).getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 400, height: 60, right: 400, bottom: 60, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+  }
+  // Grade g sits at 12.5% + (g - 1) / 3 * 75% of the 400px track
+  const xFor = (g: number) => (12.5 + ((g - 1) / 3) * 75) * 4;
 
-    act(() => tap(track));
+  it('a tap on a preset grade rates straight away', () => {
+    const track = container.querySelector('[role="slider"]')!;
+    setTrackRect(track);
+    act(() => tap(track, xFor(3)));
     expect(onRate).toHaveBeenCalledWith(3, undefined);
   });
 
-  it('the confirm bubble also rates the pick', () => {
+  it('an in-between tap only picks; a second tap on the same spot rates it', () => {
     const track = container.querySelector('[role="slider"]')!;
-    act(() => tap(track));
+    setTrackRect(track);
+    act(() => tap(track, xFor(3.5)));
+    expect(onRate).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="grade-scale-confirm"]')?.textContent).toMatch(/Easy|Good/);
+
+    act(() => tap(track, xFor(3.5)));
+    expect(onRate).toHaveBeenCalledTimes(1);
+    expect(onRate.mock.calls[0][1]).toBeCloseTo(3.5, 1);
+  });
+
+  it('the Rate bubble also confirms an in-between pick', () => {
+    const track = container.querySelector('[role="slider"]')!;
+    setTrackRect(track);
+    act(() => tap(track, xFor(2.5)));
     act(() => {
       (container.querySelector('[data-testid="grade-scale-confirm"]') as HTMLButtonElement).click();
     });

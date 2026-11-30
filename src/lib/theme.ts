@@ -31,7 +31,7 @@ export type CanonicalSurfaceMode =
   | 'oled';
 
 export type ThemePreset = 'editorial' | 'indigo' | 'cyan' | 'emerald' | 'apricot' | 'amber' | 'rose' | 'monochrome';
-export type FontMode = 'default' | 'sans' | 'mono' | 'brutalist-mono';
+export type FontMode = 'default' | 'sans' | 'mono' | 'brutalist-mono' | 'apple' | 'garamond';
 
 export interface SurfaceShadeStop {
   hex: string;
@@ -356,6 +356,8 @@ export function getStoredTheme(): {
   const savedFontMode = readSetting(FONT_MODE_KEY) as FontMode;
   if (
     savedFontMode === 'brutalist-mono' ||
+    savedFontMode === 'apple' ||
+    savedFontMode === 'garamond' ||
     savedFontMode === 'sans' ||
     savedFontMode === 'mono' ||
     savedFontMode === 'default'
@@ -966,6 +968,12 @@ export function applyTheme(
   } else if (fontMode === 'brutalist-mono') {
     root.style.setProperty('--font-card', 'var(--font-brutalist-mono)');
     root.style.setProperty('--font-ui', 'var(--font-brutalist-mono)');
+  } else if (fontMode === 'apple') {
+    root.style.setProperty('--font-card', 'var(--font-apple)');
+    root.style.setProperty('--font-ui', 'var(--font-apple)');
+  } else if (fontMode === 'garamond') {
+    root.style.setProperty('--font-card', 'var(--font-garamond)');
+    root.style.setProperty('--font-ui', 'var(--font-garamond)');
   } else {
     root.style.setProperty('--font-card', 'var(--font-sans)');
     root.style.setProperty('--font-ui', 'var(--font-sans)');

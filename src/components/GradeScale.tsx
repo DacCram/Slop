@@ -22,8 +22,8 @@ const SPAN = 75;
 const TAP_PX = 6;
 /** A second tap within this many grade units of the pending pick confirms it. */
 const CONFIRM_RADIUS = 0.35;
-/** Taps this close to a whole grade snap onto it. */
-const SNAP = 0.15;
+/** Taps this close to a whole grade (roughly its label) count as that preset and rate at once. */
+const SNAP = 0.3;
 
 function gradeToPct(g: number): number {
   return EDGE + ((g - 1) / 3) * SPAN;
@@ -61,10 +61,10 @@ export interface GradeScaleProps {
 }
 
 /**
- * Experimental FSRS grading capsule, two deliberate steps:
- *   1. Tap a grade or slide anywhere along the capsule to pick a point (nothing is rated yet).
- *   2. Tap the same spot again, tap the check bubble, or press Enter to rate it.
- * Tapping somewhere else moves the pick. Keys 1 to 4 still rate instantly.
+ * Experimental FSRS grading capsule.
+ *   - Tap Again / Hard / Good / Easy: rates instantly (as do keys 1 to 4).
+ *   - In-between grades take two deliberate steps: tap between grades or slide to pick a point,
+ *     then tap the same spot again, tap the Rate bubble, or press Enter.
  */
 export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit }: GradeScaleProps) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -158,7 +158,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         ref={trackRef}
         role="slider"
         tabIndex={0}
-        aria-label="Grade this card. Tap or slide to pick, then tap again to rate."
+        aria-label="Grade this card. Tap a grade to rate it, or tap or slide between grades to pick a point and tap again to rate it."
         aria-valuemin={1}
         aria-valuemax={4}
         aria-valuenow={shown ?? 3}
@@ -191,7 +191,10 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
             return;
           }
           const g = gradeAt(e.clientX, true);
-          if (pending !== null && Math.abs(g - pending) <= CONFIRM_RADIUS) {
+          if (isWholeGrade(g)) {
+            // Presets (Again / Hard / Good / Easy) rate with a single tap
+            commit(g);
+          } else if (pending !== null && Math.abs(g - pending) <= CONFIRM_RADIUS) {
             commit(pending);
           } else {
             pick(g);

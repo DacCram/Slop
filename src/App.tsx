@@ -1410,7 +1410,7 @@ export default function App() {
       {/* -------------------------------------------------------------------------------------- */}
       <div className="flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden relative">
         {/* Top Navigation Header (hidden in study view so study screen gets full height) */}
-        <div className={cx(isStudyView ? 'hidden' : 'relative z-30 shrink-0')}>
+        <div className={cx(isStudyView ? 'hidden' : 'relative z-[35] shrink-0')}>
           <AppHeader
             decks={store.decks}
             folders={store.folders}
@@ -1475,6 +1475,8 @@ export default function App() {
                   mode === 'review' ? (
                     <ReviewMode
                       deck={activeDeck}
+                      // Entering a set's review is Endless unless a fixed-size or scoped session was chosen
+                      endlessMode={studySessionLimit === undefined && !(studySessionCardIds && studySessionCardIds.length > 0)}
                       sessionLimit={studySessionLimit}
                       tagFilter={studySessionTags}
                       scopedCardIds={studySessionCardIds}
@@ -1628,6 +1630,7 @@ export default function App() {
                   )
                 ) : (
                   <GlobalReviewMode
+                    endlessMode
                     decks={store.decks}
                     folders={store.folders}
                     activeFolderId={activeFolderId}

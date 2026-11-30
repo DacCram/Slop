@@ -112,7 +112,7 @@ function ProgressRing({
       style={{ width: size, height: size }}
     >
       <svg viewBox={`0 0 ${size} ${size}`} className="absolute inset-0 -rotate-90" aria-hidden>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border-subtle)" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="color-mix(in srgb, var(--text-primary) 12%, transparent)" strokeWidth={stroke} />
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -133,6 +133,11 @@ function ProgressRing({
 
 const glassCircle =
   'menu-item-interactive inline-flex shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)]/80 text-[var(--text-secondary)] backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
+
+/** Lifts a course colour towards white so rings and tints glow on dark surfaces. */
+function bright(accent: string, amount = 38): string {
+  return `color-mix(in srgb, ${accent}, white ${amount}%)`;
+}
 
 function initialsFor(name: string): string {
   const compact = name.replace(/[^A-Za-z0-9 ]/g, ' ').trim();
@@ -501,9 +506,17 @@ export function LibraryView({
 
   /* ---------- Render ---------- */
   return (
-    <div data-testid="library-view" className="mx-auto w-full max-w-[1440px] space-y-5 pb-6">
+    <div data-testid="library-view" className="relative isolate mx-auto w-full max-w-[1440px] space-y-5 pb-6">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-24 -left-24 -right-24 -z-10 h-80"
+        style={{
+          background:
+            'radial-gradient(520px 220px at 12% 20%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%), radial-gradient(420px 200px at 85% 0%, color-mix(in srgb, var(--state-review) 10%, transparent), transparent 70%)',
+        }}
+      />
       {/* Header */}
-      <header className="flex items-start justify-between gap-3">
+      <header className="!mt-0 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Library</span>
           <h1 className="font-serif text-[28px] sm:text-[34px] font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
@@ -684,8 +697,14 @@ export function LibraryView({
                 title={`Study ${g.name} (${g.totalDue} due)`}
                 className="group flex w-[76px] shrink-0 flex-col items-center gap-1.5 cursor-pointer outline-none"
               >
-                <ProgressRing pct={g.masteryPct} size={68} stroke={4} color={g.accent} className="transition group-hover:scale-105 group-active:scale-95">
-                  <span className="inline-flex h-[54px] w-[54px] flex-col items-center justify-center rounded-full bg-[var(--surface-card)] border border-[var(--border-subtle)] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+                <ProgressRing pct={g.masteryPct} size={68} stroke={4} color={bright(g.accent)} className="transition group-hover:scale-105 group-active:scale-95">
+                  <span
+                    className="inline-flex h-[54px] w-[54px] flex-col items-center justify-center rounded-full border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                    style={{
+                      background: `radial-gradient(circle at 50% 30%, color-mix(in srgb, ${g.accent} 38%, var(--surface-card)), var(--surface-card) 75%)`,
+                      boxShadow: `0 0 22px color-mix(in srgb, ${g.accent} 35%, transparent)`,
+                    }}
+                  >
                     <span className="font-mono text-base font-bold leading-none tabular-nums text-[var(--text-primary)]">{g.totalDue}</span>
                     <span className="mt-0.5 text-[8px] font-mono uppercase tracking-wider text-[var(--text-tertiary)]">due</span>
                   </span>
@@ -728,10 +747,19 @@ export function LibraryView({
               }}
               data-testid={`library-course-${g.id}`}
               className={cx(
-                'overflow-hidden rounded-[26px] border bg-[var(--surface-card)]/70 backdrop-blur-xl transition-colors',
+                'relative overflow-hidden rounded-[26px] border backdrop-blur-xl transition-colors shadow-[0_12px_40px_rgba(0,0,0,0.25)]',
                 activeFolderId === g.id ? 'border-[var(--accent)]/45' : 'border-[var(--border-subtle)]',
               )}
+              style={{
+                background: `linear-gradient(180deg, color-mix(in srgb, ${g.accent} 16%, var(--surface-card)) 0%, var(--surface-card) 160px)`,
+                ...(activeFolderId === g.id ? {} : { borderColor: `color-mix(in srgb, ${bright(g.accent)} 30%, var(--border-subtle))` }),
+              }}
             >
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-x-6 top-0 h-px"
+                style={{ background: `linear-gradient(90deg, transparent, ${bright(g.accent, 45)}, transparent)`, opacity: 0.7 }}
+              />
               {/* Course header */}
               <div className="flex items-center gap-3 p-3 sm:p-4">
                 <button
@@ -741,10 +769,10 @@ export function LibraryView({
                   data-testid={`library-course-toggle-${g.id}`}
                   className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer outline-none rounded-2xl focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
-                  <ProgressRing pct={g.masteryPct} size={48} stroke={3.5} color={g.accent}>
+                  <ProgressRing pct={g.masteryPct} size={48} stroke={3.5} color={bright(g.accent)}>
                     <span
                       className="font-mono text-[10px] font-bold tracking-tight"
-                      style={{ color: g.accent }}
+                      style={{ color: bright(g.accent, 45) }}
                     >
                       {g.folder ? initialsFor(g.name) : <Layers className="h-4 w-4" />}
                     </span>
@@ -758,7 +786,7 @@ export function LibraryView({
                         </span>
                       )}
                     </span>
-                    <span className="mt-0.5 block truncate text-[11px] font-mono text-[var(--text-tertiary)]">
+                    <span className="mt-0.5 block truncate text-[11px] font-mono text-[var(--text-secondary)]">
                       {g.allSetsCount} {g.allSetsCount === 1 ? 'set' : 'sets'} · {g.totalCards} cards
                       <span className="hidden sm:inline"> · {g.masteryPct}% mastered</span>
                     </span>
@@ -853,7 +881,7 @@ export function LibraryView({
                             <li
                               key={deck.id}
                               data-testid={`library-set-${deck.id}`}
-                              className="group relative flex items-center gap-3 border-b border-[var(--border-subtle)] last:border-b-0 bg-[var(--surface-card)] sm:border-b-0 px-3 py-2.5 sm:px-4 hover:bg-[var(--surface-subtle)]/50 transition-colors"
+                              className="group relative flex items-center gap-3 border-b border-[var(--border-subtle)] last:border-b-0 sm:border-b-0 px-3 py-2.5 sm:px-4 transition-colors [background:color-mix(in_srgb,var(--surface-card),white_4%)] hover:[background:color-mix(in_srgb,var(--surface-card),white_9%)]"
                             >
                               <button
                                 type="button"
@@ -861,7 +889,7 @@ export function LibraryView({
                                 className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer outline-none rounded-xl focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                                 aria-label={`Study ${deck.name}`}
                               >
-                                <ProgressRing pct={mastery} size={40} stroke={3} color={g.accent}>
+                                <ProgressRing pct={mastery} size={40} stroke={3} color={bright(g.accent)}>
                                   {counts.totalDue > 0 ? (
                                     <span className="font-mono text-[11px] font-bold tabular-nums text-[var(--text-primary)]">
                                       {counts.totalDue > 99 ? '99+' : counts.totalDue}
@@ -876,7 +904,7 @@ export function LibraryView({
                                   <span className="block text-sm font-semibold leading-snug text-[var(--text-primary)] line-clamp-2 break-words">
                                     {deck.name}
                                   </span>
-                                  <span className="mt-0.5 block text-[11px] font-mono text-[var(--text-tertiary)]">
+                                  <span className="mt-0.5 block text-[11px] font-mono text-[var(--text-secondary)]">
                                     {counts.total} cards
                                     {counts.newTotal > 0 && <span className="text-sky-500"> · {counts.newTotal} new</span>}
                                     {counts.reviewDueTotal + counts.learning > 0 && (
@@ -915,7 +943,7 @@ export function LibraryView({
                             <li
                               key={`filler-${i}`}
                               aria-hidden
-                              className={cx('hidden bg-[var(--surface-card)]', i < f2 ? 'sm:block' : 'sm:hidden', i < f3 ? '2xl:block' : '2xl:hidden')}
+                              className={cx('hidden [background:color-mix(in_srgb,var(--surface-card),white_4%)]', i < f2 ? 'sm:block' : 'sm:hidden', i < f3 ? '2xl:block' : '2xl:hidden')}
                             />
                           );
                         })}
