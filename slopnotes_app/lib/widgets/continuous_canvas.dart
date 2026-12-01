@@ -185,6 +185,23 @@ class LassoSelectionActions {
     ];
   }
 
+  static List<InkStroke> tidySelectedStrokes({
+    required List<InkStroke> strokes,
+    required Set<String> selectedIds,
+    required double scale,
+  }) {
+    return <InkStroke>[
+      for (final stroke in strokes)
+        selectedIds.contains(stroke.id) && stroke.tool == InkTool.pen
+            ? InkEngine.cleanupHandwritingStroke(
+                stroke,
+                scale: scale,
+                strength: CleanupStrength.strong,
+              )
+            : stroke,
+    ];
+  }
+
   static List<TextBoxItem> recolorTextBoxes({
     required List<TextBoxItem> textBoxes,
     required Set<String> selectedIds,
@@ -291,6 +308,84 @@ class LassoSelectionActions {
       },
     );
   }
+
+  /// Applies strong handwriting cleanup to selected pen strokes.
+  static List<InkStroke> tidyStrokes({
+    required List<InkStroke> strokes,
+    required Set<String> selectedIds,
+    required double scale,
+  }) {
+    return <InkStroke>[
+      for (final s in strokes)
+        if (selectedIds.contains(s.id) &&
+            s.tool == InkTool.pen &&
+            s.points.length >= 3)
+          InkEngine.cleanupHandwritingStroke(
+            s,
+            scale: scale,
+            strength: CleanupStrength.strong,
+          )
+        else
+          s,
+    ];
+  }
+}
+
+@immutable
+class SearchHighlightRect {
+  const SearchHighlightRect({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+  });
+
+  final double x;
+  final double y;
+  final double height;
+  final double width;
+
+  Rect get rect => Rect.fromLTWH(x, y, width, height);
+}
+
+@immutable
+class StageVisiblePage {
+  const StageVisiblePage({
+    required this.pageNumber,
+    required this.pageCount,
+    required this.worldY,
+  });
+
+  final int pageNumber;
+  final int pageCount;
+  final double worldY;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StageVisiblePage &&
+          other.pageNumber == pageNumber &&
+          other.pageCount == pageCount;
+
+  @override
+  int get hashCode => Object.hash(pageNumber, pageCount);
+}
+
+@immutable
+class HoverCursorState {
+  const HoverCursorState({
+    required this.localPos,
+    required this.diameter,
+    required this.isRing,
+    required this.color,
+    required this.opacity,
+  });
+
+  final Offset localPos;
+  final double diameter;
+  final bool isRing;
+  final Color color;
+  final double opacity;
 }
 
 class PlacedPrintoutSlice {
@@ -313,15 +408,33 @@ class ContinuousCanvasController {
   _ContinuousCanvasState? _state;
   final ValueNotifier<double> scaleNotifier = ValueNotifier<double>(0.78);
   final ValueNotifier<int> visiblePageNotifier = ValueNotifier<int>(1);
+  final ValueNotifier<bool> inkingFadeNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<StageVisiblePage?> visiblePageInfoNotifier =
+      ValueNotifier<StageVisiblePage?>(null);
 
-  void zoomIn() => _state?._stepZoom(0.18);
-  void zoomOut() => _state?._stepZoom(-0.18);
+  void zoomIn() => _state?._stepZoomGrid(1);
+  void zoomOut() => _state?._stepZoomGrid(-1);
+  void resetZoom100() => _state?._zoomToScaleCentered(1.0);
 
   /// Fits document width while preserving the current page & vertical context.
   void fitWidthPreservingContext() => _state?._fitWidthPreservingContext();
 
   void scrollToPage(int oneBasedPage) => _state?._scrollToPage(oneBasedPage);
+  void scrollToWorldY(double worldY) => _state?._scrollToWorldY(worldY);
   void scrollToTop() => _state?._scrollToTop();
+  void setActiveToolImmediate(InkTool tool) =>
+      _state?._setActiveToolImmediate(tool);
+
+  Offset getViewportWorldCenter() =>
+      _state?._getViewportWorldCenter() ?? const Offset(400, 300);
+
+  Offset? globalToWorld(Offset globalPos) => _state?._globalToWorld(globalPos);
+
+  StageVisiblePage? getVisiblePageInfo() => _state?._getVisiblePageInfo();
+
+  List<PlacedPrintoutSlice> get slices =>
+      _state?._slices ?? const <PlacedPrintoutSlice>[];
+
   int get currentVisiblePage => _state?._currentVisiblePage ?? 1;
   double get currentScale => _state?._transform.scale ?? scaleNotifier.value;
 
@@ -331,6 +444,8 @@ class ContinuousCanvasController {
   void dispose() {
     scaleNotifier.dispose();
     visiblePageNotifier.dispose();
+    inkingFadeNotifier.dispose();
+    visiblePageInfoNotifier.dispose();
   }
 }
 
@@ -359,6 +474,10 @@ class ContinuousCanvas extends StatefulWidget {
     this.onCanvasPointerDown,
     this.storage,
     this.onRequestMissingBlob,
+    this.searchHighlights = const <SearchHighlightRect>[],
+    this.activeSearchHighlightIndex = -1,
+    this.onScrolledDownChanged,
+    this.onShapeSnapped,
   });
 
   final NotePage page;
@@ -383,6 +502,10 @@ class ContinuousCanvas extends StatefulWidget {
   final VoidCallback? onCanvasPointerDown;
   final PlatformStorage? storage;
   final Future<Uint8List?> Function(PagePrintout printout)? onRequestMissingBlob;
+  final List<SearchHighlightRect> searchHighlights;
+  final int activeSearchHighlightIndex;
+  final ValueChanged<bool>? onScrolledDownChanged;
+  final VoidCallback? onShapeSnapped;
 
   @override
   State<ContinuousCanvas> createState() => _ContinuousCanvasState();
@@ -404,13 +527,33 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   double _worldWidth = kBlankCanvasWidth;
   double _worldHeight = kBlankCanvasHeight;
 
+  static const int _kPenGraceMs = 400;
+  static const int _kPalmLeadMs = 500;
+  static const int _kPenStaleMs = 5000;
+
   int? _activeStylusPointer;
+  bool _activeInkIsStylus = false;
+  int _activeInkStartMs = 0;
+  int _penLastSeenMs = 0;
+  int _penLiftMs = -100000;
+  final Set<int> _palmTouchIds = <int>{};
+  double _lastInkPressure = 0.5;
+  Offset? _inkDownLocalPos;
+  bool _inkingMovedPastThreshold = false;
+
   int? _activeStylusPageIndex;
   Offset? _lastEraserLocal;
   bool _isPinching = false;
   Timer? _pinchSettleTimer;
   Timer? _viewportSaveTimer;
   Timer? _holdSnapTimer;
+  Timer? _inkingClearTimer;
+
+  late InkTool _effectiveTool;
+  final ValueNotifier<HoverCursorState?> _hoverCursorNotifier =
+      ValueNotifier<HoverCursorState?>(null);
+  VelocityTracker? _touchVelocityTracker;
+  bool _lastScrolledDown = false;
 
   // Lasso state
   final GlobalKey _selectionBarKey = GlobalKey();
@@ -446,6 +589,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   @override
   void initState() {
     super.initState();
+    _effectiveTool = widget.activeTool;
     WidgetsBinding.instance.addObserver(this);
     widget.controller._state = this;
     _momentumCtrl = AnimationController.unbounded(vsync: this)
@@ -468,12 +612,16 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       _restoreInitialViewport();
       _rebuildLayout();
       WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleVisibleRenders());
-    } else if (oldWidget.page.printouts.length != widget.page.printouts.length) {
+    } else if (oldWidget.page.printouts.length != widget.page.printouts.length ||
+        _printoutExtensionSignature(oldWidget.page) !=
+            _printoutExtensionSignature(widget.page)) {
       _rebuildLayout();
       WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleVisibleRenders());
     }
     if (oldWidget.activeTool != widget.activeTool) {
+      _effectiveTool = widget.activeTool;
       _lastEraserLocal = null;
+      _hoverCursorNotifier.value = null;
       if (widget.activeTool != InkTool.lasso) {
         _lassoPoints.clear();
         _selectedStrokeIds = <String>{};
@@ -481,6 +629,14 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         _selectedPageIndex = null;
       }
     }
+  }
+
+  double _printoutExtensionSignature(NotePage p) {
+    var sum = 0.0;
+    for (final pr in p.printouts) {
+      sum += pr.annotationExtensionPt ?? 0.0;
+    }
+    return sum;
   }
 
   @override
@@ -503,6 +659,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     _pinchSettleTimer?.cancel();
     _viewportSaveTimer?.cancel();
     _viewportSaveTimer = null;
+    _inkingClearTimer?.cancel();
+    _hoverCursorNotifier.dispose();
     _persistViewportNow();
     WidgetsBinding.instance.removeObserver(this);
     _holdSnapTimer?.cancel();
@@ -583,6 +741,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
 
     for (final pr in widget.page.printouts) {
       final count = math.max(1, pr.pageCount);
+      final ext = (pr.annotationExtensionPt ?? 0.0).clamp(0.0, 480.0);
       for (var i = 0; i < count; i++) {
         final sz = i < pr.pageSizes.length
             ? pr.pageSizes[i]
@@ -590,7 +749,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         // Normalize printout width around 595..760 logical units while keeping exact aspect ratio.
         final displayW = sz.widthPt.clamp(420.0, 820.0);
         final displayH = displayW * (sz.heightPt / math.max(1.0, sz.widthPt));
-        maxPageW = math.max(maxPageW, displayW);
+        maxPageW = math.max(maxPageW, displayW + ext);
 
         final pageRect = Rect.fromLTWH(
           kPrintoutLeftGutter,
@@ -601,8 +760,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         final rowRect = Rect.fromLTWH(
           0,
           cursorY,
-          kPrintoutLeftGutter + displayW + kPrintoutRightSpace,
-          displayH,
+          kPrintoutLeftGutter + displayW + kPrintoutRightSpace + ext,
+          displayH + ext * 0.25,
         );
         slices.add(
           PlacedPrintoutSlice(
@@ -614,7 +773,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
           ),
         );
         globalIdx++;
-        cursorY += displayH + kPrintoutPageGap;
+        cursorY += rowRect.height + kPrintoutPageGap;
       }
     }
 
@@ -623,42 +782,56 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     _worldHeight = math.max(kBlankCanvasHeight, cursorY + 240);
   }
 
+  Offset _clampPanOffset(Offset next, double scale, Size viewportSize) {
+    final vw = viewportSize.width > 0 ? viewportSize.width : 800.0;
+    final vh = viewportSize.height > 0 ? viewportSize.height : 600.0;
+    final scaledW = _worldWidth * scale;
+    final scaledH = _worldHeight * scale;
+    final minTx = -(math.max(scaledW, vw) - 180.0);
+    const maxTx = 180.0;
+    final minTy = -(math.max(scaledH, vh) - 180.0);
+    const maxTy = 160.0;
+    return Offset(
+      next.dx.clamp(math.min(minTx, maxTx), math.max(minTx, maxTx)),
+      next.dy.clamp(math.min(minTy, maxTy), math.max(minTy, maxTy)),
+    );
+  }
+
   void _onMomentumTick() {
-    final dt = 0.016;
-    if (_momentumVelocity.distance < 8.0) {
+    const dt = 0.016;
+    if (_momentumVelocity.distance < 12.0) {
       _momentumCtrl.stop();
       return;
     }
     _applyTranslation(_transform.offset + _momentumVelocity * dt);
-    _momentumVelocity *= 0.91;
+    _momentumVelocity *= math.exp(-4.0 * dt);
   }
 
   void _applyTranslation(Offset next) {
-    final minTx = -(_worldWidth * _transform.scale - 180);
-    const maxTx = 180.0;
-    final minTy = -(_worldHeight * _transform.scale - 180);
-    const maxTy = 160.0;
+    final box = context.findRenderObject() as RenderBox?;
+    final vp = box?.hasSize == true ? box!.size : _lastViewportSize;
+    final clamped = _clampPanOffset(next, _transform.scale, vp);
 
     setState(() {
-      _transform = _transform.copyWith(
-        offset: Offset(
-          next.dx.clamp(math.min(minTx, maxTx), math.max(minTx, maxTx)),
-          next.dy.clamp(math.min(minTy, maxTy), math.max(minTy, maxTy)),
-        ),
-      );
+      _transform = _transform.copyWith(offset: clamped);
       _updateCurrentVisiblePage();
     });
     _scheduleVisibleRenders();
     _scheduleViewportPersist();
   }
 
-  void _stepZoom(double delta) {
+  void _stepZoomGrid(int direction) {
+    const step = 0.10;
+    final snapped = ((_transform.scale / step).round() + direction) * step;
+    _zoomToScaleCentered(snapped.clamp(0.4, 3.5));
+  }
+
+  void _zoomToScaleCentered(double nextScale) {
     final box = context.findRenderObject() as RenderBox?;
-    final focal = box != null
+    final focal = box != null && box.hasSize
         ? Offset(box.size.width / 2, box.size.height / 2)
         : const Offset(400, 300);
-    final nextScale = (_transform.scale + delta).clamp(0.4, 3.5);
-    _zoomAroundFocal(nextScale, focal);
+    _zoomAroundFocal(nextScale.clamp(0.4, 3.5), focal);
     _schedulePinchSettle();
   }
 
@@ -667,17 +840,13 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     final worldBefore = _transform.screenToDoc(focal);
     final rawTx = focal.dx - worldBefore.dx * clampedScale;
     final rawTy = focal.dy - worldBefore.dy * clampedScale;
-    final minTx = -(_worldWidth * clampedScale - 180);
-    const maxTx = 180.0;
-    final minTy = -(_worldHeight * clampedScale - 180);
-    const maxTy = 160.0;
+    final box = context.findRenderObject() as RenderBox?;
+    final vp = box?.hasSize == true ? box!.size : _lastViewportSize;
+    final clamped = _clampPanOffset(Offset(rawTx, rawTy), clampedScale, vp);
     setState(() {
       _transform = ViewportTransform(
         scale: clampedScale,
-        offset: Offset(
-          rawTx.clamp(math.min(minTx, maxTx), math.max(minTx, maxTx)),
-          rawTy.clamp(math.min(minTy, maxTy), math.max(minTy, maxTy)),
-        ),
+        offset: clamped,
       );
       _updateCurrentVisiblePage();
     });
@@ -699,11 +868,12 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         (box.size.height * 0.3 - _transform.offset.dy) / _transform.scale;
     final nextTy = box.size.height * 0.3 - centerWorldY * nextScale;
     final nextTx = _slices.isNotEmpty ? -(kPrintoutLeftGutter * 0.55) * nextScale : 24.0;
+    final clamped = _clampPanOffset(Offset(nextTx, nextTy), nextScale, box.size);
 
     setState(() {
       _transform = ViewportTransform(
         scale: nextScale,
-        offset: Offset(nextTx, nextTy),
+        offset: clamped,
       );
       _updateCurrentVisiblePage();
     });
@@ -719,24 +889,78 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     _applyTranslation(Offset(_transform.offset.dx, 76 - targetY * _transform.scale));
   }
 
+  void _scrollToWorldY(double worldY) {
+    final box = context.findRenderObject() as RenderBox?;
+    final vh = box?.hasSize == true ? box!.size.height : 800.0;
+    final targetTy = vh * 0.25 - worldY * _transform.scale;
+    _applyTranslation(Offset(_transform.offset.dx, targetTy));
+  }
+
   void _scrollToTop() {
     _applyTranslation(Offset(_transform.offset.dx, 76));
   }
 
+  void _setActiveToolImmediate(InkTool tool) {
+    _effectiveTool = tool;
+    _lastEraserLocal = null;
+    _hoverCursorNotifier.value = null;
+  }
+
+  Offset _getViewportWorldCenter() {
+    final box = context.findRenderObject() as RenderBox?;
+    final size = box?.hasSize == true ? box!.size : const Size(800, 600);
+    return _transform.screenToDoc(Offset(size.width / 2, size.height / 2));
+  }
+
+  Offset? _globalToWorld(Offset globalPos) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    final local = box.globalToLocal(globalPos);
+    return _transform.screenToDoc(local);
+  }
+
+  StageVisiblePage? _getVisiblePageInfo() {
+    if (_slices.isEmpty) return null;
+    final box = context.findRenderObject() as RenderBox?;
+    final vh = box?.hasSize == true ? box!.size.height : 800.0;
+    final worldY = (vh * 0.35 - _transform.offset.dy) / _transform.scale;
+    return StageVisiblePage(
+      pageNumber: _currentVisiblePage,
+      pageCount: _slices.length,
+      worldY: worldY,
+    );
+  }
+
   void _updateCurrentVisiblePage() {
+    final scrolledDown = _transform.offset.dy < -60.0;
+    if (scrolledDown != _lastScrolledDown) {
+      _lastScrolledDown = scrolledDown;
+      final notify = widget.onScrolledDownChanged;
+      if (notify != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) notify(scrolledDown);
+        });
+      }
+    }
     if (_slices.isEmpty) {
       _currentVisiblePage = 1;
       widget.controller.visiblePageNotifier.value = 1;
+      widget.controller.visiblePageInfoNotifier.value = null;
       return;
     }
     final box = context.findRenderObject() as RenderBox?;
-    final vh = box?.size.height ?? 800;
+    final vh = box?.hasSize == true ? box!.size.height : 800.0;
     final centerWorldY = (vh * 0.35 - _transform.offset.dy) / _transform.scale;
     for (final s in _slices) {
       if (centerWorldY >= s.rowRect.top - 40 &&
           centerWorldY <= s.rowRect.bottom + 40) {
         _currentVisiblePage = s.globalPageIndex + 1;
         widget.controller.visiblePageNotifier.value = _currentVisiblePage;
+        widget.controller.visiblePageInfoNotifier.value = StageVisiblePage(
+          pageNumber: _currentVisiblePage,
+          pageCount: _slices.length,
+          worldY: centerWorldY,
+        );
         return;
       }
     }
@@ -1050,17 +1274,74 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     if (_pointInSelectionBar(e.localPosition)) return;
     widget.onCanvasPointerDown?.call();
     _momentumCtrl.stop();
+    _hoverCursorNotifier.value = null;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final isStylus = e.kind == PointerDeviceKind.stylus ||
+        e.kind == PointerDeviceKind.invertedStylus;
+
+    if (isStylus) {
+      _penLastSeenMs = nowMs;
+      // Pen beats palm: if a recent touch started an accidental palm stroke or
+      // touch pan within _kPalmLeadMs, discard it and hand control to the pen.
+      if (_activeStylusPointer != null &&
+          !_activeInkIsStylus &&
+          nowMs - _activeInkStartMs < _kPalmLeadMs) {
+        _palmTouchIds.add(_activeStylusPointer!);
+        _touchPointers.remove(_activeStylusPointer);
+        _touchVelocityTracker = null;
+        widget.inkDoc.cancelActive();
+        _activeStylusPointer = null;
+        _activeStylusPageIndex = null;
+      }
+      if (_touchPointers.isNotEmpty) {
+        _palmTouchIds.addAll(_touchPointers.keys);
+        _touchPointers.clear();
+        _touchVelocityTracker = null;
+        _pinchStartScale = null;
+        _pinchStartDistance = null;
+      }
+    } else if (e.kind == PointerDeviceKind.touch) {
+      final penRecentlyActive = (_activeStylusPointer != null && _activeInkIsStylus) ||
+          (nowMs - _penLiftMs < _kPenGraceMs &&
+              (_penLastSeenMs == 0 || nowMs - _penLastSeenMs <= _kPenStaleMs));
+      if (penRecentlyActive) {
+        _palmTouchIds.add(e.pointer);
+        return;
+      }
+    }
 
     final isInkInput = _isInkPointer(e);
     final tool = e.kind == PointerDeviceKind.invertedStylus
         ? InkTool.eraser
-        : widget.activeTool;
+        : _effectiveTool;
 
     if (isInkInput &&
         (tool == InkTool.pen ||
             tool == InkTool.highlighter ||
             tool == InkTool.eraser)) {
+      // If a second touch lands while finger-drawing, cancel finger stroke & pinch.
+      if (!isStylus && e.kind == PointerDeviceKind.touch && _activeStylusPointer != null) {
+        widget.inkDoc.cancelActive();
+        _activeStylusPointer = null;
+        _activeStylusPageIndex = null;
+        _touchPointers[e.pointer] = e.localPosition;
+        if (_touchPointers.length == 2) {
+          final pts = _touchPointers.values.toList();
+          _pinchStartScale = _transform.scale;
+          _pinchStartDistance = math.max(20.0, (pts[0] - pts[1]).distance);
+        }
+        return;
+      }
+
       _activeStylusPointer = e.pointer;
+      _activeInkIsStylus = isStylus;
+      _activeInkStartMs = nowMs;
+      _inkDownLocalPos = e.localPosition;
+      _inkingMovedPastThreshold = false;
+      _lastInkPressure = e.pressure > 0 ? e.pressure : 0.5;
+      _inkingClearTimer?.cancel();
+
       final pos = _worldAndNormForLocal(e.localPosition);
       _activeStylusPageIndex = pos.pageIdx;
 
@@ -1078,6 +1359,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       }
 
       _smoother.reset();
+      _smoother.setViewScale(_transform.scale);
       var worldPt = pos.world;
       if (widget.ruler.visible) {
         worldPt = InkEngine.snapPointToRuler(
@@ -1095,12 +1377,15 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                   _slices[pos.pageIdx].rowRect.height,
             );
       final smoothed = _smoother.push(
-        InkPoint(
+        RawInkSample(
           x: normPt.dx,
           y: normPt.dy,
           pressure: e.pressure,
           tilt: e.tilt,
+          tMs: nowMs,
+          isStylus: isStylus,
         ),
+        forceAccept: true,
       );
       final isHl = tool == InkTool.highlighter;
       final widthNorm = (isHl
@@ -1112,13 +1397,18 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
           : widget.settings.penColorHex;
       final color = _parseArgb(colorHex);
 
-      widget.inkDoc.beginStroke(
-        pageIndex: pos.pageIdx,
-        point: smoothed,
-        width: widthNorm,
-        tool: isHl ? InkTool.highlighter : InkTool.pen,
-        colorArgb: color,
-      );
+      if (smoothed != null) {
+        widget.inkDoc.beginStroke(
+          pageIndex: pos.pageIdx,
+          point: smoothed,
+          width: widthNorm,
+          tool: isHl ? InkTool.highlighter : InkTool.pen,
+          colorArgb: color,
+        );
+      }
+      if (!isStylus && e.kind == PointerDeviceKind.touch) {
+        _touchPointers[e.pointer] = e.localPosition;
+      }
       return;
     }
 
@@ -1132,6 +1422,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     if (tool == InkTool.lasso &&
         (isInkInput || e.kind == PointerDeviceKind.mouse)) {
       _activeStylusPointer = e.pointer;
+      _activeInkIsStylus = isStylus;
       final pos = _worldAndNormForLocal(e.localPosition);
       _activeStylusPageIndex = pos.pageIdx;
       setState(() {
@@ -1145,6 +1436,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     if (tool == InkTool.shapes &&
         (isInkInput || e.kind == PointerDeviceKind.mouse)) {
       _activeStylusPointer = e.pointer;
+      _activeInkIsStylus = isStylus;
       setState(() {
         _shapeStart = world;
         _shapeCurrent = world;
@@ -1163,7 +1455,11 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     // Touch pan/pinch tracking
     if (e.kind == PointerDeviceKind.touch) {
       _touchPointers[e.pointer] = e.localPosition;
-      if (_touchPointers.length == 2) {
+      if (_touchPointers.length == 1) {
+        _touchVelocityTracker = VelocityTracker.withKind(PointerDeviceKind.touch)
+          ..addPosition(e.timeStamp, e.localPosition);
+      } else if (_touchPointers.length == 2) {
+        _touchVelocityTracker = null;
         final pts = _touchPointers.values.toList();
         _pinchStartScale = _transform.scale;
         _pinchStartDistance = math.max(20.0, (pts[0] - pts[1]).distance);
@@ -1172,10 +1468,27 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
   }
 
   void _onPointerMove(PointerMoveEvent e) {
+    if (_palmTouchIds.contains(e.pointer)) return;
+
     if (e.pointer == _activeStylusPointer) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (_activeInkIsStylus) {
+        _penLastSeenMs = nowMs;
+      }
+      if (e.pressure > 0) {
+        _lastInkPressure = e.pressure;
+      }
+      if (widget.settings.autoFadeChromeEnabled &&
+          !_inkingMovedPastThreshold &&
+          _inkDownLocalPos != null &&
+          (e.localPosition - _inkDownLocalPos!).distance > 6.0) {
+        _inkingMovedPastThreshold = true;
+        widget.controller.inkingFadeNotifier.value = true;
+      }
+
       final tool = e.kind == PointerDeviceKind.invertedStylus
           ? InkTool.eraser
-          : widget.activeTool;
+          : _effectiveTool;
       final pos = _worldAndNormForLocal(e.localPosition);
       final targetPage = _activeStylusPageIndex ?? pos.pageIdx;
 
@@ -1195,7 +1508,18 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       }
 
       if (tool == InkTool.lasso) {
-        setState(() => _lassoPoints.add(pos.norm));
+        setState(() {
+          if (widget.settings.lassoMode == LassoMode.rect &&
+              _lassoPoints.isNotEmpty) {
+            if (_lassoPoints.length == 1) {
+              _lassoPoints.add(pos.norm);
+            } else {
+              _lassoPoints[1] = pos.norm;
+            }
+          } else {
+            _lassoPoints.add(pos.norm);
+          }
+        });
         return;
       }
 
@@ -1204,6 +1528,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         return;
       }
 
+      _smoother.setViewScale(_transform.scale);
       var worldPt = pos.world;
       if (widget.ruler.visible) {
         worldPt = InkEngine.snapPointToRuler(
@@ -1221,26 +1546,45 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                   _slices[targetPage].rowRect.height,
             );
       final smoothed = _smoother.push(
-        InkPoint(
+        RawInkSample(
           x: normPt.dx,
           y: normPt.dy,
           pressure: e.pressure,
           tilt: e.tilt,
+          tMs: nowMs,
+          isStylus: _activeInkIsStylus,
         ),
       );
-      widget.inkDoc.appendPoint(smoothed);
+      if (smoothed != null) {
+        widget.inkDoc.appendPoint(smoothed);
+      }
 
-      // Restart hold-to-snap timer when pen pauses at end of stroke.
+      // Restart hold-to-snap timer when pen/highlighter pauses at end of stroke.
       _holdSnapTimer?.cancel();
-      if (widget.settings.shapeSnapEnabled && tool == InkTool.pen) {
+      final canSnapPen = widget.settings.shapeSnapEnabled && tool == InkTool.pen;
+      final canStraightenHl = widget.settings.highlighterStraightenEnabled &&
+          tool == InkTool.highlighter;
+      if (canSnapPen || canStraightenHl) {
         _holdSnapTimer = Timer(const Duration(milliseconds: 420), () {
           final active = widget.inkDoc.activeStroke;
           if (active == null) return;
-          final snapped = InkEngine.detectAndSnapShape(active);
+          final snapped = InkEngine.detectAndSnapShape(
+            active,
+            lineOnly: tool == InkTool.highlighter,
+          );
           if (snapped != null && mounted) {
             widget.inkDoc.endStroke(postProcess: (_) => snapped);
+            if (_activeInkIsStylus) {
+              final snapMs = DateTime.now().millisecondsSinceEpoch;
+              _penLiftMs = snapMs;
+              _penLastSeenMs = snapMs;
+            }
             _activeStylusPointer = null;
+            _activeStylusPageIndex = null;
+            _inkingClearTimer?.cancel();
+            widget.controller.inkingFadeNotifier.value = false;
             widget.onInkCommitted();
+            widget.onShapeSnapped?.call();
           }
         });
       }
@@ -1259,8 +1603,9 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     if (_touchPointers.containsKey(e.pointer)) {
       final prev = _touchPointers[e.pointer]!;
       _touchPointers[e.pointer] = e.localPosition;
-      if (_touchPointers.length == 1 && widget.activeTool == InkTool.pan ||
-          (_touchPointers.length == 1 && !widget.settings.fingerDrawingEnabled)) {
+      if (_touchPointers.length == 1 &&
+          (_effectiveTool == InkTool.pan || !widget.settings.fingerDrawingEnabled)) {
+        _touchVelocityTracker?.addPosition(e.timeStamp, e.localPosition);
         _applyTranslation(_transform.offset + (e.localPosition - prev));
       } else if (_touchPointers.length == 2 &&
           _pinchStartScale != null &&
@@ -1278,13 +1623,32 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
 
   void _onPointerUpOrCancel(PointerEvent e) {
     _holdSnapTimer?.cancel();
+    if (_palmTouchIds.remove(e.pointer)) {
+      return;
+    }
+
     if (e.pointer == _activeStylusPointer) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (_activeInkIsStylus) {
+        _penLiftMs = nowMs;
+        _penLastSeenMs = nowMs;
+      }
       final tool = e.kind == PointerDeviceKind.invertedStylus
           ? InkTool.eraser
-          : widget.activeTool;
+          : _effectiveTool;
       final pageIdx = _activeStylusPageIndex ?? 0;
       _activeStylusPointer = null;
       _activeStylusPageIndex = null;
+      _touchPointers.remove(e.pointer);
+
+      _inkingClearTimer?.cancel();
+      if (widget.controller.inkingFadeNotifier.value) {
+        _inkingClearTimer = Timer(const Duration(milliseconds: 650), () {
+          if (mounted) {
+            widget.controller.inkingFadeNotifier.value = false;
+          }
+        });
+      }
 
       if (tool == InkTool.eraser) {
         setState(() => _lastEraserLocal = null);
@@ -1293,12 +1657,24 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       }
 
       if (tool == InkTool.lasso) {
+        var polygon = List<Offset>.of(_lassoPoints);
+        if (widget.settings.lassoMode == LassoMode.rect &&
+            polygon.length >= 2) {
+          final a = polygon.first;
+          final b = polygon.last;
+          polygon = <Offset>[
+            Offset(a.dx, a.dy),
+            Offset(b.dx, a.dy),
+            Offset(b.dx, b.dy),
+            Offset(a.dx, b.dy),
+          ];
+        }
         final strokes = widget.inkDoc.strokesForPage(pageIdx);
         final selStrokes = InkEngine.selectStrokesInPolygon(
           strokes: strokes,
-          polygon: _lassoPoints,
+          polygon: polygon,
         );
-        final worldPoly = _lassoPoints.map((np) {
+        final worldPoly = polygon.map((np) {
           if (_slices.isEmpty) {
             return Offset(np.dx * _worldWidth, np.dy * _worldHeight);
           }
@@ -1344,6 +1720,38 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
         return;
       }
 
+      final pos = _worldAndNormForLocal(e.localPosition);
+      final targetPage = pageIdx;
+      var worldPt = pos.world;
+      if (widget.ruler.visible) {
+        worldPt = InkEngine.snapPointToRuler(
+          point: worldPt,
+          rulerCenter: widget.ruler.center,
+          angleRad: widget.ruler.angleRad,
+        );
+      }
+      final normPt = _slices.isEmpty
+          ? Offset(worldPt.dx / _worldWidth, worldPt.dy / _worldHeight)
+          : Offset(
+              (worldPt.dx - _slices[targetPage].rowRect.left) /
+                  _slices[targetPage].rowRect.width,
+              (worldPt.dy - _slices[targetPage].rowRect.top) /
+                  _slices[targetPage].rowRect.height,
+            );
+      final tail = _smoother.finish(
+        RawInkSample(
+          x: normPt.dx,
+          y: normPt.dy,
+          pressure: _lastInkPressure,
+          tilt: e.tilt,
+          tMs: nowMs,
+          isStylus: _activeInkIsStylus,
+        ),
+      );
+      if (tail != null) {
+        widget.inkDoc.appendPoint(tail);
+      }
+
       final committed = widget.inkDoc.endStroke(
         postProcess: (raw) {
           if (widget.settings.scribbleEraseEnabled &&
@@ -1356,7 +1764,11 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
             return raw.copyWith(points: const <InkPoint>[]);
           }
           if (widget.settings.handwritingCleanupEnabled) {
-            return InkEngine.cleanupHandwritingStroke(raw);
+            return InkEngine.cleanupHandwritingStroke(
+              raw,
+              scale: _transform.scale,
+              strength: CleanupStrength.gentle,
+            );
           }
           return raw;
         },
@@ -1373,11 +1785,71 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
       return;
     }
 
+    final wasSingleTouch = _touchPointers.length == 1 &&
+        _touchPointers.containsKey(e.pointer);
     _touchPointers.remove(e.pointer);
+    if (wasSingleTouch &&
+        e is PointerUpEvent &&
+        _touchVelocityTracker != null &&
+        (_effectiveTool == InkTool.pan || !widget.settings.fingerDrawingEnabled)) {
+      final vel = _touchVelocityTracker!.getVelocity().pixelsPerSecond;
+      if (vel.distance > 120) {
+        _momentumVelocity = vel * 0.55;
+        _momentumCtrl.value = 0;
+        _momentumCtrl.animateTo(1, duration: const Duration(milliseconds: 900));
+      }
+    }
+    _touchVelocityTracker = null;
     if (_touchPointers.length < 2) {
       _pinchStartScale = null;
       _pinchStartDistance = null;
     }
+  }
+
+  void _onPointerHover(PointerHoverEvent e) {
+    if (!widget.settings.pencilHoverPreviewEnabled) {
+      if (_hoverCursorNotifier.value != null) {
+        _hoverCursorNotifier.value = null;
+      }
+      return;
+    }
+    if (e.kind != PointerDeviceKind.stylus &&
+        e.kind != PointerDeviceKind.mouse) {
+      return;
+    }
+    final tool = _effectiveTool;
+    if (tool == InkTool.pan || tool == InkTool.text || tool == InkTool.lasso) {
+      if (_hoverCursorNotifier.value != null) {
+        _hoverCursorNotifier.value = null;
+      }
+      return;
+    }
+    if (tool == InkTool.eraser) {
+      _hoverCursorNotifier.value = HoverCursorState(
+        localPos: e.localPosition,
+        diameter: (widget.settings.eraserThickness * _transform.scale).clamp(10.0, 96.0),
+        isRing: true,
+        color: const Color(0xFFF43F5E),
+        opacity: 0.75,
+      );
+      return;
+    }
+    final isHl = tool == InkTool.highlighter;
+    final thickness = isHl
+        ? widget.settings.highlighterThickness
+        : widget.settings.penThickness;
+    final color = hexToColor(
+      isHl
+          ? widget.settings.highlighterColorHex
+          : widget.settings.penColorHex,
+    );
+    _hoverCursorNotifier.value = HoverCursorState(
+      localPos: e.localPosition,
+      diameter: (thickness * _transform.scale).clamp(4.0, 48.0),
+      isRing: false,
+      color: color,
+      opacity: isHl ? 0.38 : 0.78,
+    );
   }
 
   void _onPointerSignal(PointerSignalEvent e) {
@@ -1543,12 +2015,21 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     return LayoutBuilder(
       builder: (context, constraints) {
         _ensureSanitizedViewport(constraints.biggest);
-        return Listener(
+        final topWorld = -_transform.offset.dy / _transform.scale - 500;
+        final bottomWorld =
+            (constraints.maxHeight - _transform.offset.dy) / _transform.scale +
+                500;
+        final mountedSlices = _slices.where((s) =>
+            s.rowRect.bottom >= topWorld && s.rowRect.top <= bottomWorld);
+        return MouseRegion(
+          onExit: (_) => _hoverCursorNotifier.value = null,
+          child: Listener(
           behavior: HitTestBehavior.opaque,
           onPointerDown: _onPointerDown,
           onPointerMove: _onPointerMove,
           onPointerUp: _onPointerUpOrCancel,
           onPointerCancel: _onPointerUpOrCancel,
+          onPointerHover: _onPointerHover,
           onPointerSignal: _onPointerSignal,
           onPointerPanZoomStart: _onPointerPanZoomStart,
           onPointerPanZoomUpdate: _onPointerPanZoomUpdate,
@@ -1617,14 +2098,15 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                           ),
                         )
                       else
-                        for (final slice in _slices) ...<Widget>[
+                        for (final slice in mountedSlices) ...<Widget>[
                           // Printout bitmap + horizontal Page N / M badge
                           Positioned(
                             left: slice.pageRect.left,
                             top: slice.pageRect.top,
                             width: slice.pageRect.width,
                             height: slice.pageRect.height,
-                            child: Container(
+                            child: RepaintBoundary(
+                              child: Container(
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 boxShadow: <BoxShadow>[
@@ -1680,6 +2162,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                                 ],
                               ),
                             ),
+                            ),
                           ),
 
                           // Ink layer spanning printout + left/right margins
@@ -1688,27 +2171,29 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                             top: slice.rowRect.top,
                             width: slice.rowRect.width,
                             height: slice.rowRect.height,
-                            child: Stack(
-                              children: <Widget>[
-                                CustomPaint(
-                                  size: slice.rowRect.size,
-                                  painter: CommittedInkPainter(
-                                    ink: widget.inkDoc,
-                                    pageIndex: slice.globalPageIndex,
-                                    revision: widget.inkDoc.revision,
-                                    selectedStrokeIds: _selectedStrokeIds,
-                                    darkPaper: darkPaper,
+                            child: RepaintBoundary(
+                              child: Stack(
+                                children: <Widget>[
+                                  CustomPaint(
+                                    size: slice.rowRect.size,
+                                    painter: CommittedInkPainter(
+                                      ink: widget.inkDoc,
+                                      pageIndex: slice.globalPageIndex,
+                                      revision: widget.inkDoc.revision,
+                                      selectedStrokeIds: _selectedStrokeIds,
+                                      darkPaper: darkPaper,
+                                    ),
                                   ),
-                                ),
-                                CustomPaint(
-                                  size: slice.rowRect.size,
-                                  painter: ActiveInkPainter(
-                                    ink: widget.inkDoc,
-                                    pageIndex: slice.globalPageIndex,
-                                    darkPaper: darkPaper,
+                                  CustomPaint(
+                                    size: slice.rowRect.size,
+                                    painter: ActiveInkPainter(
+                                      ink: widget.inkDoc,
+                                      pageIndex: slice.globalPageIndex,
+                                      darkPaper: darkPaper,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ],
@@ -1775,6 +2260,19 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                         },
                       ),
 
+                      // Search highlights layer
+                      if (widget.searchHighlights.isNotEmpty)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: CustomPaint(
+                              painter: _SearchHighlightPainter(
+                                highlights: widget.searchHighlights,
+                                activeIndex: widget.activeSearchHighlightIndex,
+                              ),
+                            ),
+                          ),
+                        ),
+
                       // Active Lasso polygon overlay
                       if (_lassoPoints.length >= 2)
                         Positioned.fill(
@@ -1785,6 +2283,8 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                               activePageIndex: _activeStylusPageIndex ?? 0,
                               worldWidth: _worldWidth,
                               worldHeight: _worldHeight,
+                              isRectMode:
+                                  widget.settings.lassoMode == LassoMode.rect,
                             ),
                           ),
                         ),
@@ -1795,6 +2295,36 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
             ),
           ),
         ),
+
+              // Pencil / Mouse hover cursor preview
+              ValueListenableBuilder<HoverCursorState?>(
+                valueListenable: _hoverCursorNotifier,
+                builder: (context, cursor, _) {
+                  if (cursor == null) return const SizedBox.shrink();
+                  return Positioned(
+                    left: cursor.localPos.dx - cursor.diameter / 2,
+                    top: cursor.localPos.dy - cursor.diameter / 2,
+                    width: cursor.diameter,
+                    height: cursor.diameter,
+                    child: IgnorePointer(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: cursor.isRing
+                              ? cursor.color.withValues(alpha: 0.14)
+                              : cursor.color.withValues(alpha: cursor.opacity),
+                          border: cursor.isRing
+                              ? Border.all(
+                                  color: cursor.color.withValues(alpha: cursor.opacity),
+                                  width: 1.5,
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
 
               // Active Eraser ring (ONLY while dragging; disappears immediately on lift)
               if (_lastEraserLocal != null &&
@@ -1898,6 +2428,12 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                             ),
                             const SizedBox(width: 6),
                             _selectionTextAction(
+                              label: 'Tidy',
+                              tooltip: 'Tidy selected handwriting',
+                              onTap: _tidySelected,
+                            ),
+                            const SizedBox(width: 4),
+                            _selectionTextAction(
                               label: '→ Text',
                               tooltip: 'Add text box (no OCR; type manually)',
                               onTap: () => _promoteSelected(isMath: false),
@@ -1938,9 +2474,23 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
           ),
         ),
       ),
+    ),
     );
       },
     );
+  }
+
+  void _tidySelected() {
+    if (_selectedStrokeIds.isEmpty) return;
+    final pageIdx = _targetPageIndex();
+    final pageStrokes = widget.inkDoc.strokesForPage(pageIdx);
+    final tidied = LassoSelectionActions.tidyStrokes(
+      strokes: pageStrokes,
+      selectedIds: _selectedStrokeIds,
+      scale: _transform.scale,
+    );
+    widget.inkDoc.replacePageStrokes(pageIdx, tidied);
+    widget.onInkCommitted();
   }
 
   void _clearSelection() {
@@ -2280,6 +2830,7 @@ class _LassoOverlayPainter extends CustomPainter {
     required this.activePageIndex,
     required this.worldWidth,
     required this.worldHeight,
+    this.isRectMode = false,
   });
 
   final List<Offset> points;
@@ -2287,11 +2838,11 @@ class _LassoOverlayPainter extends CustomPainter {
   final int activePageIndex;
   final double worldWidth;
   final double worldHeight;
+  final bool isRectMode;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (points.length < 2) return;
-    final path = Path();
     Offset toWorld(Offset np) {
       if (slices.isEmpty) {
         return Offset(np.dx * worldWidth, np.dy * worldHeight);
@@ -2300,6 +2851,25 @@ class _LassoOverlayPainter extends CustomPainter {
       return Offset(r.left + np.dx * r.width, r.top + np.dy * r.height);
     }
 
+    if (isRectMode) {
+      final rect = Rect.fromPoints(toWorld(points.first), toWorld(points.last));
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = const Color(0x223B82F6)
+          ..style = PaintingStyle.fill,
+      );
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = const Color(0xFF3B82F6)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0,
+      );
+      return;
+    }
+
+    final path = Path();
     final first = toWorld(points.first);
     path.moveTo(first.dx, first.dy);
     for (final pt in points.skip(1)) {
@@ -2323,6 +2893,46 @@ class _LassoOverlayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _LassoOverlayPainter oldDelegate) => true;
+}
+
+class _SearchHighlightPainter extends CustomPainter {
+  _SearchHighlightPainter({
+    required this.highlights,
+    required this.activeIndex,
+  });
+
+  final List<SearchHighlightRect> highlights;
+  final int activeIndex;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (var i = 0; i < highlights.length; i++) {
+      final h = highlights[i];
+      final isActive = i == activeIndex;
+      final rrect = RRect.fromRectAndRadius(h.rect, const Radius.circular(3));
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = isActive
+              ? const Color(0x88F59E0B)
+              : const Color(0x44FDE047),
+      );
+      if (isActive) {
+        canvas.drawRRect(
+          rrect,
+          Paint()
+            ..color = const Color(0xFFD97706)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SearchHighlightPainter oldDelegate) =>
+      oldDelegate.highlights != highlights ||
+      oldDelegate.activeIndex != activeIndex;
 }
 
 class _ThinVerticalScrollbar extends StatelessWidget {

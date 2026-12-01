@@ -112,6 +112,8 @@ class PagePrintout {
     this.canonicalPdfBlobId,
     this.storageKey,
     this.pageRange,
+    this.outlineVersion,
+    this.annotationExtensionPt,
     this.webMeta,
   });
 
@@ -127,6 +129,8 @@ class PagePrintout {
   final String? canonicalPdfBlobId;
   final String? storageKey;
   final List<int>? pageRange;
+  final int? outlineVersion;
+  final double? annotationExtensionPt;
   final Map<String, Object?>? webMeta;
 
   PagePrintout copyWith({
@@ -137,6 +141,8 @@ class PagePrintout {
     int? pageCount,
     List<PageSizeEntry>? pageSizes,
     String? extractedText,
+    int? outlineVersion,
+    double? annotationExtensionPt,
     Map<String, Object?>? webMeta,
   }) {
     return PagePrintout(
@@ -152,6 +158,9 @@ class PagePrintout {
       canonicalPdfBlobId: canonicalPdfBlobId ?? this.canonicalPdfBlobId,
       storageKey: storageKey ?? this.storageKey,
       pageRange: pageRange,
+      outlineVersion: outlineVersion ?? this.outlineVersion,
+      annotationExtensionPt:
+          annotationExtensionPt ?? this.annotationExtensionPt,
       webMeta: webMeta ?? this.webMeta,
     );
   }
@@ -169,6 +178,9 @@ class PagePrintout {
     if (canonicalPdfBlobId != null) 'canonicalPdfBlobId': canonicalPdfBlobId,
     if (storageKey != null) 'storageKey': storageKey,
     if (pageRange != null) 'pageRange': pageRange,
+    if (outlineVersion != null) 'outlineVersion': outlineVersion,
+    if (annotationExtensionPt != null)
+      'annotationExtensionPt': annotationExtensionPt,
     if (webMeta != null) 'webMeta': webMeta,
   };
 
@@ -210,6 +222,8 @@ class PagePrintout {
       canonicalPdfBlobId: raw['canonicalPdfBlobId']?.toString(),
       storageKey: raw['storageKey']?.toString(),
       pageRange: pageRange,
+      outlineVersion: (raw['outlineVersion'] as num?)?.toInt(),
+      annotationExtensionPt: (raw['annotationExtensionPt'] as num?)?.toDouble(),
       webMeta: raw['webMeta'] is Map
           ? Map<String, Object?>.from(raw['webMeta'] as Map)
           : null,
@@ -453,17 +467,29 @@ class AccountingRow {
     this.date = '',
     this.details = '',
     this.amount = '',
+    this.isSubtotal = false,
+    this.isTotal = false,
   });
 
   final String date;
   final String details;
   final String amount;
+  final bool isSubtotal;
+  final bool isTotal;
 
-  AccountingRow copyWith({String? date, String? details, String? amount}) {
+  AccountingRow copyWith({
+    String? date,
+    String? details,
+    String? amount,
+    bool? isSubtotal,
+    bool? isTotal,
+  }) {
     return AccountingRow(
       date: date ?? this.date,
       details: details ?? this.details,
       amount: amount ?? this.amount,
+      isSubtotal: isSubtotal ?? this.isSubtotal,
+      isTotal: isTotal ?? this.isTotal,
     );
   }
 
@@ -471,6 +497,8 @@ class AccountingRow {
     'date': date,
     'details': details,
     'amount': amount,
+    if (isSubtotal) 'isSubtotal': true,
+    if (isTotal) 'isTotal': true,
   };
 
   static AccountingRow fromJson(Object? raw) {
@@ -479,6 +507,8 @@ class AccountingRow {
       date: raw['date']?.toString() ?? '',
       details: raw['details']?.toString() ?? '',
       amount: raw['amount']?.toString() ?? '',
+      isSubtotal: raw['isSubtotal'] as bool? ?? false,
+      isTotal: raw['isTotal'] as bool? ?? false,
     );
   }
 }
@@ -495,6 +525,7 @@ class AccountingShapeItem {
     required this.width,
     required this.height,
     this.title = '',
+    this.isHandwrittenTitle = false,
     this.drRows = const <AccountingRow>[],
     this.crRows = const <AccountingRow>[],
     this.statementRows = const <AccountingRow>[],
@@ -505,6 +536,7 @@ class AccountingShapeItem {
     required AccountingShapeKind kind,
     required double x,
     required double y,
+    bool isHandwrittenTitle = false,
   }) {
     switch (kind) {
       case AccountingShapeKind.tAccount:
@@ -516,6 +548,7 @@ class AccountingShapeItem {
           width: 460,
           height: 230,
           title: '',
+          isHandwrittenTitle: isHandwrittenTitle,
           drRows: const <AccountingRow>[
             AccountingRow(),
             AccountingRow(),
@@ -575,6 +608,7 @@ class AccountingShapeItem {
   final double width;
   final double height;
   final String title;
+  final bool isHandwrittenTitle;
   final List<AccountingRow> drRows;
   final List<AccountingRow> crRows;
   final List<AccountingRow> statementRows;
@@ -585,6 +619,7 @@ class AccountingShapeItem {
     double? width,
     double? height,
     String? title,
+    bool? isHandwrittenTitle,
     List<AccountingRow>? drRows,
     List<AccountingRow>? crRows,
     List<AccountingRow>? statementRows,
@@ -597,6 +632,7 @@ class AccountingShapeItem {
       width: width ?? this.width,
       height: height ?? this.height,
       title: title ?? this.title,
+      isHandwrittenTitle: isHandwrittenTitle ?? this.isHandwrittenTitle,
       drRows: drRows ?? this.drRows,
       crRows: crRows ?? this.crRows,
       statementRows: statementRows ?? this.statementRows,
@@ -611,6 +647,7 @@ class AccountingShapeItem {
     'w': width,
     'h': height,
     'title': title,
+    if (isHandwrittenTitle) 'isHandwrittenTitle': true,
     'drRows': <Object?>[for (final r in drRows) r.toJson()],
     'crRows': <Object?>[for (final r in crRows) r.toJson()],
     'statementRows': <Object?>[for (final r in statementRows) r.toJson()],
@@ -631,6 +668,7 @@ class AccountingShapeItem {
       width: (raw['w'] as num?)?.toDouble() ?? 460.0,
       height: (raw['h'] as num?)?.toDouble() ?? 230.0,
       title: raw['title']?.toString() ?? '',
+      isHandwrittenTitle: raw['isHandwrittenTitle'] as bool? ?? false,
       drRows: _parseRows(raw['drRows']),
       crRows: _parseRows(raw['crRows']),
       statementRows: _parseRows(raw['statementRows']),
@@ -921,6 +959,7 @@ class NotePage {
   }
 
   NotePage copyWith({
+    String? notebookId,
     String? sectionId,
     String? parentPageId,
     bool clearParentPageId = false,
@@ -944,7 +983,7 @@ class NotePage {
   }) {
     return NotePage(
       id: id,
-      notebookId: notebookId,
+      notebookId: notebookId ?? this.notebookId,
       sectionId: sectionId ?? this.sectionId,
       parentPageId:
           clearParentPageId ? null : (parentPageId ?? this.parentPageId),

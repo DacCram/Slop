@@ -337,6 +337,18 @@ class WorkspaceStore extends ChangeNotifier {
     onLocalMutation?.call('notebooks', notebookId);
   }
 
+  Future<void> updateNotebookColor(String notebookId, String colorHex) async {
+    final idx = _notebooks.indexWhere((n) => n.id == notebookId);
+    if (idx < 0) return;
+    _notebooks[idx] = _notebooks[idx].copyWith(
+      colorHex: colorHex,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    notifyListeners();
+    await _persistIndex();
+    onLocalMutation?.call('notebooks', notebookId);
+  }
+
   Future<void> toggleFavouriteNotebook(String notebookId) async {
     final idx = _notebooks.indexWhere((n) => n.id == notebookId);
     if (idx < 0) return;
@@ -678,6 +690,43 @@ class WorkspaceStore extends ChangeNotifier {
     onLocalMutation?.call('pages', pageId);
   }
 
+  /// Moves an active page into [targetNotebookId]'s first active section
+  /// (creating a `'General'` section if the target notebook has none).
+  Future<NotePage?> movePageToNotebook(
+    String pageId,
+    String targetNotebookId,
+  ) async {
+    final idx = _pages.indexWhere((pg) => pg.id == pageId);
+    if (idx < 0) return null;
+    final current = _pages[idx];
+    if (current.notebookId == targetNotebookId) return current;
+    final targetNb = notebookById(targetNotebookId);
+    if (targetNb == null || targetNb.isDeleted) return null;
+
+    var targetSecs = sectionsForNotebook(targetNotebookId);
+    final NoteSection targetSec;
+    if (targetSecs.isNotEmpty) {
+      targetSec = targetSecs.first;
+    } else {
+      targetSec = await createSection(targetNotebookId, 'General');
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final siblingCount = pagesForSection(targetSec.id).length;
+    final updated = current.copyWith(
+      notebookId: targetNotebookId,
+      sectionId: targetSec.id,
+      clearParentPageId: true,
+      order: siblingCount,
+      updatedAtMs: now,
+    );
+    _pages[idx] = updated;
+    notifyListeners();
+    await _persistIndex();
+    onLocalMutation?.call('pages', pageId);
+    return updated;
+  }
+
   Future<void> deletePage(String pageId) async {
     final idx = _pages.indexWhere((pg) => pg.id == pageId);
     if (idx < 0) return;
@@ -857,12 +906,11 @@ class WorkspaceStore extends ChangeNotifier {
     final copyId = _newId('pg_conflict');
 
     final copiedStrokes = <int, List<InkStroke>>{};
-    for (var i = 0; i < math.max(1, existing.printouts.length * 200); i++) {
+    for (final i in existingPayload.inkDoc.pageIndices) {
       final s = existingPayload.inkDoc.strokesForPage(i);
       if (s.isNotEmpty) {
         copiedStrokes[i] = List<InkStroke>.of(s);
       }
-      if (existing.printouts.isEmpty && i == 0) break;
     }
 
     final copyPage = NotePage(
@@ -885,6 +933,9 @@ class WorkspaceStore extends ChangeNotifier {
       lastViewport: existing.lastViewport,
       strokeCount: existingPayload.inkDoc.totalStrokeCount,
       ocrText: existing.ocrText,
+      webExtra: existing.webExtra == null
+          ? null
+          : Map<String, Object?>.from(existing.webExtra!),
     );
 
     _pages.add(copyPage);

@@ -19,21 +19,30 @@ class InkPoint {
     required this.y,
     required this.pressure,
     required this.tilt,
+    this.t = 0,
   });
 
   final double x;
   final double y;
   final double pressure;
   final double tilt;
+  final int t;
 
   Offset get offset => Offset(x, y);
 
-  InkPoint copyWith({double? x, double? y, double? pressure, double? tilt}) {
+  InkPoint copyWith({
+    double? x,
+    double? y,
+    double? pressure,
+    double? tilt,
+    int? t,
+  }) {
     return InkPoint(
       x: x ?? this.x,
       y: y ?? this.y,
       pressure: pressure ?? this.pressure,
       tilt: tilt ?? this.tilt,
+      t: t ?? this.t,
     );
   }
 
@@ -42,6 +51,7 @@ class InkPoint {
     _round(y),
     _round(pressure),
     _round(tilt),
+    if (t != 0) t,
   ];
 
   static InkPoint? fromJson(Object? value) {
@@ -58,6 +68,7 @@ class InkPoint {
       y: y,
       pressure: _asDouble(value.length > 2 ? value[2] : null) ?? 1,
       tilt: _asDouble(value.length > 3 ? value[3] : null) ?? 0,
+      t: (value.length > 4 && value[4] is num) ? (value[4] as num).toInt() : 0,
     );
   }
 }
@@ -210,6 +221,8 @@ class InkDocument extends ChangeNotifier {
     return total;
   }
 
+  Iterable<int> get pageIndices => _pages.keys;
+
   List<InkStroke> strokesForPage(int pageIndex) {
     return _pages[pageIndex] ?? const <InkStroke>[];
   }
@@ -304,15 +317,17 @@ class InkDocument extends ChangeNotifier {
     }
     _active = null;
     if (active.points.isNotEmpty) {
-      _pushUndoSnapshot();
       final finalStroke = postProcess != null ? postProcess(active) : active;
-      _pages
-          .putIfAbsent(finalStroke.pageIndex, () => <InkStroke>[])
-          .add(finalStroke);
-      _revision++;
-      notifyListeners();
-      _activeNotifier.notify();
-      return finalStroke;
+      if (finalStroke.points.isNotEmpty) {
+        _pushUndoSnapshot();
+        _pages
+            .putIfAbsent(finalStroke.pageIndex, () => <InkStroke>[])
+            .add(finalStroke);
+        _revision++;
+        notifyListeners();
+        _activeNotifier.notify();
+        return finalStroke;
+      }
     }
     _activeNotifier.notify();
     return active;

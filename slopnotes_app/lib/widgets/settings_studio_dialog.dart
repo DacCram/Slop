@@ -848,7 +848,98 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
             ],
           ),
         ),
+        const SizedBox(height: 14),
+        _sectionCard(
+          tokens,
+          title: 'INK & STUDIO',
+          child: Column(
+            children: <Widget>[
+              _studioSwitch(
+                tokens,
+                label: 'Auto-fade toolbar while writing',
+                value: s.autoFadeChromeEnabled,
+                onChanged: (v) => widget.settingsStore.update(
+                  s.copyWith(autoFadeChromeEnabled: v),
+                ),
+              ),
+              _studioSwitch(
+                tokens,
+                label: 'Pencil hover preview',
+                value: s.pencilHoverPreviewEnabled,
+                onChanged: (v) => widget.settingsStore.update(
+                  s.copyWith(pencilHoverPreviewEnabled: v),
+                ),
+              ),
+              _studioSwitch(
+                tokens,
+                label: 'Straighten held highlights',
+                value: s.highlighterStraightenEnabled,
+                onChanged: (v) => widget.settingsStore.update(
+                  s.copyWith(highlighterStraightenEnabled: v),
+                ),
+              ),
+              _studioSwitch(
+                tokens,
+                label: 'Handwriting cleanup',
+                value: s.handwritingCleanupEnabled,
+                onChanged: (v) => widget.settingsStore.update(
+                  s.copyWith(handwritingCleanupEnabled: v),
+                ),
+              ),
+              _studioSwitch(
+                tokens,
+                label: 'Snap held shapes',
+                value: s.shapeSnapEnabled,
+                onChanged: (v) => widget.settingsStore.update(
+                  s.copyWith(shapeSnapEnabled: v),
+                ),
+              ),
+              _studioSwitch(
+                tokens,
+                label: 'Scribble to erase',
+                value: s.scribbleEraseEnabled,
+                onChanged: (v) => widget.settingsStore.update(
+                  s.copyWith(scribbleEraseEnabled: v),
+                ),
+              ),
+              _studioSwitch(
+                tokens,
+                label: 'Allow finger drawing',
+                value: s.fingerDrawingEnabled,
+                onChanged: (v) => widget.settingsStore.update(
+                  s.copyWith(fingerDrawingEnabled: v),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
+    );
+  }
+
+  Widget _studioSwitch(
+    SlopTokens tokens, {
+    required String label,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(color: tokens.text, fontSize: 12.5),
+            ),
+          ),
+          Switch.adaptive(
+            value: value,
+            activeTrackColor: tokens.accent,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
     );
   }
 

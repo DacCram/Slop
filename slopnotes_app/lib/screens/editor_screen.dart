@@ -24,7 +24,10 @@ import '../widgets/canvas_ruler.dart';
 import '../widgets/command_palette.dart';
 import '../widgets/contents_drawer.dart';
 import '../widgets/continuous_canvas.dart';
+import '../widgets/editor_search_bar.dart';
 import '../widgets/settings_studio_dialog.dart';
+import '../widgets/share_pdf_popover.dart';
+import '../widgets/template_tray.dart';
 import '../widgets/todo_overlay.dart';
 import '../widgets/zoom_window_overlay.dart';
 
@@ -35,6 +38,7 @@ enum _EditorPopover {
   page,
   addMenu,
   viewMenu,
+  moreMenu,
   swatches,
   size,
   shapes,
@@ -96,6 +100,13 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _dockExpanded = true;
   String? _unlockedSectionKey;
   _EditorPopover _openPopover = _EditorPopover.none;
+
+  List<SearchHighlightRect> _searchHighlights = const <SearchHighlightRect>[];
+  int _activeSearchHighlightIndex = -1;
+  bool _narrowSearchOpen = false;
+  bool _scrolledDown = false;
+  SharePdfState _sharePdfState = SharePdfState.idle;
+  Uint8List? _preparedPdfBytes;
 
   Timer? _previewCaptureTimer;
 
@@ -266,21 +277,139 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
-  void _insertAccountingTemplate(AccountingShapeKind kind) {
+  void _insertAccountingTemplate(
+    AccountingShapeKind kind, {
+    bool handwrittenTitle = false,
+    Offset? globalDropPos,
+  }) {
     final payload = _payload;
     if (payload == null) return;
-    final item = AccountingShapeItem.createBlank(
+    final worldTarget = (globalDropPos != null
+            ? _canvasCtrl.globalToWorld(globalDropPos)
+            : null) ??
+        _canvasCtrl.getViewportWorldCenter();
+    final base = AccountingShapeItem.createBlank(
       id: 'acc_${DateTime.now().microsecondsSinceEpoch}',
       kind: kind,
-      x: 260,
-      y: 160 + payload.accountingShapes.length * 40.0,
+      x: worldTarget.dx - 160,
+      y: worldTarget.dy -
+          100 +
+          (globalDropPos == null ? payload.accountingShapes.length * 16.0 : 0.0),
     );
+    final item = handwrittenTitle
+        ? base.copyWith(isHandwrittenTitle: true)
+        : base;
     payload.accountingShapes = <AccountingShapeItem>[
       ...payload.accountingShapes,
       item,
     ];
     setState(() => _openPopover = _EditorPopover.none);
     widget.workspace.savePagePayload(widget.pageId);
+  }
+
+  Future<void> _startSharePdf(NotePage page) async {
+    setState(() {
+      _openPopover = _EditorPopover.none;
+      _preparedPdfBytes = null;
+      _sharePdfState = const SharePdfState(phase: SharePdfPhase.preparing);
+    });
+    try {
+      final bytes = await PdfExporter.exportPageToPdfBytes(
+        page: page,
+        inkDoc: _payload?.inkDoc ?? InkDocument(),
+        textBoxes: _payload?.textBoxes ?? const <TextBoxItem>[],
+        vectorShapes: _payload?.vectorShapes ?? const <VectorShapeItem>[],
+        accountingShapes:
+            _payload?.accountingShapes ?? const <AccountingShapeItem>[],
+        storage: widget.workspace.storage,
+      );
+      if (!mounted) return;
+      _preparedPdfBytes = bytes;
+      setState(() {
+        _sharePdfState = SharePdfState(
+          phase: SharePdfPhase.ready,
+          fileName: '${page.title}.pdf',
+          byteCount: bytes.length,
+        );
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sharePdfState = SharePdfState(
+          phase: SharePdfPhase.error,
+          errorMessage: e.toString(),
+        );
+      });
+    }
+  }
+
+  Future<void> _promptMovePageToNotebook(NotePage page) async {
+    final tokens = widget.tokens;
+    setState(() => _openPopover = _EditorPopover.none);
+    final targets = widget.workspace.activeNotebooks
+        .where((n) => n.id != page.notebookId)
+        .toList();
+    if (targets.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No other notebooks to move to')),
+        );
+      }
+      return;
+    }
+    final chosen = await showDialog<NoteNotebook>(
+      context: context,
+      barrierColor: tokens.backdrop,
+      builder: (ctx) => SlopGlassModal(
+        tokens: tokens,
+        maxWidth: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Move Page to Notebook',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                fontFamily: tokens.serifFamily,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: ListView(
+                shrinkWrap: true,
+                children: <Widget>[
+                  for (final nb in targets)
+                    ListTile(
+                      dense: true,
+                      leading: CircleAvatar(
+                        radius: 6,
+                        backgroundColor: hexToColor(nb.colorHex),
+                      ),
+                      title: Text(
+                        nb.title,
+                        style: TextStyle(color: tokens.text, fontSize: 13.5),
+                      ),
+                      onTap: () => Navigator.pop(ctx, nb),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null) {
+      await widget.workspace.movePageToNotebook(page.id, chosen.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Moved to ${chosen.title}')),
+        );
+      }
+    }
   }
 
   Widget _menuTile(
@@ -1256,21 +1385,34 @@ class _EditorScreenState extends State<EditorScreen> {
         }
       },
       const SingleActivator(LogicalKeyboardKey.keyP): () {
-        if (!_isTextFieldFocused()) setState(() => _activeTool = InkTool.pen);
+        if (!_isTextFieldFocused()) {
+          _canvasCtrl.setActiveToolImmediate(InkTool.pen);
+          setState(() => _activeTool = InkTool.pen);
+        }
       },
       const SingleActivator(LogicalKeyboardKey.keyH): () {
         if (!_isTextFieldFocused()) {
+          _canvasCtrl.setActiveToolImmediate(InkTool.highlighter);
           setState(() => _activeTool = InkTool.highlighter);
         }
       },
       const SingleActivator(LogicalKeyboardKey.keyE): () {
-        if (!_isTextFieldFocused()) setState(() => _activeTool = InkTool.eraser);
+        if (!_isTextFieldFocused()) {
+          _canvasCtrl.setActiveToolImmediate(InkTool.eraser);
+          setState(() => _activeTool = InkTool.eraser);
+        }
       },
       const SingleActivator(LogicalKeyboardKey.keyL): () {
-        if (!_isTextFieldFocused()) setState(() => _activeTool = InkTool.lasso);
+        if (!_isTextFieldFocused()) {
+          _canvasCtrl.setActiveToolImmediate(InkTool.lasso);
+          setState(() => _activeTool = InkTool.lasso);
+        }
       },
       const SingleActivator(LogicalKeyboardKey.keyT): () {
-        if (!_isTextFieldFocused()) setState(() => _activeTool = InkTool.text);
+        if (!_isTextFieldFocused()) {
+          _canvasCtrl.setActiveToolImmediate(InkTool.text);
+          setState(() => _activeTool = InkTool.text);
+        }
       },
     };
   }
@@ -1408,6 +1550,13 @@ class _EditorScreenState extends State<EditorScreen> {
                         controller: _canvasCtrl,
                         activeTextBoxId: _activeTextBoxId,
                         storage: widget.workspace.storage,
+                        searchHighlights: _searchHighlights,
+                        activeSearchHighlightIndex: _activeSearchHighlightIndex,
+                        onScrolledDownChanged: (v) {
+                          if (mounted && _scrolledDown != v) {
+                            setState(() => _scrolledDown = v);
+                          }
+                        },
                         onRequestMissingBlob: widget.onRequestMissingBlob,
                         onCanvasPointerDown: _onCanvasPointerDown,
                         onRulerChange: (next) => setState(() => _ruler = next),
@@ -1492,20 +1641,52 @@ class _EditorScreenState extends State<EditorScreen> {
                       ),
                     ),
 
-              // Top-left Breadcrumb Pill + Top-right Circular Controls
+              // Top-left Breadcrumb Pill + Inline Search + Top-right Circular Controls
               if (!_fullscreen && !_readingMode)
                 Positioned(
                   top: MediaQuery.of(context).padding.top + 10,
                   left: 14,
                   right: 14,
-                  child: Row(
-                    children: <Widget>[
-                      Flexible(
-                        child: _buildBreadcrumbPill(tokens, page, nb, sec),
-                      ),
-                      const SizedBox(width: 12),
-                      _buildTopRightControls(tokens, page),
-                    ],
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _canvasCtrl.inkingFadeNotifier,
+                    builder: (context, faded, child) => AnimatedOpacity(
+                      opacity: faded ? 0.16 : 1.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: child,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Flexible(
+                          child: _buildBreadcrumbPill(tokens, page, nb, sec),
+                        ),
+                        if (MediaQuery.sizeOf(context).width >= 960) ...<Widget>[
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: 240,
+                            child: EditorSearchBar(
+                              tokens: tokens,
+                              page: page,
+                              textBoxes:
+                                  _payload?.textBoxes ?? const <TextBoxItem>[],
+                              outline:
+                                  _payload?.outline ?? const <OutlineEntry>[],
+                              workspace: widget.workspace,
+                              onHitsChanged: (rects, activeIdx) {
+                                setState(() {
+                                  _searchHighlights = rects;
+                                  _activeSearchHighlightIndex = activeIdx;
+                                });
+                              },
+                              onJumpToWorldY: _canvasCtrl.scrollToWorldY,
+                              onOpenPage: widget.onSelectPage,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: 12),
+                        _buildTopRightControls(tokens, page),
+                      ],
+                    ),
                   ),
                 )
               else
@@ -1552,6 +1733,10 @@ class _EditorScreenState extends State<EditorScreen> {
                     tokens: tokens,
                     outline: _payload!.outline,
                     currentPage: _canvasCtrl.currentVisiblePage,
+                    pageCount: _canvasCtrl.slices.isEmpty
+                        ? 1
+                        : _canvasCtrl.slices.length,
+                    onJumpToPage: _canvasCtrl.scrollToPage,
                     pinned: _contentsPinned,
                     onTogglePin: () =>
                         setState(() => _contentsPinned = !_contentsPinned),
@@ -1658,6 +1843,121 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
 
+              // Narrow-screen Search Overlay Sheet
+              if (_narrowSearchOpen && !_fullscreen && !_readingMode)
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 60,
+                  left: 14,
+                  right: 14,
+                  child: EditorSearchBar(
+                    tokens: tokens,
+                    page: page,
+                    textBoxes: _payload?.textBoxes ?? const <TextBoxItem>[],
+                    outline: _payload?.outline ?? const <OutlineEntry>[],
+                    workspace: widget.workspace,
+                    autofocus: true,
+                    onHitsChanged: (rects, activeIdx) {
+                      setState(() {
+                        _searchHighlights = rects;
+                        _activeSearchHighlightIndex = activeIdx;
+                      });
+                    },
+                    onJumpToWorldY: _canvasCtrl.scrollToWorldY,
+                    onOpenPage: widget.onSelectPage,
+                    onClose: () => setState(() => _narrowSearchOpen = false),
+                  ),
+                ),
+
+              // Share PDF Popover
+              if (_sharePdfState.phase != SharePdfPhase.idle &&
+                  !_fullscreen &&
+                  !_readingMode)
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 60,
+                  right: 18,
+                  child: SharePdfPopover(
+                    tokens: tokens,
+                    state: _sharePdfState,
+                    onShareNow: () {
+                      final bytes = _preparedPdfBytes;
+                      if (bytes != null) {
+                        unawaited(_exportBytes(
+                          bytes,
+                          _sharePdfState.fileName ?? '${page.title}.pdf',
+                          'application/pdf',
+                        ));
+                        setState(() => _sharePdfState = SharePdfState.idle);
+                      } else {
+                        unawaited(_startSharePdf(page));
+                      }
+                    },
+                    onSavePdf: () {
+                      final bytes = _preparedPdfBytes;
+                      if (bytes != null) {
+                        unawaited(_exportBytes(
+                          bytes,
+                          _sharePdfState.fileName ?? '${page.title}.pdf',
+                          'application/pdf',
+                        ));
+                      }
+                      setState(() => _sharePdfState = SharePdfState.idle);
+                    },
+                    onCancel: () =>
+                        setState(() => _sharePdfState = SharePdfState.idle),
+                    onMoreOptions: () {
+                      setState(() => _sharePdfState = SharePdfState.idle);
+                      unawaited(_showExportSheet(page));
+                    },
+                  ),
+                ),
+
+              // Page Indicator Pill (stays clear of open Contents drawer)
+              if (!_fullscreen && !_readingMode)
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 62,
+                  right: _contentsOpen ? 312 : 14,
+                  child: ValueListenableBuilder<StageVisiblePage?>(
+                    valueListenable: _canvasCtrl.visiblePageInfoNotifier,
+                    builder: (context, info, _) {
+                      final total = info?.pageCount ?? _canvasCtrl.slices.length;
+                      if (total <= 1) return const SizedBox.shrink();
+                      final cur = info?.pageNumber ?? _canvasCtrl.currentVisiblePage;
+                      return SlopGlassPill(
+                        tokens: tokens,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          'Page $cur / $total',
+                          style: TextStyle(
+                            color: tokens.text,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+              // Centered Back-to-Top Arrow when scrolled down (clear of drawers)
+              if (_scrolledDown && !_fullscreen && !_readingMode)
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 60,
+                  left: _sidebarOpen ? 264 : 0,
+                  right: _contentsOpen ? 312 : 0,
+                  child: Center(
+                    child: SlopOrbButton(
+                      tokens: tokens,
+                      icon: Icons.arrow_upward,
+                      tooltip: 'Back to top',
+                      size: 32,
+                      onTap: _canvasCtrl.scrollToTop,
+                    ),
+                  ),
+                ),
+
               // Active Popover (strictly ONE open at a time!)
               if (_openPopover != _EditorPopover.none &&
                   !_fullscreen &&
@@ -1670,9 +1970,17 @@ class _EditorScreenState extends State<EditorScreen> {
                   bottom: MediaQuery.of(context).padding.bottom + 14,
                   left: 14,
                   right: 170,
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: _buildBottomDock(tokens, s, openTodoCount),
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _canvasCtrl.inkingFadeNotifier,
+                    builder: (context, faded, child) => AnimatedOpacity(
+                      opacity: faded ? 0.16 : 1.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: child,
+                    ),
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: _buildBottomDock(tokens, s, openTodoCount),
+                    ),
                   ),
                 ),
 
@@ -1896,9 +2204,21 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Widget _buildTopRightControls(SlopTokens tokens, NotePage page) {
+    final isWide = MediaQuery.sizeOf(context).width >= 960;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        if (!isWide) ...<Widget>[
+          SlopOrbButton(
+            tokens: tokens,
+            icon: Icons.search,
+            tooltip: 'Find on page',
+            size: 36,
+            active: _narrowSearchOpen,
+            onTap: () => setState(() => _narrowSearchOpen = !_narrowSearchOpen),
+          ),
+          const SizedBox(width: 6),
+        ],
         SlopOrbButton(
           tokens: tokens,
           icon: Icons.list_alt_outlined,
@@ -1929,9 +2249,19 @@ class _EditorScreenState extends State<EditorScreen> {
         SlopOrbButton(
           tokens: tokens,
           icon: Icons.ios_share,
-          tooltip: 'Export & Slopcards',
+          tooltip: 'Share PDF',
           size: 36,
-          onTap: () => unawaited(_showExportSheet(page)),
+          active: _sharePdfState.phase != SharePdfPhase.idle,
+          onTap: () => unawaited(_startSharePdf(page)),
+        ),
+        const SizedBox(width: 6),
+        SlopOrbButton(
+          tokens: tokens,
+          icon: Icons.more_horiz,
+          tooltip: 'More actions',
+          size: 36,
+          active: _openPopover == _EditorPopover.moreMenu,
+          onTap: () => _togglePopover(_EditorPopover.moreMenu),
         ),
         const SizedBox(width: 6),
         SlopOrbButton(
@@ -2182,30 +2512,72 @@ class _EditorScreenState extends State<EditorScreen> {
                   : null,
             ),
             const SizedBox(width: 8),
-            _toolOrb(tokens, InkTool.pan, Icons.pan_tool_outlined, 'Hand'),
-            _toolOrb(tokens, InkTool.lasso, Icons.gesture, 'Lasso'),
-            _toolOrb(tokens, InkTool.pen, Icons.edit, 'Pen'),
-            _toolOrb(
-              tokens,
-              InkTool.highlighter,
-              Icons.highlight,
-              'Highlighter',
-            ),
-            _toolOrb(
-              tokens,
-              InkTool.eraser,
-              Icons.auto_fix_normal,
-              'Eraser',
+            SlopLiquidSegmentedRow<InkTool>(
+              tokens: tokens,
+              compact: true,
+              selectedValue: _activeTool,
+              options: <SlopLiquidOption<InkTool>>[
+                const SlopLiquidOption<InkTool>(
+                  value: InkTool.pan,
+                  label: '',
+                  tooltip: 'Hand',
+                  icon: Icons.pan_tool_outlined,
+                  accent: true,
+                ),
+                const SlopLiquidOption<InkTool>(
+                  value: InkTool.lasso,
+                  label: '',
+                  tooltip: 'Lasso',
+                  icon: Icons.gesture,
+                  accent: true,
+                ),
+                const SlopLiquidOption<InkTool>(
+                  value: InkTool.pen,
+                  label: '',
+                  tooltip: 'Pen',
+                  icon: Icons.edit,
+                  accent: true,
+                ),
+                const SlopLiquidOption<InkTool>(
+                  value: InkTool.highlighter,
+                  label: '',
+                  tooltip: 'Highlighter',
+                  icon: Icons.highlight,
+                  accent: true,
+                ),
+                const SlopLiquidOption<InkTool>(
+                  value: InkTool.eraser,
+                  label: '',
+                  tooltip: 'Eraser',
+                  icon: Icons.auto_fix_normal,
+                  accent: true,
+                ),
+                if (_dockExpanded) ...<SlopLiquidOption<InkTool>>[
+                  const SlopLiquidOption<InkTool>(
+                    value: InkTool.shapes,
+                    label: '',
+                    tooltip: 'Shapes',
+                    icon: Icons.category_outlined,
+                    accent: true,
+                  ),
+                  const SlopLiquidOption<InkTool>(
+                    value: InkTool.text,
+                    label: '',
+                    tooltip: 'Text',
+                    icon: Icons.title,
+                    accent: true,
+                  ),
+                ],
+              ],
+              onSelected: (tool) {
+                _canvasCtrl.setActiveToolImmediate(tool);
+                setState(() => _activeTool = tool);
+                if (tool == InkTool.shapes) {
+                  _togglePopover(_EditorPopover.shapes);
+                }
+              },
             ),
             if (_dockExpanded) ...<Widget>[
-              _toolOrb(
-                tokens,
-                InkTool.shapes,
-                Icons.category_outlined,
-                'Shapes',
-                onExtraTap: () => _togglePopover(_EditorPopover.shapes),
-              ),
-              _toolOrb(tokens, InkTool.text, Icons.title, 'Text'),
               const SizedBox(width: 6),
               // Active Color Swatch button
               GestureDetector(
@@ -2290,30 +2662,6 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _toolOrb(
-    SlopTokens tokens,
-    InkTool tool,
-    IconData icon,
-    String tooltip, {
-    VoidCallback? onExtraTap,
-  }) {
-    final active = _activeTool == tool;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: SlopOrbButton(
-        tokens: tokens,
-        icon: icon,
-        tooltip: tooltip,
-        size: 34,
-        active: active,
-        onTap: () {
-          setState(() => _activeTool = tool);
-          if (onExtraTap != null) onExtraTap();
-        },
       ),
     );
   }
@@ -2441,7 +2789,8 @@ class _EditorScreenState extends State<EditorScreen> {
         _openPopover == _EditorPopover.section ||
         _openPopover == _EditorPopover.page ||
         _openPopover == _EditorPopover.addMenu ||
-        _openPopover == _EditorPopover.viewMenu;
+        _openPopover == _EditorPopover.viewMenu ||
+        _openPopover == _EditorPopover.moreMenu;
 
     return Positioned(
       top: isTop ? MediaQuery.of(context).padding.top + 64 : null,
@@ -2452,7 +2801,8 @@ class _EditorScreenState extends State<EditorScreen> {
           ? 18
           : null,
       right: (_openPopover == _EditorPopover.addMenu ||
-              _openPopover == _EditorPopover.viewMenu)
+              _openPopover == _EditorPopover.viewMenu ||
+              _openPopover == _EditorPopover.moreMenu)
           ? 18
           : ((!isTop) ? 140 : null),
       child: SlopGlassCard(
@@ -2962,36 +3312,63 @@ class _EditorScreenState extends State<EditorScreen> {
           ],
         );
 
-      case _EditorPopover.accounting:
+      case _EditorPopover.moreMenu:
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            ListTile(
-              dense: true,
-              title: Text(
-                'Blank T-Account (Dr / Cr)',
-                style: TextStyle(color: tokens.text, fontSize: 13),
-              ),
-              onTap: () =>
-                  _insertAccountingTemplate(AccountingShapeKind.tAccount),
+            _menuTile(
+              tokens,
+              Icons.drive_file_move_outlined,
+              'Move to notebook…',
+              () => unawaited(_promptMovePageToNotebook(page)),
             ),
-            ListTile(
-              dense: true,
-              title: Text(
-                'Blank SPL Template',
-                style: TextStyle(color: tokens.text, fontSize: 13),
-              ),
-              onTap: () => _insertAccountingTemplate(AccountingShapeKind.spl),
+            _menuTile(
+              tokens,
+              Icons.ios_share,
+              'Export & Slopcards…',
+              () => unawaited(_showExportSheet(page)),
             ),
-            ListTile(
-              dense: true,
-              title: Text(
-                'Blank SOFP Template',
-                style: TextStyle(color: tokens.text, fontSize: 13),
-              ),
-              onTap: () => _insertAccountingTemplate(AccountingShapeKind.sofp),
+            _menuTile(
+              tokens,
+              Icons.picture_as_pdf_outlined,
+              'Relink PDF…',
+              () {
+                setState(() => _openPopover = _EditorPopover.none);
+                unawaited(_relinkPdf(page));
+              },
+            ),
+            _menuTile(
+              tokens,
+              Icons.history,
+              'Version history',
+              () {
+                setState(() => _openPopover = _EditorPopover.none);
+                unawaited(_showVersionsDialog(page));
+              },
+            ),
+            _menuTile(
+              tokens,
+              Icons.lock_outline,
+              'Section lock',
+              () {
+                setState(() => _openPopover = _EditorPopover.none);
+                unawaited(_showSectionLockDialog(page));
+              },
             ),
           ],
+        );
+
+      case _EditorPopover.accounting:
+        return TemplateTray(
+          tokens: tokens,
+          onPlace: (tile, dropPos) {
+            final spec = TemplateTray.resolveSpec(tile);
+            _insertAccountingTemplate(
+              spec.kind,
+              handwrittenTitle: spec.handwritten,
+              globalDropPos: dropPos,
+            );
+          },
         );
 
       case _EditorPopover.magic:

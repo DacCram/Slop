@@ -492,3 +492,231 @@ class SlopGlassTextField extends StatelessWidget {
     );
   }
 }
+
+@immutable
+class SlopLiquidOption<T> {
+  const SlopLiquidOption({
+    required this.value,
+    required this.label,
+    this.icon,
+    this.tooltip,
+    this.accent = false,
+  });
+
+  final T value;
+  final String label;
+  final IconData? icon;
+  final String? tooltip;
+  final bool accent;
+}
+
+/// Sliding liquid-ink segmented control mirroring LiquidIndicator.tsx:
+/// the leading edge arrives faster than the trailing edge so the ink drop
+/// stretches toward the newly selected option and settles.
+class SlopLiquidSegmentedRow<T> extends StatefulWidget {
+  const SlopLiquidSegmentedRow({
+    super.key,
+    required this.tokens,
+    required this.options,
+    required this.selectedValue,
+    required this.onSelected,
+    this.compact = false,
+  });
+
+  final SlopTokens tokens;
+  final List<SlopLiquidOption<T>> options;
+  final T selectedValue;
+  final ValueChanged<T> onSelected;
+  final bool compact;
+
+  @override
+  State<SlopLiquidSegmentedRow<T>> createState() =>
+      _SlopLiquidSegmentedRowState<T>();
+}
+
+class _SlopLiquidSegmentedRowState<T> extends State<SlopLiquidSegmentedRow<T>>
+    with SingleTickerProviderStateMixin {
+  final List<GlobalKey> _itemKeys = <GlobalKey>[];
+  final GlobalKey _stackKey = GlobalKey();
+  late final AnimationController _ctrl;
+  Rect? _fromRect;
+  Rect? _toRect;
+  bool _movingRight = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncKeys();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 360),
+    )..value = 1.0;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure(animate: false));
+  }
+
+  @override
+  void didUpdateWidget(covariant SlopLiquidSegmentedRow<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncKeys();
+    if (oldWidget.selectedValue != widget.selectedValue ||
+        oldWidget.options.length != widget.options.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _measure(animate: true));
+    }
+  }
+
+  void _syncKeys() {
+    while (_itemKeys.length < widget.options.length) {
+      _itemKeys.add(GlobalKey());
+    }
+    if (_itemKeys.length > widget.options.length) {
+      _itemKeys.removeRange(widget.options.length, _itemKeys.length);
+    }
+  }
+
+  void _measure({required bool animate}) {
+    if (!mounted) return;
+    final idx = widget.options.indexWhere((o) => o.value == widget.selectedValue);
+    if (idx < 0 || idx >= _itemKeys.length) return;
+    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final itemBox = _itemKeys[idx].currentContext?.findRenderObject() as RenderBox?;
+    if (stackBox == null || itemBox == null || !stackBox.hasSize || !itemBox.hasSize) {
+      return;
+    }
+    final topLeft = itemBox.localToGlobal(Offset.zero, ancestor: stackBox);
+    final nextRect = topLeft & itemBox.size;
+    if (_toRect == nextRect) return;
+
+    setState(() {
+      _fromRect = _toRect ?? nextRect;
+      _toRect = nextRect;
+      _movingRight = nextRect.left >= (_fromRect?.left ?? nextRect.left);
+    });
+    if (animate && _fromRect != _toRect) {
+      _ctrl.forward(from: 0);
+    } else {
+      _ctrl.value = 1.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = widget.tokens;
+    final selectedOpt = widget.options.cast<SlopLiquidOption<T>?>().firstWhere(
+          (o) => o?.value == widget.selectedValue,
+          orElse: () => null,
+        );
+    final isAccent = selectedOpt?.accent ?? false;
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: tokens.surfaceSoft,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: tokens.glassBorder),
+      ),
+      child: Stack(
+        key: _stackKey,
+        children: <Widget>[
+          if (_toRect != null)
+            AnimatedBuilder(
+              animation: _ctrl,
+              builder: (context, _) {
+                final from = _fromRect ?? _toRect!;
+                final to = _toRect!;
+                final leadT = const Cubic(0.3, 0.9, 0.3, 1.0).transform(_ctrl.value);
+                final trailT = const Cubic(0.55, 0.0, 0.15, 1.0).transform(_ctrl.value);
+                final leftT = _movingRight ? trailT : leadT;
+                final rightT = _movingRight ? leadT : trailT;
+                final left = from.left + (to.left - from.left) * leftT;
+                final right = from.right + (to.right - from.right) * rightT;
+                final top = from.top + (to.top - from.top) * leadT;
+                final bottom = from.bottom + (to.bottom - from.bottom) * leadT;
+                return Positioned(
+                  left: left,
+                  top: top,
+                  width: (right - left).clamp(0.0, double.infinity),
+                  height: (bottom - top).clamp(0.0, double.infinity),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: isAccent ? tokens.accent : tokens.surfaceRaised,
+                      borderRadius: BorderRadius.circular(999),
+                      border: isAccent
+                          ? null
+                          : Border.all(color: tokens.glassBorder),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: tokens.glassShadowColor,
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              for (var i = 0; i < widget.options.length; i++)
+                Tooltip(
+                  message: widget.options[i].tooltip ?? widget.options[i].label,
+                  child: GestureDetector(
+                    key: _itemKeys[i],
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => widget.onSelected(widget.options[i].value),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: widget.compact ? 10 : 14,
+                        vertical: widget.compact ? 6 : 7,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (widget.options[i].icon != null) ...<Widget>[
+                            Icon(
+                              widget.options[i].icon,
+                              size: 14,
+                              color: widget.options[i].value == widget.selectedValue
+                                  ? (widget.options[i].accent
+                                      ? tokens.accentFg
+                                      : tokens.accent)
+                                  : tokens.textMuted,
+                            ),
+                            if (widget.options[i].label.isNotEmpty)
+                              const SizedBox(width: 5),
+                          ],
+                          if (widget.options[i].label.isNotEmpty)
+                            Text(
+                              widget.options[i].label,
+                              style: TextStyle(
+                                color: widget.options[i].value == widget.selectedValue
+                                    ? (widget.options[i].accent
+                                        ? tokens.accentFg
+                                        : tokens.text)
+                                    : tokens.textMuted,
+                                fontSize: 12,
+                                fontWeight:
+                                    widget.options[i].value == widget.selectedValue
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

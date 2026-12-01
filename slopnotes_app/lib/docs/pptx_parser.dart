@@ -421,11 +421,37 @@ class PptxParser {
     for (final tr in tbl.findElements('a:tr')) {
       final rowCells = <PptxTableCellData>[];
       for (final tc in tr.findElements('a:tc')) {
-        final text = tc
-            .findAllElements('a:t')
-            .map((t) => t.innerText)
-            .join(' ')
-            .trim();
+        final txBody = tc.findElements('a:txBody').firstOrNull ??
+            tc.findAllElements('a:txBody').firstOrNull;
+        final paraLines = <String>[];
+        if (txBody != null) {
+          for (final pEl in txBody.findElements('a:p')) {
+            final pPr = pEl.findElements('a:pPr').firstOrNull;
+            final hasBuNone = pPr?.findElements('a:buNone').isNotEmpty ?? false;
+            final buChar =
+                pPr?.findElements('a:buChar').firstOrNull?.getAttribute('char');
+            final hasBuAuto =
+                pPr?.findElements('a:buAutoNum').isNotEmpty ?? false;
+            final lvl = int.tryParse(pPr?.getAttribute('lvl') ?? '0') ?? 0;
+            final line = pEl
+                .findAllElements('a:t')
+                .map((t) => t.innerText)
+                .join()
+                .trim();
+            if (line.isEmpty) continue;
+            final hasBullet =
+                !hasBuNone && (buChar != null || hasBuAuto || lvl > 0);
+            final prefix = hasBullet ? '${buChar ?? '•'} ' : '';
+            paraLines.add('$prefix$line');
+          }
+        }
+        final text = paraLines.isNotEmpty
+            ? paraLines.join('\n')
+            : tc
+                .findAllElements('a:t')
+                .map((t) => t.innerText)
+                .join(' ')
+                .trim();
         final tcPr = tc.findElements('a:tcPr').firstOrNull;
         final fill =
             tcPr != null ? _extractSolidColor(tcPr, themeColors) : null;

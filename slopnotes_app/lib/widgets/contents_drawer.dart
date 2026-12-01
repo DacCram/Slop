@@ -4,10 +4,10 @@ import '../docs/outline_extractor.dart';
 import '../models/workspace.dart';
 import '../theme/slop_theme.dart';
 
-/// Right-side auto-hiding & pinnable Contents drawer.
+/// Right-side auto-hiding & pinnable Contents & Overview drawer.
 /// Always displays chapters-only (`OutlineExtractor.getVisibleChapters`) and
 /// ensures header count matches visible entries 1:1.
-class ContentsDrawer extends StatelessWidget {
+class ContentsDrawer extends StatefulWidget {
   const ContentsDrawer({
     super.key,
     required this.tokens,
@@ -21,6 +21,8 @@ class ContentsDrawer extends StatelessWidget {
     required this.onRenameEntry,
     required this.onDeleteEntry,
     required this.onSetStartHere,
+    this.pageCount = 1,
+    this.onJumpToPage,
   });
 
   final SlopTokens tokens;
@@ -34,10 +36,20 @@ class ContentsDrawer extends StatelessWidget {
   final void Function(OutlineEntry entry, String nextTitle) onRenameEntry;
   final ValueChanged<String> onDeleteEntry;
   final ValueChanged<OutlineEntry> onSetStartHere;
+  final int pageCount;
+  final ValueChanged<int>? onJumpToPage;
+
+  @override
+  State<ContentsDrawer> createState() => _ContentsDrawerState();
+}
+
+class _ContentsDrawerState extends State<ContentsDrawer> {
+  int _tab = 0;
 
   @override
   Widget build(BuildContext context) {
-    final visible = OutlineExtractor.getVisibleChapters(outline);
+    final tokens = widget.tokens;
+    final visible = OutlineExtractor.getVisibleChapters(widget.outline);
 
     return SlopGlassCard(
       tokens: tokens,
@@ -55,7 +67,9 @@ class ContentsDrawer extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Contents (${visible.length})',
+                    _tab == 0
+                        ? 'Contents (${visible.length})'
+                        : 'Overview (${widget.pageCount})',
                     style: TextStyle(
                       color: tokens.text,
                       fontSize: 14,
@@ -65,24 +79,84 @@ class ContentsDrawer extends StatelessWidget {
                 ),
                 SlopOrbButton(
                   tokens: tokens,
-                  tooltip: pinned ? 'Unpin Contents' : 'Pin Contents',
-                  icon: pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                  tooltip: widget.pinned ? 'Unpin Contents' : 'Pin Contents',
+                  icon: widget.pinned ? Icons.push_pin : Icons.push_pin_outlined,
                   size: 28,
-                  active: pinned,
-                  onTap: onTogglePin,
+                  active: widget.pinned,
+                  onTap: widget.onTogglePin,
                 ),
                 SlopOrbButton(
                   tokens: tokens,
                   tooltip: 'Close Contents',
                   icon: Icons.close,
                   size: 28,
-                  onTap: onClose,
+                  onTap: widget.onClose,
                 ),
               ],
             ),
+            if (widget.pageCount > 1) ...<Widget>[
+              const SizedBox(height: 8),
+              Center(
+                child: SlopLiquidSegmentedRow<int>(
+                  tokens: tokens,
+                  compact: true,
+                  options: const <SlopLiquidOption<int>>[
+                    SlopLiquidOption<int>(value: 0, label: 'Contents'),
+                    SlopLiquidOption<int>(value: 1, label: 'Overview'),
+                  ],
+                  selectedValue: _tab,
+                  onSelected: (v) => setState(() => _tab = v),
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             Expanded(
-              child: visible.isEmpty
+              child: _tab == 1
+                  ? GridView.builder(
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        childAspectRatio: 0.78,
+                      ),
+                      itemCount: widget.pageCount,
+                      itemBuilder: (context, idx) {
+                        final pgNum = idx + 1;
+                        final active = pgNum == widget.currentPage;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () {
+                            widget.onJumpToPage?.call(pgNum);
+                            if (!widget.pinned) widget.onClose();
+                          },
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? tokens.accentSoft
+                                  : tokens.surfaceSoft,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color:
+                                    active ? tokens.accent : tokens.glassBorder,
+                                width: active ? 1.5 : 1.0,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              'p.$pgNum',
+                              style: TextStyle(
+                                color: active ? tokens.accent : tokens.text,
+                                fontSize: 12,
+                                fontWeight:
+                                    active ? FontWeight.w700 : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    )
+                  : visible.isEmpty
                   ? Center(
                       child: Text(
                         'No chapters detected yet.\nAdd a chapter bookmark below.',
@@ -98,7 +172,7 @@ class ContentsDrawer extends StatelessWidget {
                       itemCount: visible.length,
                       itemBuilder: (context, idx) {
                         final entry = visible[idx];
-                        final isCurrent = entry.pageNumber == currentPage;
+                        final isCurrent = entry.pageNumber == widget.currentPage;
                         return Container(
                           margin: const EdgeInsets.only(bottom: 4),
                           decoration: BoxDecoration(
@@ -113,7 +187,7 @@ class ContentsDrawer extends StatelessWidget {
                               horizontal: 8,
                               vertical: 0,
                             ),
-                            onTap: () => onSelectEntry(entry),
+                            onTap: () => widget.onSelectEntry(entry),
                             title: Text(
                               entry.title,
                               maxLines: 2,
@@ -145,9 +219,9 @@ class ContentsDrawer extends StatelessWidget {
                                   color: tokens.glassStrong,
                                   onSelected: (action) {
                                     if (action == 'start') {
-                                      onSetStartHere(entry);
+                                      widget.onSetStartHere(entry);
                                     } else if (action == 'delete') {
-                                      onDeleteEntry(entry.id);
+                                      widget.onDeleteEntry(entry.id);
                                     } else if (action == 'rename') {
                                       _promptRename(context, entry);
                                     }
@@ -156,7 +230,7 @@ class ContentsDrawer extends StatelessWidget {
                                     PopupMenuItem<String>(
                                       value: 'start',
                                       child: Text(
-                                        'Set Start Here (p.$currentPage)',
+                                        'Set Start Here (p.${widget.currentPage})',
                                         style: TextStyle(color: tokens.text),
                                       ),
                                     ),
@@ -185,7 +259,7 @@ class ContentsDrawer extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: onAddChapter,
+              onPressed: widget.onAddChapter,
               style: OutlinedButton.styleFrom(
                 foregroundColor: tokens.text,
                 side: BorderSide(color: tokens.glassBorder),
@@ -195,7 +269,7 @@ class ContentsDrawer extends StatelessWidget {
               ),
               icon: const Icon(Icons.add, size: 16),
               label: Text(
-                'Add Chapter (p.$currentPage)',
+                'Add Chapter (p.${widget.currentPage})',
                 style: const TextStyle(fontSize: 12),
               ),
             ),
@@ -206,6 +280,7 @@ class ContentsDrawer extends StatelessWidget {
   }
 
   Future<void> _promptRename(BuildContext context, OutlineEntry entry) async {
+    final tokens = widget.tokens;
     final ctrl = TextEditingController(text: entry.title);
     final next = await showDialog<String>(
       context: context,
@@ -253,7 +328,7 @@ class ContentsDrawer extends StatelessWidget {
     );
     ctrl.dispose();
     if (next != null && next.trim().isNotEmpty) {
-      onRenameEntry(entry, next.trim());
+      widget.onRenameEntry(entry, next.trim());
     }
   }
 }

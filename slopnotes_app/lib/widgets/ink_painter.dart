@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 
+import '../ink/ink_geometry.dart';
 import '../models/ink.dart';
 import '../theme.dart';
 
@@ -36,6 +37,7 @@ class CommittedInkPainter extends CustomPainter {
           stroke,
           selected: selectedStrokeIds.contains(stroke.id),
           darkPaper: darkPaper,
+          useCache: true,
         );
       }
     }
@@ -47,6 +49,7 @@ class CommittedInkPainter extends CustomPainter {
           stroke,
           selected: selectedStrokeIds.contains(stroke.id),
           darkPaper: darkPaper,
+          useCache: true,
         );
       }
     }
@@ -81,7 +84,7 @@ class ActiveInkPainter extends CustomPainter {
     }
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    _paintStroke(canvas, size, stroke, darkPaper: darkPaper);
+    _paintStroke(canvas, size, stroke, darkPaper: darkPaper, useCache: false);
     canvas.restore();
   }
 
@@ -98,6 +101,7 @@ void _paintStroke(
   InkStroke stroke, {
   bool selected = false,
   bool darkPaper = false,
+  required bool useCache,
 }) {
   final points = stroke.points;
   if (points.isEmpty) {
@@ -106,66 +110,57 @@ void _paintStroke(
 
   final isHighlighter = stroke.tool == InkTool.highlighter;
   var color = Color(stroke.colorArgb);
-  if (darkPaper && color.toARGB32() == 0xF0141413) {
+  if (darkPaper && color.computeLuminance() < 0.08) {
     color = const Color(0xFFF5F3EF);
   }
 
   if (isHighlighter) {
-    final path = Path();
-    path.moveTo(points.first.x * size.width, points.first.y * size.height);
-    for (var i = 1; i < points.length; i++) {
-      final p0 = points[i - 1];
-      final p1 = points[i];
-      final midX = (p0.x + p1.x) * 0.5 * size.width;
-      final midY = (p0.y + p1.y) * 0.5 * size.height;
-      path.quadraticBezierTo(
-        p0.x * size.width,
-        p0.y * size.height,
-        midX,
-        midY,
-      );
+    final halfPx = math.max(2.0, stroke.width * size.width / 2);
+    final Path hlPath;
+    if (useCache) {
+      hlPath = getOrBuildCommittedStrokePath(stroke, size);
+    } else {
+      final stabilized = stabilizeHighlighterPoints(points, halfPx, size);
+      hlPath = Path();
+      if (stabilized.length == 1) {
+        hlPath.addOval(
+          Rect.fromCircle(center: stabilized.first, radius: halfPx),
+        );
+      } else if (stabilized.length > 1) {
+        hlPath.moveTo(stabilized.first.dx, stabilized.first.dy);
+        for (var i = 1; i < stabilized.length - 1; i++) {
+          final p0 = stabilized[i];
+          final p1 = stabilized[i + 1];
+          hlPath.quadraticBezierTo(
+            p0.dx,
+            p0.dy,
+            (p0.dx + p1.dx) * 0.5,
+            (p0.dy + p1.dy) * 0.5,
+          );
+        }
+        hlPath.lineTo(stabilized.last.dx, stabilized.last.dy);
+      }
     }
-    path.lineTo(points.last.x * size.width, points.last.y * size.height);
 
+    final isSingleDot = points.length <= 1;
     final hlPaint = Paint()
       ..color = color.withValues(alpha: darkPaper ? 0.34 : 0.42)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(4.0, stroke.width * size.width)
+      ..style = isSingleDot ? PaintingStyle.fill : PaintingStyle.stroke
+      ..strokeWidth = halfPx * 2
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..blendMode = darkPaper ? BlendMode.srcOver : BlendMode.multiply
       ..isAntiAlias = true;
-    canvas.drawPath(path, hlPaint);
-    return;
-  }
-
-  final paint = Paint()
-    ..color = color
-    ..style = PaintingStyle.stroke
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round
-    ..isAntiAlias = true;
-
-  if (points.length == 1) {
-    final point = points.first;
-    paint.style = PaintingStyle.fill;
-    canvas.drawCircle(
-      Offset(point.x * size.width, point.y * size.height),
-      math.max(0.7, stroke.widthAt(point) * size.width / 2),
-      paint,
-    );
+    canvas.drawPath(hlPath, hlPaint);
   } else {
-    for (var i = 1; i < points.length; i++) {
-      final a = points[i - 1];
-      final b = points[i];
-      final width = (stroke.widthAt(a) + stroke.widthAt(b)) / 2 * size.width;
-      paint.strokeWidth = math.max(0.7, width);
-      canvas.drawLine(
-        Offset(a.x * size.width, a.y * size.height),
-        Offset(b.x * size.width, b.y * size.height),
-        paint,
-      );
-    }
+    final Path penPath = useCache
+        ? getOrBuildCommittedStrokePath(stroke, size)
+        : buildPenInkPath(points, stroke.width, size);
+    final penPaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+    canvas.drawPath(penPath, penPaint);
   }
 
   if (selected) {

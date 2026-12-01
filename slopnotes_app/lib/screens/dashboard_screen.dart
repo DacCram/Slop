@@ -14,6 +14,7 @@ import '../sync/sync_engine.dart';
 import '../theme/slop_theme.dart';
 import '../utils/os_shortcuts.dart';
 import '../widgets/command_palette.dart';
+import '../widgets/desk_art.dart';
 import '../widgets/new_notebook_modal.dart';
 import '../widgets/settings_studio_dialog.dart';
 import '../widgets/todo_overlay.dart';
@@ -1015,6 +1016,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  String _timeGreeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
   Widget _buildHeaderRow(
     SlopTokens tokens,
     String dateLabel,
@@ -1031,24 +1039,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              '$dateLabel · $nbCount NOTEBOOKS · $pgCount PAGES',
+              '${_timeGreeting()} · $dateLabel · $nbCount ${nbCount == 1 ? 'notebook' : 'notebooks'}, $pgCount ${pgCount == 1 ? 'page' : 'pages'}',
               style: TextStyle(
                 color: tokens.textSubtle,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              'Notebooks',
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: 34,
-                fontWeight: FontWeight.w600,
-                fontFamily: tokens.serifFamily,
-                letterSpacing: -0.5,
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  'Notebooks',
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 34,
+                    fontWeight: FontWeight.w600,
+                    fontFamily: tokens.serifFamily,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                SizedBox(
+                  width: 170,
+                  child: InkUnderline(color: tokens.accent, height: 12),
+                ),
+              ],
             ),
           ],
         ),
@@ -1082,40 +1100,105 @@ class _DashboardScreenState extends State<DashboardScreen> {
     NoteSection? sec,
   ) {
     final nbColor = hexToColor(nb?.colorHex ?? '#D97757');
-    return SlopGlassCard(
-      tokens: tokens,
-      strong: true,
-      borderRadius: 24,
-      padding: const EdgeInsets.all(18),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SizedBox(
-            width: 150,
-            height: 188,
-            child: _PagePreviewThumb(
-              tokens: tokens,
-              page: page,
-              previewBytes: page != null
-                  ? widget.previewStore.cachedBytes(page.id)
-                  : null,
-              onTap: page != null ? () => widget.onOpenPage(page) : null,
-            ),
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: nbColor.withValues(alpha: 0.14),
+            blurRadius: 36,
+            spreadRadius: -4,
+            offset: const Offset(0, 8),
           ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  'RESUME',
-                  style: TextStyle(
-                    color: tokens.accent,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.4,
+        ],
+      ),
+      child: SlopGlassCard(
+        tokens: tokens,
+        strong: true,
+        borderRadius: 24,
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            // Paper stack + desk preview
+            SizedBox(
+              width: 154,
+              height: 194,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: <Widget>[
+                  Positioned(
+                    left: 6,
+                    right: -2,
+                    top: 6,
+                    bottom: -2,
+                    child: Transform.rotate(
+                      angle: 0.03,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceSoft,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: tokens.glassBorder),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  Positioned(
+                    left: -3,
+                    right: 4,
+                    top: 3,
+                    bottom: 2,
+                    child: Transform.rotate(
+                      angle: -0.02,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceRaised,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: tokens.glassBorder),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: _PagePreviewThumb(
+                      tokens: tokens,
+                      page: page,
+                      previewBytes: page != null
+                          ? widget.previewStore.cachedBytes(page.id)
+                          : null,
+                      onTap: page != null ? () => widget.onOpenPage(page) : null,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text.rich(
+                    TextSpan(
+                      children: <InlineSpan>[
+                        TextSpan(
+                          text: 'On your desk',
+                          style: TextStyle(
+                            color: tokens.accent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (page != null)
+                          TextSpan(
+                            text: ' · edited ${_relativeTime(page.updatedAtMs)}',
+                            style: TextStyle(
+                              color: tokens.textSubtle,
+                              fontSize: 12,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 if (nb != null)
                   Row(
@@ -1199,6 +1282,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -1221,32 +1305,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Text(
-                'STUDIO RHYTHM',
-                style: TextStyle(
-                  color: tokens.textSubtle,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.3,
+              Expanded(
+                child: Text(
+                  'Your fortnight',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    fontFamily: tokens.serifFamily,
+                  ),
                 ),
               ),
-              const Spacer(),
-              Text(
-                '$edits7 edits · 7d',
-                style: TextStyle(
-                  color: tokens.accent,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: tokens.accentSoft,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$edits7 ${edits7 == 1 ? 'edit' : 'edits'} this week',
+                  style: TextStyle(
+                    color: tokens.accent,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            height: 28,
-            child: CustomPaint(
-              painter: _SparklinePainter(values: spark, color: tokens.accent),
-            ),
+          InkTrail(
+            tokens: tokens,
+            height: 48,
+            days: _buildInkTrailDays(spark),
           ),
           const SizedBox(height: 10),
           if (examLabel != null) ...<Widget>[
@@ -1309,6 +1403,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
       ),
     );
+  }
+
+  List<InkTrailDay> _buildInkTrailDays(List<int> spark) {
+    final maxVal = spark.fold<int>(1, (a, b) => math.max(a, b));
+    final today = DateTime.now();
+    return <InkTrailDay>[
+      for (var i = 0; i < spark.length; i++)
+        () {
+          final day = today.subtract(Duration(days: spark.length - 1 - i));
+          final count = spark[i];
+          return InkTrailDay(
+            date: day.toIso8601String().substring(0, 10),
+            label: DateFormat('EEE, d MMM').format(day),
+            count: count,
+            ratio: count > 0 ? math.max(0.22, count / maxVal) : 0.08,
+            isToday: i == spark.length - 1,
+          );
+        }(),
+    ];
   }
 
   String? _examCountdownLabel() {
@@ -1386,39 +1499,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildFilterBar(SlopTokens tokens, List<String> folders) {
+    final activeFilterKey = _favouritesOnly
+        ? '__fav__'
+        : (_folderFilter ?? '__all__');
+    final filterOptions = <SlopLiquidOption<String>>[
+      const SlopLiquidOption<String>(value: '__all__', label: 'All'),
+      const SlopLiquidOption<String>(value: '__fav__', label: 'Favourites'),
+      for (final folder in folders)
+        SlopLiquidOption<String>(value: folder, label: folder),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            _pillToggle(
-              tokens,
-              label: 'All',
-              selected: !_favouritesOnly && _folderFilter == null,
-              onTap: () => setState(() {
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SlopLiquidSegmentedRow<String>(
+            tokens: tokens,
+            options: filterOptions,
+            selectedValue: activeFilterKey,
+            onSelected: (val) => setState(() {
+              if (val == '__all__') {
                 _favouritesOnly = false;
                 _folderFilter = null;
-              }),
-            ),
-            _pillToggle(
-              tokens,
-              label: 'Favourites',
-              selected: _favouritesOnly,
-              onTap: () => setState(() => _favouritesOnly = !_favouritesOnly),
-            ),
-            for (final folder in folders)
-              _pillToggle(
-                tokens,
-                label: folder,
-                selected: _folderFilter == folder,
-                onTap: () => setState(() {
-                  _folderFilter = _folderFilter == folder ? null : folder;
-                }),
-              ),
-          ],
+              } else if (val == '__fav__') {
+                _favouritesOnly = true;
+                _folderFilter = null;
+              } else {
+                _favouritesOnly = false;
+                _folderFilter = val;
+              }
+            }),
+          ),
         ),
         const SizedBox(height: 10),
         Row(
@@ -1446,29 +1558,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            SlopOrbButton(
+            SlopLiquidSegmentedRow<bool>(
               tokens: tokens,
-              icon: _gridView ? Icons.grid_view : Icons.view_list,
-              size: 32,
-              onTap: () => setState(() => _gridView = !_gridView),
+              compact: true,
+              options: const <SlopLiquidOption<bool>>[
+                SlopLiquidOption<bool>(
+                  value: true,
+                  label: '',
+                  icon: Icons.grid_view,
+                ),
+                SlopLiquidOption<bool>(
+                  value: false,
+                  label: '',
+                  icon: Icons.view_list,
+                ),
+              ],
+              selectedValue: _gridView,
+              onSelected: (v) => setState(() => _gridView = v),
             ),
           ],
         ),
       ],
-    );
-  }
-
-  Widget _pillToggle(
-    SlopTokens tokens, {
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return SlopGlassButton(
-      tokens: tokens,
-      label: label,
-      primary: selected,
-      onPressed: onTap,
     );
   }
 
@@ -1508,148 +1618,200 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ? widget.previewStore.cachedBytes(lastPage.id)
         : null;
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(20),
-      onTap: () {
-        if (lastPage != null) {
-          widget.onOpenPage(lastPage);
-        } else {
-          widget.onOpenNotebook(nb);
-        }
-      },
-      child: SlopGlassCard(
-        tokens: tokens,
-        borderRadius: 20,
-        padding: EdgeInsets.zero,
-        child: ClipRRect(
+    final pageEdgeCount = pages.isEmpty
+        ? 0
+        : (pages.length >= 16
+            ? 4
+            : pages.length >= 8
+                ? 3
+                : pages.length >= 4
+                    ? 2
+                    : 1);
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        InkWell(
           borderRadius: BorderRadius.circular(20),
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: nbColor, width: 4)),
-            ),
-            padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: nbColor.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      nb.badgeText,
-                      style: TextStyle(
-                        color: nbColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  SlopOrbButton(
-                    tokens: tokens,
-                    icon: Icons.edit_outlined,
-                    size: 28,
-                    onTap: () => _promptRenameNotebook(nb),
-                  ),
-                  const SizedBox(width: 4),
-                  SlopOrbButton(
-                    tokens: tokens,
-                    icon: nb.isFavourite ? Icons.star : Icons.star_border,
-                    size: 28,
-                    active: nb.isFavourite,
-                    onTap: () => widget.workspace.toggleFavouriteNotebook(nb.id),
-                  ),
-                  const SizedBox(width: 4),
-                  SlopOrbButton(
-                    tokens: tokens,
-                    icon: Icons.delete_outline,
-                    size: 28,
-                    onTap: () => widget.workspace.deleteNotebook(nb.id),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: <Widget>[
-                  SizedBox(
-                    width: 64,
-                    height: 82,
-                    child: _PagePreviewThumb(
-                      tokens: tokens,
-                      page: lastPage,
-                      previewBytes: preview,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+          onTap: () {
+            if (lastPage != null) {
+              widget.onOpenPage(lastPage);
+            } else {
+              widget.onOpenNotebook(nb);
+            }
+          },
+          child: SlopGlassCard(
+            tokens: tokens,
+            borderRadius: 20,
+            padding: EdgeInsets.zero,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border(left: BorderSide(color: nbColor, width: 4)),
+                ),
+                padding: EdgeInsets.fromLTRB(14, 14, sections.isNotEmpty ? 20 : 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
                       children: <Widget>[
-                        Text(
-                          nb.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tokens.text,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: nbColor.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            nb.badgeText,
+                            style: TextStyle(
+                              color: nbColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${sections.length} sections · ${pages.length} pages · ${_relativeTime(nb.updatedAtMs)}',
-                          style: TextStyle(
-                            color: tokens.textSubtle,
-                            fontSize: 11.5,
+                        const Spacer(),
+                        SlopOrbButton(
+                          tokens: tokens,
+                          tooltip: 'Change cover colour',
+                          icon: Icons.palette_outlined,
+                          size: 28,
+                          onTap: () => _promptNotebookColor(nb),
+                        ),
+                        const SizedBox(width: 4),
+                        SlopOrbButton(
+                          tokens: tokens,
+                          icon: Icons.edit_outlined,
+                          size: 28,
+                          onTap: () => _promptRenameNotebook(nb),
+                        ),
+                        const SizedBox(width: 4),
+                        SlopOrbButton(
+                          tokens: tokens,
+                          icon: nb.isFavourite ? Icons.star : Icons.star_border,
+                          size: 28,
+                          active: nb.isFavourite,
+                          onTap: () => widget.workspace.toggleFavouriteNotebook(nb.id),
+                        ),
+                        const SizedBox(width: 4),
+                        SlopOrbButton(
+                          tokens: tokens,
+                          icon: Icons.delete_outline,
+                          size: 28,
+                          onTap: () => widget.workspace.deleteNotebook(nb.id),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: <Widget>[
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            for (var e = 0; e < pageEdgeCount; e++)
+                              Container(
+                                width: 56 - (pageEdgeCount - 1 - e) * 4.0,
+                                height: 2.5,
+                                margin: const EdgeInsets.only(bottom: 1.5),
+                                decoration: BoxDecoration(
+                                  color: tokens.textSubtle.withValues(
+                                    alpha: 0.16 + (e / math.max(1, pageEdgeCount)) * 0.18,
+                                  ),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            SizedBox(
+                              width: 64,
+                              height: 82,
+                              child: _PagePreviewThumb(
+                                tokens: tokens,
+                                page: lastPage,
+                                previewBytes: preview,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                nb.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: tokens.text,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${sections.length} sections · ${pages.length} pages · ${_relativeTime(nb.updatedAtMs)}',
+                                style: TextStyle(
+                                  color: tokens.textSubtle,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: <Widget>[
-                  for (final sec in sections.take(3))
-                    InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () {
-                        final secPages = widget.workspace.pagesForSection(sec.id);
-                        if (secPages.isNotEmpty) {
-                          widget.onOpenPage(secPages.first);
-                        } else {
-                          widget.onOpenNotebook(nb);
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens.surfaceRaised,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: tokens.glassBorder),
-                        ),
-                        child: Text(
-                          sec.title,
-                          style: TextStyle(
-                            color: tokens.textMuted,
-                            fontSize: 11,
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: <Widget>[
+                        for (final sec in sections.take(3))
+                          InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () {
+                              final secPages = widget.workspace.pagesForSection(sec.id);
+                              if (secPages.isNotEmpty) {
+                                widget.onOpenPage(secPages.first);
+                              } else {
+                                widget.onOpenNotebook(nb);
+                              }
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: tokens.surfaceRaised,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: tokens.glassBorder),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    margin: const EdgeInsets.only(right: 5),
+                                    decoration: BoxDecoration(
+                                      color: hexToColor(sec.colorHex.isNotEmpty ? sec.colorHex : nb.colorHex),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  Text(
+                                    sec.title,
+                                    style: TextStyle(
+                                      color: tokens.textMuted,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
                   ActionChip(
                     label: Text(
                       '+ Page',
@@ -1680,6 +1842,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         ),
       ),
+        ),
+        if (sections.isNotEmpty)
+          Positioned(
+            right: -5,
+            top: 46,
+            bottom: 16,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                for (final sec in sections.take(6))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Tooltip(
+                      message: sec.title,
+                      child: InkWell(
+                        borderRadius: const BorderRadius.only(
+                          topRight: Radius.circular(6),
+                          bottomRight: Radius.circular(6),
+                        ),
+                        onTap: () {
+                          final secPages =
+                              widget.workspace.pagesForSection(sec.id);
+                          if (secPages.isNotEmpty) {
+                            widget.onOpenPage(secPages.first);
+                          } else {
+                            widget.onOpenNotebook(nb);
+                          }
+                        },
+                        child: Container(
+                          width: 11,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            color: hexToColor(
+                              sec.colorHex.isNotEmpty
+                                  ? sec.colorHex
+                                  : nb.colorHex,
+                            ),
+                            borderRadius: const BorderRadius.only(
+                              topRight: Radius.circular(5),
+                              bottomRight: Radius.circular(5),
+                            ),
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.14),
+                                blurRadius: 3,
+                                offset: const Offset(1, 1),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
@@ -1924,11 +2144,79 @@ class _DashboardScreenState extends State<DashboardScreen> {
     widget.onOpenPage(pg);
   }
 
+  Future<void> _promptNotebookColor(NoteNotebook nb) async {
+    final tokens = widget.tokens;
+    final chosen = await showDialog<String>(
+      context: context,
+      barrierColor: tokens.backdrop,
+      builder: (ctx) => SlopGlassModal(
+        tokens: tokens,
+        maxWidth: 340,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Cover Colour',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                fontFamily: tokens.serifFamily,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: <Widget>[
+                for (final c in kNotebookColors)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => Navigator.pop(ctx, c.hex),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: hexToColor(c.hex),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: nb.colorHex.toUpperCase() == c.hex.toUpperCase()
+                              ? tokens.text
+                              : Colors.white.withValues(alpha: 0.4),
+                          width: nb.colorHex.toUpperCase() == c.hex.toUpperCase()
+                              ? 2.5
+                              : 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null) {
+      await widget.workspace.updateNotebookColor(nb.id, chosen);
+    }
+  }
+
   Future<void> _createQuickNote() async {
-    final nbs = widget.workspace.activeNotebooks;
-    final nb = nbs.isNotEmpty
-        ? nbs.first
-        : await widget.workspace.createNotebook('Quick Notes');
+    final s = widget.settingsStore.settings;
+    var nb = widget.workspace.notebookById(s.quickNotesNotebookId);
+    if (nb == null || nb.isDeleted) {
+      nb = widget.workspace.activeNotebooks
+          .cast<NoteNotebook?>()
+          .firstWhere(
+            (n) => n?.title.toLowerCase() == 'quick notes',
+            orElse: () => null,
+          );
+    }
+    nb ??= await widget.workspace.createNotebook('Quick Notes');
+    if (s.quickNotesNotebookId != nb.id) {
+      await widget.settingsStore.update(s.copyWith(quickNotesNotebookId: nb.id));
+    }
     final secs = widget.workspace.sectionsForNotebook(nb.id);
     final sec = secs.isNotEmpty
         ? secs.first
@@ -2349,34 +2637,4 @@ class _PagePreviewThumb extends StatelessWidget {
   }
 }
 
-class _SparklinePainter extends CustomPainter {
-  _SparklinePainter({required this.values, required this.color});
-  final List<int> values;
-  final Color color;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (values.isEmpty) return;
-    final maxVal = math.max(1, values.reduce(math.max));
-    final barW = (size.width / values.length) * 0.58;
-    final step = size.width / values.length;
-
-    for (var i = 0; i < values.length; i++) {
-      final h = math.max(3.0, (values[i] / maxVal) * (size.height - 4));
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(i * step + 2, size.height - h, barW, h),
-        const Radius.circular(3),
-      );
-      canvas.drawRRect(
-        rect,
-        Paint()
-          ..color = values[i] > 0
-              ? color
-              : color.withValues(alpha: 0.18),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SparklinePainter oldDelegate) => true;
-}

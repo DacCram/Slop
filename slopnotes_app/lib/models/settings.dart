@@ -20,10 +20,15 @@ class SlopSettings {
     this.eraserMode = EraserMode.stroke,
     this.lassoMode = LassoMode.freeform,
     this.shapeSnapEnabled = true,
-    this.handwritingCleanupEnabled = false,
-    this.scribbleEraseEnabled = true,
+    this.highlighterStraightenEnabled = true,
+    this.autoFadeChromeEnabled = false,
+    this.pencilHoverPreviewEnabled = true,
+    this.handwritingCleanupEnabled = true,
+    this.scribbleEraseEnabled = false,
     this.fingerDrawingEnabled = false,
     this.darkPaper = false,
+    this.overviewPinned = false,
+    this.quickNotesNotebookId,
     this.geminiModel = 'gemini-2.5-flash',
     this.slopcardsApiUrl = '',
     this.syncApiUrl = 'https://slopnotes.recall-flashcards.workers.dev',
@@ -46,10 +51,15 @@ class SlopSettings {
   final LassoMode lassoMode;
 
   final bool shapeSnapEnabled;
+  final bool highlighterStraightenEnabled;
+  final bool autoFadeChromeEnabled;
+  final bool pencilHoverPreviewEnabled;
   final bool handwritingCleanupEnabled;
   final bool scribbleEraseEnabled;
   final bool fingerDrawingEnabled;
   final bool darkPaper;
+  final bool overviewPinned;
+  final String? quickNotesNotebookId;
 
   final String geminiModel;
   final String slopcardsApiUrl;
@@ -71,10 +81,15 @@ class SlopSettings {
     EraserMode? eraserMode,
     LassoMode? lassoMode,
     bool? shapeSnapEnabled,
+    bool? highlighterStraightenEnabled,
+    bool? autoFadeChromeEnabled,
+    bool? pencilHoverPreviewEnabled,
     bool? handwritingCleanupEnabled,
     bool? scribbleEraseEnabled,
     bool? fingerDrawingEnabled,
     bool? darkPaper,
+    bool? overviewPinned,
+    String? quickNotesNotebookId,
     String? geminiModel,
     String? slopcardsApiUrl,
     String? syncApiUrl,
@@ -97,11 +112,19 @@ class SlopSettings {
       eraserMode: eraserMode ?? this.eraserMode,
       lassoMode: lassoMode ?? this.lassoMode,
       shapeSnapEnabled: shapeSnapEnabled ?? this.shapeSnapEnabled,
+      highlighterStraightenEnabled:
+          highlighterStraightenEnabled ?? this.highlighterStraightenEnabled,
+      autoFadeChromeEnabled:
+          autoFadeChromeEnabled ?? this.autoFadeChromeEnabled,
+      pencilHoverPreviewEnabled:
+          pencilHoverPreviewEnabled ?? this.pencilHoverPreviewEnabled,
       handwritingCleanupEnabled:
           handwritingCleanupEnabled ?? this.handwritingCleanupEnabled,
       scribbleEraseEnabled: scribbleEraseEnabled ?? this.scribbleEraseEnabled,
       fingerDrawingEnabled: fingerDrawingEnabled ?? this.fingerDrawingEnabled,
       darkPaper: darkPaper ?? this.darkPaper,
+      overviewPinned: overviewPinned ?? this.overviewPinned,
+      quickNotesNotebookId: quickNotesNotebookId ?? this.quickNotesNotebookId,
       geminiModel: geminiModel ?? this.geminiModel,
       slopcardsApiUrl: slopcardsApiUrl ?? this.slopcardsApiUrl,
       syncApiUrl: syncApiUrl ?? this.syncApiUrl,
@@ -127,10 +150,16 @@ class SlopSettings {
     'eraserMode': eraserMode.name,
     'lassoMode': lassoMode.name,
     'shapeSnapEnabled': shapeSnapEnabled,
+    'highlighterStraightenEnabled': highlighterStraightenEnabled,
+    'autoFadeChromeEnabled': autoFadeChromeEnabled,
+    'pencilHoverPreviewEnabled': pencilHoverPreviewEnabled,
     'handwritingCleanupEnabled': handwritingCleanupEnabled,
     'scribbleEraseEnabled': scribbleEraseEnabled,
     'fingerDrawingEnabled': fingerDrawingEnabled,
     'darkPaper': darkPaper,
+    'overviewPinned': overviewPinned,
+    if (quickNotesNotebookId != null)
+      'quickNotesNotebookId': quickNotesNotebookId,
     'geminiModel': geminiModel,
     'slopcardsApiUrl': slopcardsApiUrl,
     'syncApiUrl': syncApiUrl,
@@ -179,11 +208,18 @@ class SlopSettings {
         LassoMode.freeform,
       ),
       shapeSnapEnabled: map['shapeSnapEnabled'] as bool? ?? true,
+      highlighterStraightenEnabled:
+          map['highlighterStraightenEnabled'] as bool? ?? true,
+      autoFadeChromeEnabled: map['autoFadeChromeEnabled'] as bool? ?? false,
+      pencilHoverPreviewEnabled:
+          map['pencilHoverPreviewEnabled'] as bool? ?? true,
       handwritingCleanupEnabled:
-          map['handwritingCleanupEnabled'] as bool? ?? false,
-      scribbleEraseEnabled: map['scribbleEraseEnabled'] as bool? ?? true,
+          map['handwritingCleanupEnabled'] as bool? ?? true,
+      scribbleEraseEnabled: map['scribbleEraseEnabled'] as bool? ?? false,
       fingerDrawingEnabled: map['fingerDrawingEnabled'] as bool? ?? false,
       darkPaper: map['darkPaper'] as bool? ?? false,
+      overviewPinned: map['overviewPinned'] as bool? ?? false,
+      quickNotesNotebookId: map['quickNotesNotebookId']?.toString(),
       geminiModel: map['geminiModel']?.toString() ?? 'gemini-2.5-flash',
       slopcardsApiUrl: map['slopcardsApiUrl']?.toString() ?? '',
       syncApiUrl: map['syncApiUrl']?.toString() ??

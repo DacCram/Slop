@@ -50,8 +50,8 @@ void main() {
 
     expect(find.text('SlopNotes'), findsOneWidget);
     expect(find.text('Notebooks'), findsOneWidget);
-    expect(find.text('RESUME'), findsOneWidget);
-    expect(find.text('STUDIO RHYTHM'), findsOneWidget);
+    expect(find.textContaining('On your desk'), findsOneWidget);
+    expect(find.text('Your fortnight'), findsOneWidget);
     expect(find.text('RECENT PAGES'), findsOneWidget);
   });
 
