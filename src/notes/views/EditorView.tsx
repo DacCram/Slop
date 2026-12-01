@@ -212,6 +212,8 @@ const SETTING_PEN_THICKNESS = 'slopnotes.tool.penThickness';
 const SETTING_HIGHLIGHTER_THICKNESS = 'slopnotes.tool.highlighterThickness';
 const SETTING_ERASER_THICKNESS = 'slopnotes.tool.eraserThickness';
 const SETTING_SHAPE_SNAP = 'slopnotes.tool.shapeSnap';
+const SETTING_HL_STRAIGHTEN = 'slopnotes.tool.highlighterStraighten';
+const SETTING_AUTO_FADE_CHROME = 'slopnotes.tool.autoFadeChrome';
 const SETTING_HANDWRITING_CLEANUP = 'slopnotes.tool.handwritingCleanup';
 const SETTING_OVERVIEW_PINNED = 'slopnotes.editor.overviewPinned';
 const SETTING_SCRIBBLE_ERASE = 'slopnotes.tool.scribbleErase';
@@ -443,6 +445,18 @@ export function EditorView({
   const [handwritingCleanup, setHandwritingCleanup] = useState<boolean>(() =>
     readStoredBool(SETTING_HANDWRITING_CLEANUP, true),
   );
+  const [highlighterStraighten, setHighlighterStraighten] = useState<boolean>(() =>
+    readStoredBool(SETTING_HL_STRAIGHTEN, true),
+  );
+  const [autoFadeChrome, setAutoFadeChrome] = useState<boolean>(() =>
+    readStoredBool(SETTING_AUTO_FADE_CHROME, false),
+  );
+  useEffect(() => {
+    writeNotesSetting(SETTING_HL_STRAIGHTEN, highlighterStraighten ? '1' : '0');
+  }, [highlighterStraighten]);
+  useEffect(() => {
+    writeNotesSetting(SETTING_AUTO_FADE_CHROME, autoFadeChrome ? '1' : '0');
+  }, [autoFadeChrome]);
 
   useEffect(() => {
     writeNotesSetting(SETTING_PEN_COLOR, penColor);
@@ -1884,6 +1898,8 @@ export function EditorView({
             shapeSnapEnabled={shapeSnapEnabled}
             scribbleEraseEnabled={scribbleEraseEnabled}
             handwritingCleanup={handwritingCleanup}
+            highlighterStraighten={highlighterStraighten}
+            autoFadeChrome={autoFadeChrome}
             ruler={ruler}
             onRulerChange={setRuler}
             activeAudioClipId={recordingClipId}
@@ -1916,7 +1932,7 @@ export function EditorView({
       {!fullscreen && (
         <header
           style={{ touchAction: 'none', overscrollBehavior: 'none' }}
-          className="pointer-events-none fixed inset-x-0 z-40 flex items-start justify-between gap-2 px-3 sn-float-top sn-safe-x sm:px-4"
+          className="sn-editor-chrome pointer-events-none fixed inset-x-0 z-40 flex items-start justify-between gap-2 px-3 sn-float-top sn-safe-x sm:px-4"
         >
           {/* Top-Left Navigation Capsule: Notebook / Section / Page dropdowns + Page rename */}
           <div
@@ -2857,6 +2873,32 @@ export function EditorView({
                   </button>
                   <button
                     type="button"
+                    data-testid="toggle-highlighter-straighten"
+                    title="Hold the highlighter still to straighten it into a line"
+                    onClick={() => setHighlighterStraighten((v) => !v)}
+                    className={`rounded-full px-3 py-1.5 text-[11px] font-medium ${
+                      highlighterStraighten
+                        ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
+                        : 'bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]'
+                    }`}
+                  >
+                    Straight Highlight: {highlighterStraighten ? 'On' : 'Off'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="toggle-auto-fade-chrome"
+                    title="Fade the toolbars while you write"
+                    onClick={() => setAutoFadeChrome((v) => !v)}
+                    className={`rounded-full px-3 py-1.5 text-[11px] font-medium ${
+                      autoFadeChrome
+                        ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
+                        : 'bg-[var(--sn-surface-soft)] text-[var(--sn-muted)]'
+                    }`}
+                  >
+                    Fade Toolbars: {autoFadeChrome ? 'On' : 'Off'}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setScribbleEraseEnabled((v) => !v)}
                     className={`rounded-full px-3 py-1.5 text-[11px] font-medium ${
                       scribbleEraseEnabled
@@ -3586,7 +3628,7 @@ export function EditorView({
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
           style={{ touchAction: 'none', overscrollBehavior: 'none' }}
-          className="pointer-events-none fixed inset-x-0 bottom-3 z-40 flex flex-col items-center gap-2 px-3 sn-safe-bottom"
+          className="sn-editor-chrome pointer-events-none fixed inset-x-0 bottom-3 z-40 flex flex-col items-center gap-2 px-3 sn-safe-bottom"
         >
           {/* Sub-pills above dock (Eraser / Lasso / Shapes & Accounting / Thickness) */}
           {!dockCollapsed && (toolSubmenu === 'eraser' || isEraser) && (
@@ -4209,7 +4251,7 @@ export function EditorView({
           home indicator and the stage scrollbar. */}
       {!fullscreen && (
         <div
-          className={`sn-editor-br-stack pointer-events-none fixed z-30 flex flex-col items-end gap-2 transition-[margin] duration-200 ease-out ${
+          className={`sn-editor-br-stack sn-editor-chrome pointer-events-none fixed z-30 flex flex-col items-end gap-2 transition-[margin] duration-200 ease-out ${
             outlineOpen ? 'max-sm:hidden sm:mr-[316px] xl:mr-[356px] min-[1800px]:mr-[396px]' : ''
           }`}
         >

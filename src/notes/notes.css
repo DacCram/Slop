@@ -720,3 +720,23 @@ html[data-device='phone']
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Optional: floating toolbars step aside while ink is being written (Studio toggle).
+   The stage sets html[data-sn-inking] on pen down and clears it ~450ms after lift; the
+   delay keeps quick taps and ticks from flickering the chrome. */
+.sn-editor-chrome {
+  transition: opacity 180ms ease-out;
+}
+html[data-sn-inking='1'] .sn-editor-chrome {
+  opacity: 0.14;
+  pointer-events: none !important;
+  transition-delay: 300ms;
+}
+html[data-sn-inking='1'] .sn-editor-chrome * {
+  pointer-events: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sn-editor-chrome {
+    transition: none;
+  }
+}

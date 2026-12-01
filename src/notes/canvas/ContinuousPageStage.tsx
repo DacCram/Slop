@@ -111,6 +111,10 @@ interface ContinuousPageStageProps {
   darkPaper: boolean;
   fingerDrawing: boolean;
   shapeSnapEnabled: boolean;
+  /** Hold the highlighter still for ~0.4s to straighten it into a line (default on). */
+  highlighterStraighten?: boolean;
+  /** Fade the floating toolbars while ink is being written (sets html[data-sn-inking]). */
+  autoFadeChrome?: boolean;
   scribbleEraseEnabled: boolean;
   handwritingCleanup?: boolean;
   ruler: RulerState;
@@ -837,7 +841,8 @@ const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
   );
 });
 
-export const ContinuousPageStage = React.forwardRef<
+// Memoised: the editor re-renders on save/sync status; the stage only needs its own props.
+export const ContinuousPageStage = React.memo(React.forwardRef<
   ContinuousPageStageHandle,
   ContinuousPageStageProps
 >(function ContinuousPageStage(
@@ -850,6 +855,8 @@ export const ContinuousPageStage = React.forwardRef<
     darkPaper,
     fingerDrawing,
     shapeSnapEnabled,
+    highlighterStraighten = true,
+    autoFadeChrome = false,
     scribbleEraseEnabled,
     handwritingCleanup = true,
     ruler,
@@ -888,6 +895,33 @@ export const ContinuousPageStage = React.forwardRef<
   const highlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const inkCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hoverCursorRef = useRef<HTMLDivElement | null>(null);
+  // Container rect shared by all coalesced samples of one pointer event (one layout read).
+  const pointerRectRef = useRef<DOMRect | null>(null);
+  const trackHeightRef = useRef(0);
+  const autoFadeChromeRef = useRef(autoFadeChrome);
+  autoFadeChromeRef.current = autoFadeChrome;
+  const inkingClearTimerRef = useRef<number | null>(null);
+  const markInking = (on: boolean) => {
+    if (typeof document === 'undefined') return;
+    if (inkingClearTimerRef.current !== null) {
+      window.clearTimeout(inkingClearTimerRef.current);
+      inkingClearTimerRef.current = null;
+    }
+    if (on) {
+      if (autoFadeChromeRef.current) document.documentElement.dataset.snInking = '1';
+      return;
+    }
+    if (!document.documentElement.dataset.snInking) return;
+    inkingClearTimerRef.current = window.setTimeout(() => {
+      inkingClearTimerRef.current = null;
+      delete document.documentElement.dataset.snInking;
+    }, 450);
+  };
+  const hideHoverCursor = () => {
+    const el = hoverCursorRef.current;
+    if (el && el.style.display !== 'none') el.style.display = 'none';
+  };
 
   const [viewportSize, setViewportSize] = useState({ width: 1180, height: 740 });
   const viewportSizeRef = useRef(viewportSize);
@@ -1630,9 +1664,10 @@ export const ContinuousPageStage = React.forwardRef<
       track.style.pointerEvents = 'none';
       return;
     }
-    track.style.pointerEvents = 'auto';
+    if (track.style.pointerEvents !== 'auto') track.style.pointerEvents = 'auto';
     const scrollPos = Math.max(0, Math.min(maxScrollPx, 76 - t.ty));
-    const trackH = track.clientHeight || Math.max(120, vs.height - 160);
+    // Height from a ResizeObserver, so the per-frame update never forces a layout flush.
+    const trackH = trackHeightRef.current || track.clientHeight || Math.max(120, vs.height - 160);
     const thumbH = Math.max(32, Math.min(trackH * 0.65, (vs.height / contentSpanPx) * trackH));
     const progress = maxScrollPx > 0 ? scrollPos / maxScrollPx : 0;
     const thumbY = progress * Math.max(0, trackH - thumbH);
@@ -1743,7 +1778,10 @@ export const ContinuousPageStage = React.forwardRef<
         textLayerRef.current.style.transform = '';
       }
     }
-    if (containerRef.current) containerRef.current.dataset.zoom = t.scale.toFixed(2);
+    if (containerRef.current) {
+      const z = t.scale.toFixed(2);
+      if (containerRef.current.dataset.zoom !== z) containerRef.current.dataset.zoom = z;
+    }
     const worldY = Math.max(0, (76 - t.ty) / Math.max(0.1, t.scale));
     const isScrolled = worldY > 360;
     if (isScrolled !== scrolledDownRef.current) {
@@ -2510,6 +2548,31 @@ export const ContinuousPageStage = React.forwardRef<
     [fitToWidth, zoomAroundViewportCentre, worldWidth, worldHeight, darkPaper],
   );
 
+  // Scrollbar track height, kept current without a per-frame layout read.
+  useEffect(() => {
+    const track = scrollTrackRef.current;
+    if (!track || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      trackHeightRef.current = track.clientHeight;
+    });
+    ro.observe(track);
+    return () => ro.disconnect();
+  }, []);
+
+  // Never leave the toolbars faded after the stage goes away.
+  useEffect(
+    () => () => {
+      if (inkingClearTimerRef.current !== null) window.clearTimeout(inkingClearTimerRef.current);
+      if (typeof document !== 'undefined') delete document.documentElement.dataset.snInking;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    hideHoverCursor();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTool]);
+
   // Measure container immediately via ResizeObserver + visualViewport for crisp Split View / rotation
   useEffect(() => {
     const el = containerRef.current;
@@ -2686,7 +2749,7 @@ export const ContinuousPageStage = React.forwardRef<
   }, [transform, clearLiveOverlay]);
 
   const clientToWorld = useCallback((clientX: number, clientY: number) => {
-    const rect = containerRef.current?.getBoundingClientRect();
+    const rect = pointerRectRef.current ?? containerRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
     const { tx, ty, scale } = transformRef.current;
     return {
@@ -2915,6 +2978,7 @@ export const ContinuousPageStage = React.forwardRef<
       }
 
       activeModeRef.current = 'ink';
+      markInking(true);
       smootherRef.current.reset();
       livePtsRef.current = [];
       snappedShapeRef.current = null;
@@ -2956,6 +3020,7 @@ export const ContinuousPageStage = React.forwardRef<
         liveOverlayRafRef.current = null;
       }
       const mode = activeModeRef.current;
+      markInking(false);
 
       // Reach the actual lift-off point: map the pointerup / touchend sample exactly like a
       // move (world coords, ruler snap, writable clamp) and let the smoother end the stroke there.
@@ -3179,12 +3244,17 @@ export const ContinuousPageStage = React.forwardRef<
           lastSigPosRef.current = { x: pt.x, y: pt.y };
           snappedShapeRef.current = null;
           if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
-          if (shapeSnapEnabled && brushRef.current.tool !== 'highlighter') {
+          const isHighlighter = brushRef.current.tool === 'highlighter';
+          if (isHighlighter ? highlighterStraighten : shapeSnapEnabled) {
             holdTimerRef.current = window.setTimeout(() => {
-              const recognized = detectAndSnapShape(livePtsRef.current);
+              const recognized = detectAndSnapShape(
+                livePtsRef.current,
+                isHighlighter ? { lineOnly: true, horizontalSnapDeg: 10 } : undefined,
+              );
               if (recognized) {
                 snappedShapeRef.current = recognized;
-                if (recognized.shapeKind) {
+                // A straightened highlight is not a 'shape': no banner, no shape callback.
+                if (recognized.shapeKind && !isHighlighter) {
                   setLastShapeLabel(recognized.shapeKind);
                   onShapeSnapped?.(recognized.shapeKind);
                 }
@@ -3200,6 +3270,7 @@ export const ContinuousPageStage = React.forwardRef<
       activeTool,
       ruler,
       shapeSnapEnabled,
+      highlighterStraighten,
       clientToWorld,
       eraseAtPoint,
       beginInkSession,
@@ -3771,7 +3842,40 @@ export const ContinuousPageStage = React.forwardRef<
     }
   };
 
+  const updateHoverCursor = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = hoverCursorRef.current;
+    const container = containerRef.current;
+    if (!el || !container) return;
+    const tool = brushRef.current.tool;
+    const scale = transformRef.current.scale;
+    let d = 0;
+    let ring = false;
+    if (tool === 'eraser-stroke' || tool === 'eraser-pixel') {
+      d = 2 * Math.max(8, brushRef.current.size) * scale;
+      ring = true;
+    } else if ((tool === 'pen' || tool === 'highlighter') && e.pointerType === 'pen') {
+      d = Math.max(3, brushRef.current.size * scale);
+    }
+    if (d <= 0) {
+      hideHoverCursor();
+      return;
+    }
+    const rect = container.getBoundingClientRect();
+    const x = e.clientX - rect.left - d / 2;
+    const y = e.clientY - rect.top - d / 2;
+    el.style.display = 'block';
+    el.style.width = `${d}px`;
+    el.style.height = `${d}px`;
+    el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    el.style.border = ring ? '1.5px solid rgba(120, 113, 108, 0.85)' : 'none';
+    el.style.background = ring ? 'rgba(255, 255, 255, 0.18)' : brushRef.current.color;
+    el.style.opacity = ring ? '1' : tool === 'highlighter' ? '0.35' : '0.55';
+  };
+
   const handlePointerMove: React.PointerEventHandler<HTMLDivElement> = (e) => {
+    if (activePointerIdRef.current === null && e.pointerType !== 'touch') {
+      updateHoverCursor(e);
+    }
     if (
       e.pointerType === 'touch' ||
       (e.pointerType === 'pen' && stylusTouchOwnsPen()) ||
@@ -3799,16 +3903,22 @@ export const ContinuousPageStage = React.forwardRef<
         ? native.getCoalescedEvents()
         : null;
     const events = coalesced && coalesced.length > 0 ? coalesced : [native];
-    for (const event of events) {
-      moveInkSession(
-        event.clientX,
-        event.clientY,
-        event.pressure ?? e.pressure ?? 0.5,
-        event.tiltX ?? e.tiltX ?? 0,
-        event.tiltY ?? e.tiltY ?? 0,
-        e.pointerType,
-        event.timeStamp || performance.now(),
-      );
+    // The container cannot move between the coalesced samples of one event.
+    pointerRectRef.current = containerRef.current?.getBoundingClientRect() ?? null;
+    try {
+      for (const event of events) {
+        moveInkSession(
+          event.clientX,
+          event.clientY,
+          event.pressure ?? e.pressure ?? 0.5,
+          event.tiltX ?? e.tiltX ?? 0,
+          event.tiltY ?? e.tiltY ?? 0,
+          e.pointerType,
+          event.timeStamp || performance.now(),
+        );
+      }
+    } finally {
+      pointerRectRef.current = null;
     }
   };
 
@@ -3967,8 +4077,12 @@ export const ContinuousPageStage = React.forwardRef<
       data-stroke-count={page.strokes.length}
       data-last-shape={lastShapeLabel}
       data-zoom={transform.scale.toFixed(2)}
-      onPointerDown={handlePointerDown}
+      onPointerDown={(e) => {
+        hideHoverCursor();
+        handlePointerDown(e);
+      }}
       onPointerMove={handlePointerMove}
+      onPointerLeave={hideHoverCursor}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onContextMenu={(e) => e.preventDefault()}
@@ -4558,6 +4672,15 @@ export const ContinuousPageStage = React.forwardRef<
         ))}
       </div>
 
+      {/* Pencil hover / eraser preview (DOM writes only) */}
+      <div
+        ref={hoverCursorRef}
+        aria-hidden
+        data-testid="stage-hover-cursor"
+        className="pointer-events-none absolute left-0 top-0 z-[36] rounded-full"
+        style={{ display: 'none' }}
+      />
+
       {/* Viewport-aligned O(1) Live Stroke Canvas */}
       <canvas
         ref={liveCanvasRef}
@@ -4631,4 +4754,4 @@ export const ContinuousPageStage = React.forwardRef<
 
     </div>
   );
-});
+}));

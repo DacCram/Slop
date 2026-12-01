@@ -37,6 +37,12 @@ function interpolatePolyline(vertices: Array<{ x: number; y: number }>, step = 1
  */
 export function detectAndSnapShape(
   points: readonly InkPoint[],
+  opts?: {
+    /** Only ever return a straight line (the held-highlighter straighten). */
+    lineOnly?: boolean;
+    /** Snap to horizontal/vertical within this many degrees (default 6). */
+    horizontalSnapDeg?: number;
+  },
 ): { shapeKind: ShapeKind; points: InkPoint[] } | null {
   if (points.length < 4) return null;
 
@@ -62,9 +68,10 @@ export function detectAndSnapShape(
     let x2 = last.x;
     let y2 = last.y;
     const angle = Math.abs(Math.atan2(y2 - y1, x2 - x1));
-    if (angle < (6 * Math.PI) / 180 || Math.abs(angle - Math.PI) < (6 * Math.PI) / 180) {
+    const snap = ((opts?.horizontalSnapDeg ?? 6) * Math.PI) / 180;
+    if (angle < snap || Math.abs(angle - Math.PI) < snap) {
       y2 = y1;
-    } else if (Math.abs(angle - Math.PI / 2) < (6 * Math.PI) / 180) {
+    } else if (Math.abs(angle - Math.PI / 2) < snap) {
       x2 = x1;
     }
     return {
@@ -72,6 +79,8 @@ export function detectAndSnapShape(
       points: makeUniformPoints(interpolatePolyline([{ x: x1, y: y1 }, { x: x2, y: y2 }]), first),
     };
   }
+
+  if (opts?.lineOnly) return null;
 
   // Check if closed shape (start and end reasonably close)
   const closedDist = Math.hypot(last.x - first.x, last.y - first.y);
