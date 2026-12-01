@@ -810,7 +810,6 @@ export function EditorSearchField({
         data-testid="editor-search-overlay"
         data-popover-root="true"
         data-no-canvas-touch="true"
-        data-vv-pin="true"
         className={`pointer-events-auto fixed inset-x-0 z-50 px-3 sn-float-top sn-safe-x ${className ?? ''}`}
         {...rootHandlers}
       >

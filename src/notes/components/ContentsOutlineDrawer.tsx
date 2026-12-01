@@ -342,7 +342,6 @@ export function ContentsOutlineDrawer({
       onTouchStart={(e) => e.stopPropagation()}
       aria-hidden={!open}
       style={{ touchAction: 'none', overscrollBehavior: 'none' }}
-      data-vv-pin="true"
       className={`lg-surface-strong fixed bottom-24 right-3 z-30 flex w-[300px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-[32px] sn-float-drawer p-3.5 text-xs text-[var(--sn-ink)] transition-all duration-200 ease-out xl:w-[340px] min-[1800px]:w-[380px] ${
         open
           ? 'visible translate-x-0 opacity-100'

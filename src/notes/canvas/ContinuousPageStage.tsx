@@ -55,7 +55,6 @@ import type {
   ViewportTransform,
 } from '../ink/types';
 import { CanvasRuler } from './CanvasRuler';
-import { createPageZoomRecovery, pageZoomToStageTransform, pinChromeToViewport } from './pageZoomRecovery';
 
 type SafariGestureEvent = Event & { clientX: number; clientY: number; scale: number };
 
@@ -2606,93 +2605,6 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       window.visualViewport?.removeEventListener('resize', onVvResize);
     };
   }, []);
-
-  // iPad trackpad pinch zooms the whole page (Safari sends nothing cancellable), which pushes the
-  // toolbars off-screen. Once it settles, move that zoom onto the canvas and reset the page zoom.
-  useEffect(() => {
-    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
-    if (!vv) return;
-    const recovery = createPageZoomRecovery({
-      getViewport: () => window.visualViewport,
-      isBusy: () => {
-        if (directTouchesRef.current.size > 0 || activePointerIdRef.current !== null) return true;
-        const a = document.activeElement as HTMLElement | null;
-        return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
-      },
-      onConvert: (captured) => {
-        const el = containerRef.current;
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        if (!Number.isFinite(captured.scale) || captured.scale <= 0) return;
-        cancelMomentum();
-        applyLiveTransform(
-          (prev) => pageZoomToStageTransform(prev, captured, rect, MIN_ZOOM, MAX_ZOOM),
-          { immediateCommit: true },
-        );
-        paintCanvasesNow();
-      },
-    });
-    // While Safari's zoom is moving, the toolbars are hidden (they would scale and chase it). Once
-    // it settles the zoom moves to the canvas; if Safari refuses, the toolbars come back pinned to
-    // the visible screen at normal size.
-    const root = document.documentElement;
-    let showTimer: number | null = null;
-    let pinInterval: number | null = null;
-    let lastMoveTs = 0;
-    const isZoomed = () => {
-      const cur = window.visualViewport;
-      return !!cur && Number.isFinite(cur.scale) && Math.abs(cur.scale - 1) > 0.01;
-    };
-    const stopPinInterval = () => {
-      if (pinInterval !== null) window.clearInterval(pinInterval);
-      pinInterval = null;
-    };
-    const showChrome = () => {
-      showTimer = null;
-      if (!isZoomed()) {
-        pinChromeToViewport(document, null);
-        stopPinInterval();
-        delete root.dataset.snPageZooming;
-        return;
-      }
-      // Still waiting on the reset: keep hidden a little longer (never more than ~1.5s).
-      if (!recovery.hasGivenUp() && performance.now() - lastMoveTs < 1500) {
-        showTimer = window.setTimeout(showChrome, 150);
-        return;
-      }
-      pinChromeToViewport(document, window.visualViewport);
-      delete root.dataset.snPageZooming;
-      // Popovers and drawers opened while zoomed get pinned too.
-      if (pinInterval === null) {
-        pinInterval = window.setInterval(() => pinChromeToViewport(document, window.visualViewport), 300);
-      }
-    };
-    const onChange = () => {
-      recovery.onViewportChange();
-      if (showTimer !== null) window.clearTimeout(showTimer);
-      showTimer = null;
-      if (!isZoomed()) {
-        showChrome();
-        return;
-      }
-      lastMoveTs = performance.now();
-      root.dataset.snPageZooming = '1';
-      showTimer = window.setTimeout(showChrome, 180);
-    };
-    vv.addEventListener('resize', onChange);
-    vv.addEventListener('scroll', onChange);
-    onChange();
-    return () => {
-      vv.removeEventListener('resize', onChange);
-      vv.removeEventListener('scroll', onChange);
-      if (showTimer !== null) window.clearTimeout(showTimer);
-      stopPinInterval();
-      pinChromeToViewport(document, null);
-      delete root.dataset.snPageZooming;
-      recovery.dispose();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applyLiveTransform, cancelMomentum, paintCanvasesNow]);
 
   useEffect(() => {
     onZoomChange(transform.scale);
