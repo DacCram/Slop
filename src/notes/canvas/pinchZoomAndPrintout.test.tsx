@@ -726,6 +726,68 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     expect(mockRenderPage.mock.calls.map((c) => (c as unknown[])[2])).toEqual(settledScales);
   });
 
+  it('waits for fingers to lift and the view to settle before capturing the page preview', async () => {
+    await saveBlobRecord({
+      id: 'blob_pdf_1',
+      name: 'sample.pdf',
+      mimeType: 'application/pdf',
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      createdAt: 1000,
+    });
+    const onViewportSettled = vi.fn();
+    act(() => {
+      root.render(
+        <div style={{ width: 1024, height: 768 }}>
+          <ContinuousPageStage
+            page={makeTestPage(true)}
+            activeTool="pen"
+            activeColor="#000000"
+            activeSize={3}
+            activeOpacity={1}
+            darkPaper={false}
+            fingerDrawing={false}
+            shapeSnapEnabled={false}
+            scribbleEraseEnabled={false}
+            ruler={{ visible: false, cx: 400, cy: 300, angleDeg: 0, length: 400 }}
+            onRulerChange={vi.fn()}
+            selectedStrokeIds={[]}
+            onSelectionChange={vi.fn()}
+            onPageMutate={vi.fn()}
+            onUndo={vi.fn()}
+            onRedo={vi.fn()}
+            onZoomChange={vi.fn()}
+            onViewportSettled={onViewportSettled}
+          />
+        </div>,
+      );
+    });
+    const stage = host.querySelector('[data-testid="continuous-page-stage"]') as HTMLElement;
+    const touch = (type: string, touches: Array<{ identifier: number; clientX: number; clientY: number }>, changed = touches) => {
+      const evt = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(evt, { touches, targetTouches: touches, changedTouches: changed });
+      stage.dispatchEvent(evt);
+    };
+    const finger = [{ identifier: 701, clientX: 500, clientY: 400 }];
+
+    // The page tile renders while a finger is already on the glass.
+    act(() => touch('touchstart', finger));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    expect(mockRenderPage).toHaveBeenCalled();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1000));
+    });
+    // Mid-gesture: the capture (a long main-thread job) must not run.
+    expect(onViewportSettled).not.toHaveBeenCalled();
+
+    act(() => touch('touchend', [], finger));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1000));
+    });
+    expect(onViewportSettled).toHaveBeenCalledTimes(1);
+  });
+
   it('grows the printout surface with extension without moving the original page content', async () => {
     await saveBlobRecord({
       id: 'blob_pdf_extension_1',

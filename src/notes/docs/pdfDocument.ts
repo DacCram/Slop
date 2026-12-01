@@ -14,6 +14,37 @@ if (!isVitestOrNode) {
 }
 
 const activeRenderTasks = new WeakMap<HTMLCanvasElement, RenderTask>();
+
+/**
+ * pdf.js rasterises on the main thread, in ~15 ms slices per task per frame. With every
+ * visible page re-rendering at once (after a zoom, or several pages mounting during a
+ * fling) that is several slices per frame, which stutters on iPad. Queued renders (the
+ * editor's page tiles) run one at a time on touch devices, two elsewhere, newest first so
+ * the page that just came into view wins. Other callers (export, thumbnails) are unaffected.
+ */
+const QUEUED_RENDER_CONCURRENCY =
+  typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 1 ? 1 : 2;
+let queuedRendersActive = 0;
+const queuedRenderWaiters: Array<() => void> = [];
+
+function acquireQueuedRenderSlot(): Promise<void> {
+  if (queuedRendersActive < QUEUED_RENDER_CONCURRENCY) {
+    queuedRendersActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    queuedRenderWaiters.push(() => {
+      queuedRendersActive += 1;
+      resolve();
+    });
+  });
+}
+
+function releaseQueuedRenderSlot(): void {
+  queuedRendersActive = Math.max(0, queuedRendersActive - 1);
+  const next = queuedRenderWaiters.pop();
+  if (next) next();
+}
 /**
  * Latest renderPage call per canvas. A call that is still awaiting its page (or
  * the first-render analysis) when a newer call for the same canvas starts must
@@ -968,6 +999,14 @@ export async function loadPdfFromBuffer(
     }
   }
 
+  /**
+   * What each canvas currently shows (page and pixel size), set only once a render has
+   * fully painted it. A zoom past the canvas-area cap asks for the same pixel size again;
+   * that repeat is skipped instead of re-rasterising an identical bitmap. Per document,
+   * so a relinked or re-ranged PDF on the same canvas always renders.
+   */
+  const paintedCanvasKeys = new WeakMap<HTMLCanvasElement, string>();
+
   const computeTargetPixels = (
     info: (typeof pageSizes)[number],
     backingScale: number,
@@ -1020,6 +1059,19 @@ export async function loadPdfFromBuffer(
         detectedPrintoutRectPt: info.detectedPrintoutRectPt,
         detectedRectMethod: info.detectedRectMethod,
       };
+    },
+    cancelRender(canvas: HTMLCanvasElement): void {
+      canvasRenderGen.set(canvas, (canvasRenderGen.get(canvas) ?? 0) + 1);
+      const task = activeRenderTasks.get(canvas);
+      if (task) {
+        activeRenderTasks.delete(canvas);
+        try {
+          task.cancel();
+        } catch {
+          // ignore
+        }
+      }
+      paintedCanvasKeys.delete(canvas);
     },
     releasePage(index: number): void {
       const clamped = Math.max(0, Math.min(pageSizes.length - 1, index));
@@ -1114,7 +1166,7 @@ export async function loadPdfFromBuffer(
       index: number,
       canvas: HTMLCanvasElement,
       backingScale: number,
-      options?: { darkPaper?: boolean; transparentBackground?: boolean },
+      options?: { darkPaper?: boolean; transparentBackground?: boolean; queued?: boolean },
     ): Promise<void> {
       const clamped = Math.max(0, Math.min(pageSizes.length - 1, index));
       const info = pageSizes[clamped];
@@ -1177,68 +1229,95 @@ export async function loadPdfFromBuffer(
           // ignore
         }
       }
-
-      const offscreen =
-        typeof document !== 'undefined' ? document.createElement('canvas') : null;
-      const offCtx = offscreen ? offscreen.getContext('2d') : null;
-      const useDoubleBuffer = Boolean(offscreen && offCtx);
-      const renderTarget = useDoubleBuffer ? offscreen! : canvas;
-      const renderCtx = useDoubleBuffer ? offCtx! : visCtx;
-
-      if (renderTarget.width !== pixelW) renderTarget.width = pixelW;
-      if (renderTarget.height !== pixelH) renderTarget.height = pixelH;
-
-      renderCtx.save();
-      renderCtx.setTransform(1, 0, 0, 1, 0, 0);
-      if (options?.transparentBackground) {
-        renderCtx.clearRect(0, 0, pixelW, pixelH);
-      } else {
-        renderCtx.fillStyle = '#ffffff';
-        renderCtx.fillRect(0, 0, pixelW, pixelH);
-      }
-      renderCtx.restore();
-
-      const vp1 = page.getViewport({ scale: 1 });
-      const scaleX = pixelW / Math.max(1, vp1.width);
-      const scaleY = pixelH / Math.max(1, vp1.height);
-      const viewport = page.getViewport({ scale: scaleX });
-      const aspectRatio = scaleY / Math.max(0.0001, scaleX);
-      if (Math.abs(aspectRatio - 1) > 0.0001) {
-        renderCtx.setTransform(1, 0, 0, aspectRatio, 0, 0);
+      const paintKey = `${info.pdfPageNum}|${pixelW}x${pixelH}|${options?.transparentBackground ? 1 : 0}`;
+      if (
+        paintedCanvasKeys.get(canvas) === paintKey &&
+        canvas.width === pixelW &&
+        canvas.height === pixelH
+      ) {
+        // Already showing exactly this bitmap. Drop the superseded task too, so an older
+        // render at another size cannot paint over it when it finishes.
+        activeRenderTasks.delete(canvas);
+        return;
       }
 
-      const task = page.render({
-        canvasContext: renderCtx,
-        canvas: renderTarget,
-        viewport,
-        ...(options?.transparentBackground ? { background: 'rgba(0,0,0,0)' } : {}),
-      });
-      activeRenderTasks.set(canvas, task);
-
-      try {
-        await task.promise;
-        if (useDoubleBuffer && activeRenderTasks.get(canvas) === task) {
-          if (canvas.width !== pixelW) canvas.width = pixelW;
-          if (canvas.height !== pixelH) canvas.height = pixelH;
-          visCtx.save();
-          visCtx.setTransform(1, 0, 0, 1, 0, 0);
-          visCtx.clearRect(0, 0, pixelW, pixelH);
-          visCtx.drawImage(renderTarget, 0, 0);
-          visCtx.restore();
+      const queued = options?.queued === true;
+      if (queued) {
+        await acquireQueuedRenderSlot();
+        if (isStale()) {
+          releaseQueuedRenderSlot();
+          return;
         }
-      } catch (err) {
-        const msg = err instanceof Error ? err.name : String(err);
-        if (msg !== 'RenderingCancelledException') {
-          throw err;
+      }
+      try {
+        const offscreen =
+          typeof document !== 'undefined' ? document.createElement('canvas') : null;
+        const offCtx = offscreen ? offscreen.getContext('2d') : null;
+        const useDoubleBuffer = Boolean(offscreen && offCtx);
+        const renderTarget = useDoubleBuffer ? offscreen! : canvas;
+        if (!useDoubleBuffer) paintedCanvasKeys.delete(canvas);
+        const renderCtx = useDoubleBuffer ? offCtx! : visCtx;
+
+        if (renderTarget.width !== pixelW) renderTarget.width = pixelW;
+        if (renderTarget.height !== pixelH) renderTarget.height = pixelH;
+
+        renderCtx.save();
+        renderCtx.setTransform(1, 0, 0, 1, 0, 0);
+        if (options?.transparentBackground) {
+          renderCtx.clearRect(0, 0, pixelW, pixelH);
+        } else {
+          renderCtx.fillStyle = '#ffffff';
+          renderCtx.fillRect(0, 0, pixelW, pixelH);
+        }
+        renderCtx.restore();
+
+        const vp1 = page.getViewport({ scale: 1 });
+        const scaleX = pixelW / Math.max(1, vp1.width);
+        const scaleY = pixelH / Math.max(1, vp1.height);
+        const viewport = page.getViewport({ scale: scaleX });
+        const aspectRatio = scaleY / Math.max(0.0001, scaleX);
+        if (Math.abs(aspectRatio - 1) > 0.0001) {
+          renderCtx.setTransform(1, 0, 0, aspectRatio, 0, 0);
+        }
+
+        const task = page.render({
+          canvasContext: renderCtx,
+          canvas: renderTarget,
+          viewport,
+          ...(options?.transparentBackground ? { background: 'rgba(0,0,0,0)' } : {}),
+        });
+        activeRenderTasks.set(canvas, task);
+
+        try {
+          await task.promise;
+          if (useDoubleBuffer && activeRenderTasks.get(canvas) === task) {
+            if (canvas.width !== pixelW) canvas.width = pixelW;
+            if (canvas.height !== pixelH) canvas.height = pixelH;
+            visCtx.save();
+            visCtx.setTransform(1, 0, 0, 1, 0, 0);
+            visCtx.clearRect(0, 0, pixelW, pixelH);
+            visCtx.drawImage(renderTarget, 0, 0);
+            visCtx.restore();
+            paintedCanvasKeys.set(canvas, paintKey);
+          } else if (!useDoubleBuffer && activeRenderTasks.get(canvas) === task) {
+            paintedCanvasKeys.set(canvas, paintKey);
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.name : String(err);
+          if (msg !== 'RenderingCancelledException') {
+            throw err;
+          }
+        } finally {
+          if (activeRenderTasks.get(canvas) === task) {
+            activeRenderTasks.delete(canvas);
+          }
+          if (offscreen) {
+            offscreen.width = 0;
+            offscreen.height = 0;
+          }
         }
       } finally {
-        if (activeRenderTasks.get(canvas) === task) {
-          activeRenderTasks.delete(canvas);
-        }
-        if (offscreen) {
-          offscreen.width = 0;
-          offscreen.height = 0;
-        }
+        if (queued) releaseQueuedRenderSlot();
       }
     },
     async extractAllText(): Promise<string> {

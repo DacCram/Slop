@@ -53,8 +53,18 @@ export interface PrintoutDocument {
     index: number,
     canvas: HTMLCanvasElement,
     backingScale: number,
-    options?: { darkPaper?: boolean; transparentBackground?: boolean },
+    options?: {
+      darkPaper?: boolean;
+      transparentBackground?: boolean;
+      /**
+       * Queue behind other queued renders (the editor's page tiles), so only one or two
+       * pages rasterise at a time, newest first, instead of every visible page at once.
+       */
+      queued?: boolean;
+    },
   ): Promise<void>;
+  /** Stops any render in flight for `canvas` and forgets what it last painted there. */
+  cancelRender?(canvas: HTMLCanvasElement): void;
   renderTile?(
     index: number,
     targetFullW: number,

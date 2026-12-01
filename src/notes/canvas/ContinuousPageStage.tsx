@@ -207,6 +207,18 @@ export const PEN_GRACE_MS = 400;
 export const PALM_LEAD_MS = 500;
 /** A pen pointer with no events for this long is treated as lifted (lost pointerup). */
 const PEN_POINTER_STALE_MS = 5000;
+/**
+ * Margin (CSS px) painted around the paper/ink canvases on every side. A pan within it just
+ * slides the existing bitmap on the GPU instead of repainting three retina-size canvases
+ * every frame (the main scroll cost on iPad); the canvases repaint once the pan settles.
+ */
+const CANVAS_OVERSCAN_PX = 128;
+/** After the last pan frame, repaint at device-pixel alignment this much later. */
+const PAN_SETTLE_REPAINT_MS = 140;
+/** The settle-driven preview capture waits until the viewport has been still this long. */
+const PREVIEW_CAPTURE_IDLE_MS = 700;
+/** Gesture state is ignored after this long, so a lost touchend never blocks the preview. */
+const PREVIEW_CAPTURE_MAX_DEFER_MS = 8000;
 function isIpadDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
@@ -237,6 +249,17 @@ function getSupersampledDpr(viewportW: number, viewportH: number): number {
   const cap = Math.min(3, Math.max(2, native));
   const area = Math.max(1, viewportW * viewportH);
   return Math.max(1, Math.min(cap, Math.sqrt(12_000_000 / area)));
+}
+
+/**
+ * The overscan for a viewport, or 0 (no overscan, repaint every pan frame as before) when
+ * the padded canvases would pass ~16M px, iOS Safari's per-canvas limit.
+ */
+function getCanvasOverscan(viewportW: number, viewportH: number): number {
+  const dpr = getSupersampledDpr(viewportW, viewportH);
+  const ov = CANVAS_OVERSCAN_PX;
+  const area = (viewportW + 2 * ov) * dpr * ((viewportH + 2 * ov) * dpr);
+  return area <= 16_000_000 ? ov : 0;
 }
 
 function defaultTransform(): ViewportTransform {
@@ -360,13 +383,15 @@ function drawViewportPaper(
     const firstX = Math.max(24, Math.ceil(visLeft / 24) * 24);
     const firstY = Math.max(24, Math.ceil(visTop / 24) * 24);
     const radius = 1.15;
+    // One path for every dot (they never overlap), so one fill per repaint, not one per dot.
+    ctx.beginPath();
     for (let wy = firstY; wy <= visBottom; wy += 24) {
       for (let x = firstX; x < Math.min(worldWidth - 16, visRight); x += 24) {
-        ctx.beginPath();
+        ctx.moveTo(x + radius, wy);
         ctx.arc(x, wy, radius, 0, Math.PI * 2);
-        ctx.fill();
       }
     }
+    ctx.fill();
   }
 
   ctx.restore();
@@ -723,13 +748,27 @@ const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
   const annCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const onRenderedRef = useRef(onRendered);
   onRenderedRef.current = onRendered;
+  const docRef = useRef(item.doc);
+  docRef.current = item.doc;
+
+  // When the tile leaves the window, stop its render and hand its bitmap back right away;
+  // otherwise pages flung past keep rasterising and holding memory until GC.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    return () => {
+      if (!canvas) return;
+      docRef.current.cancelRender?.(canvas);
+      canvas.width = 0;
+      canvas.height = 0;
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let cancelled = false;
     void item.doc
-      .renderPage(item.pageIdx, canvas, backingScale, { darkPaper })
+      .renderPage(item.pageIdx, canvas, backingScale, { darkPaper, queued: true })
       .then(() => {
         if (!cancelled) onRenderedRef.current?.(item.key);
       })
@@ -747,6 +786,21 @@ const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
     : '';
   const annDoc = item.lockedAnnotationDoc;
   const annPageIdx = item.lockedAnnotationPdfPageIndex;
+  const annDocRef = useRef(annDoc);
+  annDocRef.current = annDoc;
+  const hasAnnCanvas = Boolean(annDoc && annPageIdx !== undefined && bounds);
+
+  // Same release for the locked-annotation canvas, only when it leaves (not on re-render).
+  useEffect(() => {
+    if (!hasAnnCanvas) return;
+    const annCanvas = annCanvasRef.current;
+    return () => {
+      if (!annCanvas) return;
+      annDocRef.current?.cancelRender?.(annCanvas);
+      annCanvas.width = 0;
+      annCanvas.height = 0;
+    };
+  }, [hasAnnCanvas]);
 
   useEffect(() => {
     const annCanvas = annCanvasRef.current;
@@ -761,6 +815,7 @@ const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
       .renderPage(annPageIdx, annCanvas, annBackingScale, {
         darkPaper,
         transparentBackground: true,
+        queued: true,
       })
       .catch(() => {});
   }, [annDoc, annPageIdx, bounds, boundsKey, item.contentWidth, darkPaper, backingScale]);
@@ -941,6 +996,10 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
   }
   const renderedPrintoutTileKeysRef = useRef<Set<string>>(new Set());
   const settledTimerRef = useRef<number | null>(null);
+  const settledDeferredSinceRef = useRef<number | null>(null);
+  /** True while fingers, momentum, a zoom or a pointer gesture are live. Assigned below. */
+  const isViewportBusyRef = useRef<() => boolean>(() => false);
+  const lastViewportMoveTsRef = useRef(0);
   const onViewportSettledRef = useRef(onViewportSettled);
   onViewportSettledRef.current = onViewportSettled;
   const onScrolledDownChangeRef = useRef(onScrolledDownChange);
@@ -990,6 +1049,11 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
   const lastStylusTouchTsRef = useRef(0);
   const lastPointerClientRef = useRef<{ x: number; y: number } | null>(null);
   const canvasRenderedTransformRef = useRef<ViewportTransform>(transform);
+  /** Viewport size and overscan the canvases were last painted with. */
+  const canvasPaintedSizeRef = useRef({ w: 0, h: 0, ov: 0 });
+  /** A content/size change is waiting: the next frame must repaint, not slide the bitmap. */
+  const fullPaintPendingRef = useRef(true);
+  const panSettleTimerRef = useRef<number | null>(null);
   const activeScaleTransformRef = useRef(false);
   const scaleCommitTimerRef = useRef<number | null>(null);
   // The one "ink touch" slot. It is held by the Pencil (stylus touch) or, with Finger Draw on,
@@ -1032,9 +1096,26 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
 
   const scheduleViewportSettled = useCallback((delayMs = 450) => {
     if (settledTimerRef.current) window.clearTimeout(settledTimerRef.current);
-    settledTimerRef.current = window.setTimeout(() => {
+    // The capture is a long main-thread job (canvas readback and image encode). Fired mid-
+    // gesture it showed up on iPad as a hitch, so wait until the viewport is still.
+    const fire = () => {
+      settledTimerRef.current = null;
+      const now = performance.now();
+      const since = settledDeferredSinceRef.current ?? now;
+      const busy = now - since < PREVIEW_CAPTURE_MAX_DEFER_MS && isViewportBusyRef.current();
+      const idleFor = now - lastViewportMoveTsRef.current;
+      if (busy || idleFor < PREVIEW_CAPTURE_IDLE_MS) {
+        settledDeferredSinceRef.current = since;
+        settledTimerRef.current = window.setTimeout(
+          fire,
+          Math.max(150, PREVIEW_CAPTURE_IDLE_MS - idleFor),
+        );
+        return;
+      }
+      settledDeferredSinceRef.current = null;
       onViewportSettledRef.current?.();
-    }, delayMs);
+    };
+    settledTimerRef.current = window.setTimeout(fire, delayMs);
   }, []);
 
   const flushViewportNow = useCallback((targetPageId: string, vp: ViewportTransform) => {
@@ -1054,6 +1135,8 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     w: 0,
     h: 0,
   });
+  /** Bumped on page switch so the placement memo re-reads the restored scroll position. */
+  const [worldLayoutNonce, setWorldLayoutNonce] = useState(0);
   const [lastShapeLabel, setLastShapeLabel] = useState<string>('');
   const [selectionPreview, setSelectionPreview] = useState<{
     dx: number;
@@ -1172,6 +1255,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     loadedPageIdRef.current = page.id;
     renderedPrintoutTileKeysRef.current.clear();
     setContinuousExtra({ w: 0, h: 0 });
+    setWorldLayoutNonce((n) => n + 1);
     const saved = readPersistedViewport(pageRef.current);
     const nextT = saved ?? defaultTransform();
     restoredWorldYRef.current = Math.max(0, (76 - nextT.ty) / Math.max(0.1, nextT.scale));
@@ -1203,6 +1287,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       onFlush();
       if (settledTimerRef.current) window.clearTimeout(settledTimerRef.current);
       if (scaleCommitTimerRef.current) window.clearTimeout(scaleCommitTimerRef.current);
+      if (panSettleTimerRef.current) window.clearTimeout(panSettleTimerRef.current);
       if (scrollBarFadeTimerRef.current) window.clearTimeout(scrollBarFadeTimerRef.current);
       if (momentumRafRef.current) window.cancelAnimationFrame(momentumRafRef.current);
       if (scrollAnimRafRef.current) window.cancelAnimationFrame(scrollAnimRafRef.current);
@@ -1387,7 +1472,12 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
 
   // Compute continuous printout placements & dynamic world dimensions (+700 right, +900 bottom)
   // Decoupled from page.strokes unless an original-base printout has margin strokes.
-  const { placedPages, placedPageRects, worldWidth, worldHeight } = useMemo(() => {
+  const {
+    placedPages,
+    placedPageRects,
+    worldWidth: baseWorldWidth,
+    worldHeight: baseWorldHeight,
+  } = useMemo(() => {
     const items: PlacedPrintoutPage[] = [];
     const rects: PlacedPageRect[] = [];
     let maxW =
@@ -1612,10 +1702,6 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       maxY = Math.max(maxY, tbl.y + tbl.rows.length * 44 + 900);
     }
 
-    if (page.paperSize === 'continuous') {
-      maxW = Math.max(maxW, continuousExtra.w);
-      maxY = Math.max(maxY, continuousExtra.h);
-    }
     if (restoredWorldYRef.current > 0) {
       maxY = Math.max(maxY, restoredWorldYRef.current + viewportSizeRef.current.height + 900);
     }
@@ -1640,8 +1726,18 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     loadedDocs,
     loadedLockedAnnotationDocs,
     lockedAnnotationUrls,
-    continuousExtra,
+    worldLayoutNonce,
   ]);
+  // The endless canvas grows outside the memo, so growing it while scrolling keeps the
+  // placements (and every resolved stroke) as they are.
+  const worldWidth =
+    page.paperSize === 'continuous'
+      ? Math.max(baseWorldWidth, Math.ceil(continuousExtra.w))
+      : baseWorldWidth;
+  const worldHeight =
+    page.paperSize === 'continuous'
+      ? Math.max(baseWorldHeight, Math.ceil(continuousExtra.h))
+      : baseWorldHeight;
 
   const placedPageRectsRef = useRef<PlacedPageRect[]>(placedPageRects);
   placedPageRectsRef.current = placedPageRects;
@@ -1693,10 +1789,17 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     const wd = worldDimsRef.current;
     const curPage = pageRef.current;
     const dpr = getSupersampledDpr(vs.width, vs.height);
-    const pw = Math.max(1, Math.round(vs.width * dpr));
-    const ph = Math.max(1, Math.round(vs.height * dpr));
+    const ov = getCanvasOverscan(vs.width, vs.height);
+    const pw = Math.max(1, Math.round((vs.width + 2 * ov) * dpr));
+    const ph = Math.max(1, Math.round((vs.height + 2 * ov) * dpr));
 
     canvasRenderedTransformRef.current = { ...t };
+    canvasPaintedSizeRef.current = { w: vs.width, h: vs.height, ov };
+    fullPaintPendingRef.current = false;
+    if (panSettleTimerRef.current !== null) {
+      window.clearTimeout(panSettleTimerRef.current);
+      panSettleTimerRef.current = null;
+    }
     if (paperCanvasRef.current) paperCanvasRef.current.style.transform = '';
     if (highlighterCanvasRef.current) highlighterCanvasRef.current.style.transform = '';
     if (inkCanvasRef.current) inkCanvasRef.current.style.transform = '';
@@ -1709,10 +1812,10 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       if (pCtx) {
         drawViewportPaper(
           pCtx,
-          vs.width,
-          vs.height,
-          t.tx,
-          t.ty,
+          vs.width + 2 * ov,
+          vs.height + 2 * ov,
+          t.tx + ov,
+          t.ty + ov,
           t.scale,
           wd.width,
           wd.height,
@@ -1728,10 +1831,10 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     }
 
     const activeStrokes = erasingWorkingStrokesRef.current ?? resolvedStrokesRef.current;
-    const visMinX = -t.tx / Math.max(0.01, t.scale) - 40;
-    const visMaxX = (vs.width - t.tx) / Math.max(0.01, t.scale) + 40;
-    const visMinY = -t.ty / Math.max(0.01, t.scale) - 40;
-    const visMaxY = (vs.height - t.ty) / Math.max(0.01, t.scale) + 40;
+    const visMinX = -(t.tx + ov) / Math.max(0.01, t.scale) - 40;
+    const visMaxX = (vs.width + ov - t.tx) / Math.max(0.01, t.scale) + 40;
+    const visMinY = -(t.ty + ov) / Math.max(0.01, t.scale) - 40;
+    const visMaxY = (vs.height + ov - t.ty) / Math.max(0.01, t.scale) + 40;
 
     const paintLayer = (canvas: HTMLCanvasElement | null, isHl: boolean) => {
       if (!canvas) return;
@@ -1742,7 +1845,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, pw, ph);
-      ctx.setTransform(dpr * t.scale, 0, 0, dpr * t.scale, t.tx * dpr, t.ty * dpr);
+      ctx.setTransform(dpr * t.scale, 0, 0, dpr * t.scale, (t.tx + ov) * dpr, (t.ty + ov) * dpr);
       for (const stroke of activeStrokes) {
         if (isHl ? stroke.tool !== 'highlighter' : stroke.tool === 'highlighter') continue;
         if (
@@ -1824,25 +1927,67 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     }
     updateVerticalScrollbar(t, activeScaleTransformRef.current);
 
+    const rt = canvasRenderedTransformRef.current;
+    const painted = canvasPaintedSizeRef.current;
+    const setCanvasShift = (shift: string) => {
+      for (const c of [paperCanvasRef.current, highlighterCanvasRef.current, inkCanvasRef.current]) {
+        if (c && c.style.transform !== shift) c.style.transform = shift;
+      }
+    };
+
     if (activeScaleTransformRef.current) {
-      const rt = canvasRenderedTransformRef.current;
       const sRatio = t.scale / Math.max(0.01, rt.scale);
-      const dx = t.tx - rt.tx * sRatio;
-      const dy = t.ty - rt.ty * sRatio;
-      const gpuDelta =
+      // The canvases sit at (-ov, -ov) with their transform origin there, so scaling about
+      // that corner needs ov * (1 - sRatio) added back to keep the zoom anchored.
+      const dx = t.tx - rt.tx * sRatio + painted.ov * (1 - sRatio);
+      const dy = t.ty - rt.ty * sRatio + painted.ov * (1 - sRatio);
+      setCanvasShift(
         Math.abs(sRatio - 1) > 0.0005
           ? `translate3d(${dx}px, ${dy}px, 0) scale(${sRatio})`
-          : `translate3d(${dx}px, ${dy}px, 0)`;
-      if (paperCanvasRef.current) paperCanvasRef.current.style.transform = gpuDelta;
-      if (highlighterCanvasRef.current) highlighterCanvasRef.current.style.transform = gpuDelta;
-      if (inkCanvasRef.current) inkCanvasRef.current.style.transform = gpuDelta;
+          : `translate3d(${dx}px, ${dy}px, 0)`,
+      );
+      return;
+    }
+
+    // A pure pan that stays inside the painted margin: slide the bitmap, repaint on settle.
+    const vs = viewportSizeRef.current;
+    const pdx = t.tx - rt.tx;
+    const pdy = t.ty - rt.ty;
+    if (
+      !fullPaintPendingRef.current &&
+      painted.ov > 0 &&
+      painted.w === vs.width &&
+      painted.h === vs.height &&
+      t.scale === rt.scale &&
+      Math.abs(pdx) <= painted.ov &&
+      Math.abs(pdy) <= painted.ov
+    ) {
+      if (pdx === 0 && pdy === 0) {
+        setCanvasShift('');
+        return;
+      }
+      setCanvasShift(`translate3d(${pdx}px, ${pdy}px, 0)`);
+      if (panSettleTimerRef.current !== null) window.clearTimeout(panSettleTimerRef.current);
+      panSettleTimerRef.current = window.setTimeout(() => {
+        panSettleTimerRef.current = null;
+        if (activeScaleTransformRef.current) {
+          fullPaintPendingRef.current = true;
+          return;
+        }
+        paintCanvasesNow();
+      }, PAN_SETTLE_REPAINT_MS);
       return;
     }
 
     paintCanvasesNow();
   }, [paintCanvasesNow, updateVerticalScrollbar]);
 
-  const scheduleRenderFrame = useCallback(() => {
+  /**
+   * Render on the next frame. A `panOnly` request (the view moved, nothing else changed) may
+   * slide the existing bitmap; any other request repaints the canvases.
+   */
+  const scheduleRenderFrame = useCallback((opts?: { panOnly?: boolean }) => {
+    if (opts?.panOnly !== true) fullPaintPendingRef.current = true;
     if (renderRafRef.current !== null) return;
     renderRafRef.current = window.requestAnimationFrame(() => {
       renderRafRef.current = null;
@@ -1859,6 +2004,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       const next = typeof updater === 'function' ? updater(prev) : updater;
       const scaleChanged = Math.abs(next.scale - prev.scale) > 0.0001;
       transformRef.current = next;
+      lastViewportMoveTsRef.current = performance.now();
 
       if (scaleChanged && !opts?.immediateCommit) {
         activeScaleTransformRef.current = true;
@@ -1890,7 +2036,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
         return;
       }
 
-      scheduleRenderFrame();
+      scheduleRenderFrame({ panOnly: true });
       const now = performance.now();
       if (now - lastCommitTsRef.current >= 100) {
         lastCommitTsRef.current = now;
@@ -1964,10 +2110,11 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     const viewRightWorld = (-transform.tx + viewportSize.width) / transform.scale;
     const viewBottomWorld = (-transform.ty + viewportSize.height) / transform.scale;
     if (viewRightWorld > worldWidth - 360 || viewBottomWorld > worldHeight - 420) {
-      setContinuousExtra((prev) => ({
-        w: viewRightWorld > worldWidth - 360 ? Math.max(prev.w, Math.ceil(viewRightWorld + 900)) : prev.w,
-        h: viewBottomWorld > worldHeight - 420 ? Math.max(prev.h, Math.ceil(viewBottomWorld + 1100)) : prev.h,
-      }));
+      setContinuousExtra((prev) => {
+        const w = viewRightWorld > worldWidth - 360 ? Math.max(prev.w, Math.ceil(viewRightWorld + 900)) : prev.w;
+        const h = viewBottomWorld > worldHeight - 420 ? Math.max(prev.h, Math.ceil(viewBottomWorld + 1100)) : prev.h;
+        return w === prev.w && h === prev.h ? prev : { w, h };
+      });
     }
   }, [transform, viewportSize, worldWidth, worldHeight, page.paperSize]);
 
@@ -2615,10 +2762,22 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
   );
   useEffect(() => {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 2;
-    const timer = window.setTimeout(() => {
-      const next = Math.max(2, dpr) * Math.max(1, transform.scale);
-      setPdfBackingScale(Math.min(6, Number(next.toFixed(2))));
-    }, 260);
+    // Rounded up to half steps (never below what the zoom needs), so small zoom changes
+    // don't re-rasterise every visible page.
+    const next = Math.min(6, Math.ceil(Math.max(2, dpr) * Math.max(1, transform.scale) * 2) / 2);
+    let retries = 0;
+    let timer = 0;
+    const apply = () => {
+      // Re-rasterising pages is main-thread work: hold it until the fingers, momentum and
+      // zoom are done, so it never lands inside the next pinch or fling.
+      if (retries < 20 && isViewportBusyRef.current()) {
+        retries += 1;
+        timer = window.setTimeout(apply, 180);
+        return;
+      }
+      setPdfBackingScale(next);
+    };
+    timer = window.setTimeout(apply, 260);
     return () => window.clearTimeout(timer);
   }, [transform.scale]);
 
@@ -2663,15 +2822,21 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
   }, [
     scheduleRenderFrame,
     viewportSize,
-    transform,
     worldWidth,
     worldHeight,
+    page.id,
     page.paperTemplate,
     page.paperColor,
     page.lineColor,
     resolvedStrokes,
     darkPaper,
   ]);
+
+  // A transform commit re-syncs the text layer; the canvases repaint only if they don't
+  // already show this view (the paths that commit a zoom paint just before committing).
+  useEffect(() => {
+    scheduleRenderFrame({ panOnly: true });
+  }, [scheduleRenderFrame, transform]);
 
   // Live stroke / lasso / eraser refs
   const smootherRef = useRef(new StrokePointSmoother());
@@ -2708,6 +2873,13 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
 
   // Direct finger touch tracking for pan / 2-3 finger tap & exclusive pointer-pinch tracking
   const directTouchesRef = useRef<Map<number, ActiveTouch>>(new Map());
+  isViewportBusyRef.current = () =>
+    directTouchesRef.current.size > 0 ||
+    momentumRafRef.current !== null ||
+    scrollAnimRafRef.current !== null ||
+    activeScaleTransformRef.current ||
+    gestureAnchorRef.current !== null ||
+    activeModeRef.current !== 'none';
   const panStateRef = useRef<{ x: number; y: number } | null>(null);
   const gestureStartRef = useRef<{ time: number; maxCount: number; moved: boolean }>({
     time: 0,
@@ -3446,7 +3618,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
             panStateRef.current = { x: touch.clientX, y: touch.clientY };
             panVelocityRef.current = { vx: 0, vy: 0, lastTime: performance.now() };
             pinchStateRef.current = null;
-            setIsPanning(true);
+            if (brushRef.current.tool === 'pan') setIsPanning(true);
           }
           directTouchesRef.current.set(touch.identifier, {
             id: touch.identifier,
@@ -3809,7 +3981,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       activePointerIdRef.current = e.pointerId;
       panStateRef.current = { x: e.clientX, y: e.clientY };
       panVelocityRef.current = { vx: 0, vy: 0, lastTime: performance.now() };
-      setIsPanning(true);
+      if (brushRef.current.tool === 'pan') setIsPanning(true);
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
@@ -4061,6 +4233,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     return { minX, minY, maxX, maxY };
   }, [selectedStrokeIds, selectedTextBoxIds, resolvedStrokes, page.textBoxes]);
 
+  const canvasOverscan = getCanvasOverscan(viewportSize.width, viewportSize.height);
   const cursorClass =
     activeTool === 'pan'
       ? isPanning
@@ -4102,8 +4275,10 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
         ref={paperCanvasRef}
         data-preview-layer="paper"
         style={{
-          width: `${viewportSize.width}px`,
-          height: `${viewportSize.height}px`,
+          left: `${-canvasOverscan}px`,
+          top: `${-canvasOverscan}px`,
+          width: `${viewportSize.width + 2 * canvasOverscan}px`,
+          height: `${viewportSize.height + 2 * canvasOverscan}px`,
           transformOrigin: '0 0',
           willChange: 'transform',
         }}
@@ -4577,10 +4752,10 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
         ref={highlighterCanvasRef}
         data-preview-layer="highlighter"
         style={{
-          left: 0,
-          top: 0,
-          width: `${viewportSize.width}px`,
-          height: `${viewportSize.height}px`,
+          left: `${-canvasOverscan}px`,
+          top: `${-canvasOverscan}px`,
+          width: `${viewportSize.width + 2 * canvasOverscan}px`,
+          height: `${viewportSize.height + 2 * canvasOverscan}px`,
           opacity: darkPaper ? 0.42 : 0.58,
           mixBlendMode: darkPaper ? 'screen' : 'multiply',
           transformOrigin: '0 0',
@@ -4594,10 +4769,10 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
         ref={inkCanvasRef}
         data-preview-layer="ink"
         style={{
-          left: 0,
-          top: 0,
-          width: `${viewportSize.width}px`,
-          height: `${viewportSize.height}px`,
+          left: `${-canvasOverscan}px`,
+          top: `${-canvasOverscan}px`,
+          width: `${viewportSize.width + 2 * canvasOverscan}px`,
+          height: `${viewportSize.height + 2 * canvasOverscan}px`,
           transformOrigin: '0 0',
           willChange: 'transform',
         }}

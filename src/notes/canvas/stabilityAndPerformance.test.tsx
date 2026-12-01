@@ -550,6 +550,148 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     vi.useRealTimers();
   });
 
+  const parseShift = (transform: string) => {
+    const m = transform.match(/translate3d\(([-\d.e]+)px,\s*([-\d.e]+)px/);
+    const s = transform.match(/scale\(([-\d.e]+)\)/);
+    return { x: m ? Number(m[1]) : 0, y: m ? Number(m[2]) : 0, s: s ? Number(s[1]) : 1 };
+  };
+
+  it('slides the painted ink during a finger pan inside the overscan, then repaints once settled', () => {
+    vi.useFakeTimers();
+    const page = makePage({ strokes: [makeStroke('s_pan', 100, 100, 220, 140)] });
+    const { stage } = renderStage(page, 'pen');
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    const inkCanvas = stage.querySelector('canvas[data-preview-layer="ink"]') as HTMLCanvasElement;
+    const paperCanvas = stage.querySelector('canvas[data-preview-layer="paper"]') as HTMLCanvasElement;
+    const inkCtx = inkCanvas.getContext('2d') as unknown as { clearRect: ReturnType<typeof vi.fn> };
+    // The canvases are padded by the overscan on every side.
+    expect(inkCanvas.style.left).toBe('-128px');
+    expect(paperCanvas.style.top).toBe('-128px');
+    const clearsBefore = inkCtx.clearRect.mock.calls.length;
+
+    const dispatchTouch = (
+      type: 'touchstart' | 'touchmove' | 'touchend',
+      touches: Array<{ identifier: number; clientX: number; clientY: number }>,
+      changedTouches = touches,
+    ) => {
+      const evt = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(evt, { touches, targetTouches: touches, changedTouches });
+      stage.dispatchEvent(evt);
+    };
+    act(() => {
+      dispatchTouch('touchstart', [{ identifier: 601, clientX: 400, clientY: 400 }]);
+      dispatchTouch('touchmove', [{ identifier: 601, clientX: 400, clientY: 340 }]);
+      vi.advanceTimersByTime(20);
+    });
+    // No repaint mid-pan: the existing bitmap is moved 60px up on the GPU.
+    expect(inkCtx.clearRect.mock.calls.length).toBe(clearsBefore);
+    expect(parseShift(inkCanvas.style.transform)).toEqual({ x: 0, y: -60, s: 1 });
+    expect(parseShift(paperCanvas.style.transform)).toEqual({ x: 0, y: -60, s: 1 });
+
+    act(() => {
+      dispatchTouch('touchmove', [{ identifier: 601, clientX: 400, clientY: 320 }]);
+      vi.advanceTimersByTime(20);
+    });
+    expect(inkCtx.clearRect.mock.calls.length).toBe(clearsBefore);
+    expect(parseShift(inkCanvas.style.transform).y).toBe(-80);
+
+    // Held still: one sharp repaint at the new position, and the shift is cleared.
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(inkCtx.clearRect.mock.calls.length).toBeGreaterThan(clearsBefore);
+    expect(inkCanvas.style.transform).toBe('');
+    act(() => {
+      dispatchTouch('touchend', [], [{ identifier: 601, clientX: 400, clientY: 320 }]);
+      vi.advanceTimersByTime(50);
+    });
+    vi.useRealTimers();
+  });
+
+  it('repaints on every frame once a pan goes past the overscan', () => {
+    vi.useFakeTimers();
+    const page = makePage({ strokes: [makeStroke('s_far', 100, 100, 220, 140)] });
+    const { stage } = renderStage(page, 'pen');
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    const inkCanvas = stage.querySelector('canvas[data-preview-layer="ink"]') as HTMLCanvasElement;
+    const inkCtx = inkCanvas.getContext('2d') as unknown as { clearRect: ReturnType<typeof vi.fn> };
+    const clearsBefore = inkCtx.clearRect.mock.calls.length;
+    const evt = (type: string, y: number, changed = true) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      const t = [{ identifier: 602, clientX: 400, clientY: y }];
+      Object.assign(e, { touches: type === 'touchend' ? [] : t, targetTouches: t, changedTouches: changed ? t : [] });
+      stage.dispatchEvent(e);
+    };
+    act(() => {
+      evt('touchstart', 500);
+      evt('touchmove', 300);
+      vi.advanceTimersByTime(20);
+    });
+    expect(inkCtx.clearRect.mock.calls.length).toBeGreaterThan(clearsBefore);
+    expect(inkCanvas.style.transform).toBe('');
+    act(() => {
+      evt('touchend', 300);
+      vi.advanceTimersByTime(50);
+    });
+    vi.useRealTimers();
+  });
+
+  it('keeps padded canvases anchored to the pinch midpoint while zooming', () => {
+    vi.useFakeTimers();
+    const page = makePage({ strokes: [makeStroke('s_anchor', 100, 100, 220, 140)] });
+    const { stage } = renderStage(page, 'pen');
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    const inkCanvas = stage.querySelector('canvas[data-preview-layer="ink"]') as HTMLCanvasElement;
+    const world = stage.querySelector('[data-stage-world="true"]') as HTMLElement;
+    const before = parseShift(world.style.transform);
+    const dispatchTouch = (
+      type: 'touchstart' | 'touchmove' | 'touchend',
+      touches: Array<{ identifier: number; clientX: number; clientY: number }>,
+      changedTouches = touches,
+    ) => {
+      const evt = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(evt, { touches, targetTouches: touches, changedTouches });
+      stage.dispatchEvent(evt);
+    };
+    const fingers = [
+      { identifier: 611, clientX: 300, clientY: 300 },
+      { identifier: 612, clientX: 400, clientY: 300 },
+    ];
+    const spread = [
+      { identifier: 611, clientX: 250, clientY: 300 },
+      { identifier: 612, clientX: 450, clientY: 300 },
+    ];
+    act(() => {
+      dispatchTouch('touchstart', fingers);
+      dispatchTouch('touchmove', spread);
+      vi.advanceTimersByTime(20);
+    });
+    const after = parseShift(world.style.transform);
+    const shift = parseShift(inkCanvas.style.transform);
+    expect(after.s).toBeGreaterThan(before.s);
+    // A world point drawn into the padded canvas must land where the world layer puts it.
+    const ov = 128;
+    for (const w of [0, 150, 600]) {
+      const canvasX = before.x + ov + w * before.s; // CSS px inside the padded canvas
+      const screenX = -ov + shift.x + shift.s * canvasX;
+      expect(screenX).toBeCloseTo(after.x + w * after.s, 3);
+      const canvasY = before.y + ov + w * before.s;
+      const screenY = -ov + shift.y + shift.s * canvasY;
+      expect(screenY).toBeCloseTo(after.y + w * after.s, 3);
+    }
+    act(() => {
+      dispatchTouch('touchend', [], spread);
+      vi.advanceTimersByTime(200);
+    });
+    vi.useRealTimers();
+  });
+
   it('erases stroke visually while pen is still held down and never draws a circle for stroke eraser', () => {
     vi.useFakeTimers();
     const s1 = makeStroke('s_instant', 120, 120, 260, 120);
