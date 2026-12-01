@@ -72,6 +72,27 @@ export interface ContinuousPageStageHandle {
   primeBrush: (next: Partial<StageBrush>) => void;
   getPlacedPages: () => PlacedPageRect[];
   captureViewportPreview: () => string | null;
+  /** Put the top of a printout page just under the floating header. */
+  scrollToPage: (printoutId: string, pageIndex: number) => void;
+  /** World-space find-in-document highlights; activeIndex gets the stronger outline. */
+  setSearchHits: (hits: StageWorldRect[], activeIndex: number) => void;
+  /** Bring a world rect on screen (keeping the zoom) only when it is not already visible. */
+  scrollToWorldRect: (rect: StageWorldRect) => void;
+  getPrintoutDocument: (printoutId: string) => PrintoutDocument | null;
+}
+
+export interface StageWorldRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface StageVisiblePage {
+  printoutId: string;
+  pageIndex: number;
+  pageNumber: number;
+  pageCount: number;
 }
 
 export interface StageBrush {
@@ -116,6 +137,8 @@ interface ContinuousPageStageProps {
   onPlacedPagesChange?: (placedPages: PlacedPageRect[]) => void;
   onViewportSettled?: () => void;
   onScrolledDownChange?: (scrolledDown: boolean) => void;
+  /** Fires when the printout page at 40% of the viewport height changes (no React state). */
+  onVisiblePageChange?: (page: StageVisiblePage | null) => void;
   zoomTarget?: { x: number; y: number } | null;
 }
 
@@ -853,6 +876,7 @@ export const ContinuousPageStage = React.forwardRef<
     onPlacedPagesChange,
     onViewportSettled,
     onScrolledDownChange,
+    onVisiblePageChange,
     zoomTarget,
   },
   ref,
@@ -887,6 +911,9 @@ export const ContinuousPageStage = React.forwardRef<
   onViewportSettledRef.current = onViewportSettled;
   const onScrolledDownChangeRef = useRef(onScrolledDownChange);
   onScrolledDownChangeRef.current = onScrolledDownChange;
+  const onVisiblePageChangeRef = useRef(onVisiblePageChange);
+  onVisiblePageChangeRef.current = onVisiblePageChange;
+  const lastVisiblePageKeyRef = useRef<string>('');
   const scrolledDownRef = useRef(false);
 
   // Live brush used by the input pipeline. Tool buttons prime it synchronously so the next
@@ -1005,6 +1032,12 @@ export const ContinuousPageStage = React.forwardRef<
   } | null>(null);
 
   const [loadedDocs, setLoadedDocs] = useState<Map<string, PrintoutDocument>>(() => new Map());
+  const loadedDocsRef = useRef(loadedDocs);
+  loadedDocsRef.current = loadedDocs;
+  const [searchHits, setSearchHits] = useState<{ hits: StageWorldRect[]; activeIndex: number }>({
+    hits: [],
+    activeIndex: -1,
+  });
   const [loadedLockedAnnotationDocs, setLoadedLockedAnnotationDocs] = useState<
     Map<string, PrintoutDocument>
   >(() => new Map());
@@ -1685,7 +1718,7 @@ export const ContinuousPageStage = React.forwardRef<
         ) {
           continue;
         }
-        drawStroke(ctx, stroke, { darkPaper });
+        drawStroke(ctx, stroke, { darkPaper, cacheOutline: true });
       }
       ctx.restore();
     };
@@ -1716,6 +1749,40 @@ export const ContinuousPageStage = React.forwardRef<
     if (isScrolled !== scrolledDownRef.current) {
       scrolledDownRef.current = isScrolled;
       onScrolledDownChangeRef.current?.(isScrolled);
+    }
+    if (onVisiblePageChangeRef.current) {
+      const rects = placedPageRectsRef.current;
+      const anchorY = (viewportSizeRef.current.height * 0.4 - t.ty) / Math.max(0.1, t.scale);
+      // Rects are laid out top to bottom: binary search for the last one starting above the anchor.
+      let lo = 0;
+      let hi = rects.length - 1;
+      let found = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (rects[mid].y <= anchorY) {
+          found = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      const r = found >= 0 ? rects[found] : rects[0];
+      const key = r ? r.printoutId + ':' + r.pageIndex + ':' + rects.length : '';
+      if (key !== lastVisiblePageKeyRef.current) {
+        lastVisiblePageKeyRef.current = key;
+        if (!r) {
+          onVisiblePageChangeRef.current(null);
+        } else {
+          let count = 0;
+          for (const x of rects) if (x.printoutId === r.printoutId) count++;
+          onVisiblePageChangeRef.current({
+            printoutId: r.printoutId,
+            pageIndex: r.pageIndex,
+            pageNumber: r.pageIndex + 1,
+            pageCount: count,
+          });
+        }
+      }
     }
     updateVerticalScrollbar(t, activeScaleTransformRef.current);
 
@@ -1988,6 +2055,42 @@ export const ContinuousPageStage = React.forwardRef<
         brushRef.current = { ...brushRef.current, ...next };
       },
       getPlacedPages: () => placedPageRectsRef.current,
+      scrollToPage: (printoutId: string, pageIndex: number) => {
+        const rect = placedPageRectsRef.current.find(
+          (r) => r.printoutId === printoutId && r.pageIndex === pageIndex,
+        );
+        if (!rect) return;
+        cancelMomentum();
+        applyLiveTransform(
+          (prev) => ({ ...prev, ty: Math.round(96 - (rect.y - 12) * prev.scale) }),
+          { immediateCommit: true },
+        );
+      },
+      setSearchHits: (hits: StageWorldRect[], activeIndex: number) => {
+        setSearchHits({ hits, activeIndex });
+      },
+      scrollToWorldRect: (rect: StageWorldRect) => {
+        const el = containerRef.current;
+        const vw = el && el.clientWidth > 0 ? el.clientWidth : viewportSizeRef.current.width;
+        const vh = el && el.clientHeight > 0 ? el.clientHeight : viewportSizeRef.current.height;
+        const cur = transformRef.current;
+        const left = rect.x * cur.scale + cur.tx;
+        const top = rect.y * cur.scale + cur.ty;
+        const right = left + rect.width * cur.scale;
+        const bottom = top + rect.height * cur.scale;
+        const horizontallyVisible = left >= 8 && right <= vw - 8;
+        if (horizontallyVisible && top >= 96 && bottom <= vh - 96) return;
+        cancelMomentum();
+        applyLiveTransform(
+          (prev) => ({
+            ...prev,
+            tx: horizontallyVisible ? prev.tx : Math.round(vw / 2 - (rect.x + rect.width / 2) * prev.scale),
+            ty: Math.round(vh * 0.4 - (rect.y + rect.height / 2) * prev.scale),
+          }),
+          { immediateCommit: true },
+        );
+      },
+      getPrintoutDocument: (printoutId: string) => loadedDocsRef.current.get(printoutId) ?? null,
       captureViewportPreview: () => {
         if (activeModeRef.current !== 'none') {
           return null;
@@ -3916,6 +4019,29 @@ export const ContinuousPageStage = React.forwardRef<
             onRendered={handleTileRendered}
           />
         ))}
+
+        {/* Find-in-document highlights */}
+        {searchHits.hits.length > 0 && (
+          <div data-testid="stage-search-hits" className="pointer-events-none absolute inset-0 z-[2]">
+            {searchHits.hits.map((h, i) => (
+              <div
+                key={i + ':' + h.x + ':' + h.y}
+                data-active={i === searchHits.activeIndex ? 'true' : undefined}
+                className="absolute rounded-[2px]"
+                style={{
+                  left: h.x - 1,
+                  top: h.y - 1,
+                  width: h.width + 2,
+                  height: h.height + 2,
+                  background: darkPaper ? 'rgba(255, 214, 102, 0.35)' : 'rgba(255, 221, 87, 0.55)',
+                  mixBlendMode: darkPaper ? 'screen' : 'multiply',
+                  boxShadow:
+                    i === searchHits.activeIndex ? '0 0 0 2px rgba(217, 119, 87, 0.95)' : undefined,
+                }}
+              />
+            ))}
+          </div>
+        )}
 
         {/* Images */}
         {page.images.map((img: PageImageItem) => {

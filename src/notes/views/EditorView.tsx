@@ -46,7 +46,6 @@ import {
   Search,
   Settings,
   Shapes,
-  Share2,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -59,7 +58,33 @@ import {
   Wand2,
   FolderInput,
   X,
+  MoreHorizontal,
+  Share as ShareIcon,
+  Download,
+  FileImage,
+  FileCode2,
+  BookCopy,
+  Hash,
+  CornerUpLeft,
 } from 'lucide-react';
+import { flushSync } from 'react-dom';
+import {
+  EditorSearchField,
+  useEditorSearchOverlayShortcut,
+  type EditorSearchCommand,
+  type EditorSearchHit,
+} from '../components/EditorSearchField';
+import { SharePdfPopover } from '../components/SharePdfPopover';
+import { useSharePdf } from '../features/useSharePdf';
+import { safePdfName } from '../features/sharePdf';
+import {
+  downloadFile,
+  exportNotebookPdfFile,
+  exportPngFile,
+  exportSvgFile,
+  selectNotebookPages,
+  slopcardsCsvFile,
+} from '../features/pageExportActions';
 import {
   createSofpShape,
   createSplShape,
@@ -68,6 +93,7 @@ import {
 import {
   ContinuousPageStage,
   type ContinuousPageStageHandle,
+  type StageVisiblePage,
 } from '../canvas/ContinuousPageStage';
 import { NotesThemePicker } from '../components/NotesThemePicker';
 import { PageThumbnail } from '../components/PageThumbnail';
@@ -115,9 +141,14 @@ import {
   extractDocxOutlineEntries,
   extractPdfOutline,
   extractPptxOutlineEntries,
+  findActiveOutlineEntry,
+  getOutlineRefreshPlan,
   getVisibleChapters,
   isNoisyOutline,
-  mergeOutlinePreservingManual,
+  mergeOutlineForPrintout,
+  OUTLINE_ALGO_VERSION,
+  reextractPrintoutOutline,
+  resolveOutlineEntryWorldY,
 } from '../docs/outline';
 import {
   detectPdfPagePrintoutRects,
@@ -156,7 +187,7 @@ interface EditorViewProps {
   onSelectPage: (pageId: string) => void;
   onOpenNotebook: (notebookId: string) => void;
   onBackDashboard: () => void;
-  onOpenCommandPalette: () => void;
+  onOpenCommandPalette: (view?: 'search' | 'shortcuts') => void;
   onOpenSettings: () => void;
   onOpenFindTags: () => void;
   onOpenTodos: () => void;
@@ -487,7 +518,22 @@ export function EditorView({
 
   // Modals
   const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [exportModalTab, setExportModalTab] = useState<'export' | 'flashcards' | 'tasks'>('export');
+  const [exportModalTab, setExportModalTab] = useState<'flashcards' | 'tasks'>('flashcards');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [searchOverlayOpen, setSearchOverlayOpen] = useState(false);
+  const searchOverlayInputRef = useRef<HTMLInputElement | null>(null);
+  const [visiblePage, setVisiblePage] = useState<StageVisiblePage | null>(null);
+  const [goToOpen, setGoToOpen] = useState(false);
+  const [goToDraft, setGoToDraft] = useState('');
+  const [jumpBack, setJumpBack] = useState<{ y: number; label: string } | null>(null);
+  const sharePdf = useSharePdf({
+    onOutcome: (outcome, file) => {
+      if (outcome === 'downloaded') {
+        setStatusBanner(`Saved ${file.name}`);
+        window.setTimeout(() => setStatusBanner(null), 2800);
+      }
+    },
+  });
   const [readerOpen, setReaderOpen] = useState(false);
   const [lockModalOpen, setLockModalOpen] = useState(false);
   const [versionModalOpen, setVersionModalOpen] = useState(false);
@@ -602,6 +648,8 @@ export function EditorView({
     setStudioOpen(false);
     setThicknessOpen(false);
     setToolSubmenu('none');
+    setMoreOpen(false);
+    setGoToOpen(false);
   }, []);
 
   const lastPreviewCaptureAtRef = useRef<number>(0);
@@ -708,6 +756,8 @@ export function EditorView({
     insertOpen ||
     studioOpen ||
     thicknessOpen ||
+    moreOpen ||
+    goToOpen ||
     toolSubmenu !== 'none';
 
   useEffect(() => {
@@ -804,66 +854,6 @@ export function EditorView({
       setRetryingConversion(false);
     }
   }, [updatePage]);
-
-  // Auto-heal noisy legacy outlines (e.g. >5 entries on a single page, non-monotonic, or >60 entries)
-  const healedOutlinePageIdsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (!page || healedOutlinePageIdsRef.current.has(page.id)) return;
-    const ol = page.outline ?? [];
-    if (!isNoisyOutline(ol)) return;
-
-    const pdfPrintout = page.printouts.find(
-      (pr) => pr.kind === 'pdf' || Boolean(pr.canonicalPdfBlobId),
-    );
-    if (!pdfPrintout) return;
-
-    healedOutlinePageIdsRef.current.add(page.id);
-    let cancelled = false;
-    let idleId: number | null = null;
-    const timer = window.setTimeout(() => {
-      const runHeal = () => {
-        if (cancelled) return;
-        void (async () => {
-          try {
-            const rec = await loadBlobRecord(pdfPrintout.canonicalPdfBlobId ?? pdfPrintout.blobId);
-            if (!rec || cancelled) return;
-            const extracted = await extractPdfOutline(rec.bytes, {
-              printoutId: pdfPrintout.id,
-              baseYOffset: pdfPrintout.y,
-              geminiApiKey: getStoredGeminiKey(),
-              cropRectsPt: pdfPrintout.pageTransforms?.map((t) => t.rectPt),
-            });
-            if (cancelled || extracted.length === 0) return;
-            void updatePage({
-              ...page,
-              outline: mergeOutlinePreservingManual(page.outline, extracted),
-            });
-          } catch {
-            // ignore
-          }
-        })();
-      };
-      const ric = (
-        window as Window & {
-          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-        }
-      ).requestIdleCallback;
-      if (typeof ric === 'function') {
-        idleId = ric(runHeal, { timeout: 3000 });
-      } else {
-        runHeal();
-      }
-    }, 5000);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      if (idleId !== null) {
-        (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(
-          idleId,
-        );
-      }
-    };
-  }, [page?.id, page?.outline?.length, page?.printouts.length, updatePage]);
 
   const handleInsertVectorShape = useCallback(
     (kind: VectorShapeKind) => {
@@ -1342,6 +1332,10 @@ export function EditorView({
           setReaderOpen(false);
           return;
         }
+        if (searchOverlayOpen) {
+          setSearchOverlayOpen(false);
+          return;
+        }
         if (
           nbSwitcherOpen ||
           secSwitcherOpen ||
@@ -1350,6 +1344,8 @@ export function EditorView({
           insertOpen ||
           studioOpen ||
           thicknessOpen ||
+          moreOpen ||
+          goToOpen ||
           toolSubmenu !== 'none'
         ) {
           closeAllPopovers();
@@ -1364,6 +1360,10 @@ export function EditorView({
           e.preventDefault();
           setSelectedStrokeIds([]);
           setSelectedTextBoxIds([]);
+          return;
+        }
+        if (fullscreen) {
+          setFullscreen(false);
           return;
         }
         if (activeTool === 'text') {
@@ -1385,6 +1385,18 @@ export function EditorView({
       if (mod && key === 'y') {
         e.preventDefault();
         handleRedo();
+        return;
+      }
+      if (mod && key === 'g') {
+        e.preventDefault();
+        closeAllPopovers();
+        setGoToDraft('');
+        setGoToOpen(true);
+        return;
+      }
+      if (!mod && e.key === '?') {
+        e.preventDefault();
+        onOpenCommandPalette('shortcuts');
         return;
       }
       if (mod && key === 'a') {
@@ -1598,7 +1610,194 @@ export function EditorView({
     handleRedo,
     mutatePage,
     closeAllPopovers,
+    searchOverlayOpen,
+    moreOpen,
+    goToOpen,
+    fullscreen,
+    onOpenCommandPalette,
   ]);
+
+  // ---- Jumps remember where you were, so a Contents/search/go-to jump can be undone ----
+  const jumpToWorldY = useCallback((y: number) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const from = stage.getCurrentWorldY();
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    if (Math.abs(y - from) > vh * 1.2) {
+      const rects = stage.getPlacedPages();
+      let label = 'previous spot';
+      for (const r of rects) if (r.y <= from + 40) label = `p. ${r.pageIndex + 1}`;
+      setJumpBack({ y: from, label });
+    }
+    stage.scrollToWorldY(y);
+  }, []);
+
+  useEffect(() => {
+    if (!jumpBack) return;
+    const t = window.setTimeout(() => setJumpBack(null), 12000);
+    return () => window.clearTimeout(t);
+  }, [jumpBack]);
+
+  const jumpToPrintoutPage = useCallback(
+    (printoutId: string, pageIndex: number) => {
+      const rect = stageRef.current
+        ?.getPlacedPages()
+        .find((r) => r.printoutId === printoutId && r.pageIndex === pageIndex);
+      if (rect) jumpToWorldY(rect.y - 12);
+    },
+    [jumpToWorldY],
+  );
+
+  // ---- Find in document: highlight hits on the stage and bring the active one on screen ----
+  const handleSearchHits = useCallback((hits: EditorSearchHit[], activeIndex: number) => {
+    const exact = hits.map((h, i) => ({ h, i })).filter(({ h }) => !h.approximate);
+    const rects = exact.map(({ h }) => ({ x: h.x, y: h.y, width: h.width, height: h.height }));
+    const active = exact.findIndex(({ i }) => i === activeIndex);
+    stageRef.current?.setSearchHits(rects, active);
+  }, []);
+  const handleSearchJump = useCallback((rect: { x: number; y: number; width: number; height: number }) => {
+    stageRef.current?.scrollToWorldRect(rect);
+  }, []);
+  const getSearchPlacedPages = useCallback(() => stageRef.current?.getPlacedPages() ?? [], []);
+  const getSearchDocument = useCallback(
+    (printoutId: string) => stageRef.current?.getPrintoutDocument(printoutId) ?? null,
+    [],
+  );
+  const getSearchViewportWorldY = useCallback(() => stageRef.current?.getCurrentWorldY() ?? 0, []);
+  const openSearchOverlay = useCallback(() => {
+    closeAllPopovers();
+    // Focus inside the tap so iOS raises the keyboard.
+    flushSync(() => setSearchOverlayOpen(true));
+    searchOverlayInputRef.current?.focus();
+  }, [closeAllPopovers]);
+  useEditorSearchOverlayShortcut(() => {
+    closeAllPopovers();
+    setSearchOverlayOpen(true);
+  }, Boolean(page));
+  useEffect(() => {
+    if (!searchOverlayOpen) stageRef.current?.setSearchHits([], -1);
+  }, [searchOverlayOpen]);
+
+  // ---- Exports (moved here from the old share modal) ----
+  const runExport = useCallback(async (label: string, make: () => Promise<File>) => {
+    setMoreOpen(false);
+    setStatusBanner(`${label}…`);
+    try {
+      const file = await make();
+      downloadFile(file);
+      setStatusBanner(`Saved ${file.name}`);
+    } catch (err) {
+      setStatusBanner(err instanceof Error ? err.message : String(err));
+    }
+    window.setTimeout(() => setStatusBanner(null), 3200);
+  }, []);
+  const exportPagePdf = useCallback(() => {
+    if (!page) return;
+    closeAllPopovers();
+    sharePdf.share([page], safePdfName(page.title), 'download');
+  }, [page, sharePdf, closeAllPopovers]);
+  const exportNotebookPdf = useCallback(() => {
+    if (!page) return;
+    void runExport('Exporting notebook PDF', () =>
+      exportNotebookPdfFile(selectNotebookPages(pages, page.notebookId), notebook?.title ?? 'Notebook'),
+    );
+  }, [page, pages, notebook, runExport]);
+  const exportPng = useCallback(() => {
+    if (page) void runExport('Rendering PNG', () => exportPngFile(page));
+  }, [page, runExport]);
+  const exportSvg = useCallback(() => {
+    if (page) void runExport('Exporting SVG', () => exportSvgFile(page));
+  }, [page, runExport]);
+  const exportSlopcardsCsv = useCallback(() => {
+    if (page) void runExport('Building SlopCards CSV', () => slopcardsCsvFile(page, notebook, section));
+  }, [page, notebook, section, runExport]);
+  const openSlopcardsModal = useCallback(
+    (tab: 'flashcards' | 'tasks') => {
+      closeAllPopovers();
+      setExportModalTab(tab);
+      setExportModalOpen(true);
+    },
+    [closeAllPopovers],
+  );
+
+  const searchCommands = useMemo<EditorSearchCommand[]>(
+    () => [
+      { id: 'export-pdf', label: 'Download page as PDF', keywords: ['export', 'pdf', 'download', 'save'], run: exportPagePdf },
+      { id: 'share-pdf', label: 'Share page as PDF', keywords: ['share', 'send', 'airdrop', 'mail'], run: () => { if (page) sharePdf.share([page], safePdfName(page.title)); } },
+      { id: 'export-notebook', label: 'Download whole notebook as PDF', keywords: ['export', 'notebook', 'pdf'], run: exportNotebookPdf },
+      { id: 'export-png', label: 'Export page as PNG (300 DPI)', keywords: ['png', 'image', 'picture'], run: exportPng },
+      { id: 'export-svg', label: 'Export page as SVG', keywords: ['svg', 'vector'], run: exportSvg },
+      { id: 'slopcards-csv', label: 'SlopCards CSV', keywords: ['csv', 'anki', 'flashcards', 'slopcards'], run: exportSlopcardsCsv },
+      { id: 'flashcards', label: 'Make flashcards…', keywords: ['flashcards', 'slopcards', 'gemini', 'study'], run: () => openSlopcardsModal('flashcards') },
+      { id: 'tasks', label: 'Send to-dos to Tasks…', keywords: ['tasks', 'todo', 'to-do'], run: () => openSlopcardsModal('tasks') },
+      { id: 'go-to-page', label: 'Go to page…', hint: formatShortcut('G'), keywords: ['page', 'jump', 'goto'], run: () => { setGoToDraft(''); setGoToOpen(true); } },
+      { id: 'contents', label: 'Show Contents', keywords: ['contents', 'outline', 'chapters', 'toc'], run: () => setOutlineOpen(true) },
+      { id: 'fullscreen', label: 'Zen fullscreen', keywords: ['fullscreen', 'zen', 'focus'], run: () => setFullscreen(true) },
+      { id: 'shortcuts', label: 'Keyboard shortcuts', hint: '?', keywords: ['keys', 'help', 'shortcuts'], run: () => onOpenCommandPalette('shortcuts') },
+      { id: 'settings', label: 'Settings', keywords: ['settings', 'preferences', 'theme'], run: onOpenSettings },
+    ],
+    [page, sharePdf, exportPagePdf, exportNotebookPdf, exportPng, exportSvg, exportSlopcardsCsv, openSlopcardsModal, formatShortcut, onOpenCommandPalette, onOpenSettings],
+  );
+
+  // The share orb: native share sheet on iPad/iPhone, a download on PC.
+  const handleShareClick = useCallback(() => {
+    if (!page) return;
+    closeAllPopovers();
+    sharePdf.share([page], safePdfName(page.title));
+  }, [page, sharePdf, closeAllPopovers]);
+  const handleSharePointerDown = useCallback(() => {
+    if (page) sharePdf.prewarm([page], safePdfName(page.title));
+  }, [page, sharePdf]);
+  const sharePdfReset = sharePdf.reset;
+  useEffect(() => () => sharePdfReset(), [page?.id, sharePdfReset]);
+
+  // Contents produced by an older detector are refreshed once, in idle time, against the live
+  // layout. Manual bookmarks and other printouts' entries are never touched.
+  const outlineRefreshRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!page || placedPages.length === 0) return;
+    const todo = page.printouts.filter(
+      (pr) => getOutlineRefreshPlan(pr) && !outlineRefreshRef.current.has(pr.id),
+    );
+    if (todo.length === 0) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        for (const pr of todo) {
+          if (cancelled) return;
+          outlineRefreshRef.current.add(pr.id);
+          const plan = getOutlineRefreshPlan(pr);
+          if (!plan) continue;
+          try {
+            const rec = await loadBlobRecord(plan.blobId);
+            if (!rec || cancelled) continue;
+            const placed = stageRef.current?.getPlacedPages() ?? placedPages;
+            const extracted = await reextractPrintoutOutline(rec.bytes, pr, placed, {
+              geminiApiKey: getStoredGeminiKey(),
+            });
+            const latest = pageRef.current;
+            if (cancelled || !latest || latest.id !== page.id) return;
+            void updatePage({
+              ...latest,
+              outline:
+                extracted.length > 0
+                  ? mergeOutlineForPrintout(latest.outline, pr.id, extracted)
+                  : latest.outline,
+              printouts: latest.printouts.map((x) =>
+                x.id === pr.id ? { ...x, outlineVersion: OUTLINE_ALGO_VERSION } : x,
+              ),
+            });
+          } catch {
+            // Keep the old Contents; try again next session.
+          }
+        }
+      })();
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [page?.id, page?.printouts.length, placedPages.length, updatePage]);
 
   if (!page) {
     return (
@@ -1708,6 +1907,7 @@ export function EditorView({
             onPlacedPagesChange={setPlacedPages}
             onViewportSettled={captureCurrentPreview}
             onScrolledDownChange={setScrolledDown}
+            onVisiblePageChange={setVisiblePage}
           />
         )}
       </div>
@@ -1724,7 +1924,7 @@ export function EditorView({
             data-no-canvas-touch="true"
             onPointerDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
-            className="lg-pill pointer-events-auto relative flex min-w-0 max-w-[68vw] items-center gap-1 px-1.5 py-1.5 sm:max-w-[62vw]"
+            className="lg-pill pointer-events-auto relative flex min-w-0 max-w-[68vw] shrink items-center gap-1 px-1.5 py-1.5 sm:max-w-[62vw] lg:max-w-[38vw] xl:max-w-[34vw]"
           >
             <button
               type="button"
@@ -2012,15 +2212,31 @@ export function EditorView({
               style={{ backgroundColor: saveDotColor }}
             />
 
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              title={`Search & Commands (${formatShortcut('K')})`}
-              aria-label="Search"
-              className="lg-orb h-8 w-8 shrink-0 text-[var(--sn-muted)]"
-            >
-              <Search className="h-3.5 w-3.5" />
-            </button>
+          </div>
+
+          {/* Integrated search: a real field in the top bar on iPad landscape and PC */}
+          <div
+            data-popover-root="true"
+            data-no-canvas-touch="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            className="pointer-events-auto relative hidden min-w-[200px] flex-1 justify-center px-1 lg:flex"
+          >
+            <EditorSearchField
+              variant="inline"
+              page={page}
+              getPlacedPages={getSearchPlacedPages}
+              getDocument={getSearchDocument}
+              getViewportWorldY={getSearchViewportWorldY}
+              outline={getVisibleChapters(page.outline ?? [])}
+              onJumpToOutline={(entry) =>
+                jumpToWorldY(resolveOutlineEntryWorldY(entry, stageRef.current?.getPlacedPages() ?? placedPages))
+              }
+              commands={searchCommands}
+              onHitsChange={handleSearchHits}
+              onJump={handleSearchJump}
+              onOpenPage={onSelectPage}
+            />
           </div>
 
           {/* Top-Right Floating Utility Cluster */}
@@ -2031,6 +2247,17 @@ export function EditorView({
             onTouchStart={(e) => e.stopPropagation()}
             className="pointer-events-auto relative flex shrink-0 items-center gap-1.5"
           >
+            {/* Search orb for narrower screens (opens a full-width search sheet) */}
+            <button
+              type="button"
+              data-testid="btn-editor-search"
+              onClick={openSearchOverlay}
+              title={`Search (${formatShortcut('F')})`}
+              aria-label="Search"
+              className="lg-orb h-10 w-10 text-[var(--sn-ink)] lg:hidden"
+            >
+              <Search className="h-4 w-4" />
+            </button>
             {/* Contents & Outline Orb (Right Side) */}
             <button
               type="button"
@@ -2041,9 +2268,11 @@ export function EditorView({
                   const next = !o;
                   if (next && page.outline?.length) {
                     const curY = stageRef.current?.getCurrentWorldY() ?? 0;
-                    const sorted = [...page.outline].sort((a, b) => a.yOffset - b.yOffset);
-                    const match =
-                      [...sorted].reverse().find((e) => e.yOffset <= curY + 80) ?? sorted[0];
+                    const match = findActiveOutlineEntry(
+                      getVisibleChapters(page.outline),
+                      curY,
+                      stageRef.current?.getPlacedPages() ?? placedPages,
+                    );
                     if (match) setActiveOutlineEntryId(match.id);
                   }
                   return next;
@@ -2094,20 +2323,36 @@ export function EditorView({
               <SlidersHorizontal className="h-4 w-4" />
             </button>
 
-            {/* Share / Export Orb */}
+            {/* Share: the system share sheet on iPad/iPhone, a PDF download on PC */}
             <button
               type="button"
               data-testid="btn-editor-share"
-              onClick={() => {
-                closeAllPopovers();
-                setExportModalTab('export');
-                setExportModalOpen(true);
-              }}
-              title="Share, Vector PDF Export & SlopCards"
-              aria-label="Share and Export"
-              className="lg-orb h-10 w-10 text-[var(--sn-ink)]"
+              onPointerDown={handleSharePointerDown}
+              onClick={handleShareClick}
+              title="Share as PDF"
+              aria-label="Share as PDF"
+              className={`lg-orb h-10 w-10 ${
+                sharePdf.state.phase !== 'idle' ? 'lg-orb-active' : 'text-[var(--sn-ink)]'
+              }`}
             >
-              <Share2 className="h-4 w-4" />
+              <ShareIcon className="h-4 w-4" />
+            </button>
+
+            {/* More: exports, SlopCards, page tools */}
+            <button
+              type="button"
+              data-testid="btn-editor-more-menu"
+              onClick={() => {
+                const next = !moreOpen;
+                closeAllPopovers();
+                setMoreOpen(next);
+              }}
+              title="Export & more"
+              aria-label="More"
+              aria-expanded={moreOpen}
+              className={`lg-orb h-10 w-10 ${moreOpen ? 'lg-orb-active' : 'text-[var(--sn-ink)]'}`}
+            >
+              <MoreHorizontal className="h-4 w-4" />
             </button>
 
             <button
@@ -2115,7 +2360,7 @@ export function EditorView({
               onClick={onOpenSettings}
               title="Settings & Shortcuts"
               aria-label="Settings"
-              className="lg-orb hidden h-10 w-10 text-[var(--sn-muted)] sm:inline-flex"
+              className="lg-orb hidden h-10 w-10 text-[var(--sn-muted)] xl:inline-flex"
             >
               <Settings className="h-4 w-4" />
             </button>
@@ -2126,12 +2371,112 @@ export function EditorView({
                 closeAllPopovers();
                 setFullscreen(true);
               }}
-              title="Zen Fullscreen"
+              title="Zen Fullscreen (Esc to leave)"
               aria-label="Fullscreen"
-              className="lg-orb hidden h-10 w-10 text-[var(--sn-muted)] sm:inline-flex"
+              className="lg-orb hidden h-10 w-10 text-[var(--sn-muted)] xl:inline-flex"
             >
               <Maximize2 className="h-4 w-4" />
             </button>
+
+            <SharePdfPopover
+              state={sharePdf.state}
+              onShareNow={sharePdf.shareNow}
+              onDownload={sharePdf.download}
+              onCancel={sharePdf.dismiss}
+              onMoreOptions={() => {
+                sharePdf.dismiss();
+                closeAllPopovers();
+                setMoreOpen(true);
+              }}
+              className="absolute right-0 top-12 z-50"
+            />
+
+            {moreOpen && (
+              <div
+                data-testid="editor-more-popover"
+                className="lg-surface-strong absolute right-0 top-12 z-50 max-h-[78dvh] w-[19rem] overflow-y-auto rounded-[26px] p-2 text-xs sn-scrollbar-thin xl:w-[34rem]"
+              >
+                <div className="xl:grid xl:grid-cols-2 xl:gap-x-2">
+                  <div>
+                    <div className="px-3 pb-1 pt-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--sn-subtle)]">
+                      Export
+                    </div>
+                    {[
+                      { id: 'btn-export-page-pdf', icon: <Download className="h-3.5 w-3.5" />, label: 'Download PDF', hint: 'This page · vector, with bookmarks', run: exportPagePdf },
+                      { id: 'btn-export-notebook-pdf', icon: <BookCopy className="h-3.5 w-3.5" />, label: 'Whole notebook PDF', hint: notebook?.title ?? 'All pages in this notebook', run: exportNotebookPdf },
+                      { id: 'btn-export-png-300dpi', icon: <FileImage className="h-3.5 w-3.5" />, label: 'PNG image', hint: '300 DPI, for printing', run: exportPng },
+                      { id: 'btn-export-svg', icon: <FileCode2 className="h-3.5 w-3.5" />, label: 'SVG vector', hint: 'Ink, shapes and text', run: exportSvg },
+                    ].map((row) => (
+                      <button
+                        key={row.id}
+                        type="button"
+                        data-testid={row.id}
+                        onClick={row.run}
+                        className="sn-menu-row flex min-h-[44px] w-full items-center gap-3 rounded-[18px] px-3 py-2 text-left"
+                      >
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-accent)]">
+                          {row.icon}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-medium text-[var(--sn-ink)]">{row.label}</span>
+                          <span className="block truncate text-[11px] text-[var(--sn-muted)]">{row.hint}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <div>
+                    <div className="px-3 pb-1 pt-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--sn-subtle)]">
+                      Study
+                    </div>
+                    {[
+                      { id: 'btn-more-flashcards', icon: <Sparkles className="h-3.5 w-3.5" />, label: 'Make flashcards…', hint: 'SlopCards · Gemini or CSV', run: () => openSlopcardsModal('flashcards') },
+                      { id: 'btn-export-slopcards-csv', icon: <Table2 className="h-3.5 w-3.5" />, label: 'SlopCards CSV', hint: 'Download a deck file', run: exportSlopcardsCsv },
+                      { id: 'btn-more-tasks', icon: <CheckSquare className="h-3.5 w-3.5" />, label: 'Send to-dos to Tasks…', hint: 'SlopCards Tasks', run: () => openSlopcardsModal('tasks') },
+                      { id: 'btn-more-goto', icon: <Hash className="h-3.5 w-3.5" />, label: 'Go to page…', hint: formatShortcut('G'), run: () => { closeAllPopovers(); setGoToDraft(''); setGoToOpen(true); } },
+                    ].map((row) => (
+                      <button
+                        key={row.id}
+                        type="button"
+                        data-testid={row.id}
+                        onClick={row.run}
+                        className="sn-menu-row flex min-h-[44px] w-full items-center gap-3 rounded-[18px] px-3 py-2 text-left"
+                      >
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--sn-surface-soft)] text-[var(--sn-accent)]">
+                          {row.icon}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-medium text-[var(--sn-ink)]">{row.label}</span>
+                          <span className="block truncate text-[11px] text-[var(--sn-muted)]">{row.hint}</span>
+                        </span>
+                      </button>
+                    ))}
+                    <div className="xl:hidden">
+                      <div className="mx-3 my-1 h-px bg-[var(--sn-glass-border)]" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeAllPopovers();
+                          onOpenSettings();
+                        }}
+                        className="sn-menu-row flex min-h-[44px] w-full items-center gap-3 rounded-[18px] px-3 py-2 text-left text-[13px] font-medium text-[var(--sn-ink)]"
+                      >
+                        <Settings className="h-4 w-4 text-[var(--sn-muted)]" /> Settings
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeAllPopovers();
+                          setFullscreen(true);
+                        }}
+                        className="sn-menu-row flex min-h-[44px] w-full items-center gap-3 rounded-[18px] px-3 py-2 text-left text-[13px] font-medium text-[var(--sn-ink)]"
+                      >
+                        <Maximize2 className="h-4 w-4 text-[var(--sn-muted)]" /> Zen fullscreen
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Insert Liquid Glass Popover */}
             {insertOpen && (
@@ -2662,7 +3007,7 @@ export function EditorView({
         <button
           type="button"
           onClick={() => setFullscreen(false)}
-          className="lg-orb fixed right-4 top-4 z-50 h-10 w-10 text-[var(--sn-ink)] sn-safe-top"
+          className="lg-orb fixed right-4 z-50 h-10 w-10 text-[var(--sn-ink)] sn-float-top"
           aria-label="Exit Fullscreen"
           title="Exit Fullscreen"
         >
@@ -2671,7 +3016,7 @@ export function EditorView({
       )}
 
       {/* Floating Contextual Pills (Status / Audio / Lasso / Paste) */}
-      <div className="pointer-events-none fixed inset-x-0 top-[72px] z-40 flex flex-col items-center gap-2 px-3">
+      <div className="pointer-events-none fixed inset-x-0 z-40 flex flex-col items-center gap-2 px-3 sn-float-below-top">
         {(statusBanner || audioStatus) && (
           <div className="lg-surface-strong pointer-events-auto flex items-center gap-3 rounded-full px-4 py-1.5 text-xs text-[var(--sn-ink)]">
             {recordingClipId && (
@@ -3197,7 +3542,9 @@ export function EditorView({
             hasSlides={hasSlides}
             onJumpToEntry={(entry) => {
               setActiveOutlineEntryId(entry.id);
-              stageRef.current?.scrollToWorldY(entry.yOffset);
+              jumpToWorldY(
+                Math.max(0, resolveOutlineEntryWorldY(entry, stageRef.current?.getPlacedPages() ?? placedPages) - 8),
+              );
             }}
             onUpdateOutline={(nextOutline) =>
               mutatePage({ ...page, outline: nextOutline }, { undoable: true })
@@ -3471,7 +3818,7 @@ export function EditorView({
             <div
               ref={dockRowRef}
               data-testid="editor-creative-dock"
-              className="sn-liquid-group lg-surface-strong pointer-events-auto relative flex max-w-[calc(100vw-24px)] items-center gap-1 overflow-x-auto rounded-full px-2 py-1.5 sn-scrollbar-thin sm:gap-1.5 sm:px-2.5 sm:py-2"
+              className="sn-liquid-group lg-surface-strong pointer-events-auto relative flex max-w-[calc(100vw-24px)] items-center gap-1 overflow-x-auto rounded-full px-2 py-1.5 sn-scrollbar-thin sm:py-2 min-[900px]:gap-1.5 min-[900px]:px-2.5"
             >
               <LiquidIndicator containerRef={dockRowRef} activeKey={`${activeTool}:${dockCollapsed}`} />
               {/* Undo / Redo */}
@@ -3768,7 +4115,7 @@ export function EditorView({
                 />
               </button>
 
-              <div className="mx-0.5 hidden h-6 w-px shrink-0 bg-[var(--sn-glass-border)] md:block" />
+              <div className="mx-0.5 hidden h-6 w-px shrink-0 bg-[var(--sn-glass-border)] min-[900px]:block" />
 
               {/* Shapes & Accounting Popover */}
               <button
@@ -3801,7 +4148,7 @@ export function EditorView({
                     : 'Live handwriting cleanup off (Lasso + Tidy still cleans selected ink)'
                 }
                 aria-label="Toggle handwriting cleanup"
-                className={`lg-orb hidden h-9 w-9 shrink-0 md:inline-flex md:h-10 md:w-10 ${
+                className={`lg-orb hidden h-9 w-9 shrink-0 min-[900px]:inline-flex min-[900px]:h-10 min-[900px]:w-10 ${
                   handwritingCleanup ? 'lg-orb-active' : 'text-[var(--sn-muted)]'
                 }`}
               >
@@ -3815,7 +4162,7 @@ export function EditorView({
                 onClick={toggleRuler}
                 title="Toggle straightedge Ruler"
                 aria-label="Ruler"
-                className={`lg-orb hidden h-9 w-9 shrink-0 md:inline-flex md:h-10 md:w-10 ${
+                className={`lg-orb hidden h-9 w-9 shrink-0 min-[900px]:inline-flex min-[900px]:h-10 min-[900px]:w-10 ${
                   ruler.visible ? 'lg-orb-accent' : 'text-[var(--sn-muted)]'
                 }`}
               >
@@ -3862,6 +4209,81 @@ export function EditorView({
           home indicator and the stage scrollbar. */}
       {!fullscreen && (
         <div className="sn-editor-br-stack pointer-events-none fixed z-30 flex flex-col items-end gap-2">
+          {jumpBack && (
+            <button
+              type="button"
+              data-testid="btn-jump-back"
+              data-popover-root="true"
+              data-no-canvas-touch="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              onClick={() => {
+                const target = jumpBack;
+                jumpToWorldY(target.y);
+              }}
+              title="Go back to where you were"
+              className="lg-pill pointer-events-auto inline-flex h-10 items-center gap-1.5 px-3.5 text-xs font-medium text-[var(--sn-ink)] shadow-lg"
+            >
+              <CornerUpLeft className="h-3.5 w-3.5 text-[var(--sn-accent)]" />
+              Back to {jumpBack.label}
+            </button>
+          )}
+
+          {visiblePage && visiblePage.pageCount > 1 && (
+            <div
+              data-popover-root="true"
+              data-no-canvas-touch="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              className="pointer-events-auto relative"
+            >
+              <button
+                type="button"
+                data-testid="btn-page-indicator"
+                onClick={() => {
+                  const next = !goToOpen;
+                  closeAllPopovers();
+                  setGoToDraft('');
+                  setGoToOpen(next);
+                }}
+                title={`Go to page (${formatShortcut('G')})`}
+                aria-label={`Page ${visiblePage.pageNumber} of ${visiblePage.pageCount}. Go to page`}
+                className="lg-pill sn-tabular inline-flex h-10 items-center gap-1 px-3.5 font-mono text-[11px] text-[var(--sn-muted)]"
+              >
+                <span className="font-semibold text-[var(--sn-ink)]">p. {visiblePage.pageNumber}</span>
+                <span>/ {visiblePage.pageCount}</span>
+              </button>
+              {goToOpen && (
+                <form
+                  data-testid="editor-goto-popover"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const n = Math.round(Number(goToDraft));
+                    if (!Number.isFinite(n) || n < 1) return;
+                    const idx = Math.min(visiblePage.pageCount, n) - 1;
+                    setGoToOpen(false);
+                    jumpToPrintoutPage(visiblePage.printoutId, idx);
+                  }}
+                  className="lg-surface-strong absolute bottom-12 right-0 z-50 flex w-56 items-center gap-2 rounded-[22px] p-2"
+                >
+                  <input
+                    autoFocus
+                    inputMode="numeric"
+                    enterKeyHint="go"
+                    value={goToDraft}
+                    onChange={(e) => setGoToDraft(e.target.value.replace(/[^0-9]/g, ''))}
+                    placeholder={`Page 1–${visiblePage.pageCount}`}
+                    aria-label="Page number"
+                    className="lg-input h-9 min-w-0 flex-1 rounded-full px-3 text-[16px] [@media(hover:hover)_and_(pointer:fine)]:text-sm"
+                  />
+                  <button type="submit" className="sn-btn-primary h-9 shrink-0 px-3.5 text-xs">
+                    Go
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+
           {scrolledDown && (
             <button
               type="button"
@@ -3927,6 +4349,32 @@ export function EditorView({
             </button>
           </div>
         </div>
+      )}
+
+      {/* Narrow screens: search opens as a full-width sheet under the status bar */}
+      {searchOverlayOpen && !fullscreen && (
+        <EditorSearchField
+          variant="overlay"
+          page={page}
+          inputRef={searchOverlayInputRef}
+          autoFocus
+          getPlacedPages={getSearchPlacedPages}
+          getDocument={getSearchDocument}
+          getViewportWorldY={getSearchViewportWorldY}
+          outline={getVisibleChapters(page.outline ?? [])}
+          onJumpToOutline={(entry) => {
+            setSearchOverlayOpen(false);
+            jumpToWorldY(resolveOutlineEntryWorldY(entry, stageRef.current?.getPlacedPages() ?? placedPages));
+          }}
+          commands={searchCommands}
+          onHitsChange={handleSearchHits}
+          onJump={handleSearchJump}
+          onOpenPage={(id) => {
+            setSearchOverlayOpen(false);
+            onSelectPage(id);
+          }}
+          onRequestClose={() => setSearchOverlayOpen(false)}
+        />
       )}
 
       {/* Hidden File Inputs */}
