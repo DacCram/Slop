@@ -740,3 +740,12 @@ html[data-sn-inking='1'] .sn-editor-chrome * {
     transition: none;
   }
 }
+
+/* While Safari's own page zoom is moving (iPad trackpad pinch), hide the floating chrome rather
+   than letting it scale and chase the zoom; it comes back pinned, or the zoom moves to the canvas. */
+html[data-sn-page-zooming='1'] .sn-editor-chrome,
+html[data-sn-page-zooming='1'] [data-vv-pin] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 90ms ease-out !important;
+}

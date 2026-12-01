@@ -31,6 +31,8 @@ export function pageZoomToStageTransform(
   maxZoom: number,
 ): StageTransform {
   const s = vv.scale;
+  const nums = [s, vv.offsetLeft, vv.offsetTop, vv.width, vv.height, rect.left, rect.top, t.scale, t.tx, t.ty];
+  if (!nums.every(Number.isFinite) || s <= 0 || t.scale <= 0) return t;
   const scale = Math.min(maxZoom, Math.max(minZoom, t.scale * s));
   const r = scale / t.scale;
   // Visible centre in stage coordinates (layout), and where it sits on screen once zoom is 1.
@@ -39,6 +41,11 @@ export function pageZoomToStageTransform(
   const bx = (ax + rect.left - vv.offsetLeft) * s - rect.left;
   const by = (ay + rect.top - vv.offsetTop) * s - rect.top;
   return { scale, tx: bx - (ax - t.tx) * r, ty: by - (ay - t.ty) * r };
+}
+
+/** Plain copy of a VisualViewport: its fields are prototype getters, so `{ ...vv }` is empty. */
+export function snapshotViewport(vv: ViewportLike): ViewportLike {
+  return { scale: vv.scale, offsetLeft: vv.offsetLeft, offsetTop: vv.offsetTop, width: vv.width, height: vv.height };
 }
 
 /** Floating editor chrome that must stay on screen, at normal size, while Safari is page-zoomed. */
@@ -129,7 +136,7 @@ export function createPageZoomRecovery(opts: PageZoomRecoveryOptions) {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
     if (!meta) return;
     const original = meta.getAttribute('content') ?? '';
-    resetting = { captured: { ...vv }, meta, original };
+    resetting = { captured: snapshotViewport(vv), meta, original };
     meta.setAttribute('content', `${original.replace(/,?\s*(minimum|maximum)-scale=[^,]*/g, '')}, ${PINNED}`);
     resetTimer = window.setTimeout(() => finishReset(false), resetTimeoutMs);
     // Some engines apply the meta synchronously.
@@ -164,5 +171,5 @@ export function createPageZoomRecovery(opts: PageZoomRecoveryOptions) {
     resetting = null;
   };
 
-  return { onViewportChange, dispose };
+  return { onViewportChange, dispose, hasGivenUp: () => gaveUp, isResetting: () => resetting !== null };
 }

@@ -1,6 +1,22 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPageZoomRecovery, pageZoomToStageTransform, pinChromeToViewport, type ViewportLike } from './pageZoomRecovery';
+import {
+  createPageZoomRecovery,
+  pageZoomToStageTransform,
+  pinChromeToViewport,
+  snapshotViewport,
+  type ViewportLike,
+} from './pageZoomRecovery';
+
+// Like the real VisualViewport: every field is a prototype getter, so object spread copies nothing.
+class GetterViewport implements ViewportLike {
+  constructor(private v: ViewportLike) {}
+  get scale() { return this.v.scale; }
+  get offsetLeft() { return this.v.offsetLeft; }
+  get offsetTop() { return this.v.offsetTop; }
+  get width() { return this.v.width; }
+  get height() { return this.v.height; }
+}
 
 describe('pageZoomToStageTransform', () => {
   const t = { tx: 40, ty: -300, scale: 1.2 };
@@ -31,6 +47,36 @@ describe('pageZoomToStageTransform', () => {
     const wy = (cy - t.ty) / t.scale;
     expect(out.scale * wx + out.tx).toBeCloseTo(512);
     expect(out.scale * wy + out.ty).toBeCloseTo(384);
+  });
+});
+
+describe('viewport snapshots', () => {
+  it('copies getter-backed VisualViewport fields (spread would drop them and make NaN)', () => {
+    const live = new GetterViewport({ scale: 2, offsetLeft: 10, offsetTop: 20, width: 500, height: 400 });
+    expect(({ ...live } as Partial<ViewportLike>).scale).toBeUndefined();
+    expect(snapshotViewport(live)).toEqual({ scale: 2, offsetLeft: 10, offsetTop: 20, width: 500, height: 400 });
+  });
+  it('never produces a NaN transform', () => {
+    const t = { tx: 5, ty: 6, scale: 1 };
+    const bad = { scale: undefined, offsetLeft: 0, offsetTop: 0, width: 1, height: 1 } as unknown as ViewportLike;
+    expect(pageZoomToStageTransform(t, bad, { left: 0, top: 0 }, 0.5, 3)).toBe(t);
+  });
+  it('hands a real-shaped viewport through the reset with its values intact', () => {
+    vi.useFakeTimers();
+    const meta = document.createElement('meta');
+    meta.name = 'viewport';
+    meta.setAttribute('content', 'width=device-width');
+    document.head.appendChild(meta);
+    let v: ViewportLike = { scale: 1.8, offsetLeft: 40, offsetTop: 30, width: 560, height: 420 };
+    const onConvert = vi.fn();
+    const r = createPageZoomRecovery({ getViewport: () => new GetterViewport(v), isBusy: () => false, onConvert });
+    r.onViewportChange();
+    vi.advanceTimersByTime(250);
+    v = { scale: 1, offsetLeft: 0, offsetTop: 0, width: 1024, height: 768 };
+    r.onViewportChange();
+    expect(onConvert).toHaveBeenCalledWith({ scale: 1.8, offsetLeft: 40, offsetTop: 30, width: 560, height: 420 });
+    meta.remove();
+    vi.useRealTimers();
   });
 });
 
