@@ -55,6 +55,7 @@ import type {
   ViewportTransform,
 } from '../ink/types';
 import { CanvasRuler } from './CanvasRuler';
+import { createPageZoomRecovery, pageZoomToStageTransform } from './pageZoomRecovery';
 
 type SafariGestureEvent = Event & { clientX: number; clientY: number; scale: number };
 
@@ -2605,6 +2606,41 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       window.visualViewport?.removeEventListener('resize', onVvResize);
     };
   }, []);
+
+  // iPad trackpad pinch zooms the whole page (Safari sends nothing cancellable), which pushes the
+  // toolbars off-screen. Once it settles, move that zoom onto the canvas and reset the page zoom.
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!vv) return;
+    const recovery = createPageZoomRecovery({
+      getViewport: () => window.visualViewport,
+      isBusy: () => {
+        if (directTouchesRef.current.size > 0 || activePointerIdRef.current !== null) return true;
+        const a = document.activeElement as HTMLElement | null;
+        return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
+      },
+      onConvert: (captured) => {
+        const el = containerRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        cancelMomentum();
+        applyLiveTransform(
+          (prev) => pageZoomToStageTransform(prev, captured, rect, MIN_ZOOM, MAX_ZOOM),
+          { immediateCommit: true },
+        );
+        paintCanvasesNow();
+      },
+    });
+    vv.addEventListener('resize', recovery.onViewportChange);
+    vv.addEventListener('scroll', recovery.onViewportChange);
+    recovery.onViewportChange();
+    return () => {
+      vv.removeEventListener('resize', recovery.onViewportChange);
+      vv.removeEventListener('scroll', recovery.onViewportChange);
+      recovery.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applyLiveTransform, cancelMomentum, paintCanvasesNow]);
 
   useEffect(() => {
     onZoomChange(transform.scale);
