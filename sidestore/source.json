@@ -5,6 +5,9 @@
   "subtitle": "Native iPad note-taking & PDF ink studio",
   "description": "SideStore update source for SlopNotes iPad builds.",
   "iconURL": "https://raw.githubusercontent.com/DacCram/Slop/phase2/core-app/slopnotes_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png",
+  "featuredApps": [
+    "com.slopnotes.spike"
+  ],
   "apps": [
     {
       "name": "SlopNotes",
@@ -19,6 +22,16 @@
         "privacy": {}
       },
       "versions": [
+        {
+          "version": "0.1.19",
+          "buildVersion": "19",
+          "date": "2026-12-01T20:09:28Z",
+          "size": 8910733,
+          "sha256": "8d82dbf3a8928309e6855797b5c54cb37e3651d70a18a8c549d9393c3b35e192",
+          "minOSVersion": "15.0",
+          "downloadURL": "https://github.com/DacCram/Slop/releases/download/slopnotes-build-19/SlopNotes-unsigned-19.ipa",
+          "localizedDescription": "SlopNotes 0.1.19 (build 19) \u00b7 commit 62436de (62436de1719ab739964fc0af1528adcca94b12b6) \u00b7 workflow run #19."
+        },
         {
           "version": "0.1.16",
           "buildVersion": "16",
