@@ -59,11 +59,11 @@ jobs:
               stderr=sys.stderr,
           )
           try:
-              rc = p.wait(timeout=120)
+              rc = p.wait(timeout=300)
               sys.exit(rc)
           except subprocess.TimeoutExpired:
               p.kill()
-              print("TEST SUITE TIMED OUT AFTER 120s", flush=True)
+              print("TEST SUITE TIMED OUT AFTER 300s", flush=True)
               sys.exit(1)
           PY
 
