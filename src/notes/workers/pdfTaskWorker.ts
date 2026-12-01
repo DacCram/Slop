@@ -3,7 +3,7 @@ import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import type { NotePage, OutlineEntry, PagePrintoutTransform } from '../data/types';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-import { extractPdfOutline } from '../docs/outline';
+import { extractPdfOutline, OUTLINE_ALGO_VERSION } from '../docs/outline';
 import {
   detectPdfPagePrintoutRects,
   inspectPdfPageImages,
@@ -84,8 +84,10 @@ self.onmessage = async (event: MessageEvent<TaskRequest>) => {
       await pdf.cleanup();
 
       const resolvedOffsets: number[] = [];
+      const resolvedHeights: number[] = [];
       for (let i = 0; i < docPageCount; i++) {
         resolvedOffsets.push(curOffset);
+        resolvedHeights.push(pageOffsets[i] ?? 900);
         curOffset += (pageOffsets[i] ?? 900) + 36;
       }
 
@@ -111,6 +113,7 @@ self.onmessage = async (event: MessageEvent<TaskRequest>) => {
       const extractedOutline: OutlineEntry[] = await extractPdfOutline(rawBytes.buffer, {
         printoutId: msg.printoutId,
         pageOffsets: resolvedOffsets,
+        pageHeights: resolvedHeights,
         baseYOffset: msg.nextY,
         geminiApiKey: msg.geminiApiKey,
         cropRectsPt: pageTransforms?.map((t) => t.rectPt),
@@ -126,6 +129,8 @@ self.onmessage = async (event: MessageEvent<TaskRequest>) => {
           sourceImageInfo,
           pageTransforms,
           extractedOutline,
+          // Stamp on the new PrintoutPlacement (outlineVersion) so idle re-extraction skips it.
+          outlineVersion: OUTLINE_ALGO_VERSION,
         },
       });
       return;

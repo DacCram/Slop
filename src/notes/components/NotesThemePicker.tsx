@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Palette, Sun, Type } from 'lucide-react';
 import {
   NOTES_SURFACE_MODES,
@@ -247,11 +248,15 @@ export function NotesThemePicker({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const asSheet = useMatchMedia(PHONE_SHEET_QUERY);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (sheetRef.current?.contains(target)) return;
+      if (containerRef.current && !containerRef.current.contains(target)) {
         setIsOpen(false);
       }
     };
@@ -289,19 +294,70 @@ export function NotesThemePicker({
         <Palette className="h-4 w-4 text-[var(--sn-accent)]" />
       </button>
 
-      {isOpen && (
-        <>
-          <div className="fixed inset-0 z-40 sm:hidden" onClick={() => setIsOpen(false)} />
+      {isOpen &&
+        asSheet &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          // Phones: a bottom sheet in a portal. Inside the header's glass pill a `fixed` panel
+          // would be positioned (and clipped) by the pill, because backdrop-filter makes it
+          // the containing block. Without the sheet CSS it still sits below the status bar.
           <div
-            data-testid="notes-theme-picker-popover"
-            role="dialog"
-            aria-label="Theme & appearance menu"
-            className="lg-surface-strong sn-scrollbar-thin fixed right-3 top-16 z-50 max-h-[82dvh] w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto rounded-[28px] p-4 shadow-2xl sm:absolute sm:right-0 sm:top-12 sm:mt-1"
+            ref={sheetRef}
+            data-testid="notes-theme-picker-sheet"
+            data-modal-backdrop="true"
+            data-no-canvas-touch="true"
+            onClick={() => setIsOpen(false)}
+            className="sn-sheet-host fixed inset-0 z-[60] flex items-start justify-end bg-[var(--sn-backdrop)] px-3 pt-[calc(env(safe-area-inset-top,0px)+4.5rem)] backdrop-blur-sm"
           >
-            <NotesThemePanel compact />
-          </div>
-        </>
+            <div
+              data-testid="notes-theme-picker-popover"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Theme & appearance menu"
+              onClick={(e) => e.stopPropagation()}
+              className="sn-sheet lg-surface-strong sn-scrollbar-thin max-h-[82dvh] w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto rounded-[28px] p-4 pt-5 shadow-2xl"
+            >
+              <NotesThemePanel compact />
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {isOpen && !asSheet && (
+        <div
+          data-testid="notes-theme-picker-popover"
+          role="dialog"
+          aria-label="Theme & appearance menu"
+          className="lg-surface-strong sn-scrollbar-thin absolute right-0 top-12 z-50 mt-1 max-h-[82dvh] w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto rounded-[28px] p-4 shadow-2xl"
+        >
+          <NotesThemePanel compact />
+        </div>
       )}
     </div>
   );
+}
+
+/** Widths at which the theme menu is a bottom sheet (matches the .sn-sheet CSS breakpoint). */
+const PHONE_SHEET_QUERY = '(max-width: 640px)';
+
+function useMatchMedia(query: string): boolean {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        return () => {};
+      }
+      const mql = window.matchMedia(query);
+      mql.addEventListener?.('change', onChange);
+      return () => mql.removeEventListener?.('change', onChange);
+    },
+    [query],
+  );
+  const getSnapshot = useCallback(
+    () =>
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia(query).matches
+        : false,
+    [query],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, () => false);
 }

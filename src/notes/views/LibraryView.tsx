@@ -227,15 +227,49 @@ export function LibraryView({
     return hasUncat ? [...folders, 'Uncategorized'] : folders;
   }, [folders, activeNotebooks]);
 
+  // Rendered in one of two header slots (only one is ever displayed): beside the title on
+  // narrow windows, after the sort menu from sm up.
+  const viewToggle = (
+    <div className="lg-pill inline-flex items-center gap-0.5 p-1">
+      <button
+        type="button"
+        onClick={() => setViewMode('grid')}
+        className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
+          viewMode === 'grid' ? 'lg-orb-active' : 'text-[var(--sn-muted)] hover:text-[var(--sn-ink)]'
+        }`}
+        aria-label="Grid view"
+        aria-pressed={viewMode === 'grid'}
+        title="Grid view"
+      >
+        <Grid className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setViewMode('list')}
+        className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
+          viewMode === 'list' ? 'lg-orb-active' : 'text-[var(--sn-muted)] hover:text-[var(--sn-ink)]'
+        }`}
+        aria-label="List view"
+        aria-pressed={viewMode === 'list'}
+        title="List view"
+      >
+        <List className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+
   return (
     <div
       data-testid="library-view"
       className="lg-desk-bg flex min-h-[100dvh] w-full flex-col text-[var(--sn-ink)] sn-safe-bottom"
     >
       {/* Floating Liquid Glass Header Capsule */}
-      <header className="sticky top-0 z-30 mx-auto w-full max-w-[1600px] px-4 pt-3.5 sn-safe-top sn-safe-x sm:px-8 sm:pt-4 lg:px-10">
-        <div className="lg-pill flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
-          <div className="flex items-center gap-2.5">
+      {/* Same top offset as the dashboard pill: clears the standalone status bar and scrim. */}
+      <header className="sticky top-0 z-30 mx-auto w-full max-w-[1600px] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-[max(1rem,var(--sn-float-top))] sm:px-8 lg:px-10 min-[1800px]:max-w-[1880px] min-[2300px]:max-w-[2240px]">
+        {/* Below sm (narrow iPad windows) the pill is two rows: title and view toggle, then
+            the filter field and sort. From sm it is one row and the field gives way first. */}
+        <div className="lg-pill flex flex-wrap items-center justify-between gap-2 rounded-[26px] px-3 py-2 sm:flex-nowrap sm:rounded-full sm:px-4">
+          <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
               onClick={onBack}
@@ -247,63 +281,48 @@ export function LibraryView({
             <h1 className="sn-serif text-2xl font-medium tracking-tight">Library</h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="lg-input flex items-center rounded-full px-3.5 py-1.5 text-xs">
-              <Search className="mr-1.5 h-3.5 w-3.5 text-[var(--sn-subtle)]" />
+          <div className="sm:hidden">{viewToggle}</div>
+
+          <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:justify-end">
+            <div className="lg-input flex min-w-0 flex-1 items-center rounded-full px-3.5 py-1.5 text-xs focus-within:border-[var(--sn-accent)] sm:flex-initial">
+              <Search className="mr-1.5 h-3.5 w-3.5 shrink-0 text-[var(--sn-subtle)]" />
+              {/* 16px on touch screens: iOS zooms into smaller fields on focus. */}
               <input
                 data-testid="library-search-input"
+                type="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter notebooks or folders…"
-                className="w-32 bg-transparent text-[var(--sn-ink)] placeholder:text-[var(--sn-subtle)] outline-none sm:w-52"
+                className="w-32 min-w-0 flex-1 bg-transparent text-[13px] text-[var(--sn-ink)] placeholder:text-[var(--sn-subtle)] outline-none sm:w-52 sm:flex-initial lg:w-72 [&::-webkit-search-cancel-button]:hidden [@media(pointer:coarse)]:text-[16px]"
               />
             </div>
 
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'date' | 'name')}
-              className="lg-pill px-3.5 py-1.5 text-xs font-medium text-[var(--sn-ink)] outline-none"
+              aria-label="Sort notebooks"
+              className="lg-pill shrink-0 px-3.5 py-1.5 text-xs font-medium text-[var(--sn-ink)] outline-none"
             >
               <option value="date">Sort: Recent</option>
               <option value="name">Sort: Name</option>
             </select>
 
-            <div className="lg-pill inline-flex items-center gap-0.5 p-1">
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
-                  viewMode === 'grid'
-                    ? 'lg-orb-active'
-                    : 'text-[var(--sn-muted)] hover:text-[var(--sn-ink)]'
-                }`}
-                aria-label="Grid view"
-                title="Grid view"
-              >
-                <Grid className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('list')}
-                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
-                  viewMode === 'list'
-                    ? 'lg-orb-active'
-                    : 'text-[var(--sn-muted)] hover:text-[var(--sn-ink)]'
-                }`}
-                aria-label="List view"
-                title="List view"
-              >
-                <List className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <div className="hidden shrink-0 sm:block">{viewToggle}</div>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-6 sm:px-8 lg:px-10">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-6 sm:px-8 lg:px-10 min-[1800px]:max-w-[1880px] min-[2300px]:max-w-[2240px]">
         {/* Segmented Liquid Glass Tabs + Notebook Creation Pill */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div ref={tabRowRef} role="tablist" className="sn-liquid-group lg-pill relative inline-flex flex-wrap gap-1 p-1 text-xs">
+          {/* Tighter tabs in narrow windows keep all four on one line down to 320px. Not a
+              sideways scroller: the liquid indicator is inset against the visible box. */}
+          <div ref={tabRowRef} role="tablist" className="sn-liquid-group lg-pill relative inline-flex max-w-full flex-wrap gap-1 p-1 text-xs">
             <LiquidIndicator containerRef={tabRowRef} activeKey={tab} />
             {(['all', 'favourites', 'templates', 'trash'] as const).map((t) => (
               <button
@@ -314,7 +333,7 @@ export function LibraryView({
                 data-seg-active={tab === t ? 'true' : undefined}
                 data-testid={`library-tab-${t}`}
                 onClick={() => setTab(t)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 capitalize transition ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1.5 capitalize transition min-[400px]:px-3 sm:px-4 ${
                   tab === t
                     ? 'bg-[var(--sn-active-bg)] font-semibold text-[var(--sn-active-ink)]'
                     : 'text-[var(--sn-muted)] hover:text-[var(--sn-ink)]'
@@ -330,14 +349,16 @@ export function LibraryView({
             ))}
           </div>
 
-          <div className="lg-pill flex flex-wrap items-center gap-1.5 p-1.5 text-xs">
+          {/* Narrow windows: name on its own line, then folder + button, in a soft-cornered
+              card rather than a stretched capsule. One capsule row from sm up. */}
+          <div className="lg-pill flex w-full flex-wrap items-center gap-1.5 rounded-[22px] p-1.5 text-xs sm:w-auto sm:flex-nowrap sm:rounded-full">
             <input
               data-testid="input-new-notebook-title"
               value={newNbTitle}
               onChange={(e) => setNewNbTitle(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void handleCreateNotebook()}
               placeholder="New notebook name…"
-              className="w-36 rounded-full bg-transparent px-3 py-1.5 text-[var(--sn-ink)] placeholder:text-[var(--sn-subtle)] outline-none sm:w-40"
+              className="min-w-0 basis-full rounded-full bg-transparent px-3 py-1.5 text-[13px] text-[var(--sn-ink)] placeholder:text-[var(--sn-subtle)] outline-none sm:w-44 sm:basis-auto"
             />
             <input
               data-testid="input-new-notebook-folder"
@@ -346,7 +367,7 @@ export function LibraryView({
               onKeyDown={(e) => e.key === 'Enter' && void handleCreateNotebook()}
               list="slopnotes-folder-options"
               placeholder="Folder (optional)"
-              className="lg-input w-32 rounded-full px-3 py-1.5 text-[var(--sn-ink)] placeholder:text-[var(--sn-subtle)]"
+              className="lg-input min-w-0 flex-1 rounded-full px-3 py-1.5 text-[13px] text-[var(--sn-ink)] placeholder:text-[var(--sn-subtle)] sm:w-36 sm:flex-none"
             />
             <datalist id="slopnotes-folder-options">
               {folders.map((f) => (
@@ -404,7 +425,7 @@ export function LibraryView({
                 onChange={(e) => setNewFolderName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleCreateFolder()}
                 placeholder="New folder…"
-                className="lg-input w-32 rounded-full px-3 py-1.5 text-xs"
+                className="lg-input w-32 rounded-full px-3 py-1.5 text-[13px] sm:w-36"
               />
               <button
                 type="button"
@@ -420,7 +441,7 @@ export function LibraryView({
         )}
 
         {tab === 'templates' ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 min-[2300px]:grid-cols-6">
             {templates.length === 0 ? (
               <div className="lg-surface col-span-full rounded-[32px] py-12 text-center text-xs text-[var(--sn-muted)]">
                 No custom templates saved yet. Use Page Studio &gt; Save Template inside any page.
@@ -689,7 +710,7 @@ export function LibraryView({
                 })}
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 min-[2300px]:grid-cols-6">
                 {visibleNotebooks.map((nb) => {
                   const nbPages = [...(pagesByNotebookId.get(nb.id) ?? [])].sort((a, b) => {
                       const ta = Math.max(a.updatedWallMs, lastViewedMap[a.id] ?? 0);

@@ -20,7 +20,8 @@ export default defineConfig({
   },
   css: {
     postcss: {
-      plugins: [tailwindcss(path.resolve(__dirname, 'tailwind.config.js')), autoprefixer()],
+      // Notes-only content globs; the shared tailwind.config.js scans all of src/.
+      plugins: [tailwindcss(path.resolve(__dirname, 'tailwind.notes.config.js')), autoprefixer()],
     },
   },
   plugins: [

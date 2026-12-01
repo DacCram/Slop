@@ -16,6 +16,32 @@ export interface PrintoutPageInfo {
   detectedRectMethod?: 'image-placement' | 'content-bbox' | 'full-page';
 }
 
+/**
+ * Positioned text of one printout page, used for find-in-document.
+ *
+ * `text` is the page's text items joined in content-stream order. A line break
+ * reported by pdf.js (or a jump to a new baseline) is stored as '\n' so search
+ * can rejoin words hyphenated across lines. Each span covers `text[start, end)`
+ * for one text item; u, v, w, h are its box normalised to 0..1 of the page
+ * viewport (the same viewport renderPage draws, so rotation and crop box are
+ * already applied).
+ */
+export interface PageTextSpan {
+  start: number;
+  end: number;
+  u: number;
+  v: number;
+  w: number;
+  h: number;
+  /** Reading direction in viewport space when it is not left-to-right. */
+  dir?: 'rtl' | 'ttb' | 'btt';
+}
+
+export interface PageTextIndex {
+  text: string;
+  spans: PageTextSpan[];
+}
+
 export interface PrintoutDocument {
   id: string;
   cacheKey?: string;
@@ -38,5 +64,10 @@ export interface PrintoutDocument {
   ): Promise<{ source: ImageBitmap | HTMLCanvasElement; width: number; height: number } | null>;
   releasePage?(index: number): void;
   extractAllText?: () => Promise<string>;
+  /**
+   * Positioned text for page `index` (0-based within this document), or null
+   * when the page has no text layer. Results are cached per document.
+   */
+  getPageTextIndex?(index: number): Promise<PageTextIndex | null>;
   dispose?: () => void;
 }

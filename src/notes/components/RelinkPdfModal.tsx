@@ -31,7 +31,8 @@ import {
 } from '../docs/annotationDiff';
 import {
   extractPdfOutline,
-  mergeOutlinePreservingManual,
+  mergeOutlineForPrintout,
+  OUTLINE_ALGO_VERSION,
   transferOutlineByLessonPageIndex,
 } from '../docs/outline';
 import {
@@ -662,16 +663,24 @@ export function RelinkPdfModal({
       });
 
       const newExtractedText = (await newDoc.extractAllText?.()) ?? selectedPrintout.extractedText;
+      // Real world positions of the relinked pages (content rect = whole original page), so
+      // entries land on their headings instead of a 1000-unit-per-page estimate.
+      const newContentTops = newPlacedRects.map((r) => r.contentY ?? r.y);
+      const newContentHeights = newPlacedRects.map((r) => r.contentHeight ?? r.height);
       const rawOrigOutline = await extractPdfOutline(newFileMeta.bytes, {
         printoutId: selectedPrintout.id,
+        pageOffsets: newContentTops.length > 0 ? newContentTops : undefined,
+        pageHeights: newContentHeights.length > 0 ? newContentHeights : undefined,
+        baseYOffset: selectedPrintout.y,
       });
       const transferredOutline =
         updatedTransforms.length > 0
           ? transferOutlineByLessonPageIndex(
               rawOrigOutline,
               updatedTransforms,
-              newPlacedRects.map((r) => r.y),
+              newContentTops,
               selectedPrintout.id,
+              newContentHeights,
             )
           : rawOrigOutline;
 
@@ -694,20 +703,15 @@ export function RelinkPdfModal({
         pageTransforms: updatedTransforms,
         extractedText: newExtractedText,
         hasFlattenedAnnotationsWarning: flattenedOneNoteWarning,
+        outlineVersion: OUTLINE_ALGO_VERSION,
       };
-
-      const preservedOtherOutlines = (page.outline ?? []).filter(
-        (o) => o.printoutId && o.printoutId !== selectedPrintout.id && o.source !== 'manual',
-      );
 
       onConfirmRelink({
         ...page,
         printouts: page.printouts.map((p) => (p.id === selectedPrintout.id ? updatedPrintout : p)),
         strokes: updatedStrokes,
-        outline: mergeOutlinePreservingManual(page.outline, [
-          ...preservedOtherOutlines,
-          ...transferredOutline,
-        ]),
+        // Keeps manual bookmarks and every other printout's Contents.
+        outline: mergeOutlineForPrintout(page.outline, selectedPrintout.id, transferredOutline),
       });
       onClose();
     } catch (err) {

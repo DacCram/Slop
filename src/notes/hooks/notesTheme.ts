@@ -751,6 +751,9 @@ export function setDocumentTopBarColor(hexColor: string, isDarkSurface: boolean)
   const root = document.documentElement;
   const body = document.body;
   root.style.backgroundColor = normalized;
+  // The standalone status-bar scrim (.sn-statusbar-scrim in notes.css) fades this colour
+  // behind the translucent clock, so it always matches the surface under it.
+  root.style.setProperty('--sn-statusbar-bg', normalized);
   if (body) {
     body.style.backgroundColor = normalized;
   }

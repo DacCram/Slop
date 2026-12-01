@@ -3,7 +3,7 @@ import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PagePrintoutTransform, PdfRectPt, SourceImageSpec } from '../data/types';
 export type { SourceImageSpec };
-import type { PrintoutDocument, PrintoutPageInfo } from './types';
+import type { PageTextIndex, PageTextSpan, PrintoutDocument, PrintoutPageInfo } from './types';
 
 const isVitestOrNode =
   typeof window === 'undefined' ||
@@ -14,6 +14,12 @@ if (!isVitestOrNode) {
 }
 
 const activeRenderTasks = new WeakMap<HTMLCanvasElement, RenderTask>();
+/**
+ * Latest renderPage call per canvas. A call that is still awaiting its page (or
+ * the first-render analysis) when a newer call for the same canvas starts must
+ * not cancel the newer render or paint its older, lower-resolution bitmap.
+ */
+const canvasRenderGen = new WeakMap<HTMLCanvasElement, number>();
 
 const MAX_CANVAS_DIM = 4096;
 const MAX_CANVAS_AREA =
@@ -636,6 +642,120 @@ export async function analyzePdfPageAnnotationHints(
   }
 }
 
+interface PdfTextItemLike {
+  str: string;
+  transform: number[];
+  width: number;
+  height: number;
+  fontName: string;
+  hasEOL: boolean;
+}
+
+/**
+ * Builds the find-in-document index for one page: its text items joined in
+ * content order, each with a box normalised to the page viewport at scale 1
+ * (the viewport renderPage draws, so /Rotate and the crop box are applied).
+ * Boxes follow pdf.js' text layer: the item's baseline origin and advance from
+ * Util.transform(viewport.transform, item.transform), extended up by the font
+ * ascent and down by its descent, so rotated and scaled text is handled.
+ * Returns null when the page has no text.
+ */
+export async function buildPageTextIndex(page: PDFPageProxy): Promise<PageTextIndex | null> {
+  const vp = page.getViewport({ scale: 1 });
+  const vw = Math.max(1e-6, vp.width);
+  const vh = Math.max(1e-6, vp.height);
+  const tc = await page.getTextContent();
+  const clamp01 = (n: number) => (n < 0 ? 0 : n > 1 ? 1 : n);
+
+  let text = '';
+  const spans: PageTextSpan[] = [];
+  let prev: { endX: number; endY: number; dirX: number; dirY: number; fh: number } | null = null;
+
+  for (const raw of tc.items) {
+    if (!('str' in raw)) continue;
+    const it = raw as unknown as PdfTextItemLike;
+    const str = it.str ?? '';
+
+    if (str) {
+      const m = pdfjsLib.Util.transform(vp.transform, it.transform) as number[];
+      const style = tc.styles?.[it.fontName];
+      const scale = Math.hypot(m[0], m[1]) / Math.max(1e-6, Math.hypot(it.transform[0], it.transform[1]));
+      let dirX = m[0];
+      let dirY = m[1];
+      const dirLen = Math.hypot(dirX, dirY) || 1;
+      dirX /= dirLen;
+      dirY /= dirLen;
+      if (style?.vertical) {
+        // Vertical fonts advance down the column (90 degrees clockwise of the x axis).
+        const t = dirX;
+        dirX = -dirY;
+        dirY = t;
+      }
+      const fh = Math.hypot(m[2], m[3]) || Math.abs(it.height) || 1;
+      const advance = Math.abs(style?.vertical ? it.height : it.width) * (Number.isFinite(scale) ? scale : 1);
+      const ascent =
+        style && Number.isFinite(style.ascent) && style.ascent > 0
+          ? Math.min(1.1, Math.max(0.5, style.ascent))
+          : 0.8;
+      const descent =
+        style && Number.isFinite(style.descent) && style.descent < 0
+          ? Math.max(-0.5, style.descent)
+          : -0.2;
+
+      const x0 = m[4];
+      const y0 = m[5];
+      const x1 = x0 + dirX * advance;
+      const y1 = y0 + dirY * advance;
+
+      if (prev && text && !/\s$/.test(text) && !/^\s/.test(str)) {
+        const dx = x0 - prev.endX;
+        const dy = y0 - prev.endY;
+        const perp = Math.abs(dx * prev.dirY - dy * prev.dirX);
+        const along = dx * prev.dirX + dy * prev.dirY;
+        const size = Math.max(fh, prev.fh);
+        if (perp > 0.5 * size) text += '\n';
+        else if (along > 0.15 * size || along < -0.5 * size) text += ' ';
+      }
+
+      // "Up" for the glyphs is the text direction turned 90 degrees anticlockwise
+      // (viewport y points down).
+      const upX = dirY;
+      const upY = -dirX;
+      const xs = [
+        x0 + upX * ascent * fh,
+        x1 + upX * ascent * fh,
+        x0 + upX * descent * fh,
+        x1 + upX * descent * fh,
+      ];
+      const ys = [
+        y0 + upY * ascent * fh,
+        y1 + upY * ascent * fh,
+        y0 + upY * descent * fh,
+        y1 + upY * descent * fh,
+      ];
+      const u0 = clamp01(Math.min(...xs) / vw);
+      const u1 = clamp01(Math.max(...xs) / vw);
+      const v0 = clamp01(Math.min(...ys) / vh);
+      const v1 = clamp01(Math.max(...ys) / vh);
+
+      const start = text.length;
+      text += str;
+      if (u1 > u0 && v1 > v0) {
+        const span: PageTextSpan = { start, end: text.length, u: u0, v: v0, w: u1 - u0, h: v1 - v0 };
+        if (Math.abs(dirX) < Math.SQRT1_2) span.dir = dirY > 0 ? 'ttb' : 'btt';
+        else if (dirX < 0) span.dir = 'rtl';
+        spans.push(span);
+      }
+      prev = { endX: x1, endY: y1, dirX, dirY, fh };
+    }
+
+    if (it.hasEOL && text && !text.endsWith('\n')) text += '\n';
+  }
+
+  if (!text.trim()) return null;
+  return { text, spans };
+}
+
 export async function loadPdfFromBuffer(
   buffer: ArrayBuffer | Uint8Array,
   name: string,
@@ -670,6 +790,11 @@ export async function loadPdfFromBuffer(
   > = [];
   const MAX_CACHED_PAGES = 10;
   const pageCache = new Map<number, PDFPageProxy>();
+  /** First-render geometry analysis per page, shared by concurrent renderPage calls. */
+  const analysisInFlight = new Map<number, Promise<void>>();
+  /** Find-in-document text per page; kept apart from the 10-page render LRU. */
+  const textIndexCache = new Map<number, Promise<PageTextIndex | null>>();
+  let disposed = false;
 
   const getPageLru = async (localIdx: number, pdfPageNum: number): Promise<PDFPageProxy> => {
     const existing = pageCache.get(localIdx);
@@ -993,34 +1118,56 @@ export async function loadPdfFromBuffer(
     ): Promise<void> {
       const clamped = Math.max(0, Math.min(pageSizes.length - 1, index));
       const info = pageSizes[clamped];
-      const { pixelW, pixelH } = computeTargetPixels(info, backingScale);
+      const gen = (canvasRenderGen.get(canvas) ?? 0) + 1;
+      canvasRenderGen.set(canvas, gen);
+      const isStale = () => canvasRenderGen.get(canvas) !== gen;
 
       const visCtx = canvas.getContext('2d');
       if (!visCtx) return;
 
       const page = await getPageLru(clamped, info.pdfPageNum);
+      if (isStale()) return;
 
-      if (!info.inspectedImageOnly && !hasAllKnownTransforms && !isFastLoad) {
-        info.inspectedImageOnly = true;
-        try {
-          const vp1 = page.getViewport({ scale: 1 });
-          const geo = await analyzePageGeometry(page, clamped, vp1.width, vp1.height, true);
-          if (geo.spec.widthPx > 0 && geo.spec.heightPx > 0) {
-            info.nativeImageWidth = geo.spec.widthPx;
-            info.nativeImageHeight = geo.spec.heightPx;
-          }
-          if (
-            geo.spec.widthPx >= 300 &&
-            geo.spec.heightPx >= 300 &&
-            (geo.spec.coveredRatio >= 0.45 || geo.nonFooterTextCount < 5) &&
-            geo.nonFooterTextCount < 15
-          ) {
-            info.isImageOnly = true;
-          }
-        } catch {
-          // ignore lazy image inspection error
+      if (!hasAllKnownTransforms && !isFastLoad) {
+        let analysis = analysisInFlight.get(clamped);
+        if (!info.inspectedImageOnly) {
+          info.inspectedImageOnly = true;
+          analysis = (async () => {
+            try {
+              const vp1 = page.getViewport({ scale: 1 });
+              const geo = await analyzePageGeometry(page, clamped, vp1.width, vp1.height, true);
+              if (geo.spec.widthPx > 0 && geo.spec.heightPx > 0) {
+                info.nativeImageWidth = geo.spec.widthPx;
+                info.nativeImageHeight = geo.spec.heightPx;
+              }
+              if (
+                geo.spec.widthPx >= 300 &&
+                geo.spec.heightPx >= 300 &&
+                (geo.spec.coveredRatio >= 0.45 || geo.nonFooterTextCount < 5) &&
+                geo.nonFooterTextCount < 15
+              ) {
+                info.isImageOnly = true;
+              }
+            } catch {
+              // ignore lazy image inspection error
+            }
+          })();
+          const inFlight = analysis;
+          analysisInFlight.set(clamped, inFlight);
+          void inFlight.then(() => {
+            if (analysisInFlight.get(clamped) === inFlight) analysisInFlight.delete(clamped);
+          });
+        }
+        // A newer call for the same page waits for the first call's analysis so
+        // its size also honours isImageOnly.
+        if (analysis) {
+          await analysis;
+          if (isStale()) return;
         }
       }
+
+      // Sized after the analysis so the first render also honours isImageOnly.
+      const { pixelW, pixelH } = computeTargetPixels(info, backingScale);
 
       const prevTask = activeRenderTasks.get(canvas);
       if (prevTask) {
@@ -1128,7 +1275,38 @@ export async function loadPdfFromBuffer(
       }
       return chunks.join('\n');
     },
+    getPageTextIndex(index: number): Promise<PageTextIndex | null> {
+      if (disposed || !Number.isInteger(index) || index < 0 || index >= pageSizes.length) {
+        return Promise.resolve(null);
+      }
+      const cached = textIndexCache.get(index);
+      if (cached) return cached;
+      const info = pageSizes[index];
+      const promise = (async () => {
+        // Straight from pdf.js, not getPageLru: scanning 150 pages through the
+        // 10-page render cache would evict (and clean up) the pages on screen.
+        const page = await pdf.getPage(info.pdfPageNum);
+        try {
+          return disposed ? null : await buildPageTextIndex(page);
+        } finally {
+          if (!pageCache.has(index)) {
+            try {
+              page.cleanup();
+            } catch {
+              // ignore
+            }
+          }
+        }
+      })();
+      textIndexCache.set(index, promise);
+      promise.catch(() => {
+        if (textIndexCache.get(index) === promise) textIndexCache.delete(index);
+      });
+      return promise;
+    },
     dispose(): void {
+      disposed = true;
+      textIndexCache.clear();
       for (const p of pageCache.values()) {
         try {
           p.cleanup();

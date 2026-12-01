@@ -1,6 +1,9 @@
 import JSZip from 'jszip';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+// Same pdfjs build as the rest of the app (pdfDocument, outline, pdfTaskWorker).
+// Importing the modern 'pdfjs-dist' entry here used to ship a second copy of
+// pdfjs plus a second pdf.worker. The legacy build's workerSrc is configured by
+// ../docs/pdfDocument on the main thread and by workers/pdfTaskWorker in the worker.
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type {
   NoteNotebook,
   NotePage,
@@ -8,8 +11,6 @@ import type {
   PagePrintoutTransform,
 } from '../data/types';
 import { detectPdfPagePrintoutRects } from '../docs/pdfDocument';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export interface ParsedOneNotePage {
   title: string;

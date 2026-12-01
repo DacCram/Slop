@@ -38,7 +38,8 @@ interface DashboardViewProps {
   onOpenNotebook: (notebookId: string) => void;
   onQuickNote: () => void;
   onOpenLibrary: (tab?: 'all' | 'favourites' | 'templates' | 'trash') => void;
-  onOpenCommandPalette: () => void;
+  /** Opens the global palette; `view` picks its starting view (defaults to search). */
+  onOpenCommandPalette: (view?: 'search' | 'shortcuts') => void;
   onOpenImport: () => void;
   onOpenBackup: () => void;
   onOpenTodos?: () => void;
@@ -358,10 +359,18 @@ export function DashboardView({
           ? '#C84B4B'
           : 'var(--sn-subtle)';
 
+  // Wide screens put the recent strip on one row once every card still gets ~240px, and
+  // never leave a lone orphan card on a second row:
+  // - up to 4 pages: from xl the grid auto-fills ~240px tracks (always ≥4 at xl), so the cards
+  //   keep a sensible size instead of ballooning to a quarter of a 2000px desk;
+  // - 5 or 6 pages: 3 + 3 below 1600px, then all six in one row (≥240px each from 1600px);
+  // - 7 or 8 pages: 4 + 4, then all eight in one row once the desk is 2240px wide.
   const recentGridCols =
     recentPages.length === 5 || recentPages.length === 6
-      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 min-[1600px]:grid-cols-6'
+      : recentPages.length > 6
+        ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 min-[2300px]:grid-cols-8'
+        : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[repeat(auto-fill,minmax(240px,1fr))]';
 
   const todayLabel = useMemo(
     () =>
@@ -377,19 +386,29 @@ export function DashboardView({
   return (
     <div
       data-testid="dashboard-view"
-      className="lg-desk-bg flex min-h-[100dvh] w-full flex-col text-[var(--sn-ink)] sn-safe-bottom"
+      // overflow-x-clip: the desk lamp's glow and the folios' outer index tabs may poke past a
+      // narrow viewport; clip (unlike hidden) adds no scroll container, so nothing else changes.
+      className="lg-desk-bg flex min-h-[100dvh] w-full flex-col overflow-x-clip text-[var(--sn-ink)] sn-safe-bottom"
     >
       {/* Stationary Apple Liquid Glass Header Capsule */}
-      <header className="relative z-30 mx-auto w-full max-w-[1600px] px-4 pt-3.5 sn-safe-top sn-safe-x sm:px-8 sm:pt-4 lg:px-10">
-        <div className="lg-pill flex items-center justify-between gap-2 px-3 py-2 sm:px-4">
+      {/* Top offset follows --sn-float-top (the editor pill's offset), floored at 16px: in the
+          standalone iPad app it clears the status bar and its scrim instead of sitting under
+          the clock. The safe-area utilities were overridden by the px/pt utilities here. */}
+      <header className="relative z-30 mx-auto w-full max-w-[1600px] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-[max(1rem,var(--sn-float-top))] sm:px-8 lg:px-10 min-[1800px]:max-w-[1880px] min-[2300px]:max-w-[2240px]">
+        {/* Below sm (narrow iPad windows such as Slide Over) the pill is two rows: brand and
+            orbs, then a full-width search, like an iOS search bar under the title.
+            From lg the pill is a 1fr | auto | 1fr grid: the two side columns are always equal,
+            so the search segment sits on the true centre line whatever the side groups hold. */}
+        <div className="lg-pill flex flex-wrap items-center justify-between gap-2 rounded-[26px] px-3 py-2 sm:flex-nowrap sm:rounded-full sm:px-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-3">
           {/* Left: Circular Glass Orb Wordmark + Sync Status Pill */}
-          <div className="flex shrink-0 items-center gap-2 pl-0.5 sm:gap-2.5">
+          <div className="flex shrink-0 items-center gap-2 pl-0.5 sm:gap-2.5 lg:justify-self-start">
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--sn-accent-soft)] text-[var(--sn-accent)] ring-1 ring-[var(--sn-glass-border)]">
               <BookOpen className="h-3.5 w-3.5" />
             </span>
+            {/* Under 400px (a 320-375px iPad window) the orbs need the room; the brand orb stays. */}
             <span
               data-testid="slopnotes-wordmark"
-              className="sn-wordmark text-xl tracking-tight text-[var(--sn-ink)]"
+              className="sn-wordmark hidden text-xl tracking-tight text-[var(--sn-ink)] min-[400px]:inline"
             >
               SlopNotes
             </span>
@@ -419,24 +438,27 @@ export function DashboardView({
             </button>
           </div>
 
-          {/* Center: Sculpted Liquid Glass Search Capsule */}
+          {/* Center: search as a soft segment of the glass pill (not an input inset into it).
+              Below sm it takes the whole second row; from lg its width is fixed per viewport
+              so the grid can centre it exactly. */}
           <button
             type="button"
             data-testid="btn-dashboard-search"
-            onClick={onOpenCommandPalette}
-            className="lg-input flex min-w-[140px] max-w-xl flex-1 items-center justify-between rounded-full px-4 py-2.5 text-sm text-[var(--sn-muted)] transition hover:border-[var(--sn-glass-border-strong)] sm:min-w-[320px] lg:min-w-[440px]"
+            onClick={() => onOpenCommandPalette()}
+            className="group order-last flex w-full min-w-0 items-center justify-between gap-3 rounded-full bg-[var(--sn-surface-soft)] px-4 py-2.5 text-sm text-[var(--sn-muted)] transition-colors duration-200 hover:bg-[var(--sn-surface-soft-hover)] hover:text-[var(--sn-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sn-accent)] sm:order-none sm:w-auto sm:min-w-[140px] sm:max-w-xl sm:flex-1 lg:w-[clamp(340px,38vw,640px)] lg:min-w-0 lg:max-w-none lg:flex-none lg:justify-self-center"
           >
-            <span className="inline-flex items-center gap-2.5 truncate">
-              <Search className="h-4 w-4 shrink-0 text-[var(--sn-subtle)]" />
+            <span className="inline-flex min-w-0 items-center gap-2.5">
+              <Search className="h-4 w-4 shrink-0 text-[var(--sn-subtle)] transition-colors duration-200 group-hover:text-[var(--sn-muted)]" />
               <span className="truncate">Search notebooks, pages…</span>
             </span>
-            <kbd className="hidden rounded-full border border-[var(--sn-glass-border)] bg-[var(--sn-glass-strong)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--sn-muted)] sm:inline-block">
+            {/* From md only: on iPad-portrait widths the label needs the room more than the hint. */}
+            <kbd className="hidden shrink-0 rounded-full border border-[var(--sn-glass-border)] bg-[var(--sn-glass-strong)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--sn-muted)] md:inline-block">
               {formatShortcut('K')}
             </kbd>
           </button>
 
           {/* Right: 4 Circular Liquid Glass Orbs */}
-          <div className="relative flex shrink-0 items-center gap-1.5" ref={utilitiesRef}>
+          <div className="relative flex shrink-0 items-center gap-1.5 lg:justify-self-end" ref={utilitiesRef}>
             <button
               type="button"
               data-testid="btn-open-library"
@@ -477,7 +499,7 @@ export function DashboardView({
             {utilitiesOpen && (
               <div
                 data-testid="dashboard-utilities-popover"
-                className="lg-surface-strong absolute right-0 top-12 z-50 w-72 rounded-[30px] p-2.5 text-xs"
+                className="lg-surface-strong absolute right-0 top-12 z-50 w-72 rounded-[30px] p-2.5 text-xs xl:w-80"
               >
                 <div className="grid grid-cols-2 gap-2">
                   {(
@@ -569,7 +591,7 @@ export function DashboardView({
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-8 px-4 py-6 sm:px-8 sm:py-8 lg:px-10">
+      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-8 px-4 py-6 sm:px-8 sm:py-8 lg:px-10 min-[1800px]:max-w-[1880px] min-[2300px]:max-w-[2240px]">
         {/* Editorial Masthead + Pill Primary Actions */}
         <section className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-3">
@@ -666,7 +688,7 @@ export function DashboardView({
           </section>
         ) : (
           spotlightPage && (
-            <section className="relative isolate grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <section className="relative isolate grid grid-cols-1 gap-5 lg:grid-cols-12 min-[1800px]:grid-cols-[minmax(0,1fr)_480px]">
               {/* Desk lamp: light tinted by the notebook that is on the desk */}
               <div
                 aria-hidden="true"
@@ -674,7 +696,7 @@ export function DashboardView({
                 style={{ '--sn-lamp': spotlightNb?.coverColor ?? 'var(--sn-accent)' } as CSSProperties}
               />
               {/* Left: the page on the desk */}
-              <div className="sn-folio flex rounded-[32px] lg:col-span-7 xl:col-span-8">
+              <div className="sn-folio flex rounded-[32px] lg:col-span-7 xl:col-span-8 min-[1800px]:col-span-1">
                 <div
                   className="sn-folio-spine my-4 ml-3.5 w-2 shrink-0 rounded-full"
                   style={{ backgroundColor: spotlightNb?.coverColor ?? 'var(--sn-accent)' }}
@@ -773,7 +795,7 @@ export function DashboardView({
               </div>
 
               {/* Right: Liquid Glass Studio Ledger (Responsive 2-col on iPad Portrait) */}
-              <aside className="sn-folio flex flex-col justify-between rounded-[32px] p-5 sm:p-6 lg:col-span-5 xl:col-span-4">
+              <aside className="sn-folio flex flex-col justify-between rounded-[32px] p-5 sm:p-6 lg:col-span-5 xl:col-span-4 min-[1800px]:col-span-1">
                 <div className="space-y-2">
                   <div className="flex items-baseline justify-between gap-3">
                     <h2 className="sn-serif text-xl font-medium tracking-tight text-[var(--sn-ink)]">
@@ -1077,7 +1099,7 @@ export function DashboardView({
               </div>
             ) : (
               /* Concentric Liquid Glass Bound Folio Grid */
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 min-[2300px]:grid-cols-6">
                 {visibleNotebooks.map((nb) => {
                   const nbSections = sectionsByNotebookId.get(nb.id) ?? [];
                   const nbPages = [...(pagesByNotebookId.get(nb.id) ?? [])].sort((a, b) => {
@@ -1475,11 +1497,11 @@ export function DashboardView({
         <div
           data-modal-backdrop="true"
           onClick={() => setNewNbOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--sn-backdrop)] p-4 backdrop-blur-md"
+          className="sn-sheet-host fixed inset-0 z-50 flex items-center justify-center bg-[var(--sn-backdrop)] p-4 backdrop-blur-md"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="lg-surface-strong w-full max-w-md rounded-[32px] p-6 text-[var(--sn-ink)]"
+            className="sn-sheet lg-surface-strong w-full max-w-md rounded-[32px] p-6 text-[var(--sn-ink)]"
           >
             <div className="flex items-center justify-between pb-4">
               <h2 className="sn-serif text-2xl font-medium">New Notebook</h2>

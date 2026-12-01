@@ -184,6 +184,36 @@ export function normalizedUVToWorldPoint(
 }
 
 /**
+ * Maps a box normalised to a printout page's viewport (0..1, as stored in a
+ * PageTextIndex) to world coordinates.
+ *
+ * The stage draws each page's whole viewport into the placed rect's content
+ * rect (VirtualizedPrintoutTile sizes the canvas to contentX/Y/Width/Height):
+ * - plain pages: the content rect is the full page;
+ * - relinked original-base pages: the content rect is the whole original page,
+ *   and the expanded margin canvas (x/y/width/height) only adds paper around
+ *   it, so rectPt (OneNote points) must not be applied;
+ * - pages with a detected or OneNote rectPt: the content rect is the rectPt
+ *   box and the stage squeezes the whole page render into it.
+ * In every case the page's viewport therefore covers exactly the content rect.
+ */
+export function pageUVRectToWorld(
+  rect: PlacedPageRect,
+  u: number,
+  v: number,
+  w: number,
+  h: number,
+): { x: number; y: number; width: number; height: number } {
+  const content = getContentRect(rect);
+  return {
+    x: content.x + u * content.width,
+    y: content.y + v * content.height,
+    width: w * content.width,
+    height: h * content.height,
+  };
+}
+
+/**
  * Computes expanded canvas bounds around an original PDF page so margin ink (u/v outside 0..1)
  * and locked margin annotations stay outside the original textbook page at proportional scale
  * (`originalWidth / rect.width`, `originalHeight / rect.height`) without clipping or squeezing.

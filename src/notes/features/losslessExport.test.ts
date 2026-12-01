@@ -2,7 +2,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import {
+  PDFDocument,
+  PDFName,
+  StandardFonts,
+  concatTransformationMatrix,
+  drawObject,
+  popGraphicsState,
+  pushGraphicsState,
+} from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createSplShape, createTAccountShape } from '../accounting/accountingShapes';
@@ -78,6 +86,86 @@ function makeBasePage(overrides?: Partial<NotePage>): NotePage {
     updatedWallMs: 1,
     ...overrides,
   };
+}
+
+/** Deterministic incompressible bytes (LCG), so sizes are stable across runs. */
+function noiseBytes(n: number, seed: number): Uint8Array {
+  const out = new Uint8Array(n);
+  let s = seed >>> 0;
+  for (let i = 0; i < n; i++) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    out[i] = s >>> 24;
+  }
+  return out;
+}
+
+/**
+ * A handout-like PDF: every page shares ONE embedded font program and ONE image, the way
+ * lecture slides reuse a logo and a font. Per-page copying writes them once per page.
+ */
+async function buildSharedResourcePdf(pageCount: number): Promise<Uint8Array> {
+  const src = await PDFDocument.create();
+  const helvetica = await src.embedFont(StandardFonts.Helvetica);
+  const ctx = src.context;
+  const fontFileRef = ctx.register(ctx.stream(noiseBytes(60_000, 7), { Length1: 60_000 }));
+  const descriptorRef = ctx.register(
+    ctx.obj({
+      Type: 'FontDescriptor',
+      FontName: 'SharedHandoutFont',
+      Flags: 32,
+      FontBBox: [0, -200, 1000, 800],
+      ItalicAngle: 0,
+      Ascent: 800,
+      Descent: -200,
+      CapHeight: 700,
+      StemV: 80,
+      FontFile2: fontFileRef,
+    }),
+  );
+  const sharedFontRef = ctx.register(
+    ctx.obj({
+      Type: 'Font',
+      Subtype: 'TrueType',
+      BaseFont: 'SharedHandoutFont',
+      FirstChar: 32,
+      LastChar: 32,
+      Widths: [250],
+      FontDescriptor: descriptorRef,
+    }),
+  );
+  const imageRef = ctx.register(
+    ctx.stream(noiseBytes(200 * 200, 11), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 200,
+      Height: 200,
+      ColorSpace: 'DeviceGray',
+      BitsPerComponent: 8,
+    }),
+  );
+  for (let i = 0; i < pageCount; i++) {
+    const p = src.addPage([612, 792]);
+    p.drawText(`Shared resources page ${i + 1}`, { x: 48, y: 720, size: 14, font: helvetica });
+    p.node.setFontDictionary(PDFName.of('FShared'), sharedFontRef);
+    p.node.setXObject(PDFName.of('ImShared'), imageRef);
+    p.pushOperators(
+      pushGraphicsState(),
+      concatTransformationMatrix(200, 0, 0, 200, 48, 400),
+      drawObject('ImShared'),
+      popGraphicsState(),
+    );
+  }
+  return src.save();
+}
+
+async function pageTexts(bytes: Uint8Array): Promise<string[]> {
+  const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+  const out: string[] = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const items = (await (await doc.getPage(i)).getTextContent()).items;
+    out.push(items.map((it) => ('str' in it ? it.str : '')).join(' '));
+  }
+  return out;
 }
 
 describe('Lossless PDF, Normalised Coordinates, Office->PDF, & 300-DPI Export', () => {
@@ -512,4 +600,170 @@ describe('Lossless PDF, Normalised Coordinates, Office->PDF, & 300-DPI Export', 
     const repatched = patchPngDpiMetadata(patched, 300);
     expect(repatched.length).toBe(patched.length);
   });
+
+  it('writes fonts and images shared between pages once (batched copyPages / embedPages)', async () => {
+    const srcBytes = await buildSharedResourcePdf(3);
+    await saveBlobRecord({
+      id: 'blob_shared_res',
+      name: 'handout.pdf',
+      mimeType: 'application/pdf',
+      bytes: new Uint8Array(srcBytes).buffer,
+      createdAt: Date.now(),
+    });
+
+    // Control: copying page by page (the old exporter) really does triple the shared bytes, so
+    // this fixture can tell the two behaviours apart.
+    const naive = await PDFDocument.create();
+    const naiveSrc = await PDFDocument.load(srcBytes);
+    for (let i = 0; i < 3; i++) naive.addPage((await naive.copyPages(naiveSrc, [i]))[0]);
+    expect((await naive.save()).byteLength).toBeGreaterThan(srcBytes.byteLength * 2);
+
+    const variants: Array<{ label: string; extra: Record<string, unknown>; width: number }> = [
+      { label: 'copied pages', extra: {}, width: 612 },
+      { label: 'embedded pages with annotation space', extra: { annotationExtensionPt: 120 }, width: 852 },
+      { label: 'original-base pages', extra: { isOriginalBase: true }, width: 612 },
+    ];
+    for (const v of variants) {
+      const notePage = makeBasePage({
+        id: `pg_shared_${v.label}`,
+        printouts: [
+          {
+            id: 'pr_shared',
+            blobId: 'blob_shared_res',
+            fileName: 'handout.pdf',
+            kind: 'pdf',
+            x: 32,
+            y: 48,
+            width: 760,
+            ...v.extra,
+          },
+        ],
+      });
+      const bytes = await exportPagesToPdfBytes([notePage]);
+      const out = await PDFDocument.load(bytes);
+      expect(out.getPageCount(), v.label).toBe(3);
+      expect(out.getPage(0).getSize().width, v.label).toBeCloseTo(v.width, 1);
+      expect(bytes.byteLength, `${v.label}: ${bytes.byteLength} vs source ${srcBytes.byteLength}`).toBeLessThan(
+        srcBytes.byteLength * 1.5,
+      );
+      // Page order is unchanged.
+      const texts = await pageTexts(bytes);
+      texts.forEach((t, i) => expect(t, v.label).toContain(`Shared resources page ${i + 1}`));
+    }
+  });
+
+  it('keeps page order and per-page copy/embed decisions when only some original-base pages expand', async () => {
+    const srcBytes = await buildSharedResourcePdf(3);
+    await saveBlobRecord({
+      id: 'blob_mixed_expand',
+      name: 'mixed.pdf',
+      mimeType: 'application/pdf',
+      bytes: new Uint8Array(srcBytes).buffer,
+      createdAt: Date.now(),
+    });
+    // Ink that runs past the right edge of page 2 only: page 2 must be expanded (embedded on a
+    // larger page), pages 1 and 3 copied as they are.
+    const spill = makeStroke('s_spill', [
+      [700, 900],
+      [900, 950],
+    ]);
+    spill.coordSpace = 'normalized-page';
+    spill.printoutId = 'pr_mixed';
+    spill.printoutPageIndex = 1;
+    spill.normalizedPoints = [
+      { nx: 0.8, ny: 0.5, p: 0.6, tx: 0, ty: 0, t: 0 },
+      { nx: 1.3, ny: 0.55, p: 0.6, tx: 0, ty: 0, t: 16 },
+    ];
+    spill.widthPt = 2;
+
+    const notePage = makeBasePage({
+      printouts: [
+        {
+          id: 'pr_mixed',
+          blobId: 'blob_mixed_expand',
+          fileName: 'mixed.pdf',
+          kind: 'pdf',
+          x: 32,
+          y: 48,
+          width: 760,
+          isOriginalBase: true,
+        },
+      ],
+      strokes: [spill],
+    });
+    const bytes = await exportPagesToPdfBytes([notePage]);
+    const out = await PDFDocument.load(bytes);
+    expect(out.getPageCount()).toBe(3);
+    expect(out.getPage(0).getSize().width).toBeCloseTo(612, 1);
+    expect(out.getPage(1).getSize().width).toBeGreaterThan(612);
+    expect(out.getPage(2).getSize().width).toBeCloseTo(612, 1);
+    expect(bytes.byteLength).toBeLessThan(srcBytes.byteLength * 1.5);
+    const texts = await pageTexts(bytes);
+    texts.forEach((t, i) => expect(t).toContain(`Shared resources page ${i + 1}`));
+  });
+
+  it('places PDF bookmarks from an outline entry yRatio when present, else from yOffset', async () => {
+    const srcBytes = await buildSharedResourcePdf(2);
+    await saveBlobRecord({
+      id: 'blob_outline_ratio',
+      name: 'ratio.pdf',
+      mimeType: 'application/pdf',
+      bytes: new Uint8Array(srcBytes).buffer,
+      createdAt: Date.now(),
+    });
+    const outline = [
+      // yOffset deliberately wrong: yRatio must win.
+      { id: 'o1', title: 'Quarter down page 1', level: 1, pageNumber: 1, yOffset: 99_999, yRatio: 0.25, printoutId: 'pr_ratio', source: 'bookmark' as const },
+      { id: 'o2', title: 'Top of page 2', level: 1, pageNumber: 2, yOffset: 0, yRatio: 0, printoutId: 'pr_ratio', source: 'bookmark' as const },
+      // Names a page the printout does not have, so the bookmark falls back to the last page.
+      // Its yRatio belongs to another page and must be ignored (yOffset 0 clamps to the top).
+      { id: 'o3', title: 'Missing page 9', level: 1, pageNumber: 9, yOffset: 0, yRatio: 0.25, printoutId: 'pr_ratio', source: 'bookmark' as const },
+    ];
+    const destYs = async (extra: Record<string, unknown>) => {
+      const notePage = makeBasePage({
+        printouts: [
+          { id: 'pr_ratio', blobId: 'blob_outline_ratio', fileName: 'ratio.pdf', kind: 'pdf', x: 32, y: 48, width: 760, ...extra },
+        ],
+        outline: outline as NotePage['outline'],
+      });
+      const bytes = await exportPagesToPdfBytes([notePage]);
+      const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+      const items = (await doc.getOutline()) ?? [];
+      return items.map((it) => Number((it.dest as unknown[])[3]));
+    };
+
+    // Copied 612x792 pages: y counts up from the bottom, so a quarter down is 792 - 198.
+    expect(await destYs({})).toEqual([594, 792, 792]);
+    // Annotation space of 120pt on every side: the original page sits inside a 1032pt page.
+    expect(await destYs({ annotationExtensionPt: 120 })).toEqual([714, 912, 1032]);
+  });
+
+  // The user's real handout (never copied into the repo). Before batching, this 5.3 MB,
+  // 144-page PDF exported as ~91 MB because every page re-wrote the shared fonts and images.
+  const AC113_PDF = 'C:/Users/pande/Downloads/AC113 ARF Course notes to be used in class.pdf';
+  it.skipIf(!fs.existsSync(AC113_PDF))(
+    'exports the real AC113 handout at about its source size (copied and embedded pages)',
+    async () => {
+      const srcBytes = new Uint8Array(fs.readFileSync(AC113_PDF));
+      await saveBlobRecord({
+        id: 'blob_ac113_real',
+        name: path.basename(AC113_PDF),
+        mimeType: 'application/pdf',
+        bytes: srcBytes.slice().buffer,
+        createdAt: Date.now(),
+      });
+      for (const extra of [{}, { annotationExtensionPt: 120 }]) {
+        const notePage = makeBasePage({
+          printouts: [
+            { id: 'pr_ac113', blobId: 'blob_ac113_real', fileName: 'ac113.pdf', kind: 'pdf', x: 32, y: 48, width: 760, ...extra },
+          ],
+        });
+        const bytes = await exportPagesToPdfBytes([notePage]);
+        const out = await PDFDocument.load(bytes);
+        expect(out.getPageCount()).toBe(144);
+        expect(bytes.byteLength, JSON.stringify(extra)).toBeLessThan(srcBytes.byteLength * 1.5);
+      }
+    },
+    60_000,
+  );
 });

@@ -72,6 +72,11 @@ export interface OutlineEntry {
   level: number; // 1 = Chapter/Section, 2 = Subheading/Slide, 3 = Detail
   pageNumber: number; // 1-based page/slide number within printout or page
   yOffset: number; // world Y coordinate to jump to
+  /**
+   * Heading position as a 0..1 ratio of the page's content rect (the crop rect for OneNote
+   * printouts). Resolved against the live page layout at jump time; absent on legacy entries.
+   */
+  yRatio?: number;
   printoutId?: string;
   source: 'bookmark' | 'heading' | 'toc' | 'ocr' | 'pptx-section' | 'slide' | 'manual';
   visibleSubheading?: boolean;
@@ -136,6 +141,8 @@ export interface PrintoutPlacement {
   /** Extra notebook-paper margin (in PDF points) around this printout. */
   annotationExtensionPt?: number;
   pageTransforms?: PagePrintoutTransform[];
+  /** OUTLINE_ALGO_VERSION that produced this printout's Contents entries (absent = legacy). */
+  outlineVersion?: number;
 }
 
 export interface TextBoxItem {

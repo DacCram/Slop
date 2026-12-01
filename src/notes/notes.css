@@ -101,6 +101,11 @@ body,
   transition: background-color 220ms cubic-bezier(0.32, 0.72, 0, 1), color 220ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+/* No grey iOS/Android tap flash: every control already has its own :active press state. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
 html[data-editor-active='true'],
 html[data-editor-active='true'] body,
 html[data-editor-active='true'] #root,
@@ -278,10 +283,14 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
       box-shadow 180ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .lg-orb:hover:not(:disabled) {
-    background: var(--sn-glass-bg-hover);
-    border-color: var(--sn-glass-border-strong);
-    transform: translateY(-1px);
+  /* Hover lifts are for real pointers only: iOS keeps :hover after a tap, which would leave a
+     tapped orb, card or button stuck "lifted". :active press states stay ungated. */
+  @media (hover: hover) {
+    .lg-orb:hover:not(:disabled) {
+      background: var(--sn-glass-bg-hover);
+      border-color: var(--sn-glass-border-strong);
+      transform: translateY(-1px);
+    }
   }
 
   .lg-orb:active:not(:disabled) {
@@ -330,10 +339,12 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
       box-shadow 220ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .lg-vessel:hover {
-    background: var(--sn-glass-bg-hover);
-    border-color: var(--sn-glass-border-strong);
-    transform: translateY(-2px);
+  @media (hover: hover) {
+    .lg-vessel:hover {
+      background: var(--sn-glass-bg-hover);
+      border-color: var(--sn-glass-border-strong);
+      transform: translateY(-2px);
+    }
   }
 
   /* Frosted Input */
@@ -371,10 +382,12 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
       box-shadow 220ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .sn-folio:hover {
-    background-color: var(--sn-glass-bg-hover);
-    border-color: var(--sn-glass-border-strong);
-    transform: translateY(-2px);
+  @media (hover: hover) {
+    .sn-folio:hover {
+      background-color: var(--sn-glass-bg-hover);
+      border-color: var(--sn-glass-border-strong);
+      transform: translateY(-2px);
+    }
   }
 
   .sn-folio-spine {
@@ -418,9 +431,11 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
     transition: opacity 180ms cubic-bezier(0.32, 0.72, 0, 1), transform 180ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .sn-btn-primary:hover:not(:disabled) {
-    opacity: 0.92;
-    transform: translateY(-1px);
+  @media (hover: hover) {
+    .sn-btn-primary:hover:not(:disabled) {
+      opacity: 0.92;
+      transform: translateY(-1px);
+    }
   }
 
   .sn-btn-primary:active:not(:disabled) {
@@ -458,10 +473,12 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
       transform 180ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .sn-btn-secondary:hover:not(:disabled) {
-    background-color: var(--sn-glass-bg-hover);
-    border-color: var(--sn-glass-border-strong);
-    transform: translateY(-1px);
+  @media (hover: hover) {
+    .sn-btn-secondary:hover:not(:disabled) {
+      background-color: var(--sn-glass-bg-hover);
+      border-color: var(--sn-glass-border-strong);
+      transform: translateY(-1px);
+    }
   }
 
   .sn-btn-secondary:active:not(:disabled) {
@@ -478,9 +495,16 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
     transition: background-color 180ms cubic-bezier(0.32, 0.72, 0, 1), color 180ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .sn-btn-ghost:hover:not(:disabled) {
+  @media (hover: hover) {
+    .sn-btn-ghost:hover:not(:disabled) {
+      background-color: var(--sn-surface-soft);
+      color: var(--sn-ink);
+    }
+  }
+
+  /* Touch gets the ghost button's fill while pressed instead of a sticky hover. */
+  .sn-btn-ghost:active:not(:disabled) {
     background-color: var(--sn-surface-soft);
-    color: var(--sn-ink);
   }
 
   @media (hover: none) {
@@ -511,18 +535,30 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
-.sn-float-top {
-  top: max(14px, calc(env(safe-area-inset-top, 0px) + 10px));
+/* Floating chrome offsets. One variable so the top pill, the drawers under it and the
+   contextual pills below it always agree, in a browser tab and in the standalone PWA. */
+:root {
+  --sn-float-top: max(14px, calc(env(safe-area-inset-top, 0px) + 10px));
 }
 
 @media (display-mode: standalone) {
-  .sn-float-top {
-    top: max(18px, calc(env(safe-area-inset-top, 0px) + 12px));
+  :root {
+    --sn-float-top: max(18px, calc(env(safe-area-inset-top, 0px) + 12px));
   }
 }
 
+.sn-float-top {
+  top: var(--sn-float-top);
+}
+
+/* Drawers: 62px below the top edge of the 46px header pill. */
 .sn-float-drawer {
-  top: calc(max(14px, calc(env(safe-area-inset-top, 0px) + 10px)) + 62px);
+  top: calc(var(--sn-float-top) + 62px);
+}
+
+/* Status / contextual pills directly under the header pill (46px pill + 10px gap). */
+.sn-float-below-top {
+  top: calc(var(--sn-float-top) + 56px);
 }
 
 .sn-tabular {
@@ -554,6 +590,112 @@ html[data-editor-active='true'] [data-testid='editor-view'] .overflow-x-auto {
 .sn-safe-float-br {
   right: calc(16px + env(safe-area-inset-right, 0px));
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Status-bar scrim. The PWA uses the black-translucent status bar, so content scrolls under
+   the clock; this strip fades the surface colour (set by setDocumentTopBarColor) behind it.
+   Standalone only, never takes input (pen strokes reach the canvas underneath), and collapses
+   to 0px when there is no top inset (desktop PWA windows). */
+.sn-statusbar-scrim {
+  display: none;
+}
+
+@media (display-mode: standalone) {
+  .sn-statusbar-scrim {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 45;
+    height: min(
+      calc(env(safe-area-inset-top, 0px) + 6px),
+      calc(env(safe-area-inset-top, 0px) * 1000)
+    );
+    pointer-events: none;
+    /* Solid behind the whole inset (the clock), then a 6px fade into the content. Top-level
+       chrome should start at least 6px below the inset (var(--sn-float-top) does). */
+    background: linear-gradient(
+      to bottom,
+      var(--sn-statusbar-bg, var(--sn-bg)) 0,
+      var(--sn-statusbar-bg, var(--sn-bg)) calc(100% - 6px),
+      transparent 100%
+    );
+  }
+}
+
+/* Phone inputs: iOS zooms into any field under 16px on focus, and pinch-zoom is disabled
+   app-wide, so the zoom could not be undone. html[data-device] is set by the app shell. */
+html[data-device='phone']
+  :is(
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+    textarea,
+    select
+  ) {
+  font-size: 16px;
+}
+
+/* Coarse pointers: menu rows are at least 40px tall so they are comfortable finger targets. */
+@media (pointer: coarse) {
+  .sn-menu-row {
+    min-height: 40px;
+  }
+}
+
+/* Bottom sheets on phone-width screens. Tag a modal's backdrop with .sn-sheet-host and its
+   panel with .sn-sheet: from 641px up nothing changes (the panel stays a centred card). */
+@media (max-width: 640px) {
+  .sn-sheet-host {
+    align-items: flex-end !important;
+    justify-content: center !important;
+    padding: 0 !important;
+  }
+
+  .sn-sheet {
+    position: relative;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: calc(100vh - env(safe-area-inset-top, 0px) - 12px) !important;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px) !important;
+    margin: 0 !important;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-bottom-width: 0 !important;
+    border-radius: 28px 28px 0 0 !important;
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    /* !important: deskSurfaces.css gives every modal panel its centred-card entrance. */
+    animation: sn-bottom-sheet-in 280ms cubic-bezier(0.32, 0.72, 0, 1) !important;
+  }
+
+  /* Grab handle */
+  .sn-sheet::before {
+    content: '';
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    z-index: 1;
+    width: 36px;
+    height: 5px;
+    margin-left: -18px;
+    border-radius: 9999px;
+    background: var(--sn-glass-border-strong);
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  .sn-sheet {
+    animation: none !important;
+  }
+}
+
+@keyframes sn-bottom-sheet-in {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: none;
+  }
 }
 
 .sn-scrollbar-thin::-webkit-scrollbar {

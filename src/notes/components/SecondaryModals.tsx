@@ -164,11 +164,11 @@ export function SettingsAndSyncModal({
       data-testid="notes-settings-modal"
       data-modal-backdrop="true"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--sn-backdrop)] p-4 backdrop-blur-md"
+      className="sn-sheet-host fixed inset-0 z-50 flex items-center justify-center bg-[var(--sn-backdrop)] p-4 backdrop-blur-md"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="lg-surface-strong max-h-[88dvh] w-full max-w-3xl overflow-y-auto rounded-[32px] p-6 text-[var(--sn-ink)] sn-scrollbar-thin"
+        className="sn-sheet lg-surface-strong max-h-[88dvh] w-full max-w-3xl overflow-y-auto rounded-[32px] p-6 text-[var(--sn-ink)] sn-scrollbar-thin"
       >
         <div className="flex items-center justify-between border-b border-[var(--sn-glass-border)] pb-4">
           <h2 className="sn-serif text-2xl font-medium">Settings &amp; Studio</h2>
@@ -666,11 +666,11 @@ export function FindTagsModal({
       data-testid="todos-and-tags-modal"
       data-modal-backdrop="true"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--sn-backdrop)] p-4 backdrop-blur-md"
+      className="sn-sheet-host fixed inset-0 z-50 flex items-center justify-center bg-[var(--sn-backdrop)] p-4 backdrop-blur-md"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="lg-surface-strong flex max-h-[86dvh] w-full max-w-xl flex-col rounded-[32px] p-6 text-[var(--sn-ink)]"
+        className="sn-sheet lg-surface-strong flex max-h-[86dvh] w-full max-w-xl flex-col rounded-[32px] p-6 text-[var(--sn-ink)]"
       >
         <div className="flex items-center justify-between gap-3 border-b border-[var(--sn-glass-border)] pb-4">
           <div className="flex items-center gap-2">

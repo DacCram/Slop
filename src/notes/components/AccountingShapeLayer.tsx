@@ -44,6 +44,14 @@ function makeRowId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+/**
+ * While the pen is writing, the canvas stage marks itself data-pen-active (set on pen down,
+ * cleared shortly after lift). A finger on a template then is a resting palm, not a drag.
+ */
+function isPenActiveOn(el: Element): boolean {
+  return !!el.closest('[data-pen-active]');
+}
+
 interface TAccountCardProps {
   item: AccountingShapeItem;
   darkPaper: boolean;
@@ -77,6 +85,7 @@ function AccountingShapeCard({
     lastDy: number;
     moved: boolean;
     armed: boolean;
+    touch: boolean;
   } | null>(null);
   const [dragOffset, setDragOffset] = useState<{ dx: number; dy: number } | null>(null);
 
@@ -87,6 +96,7 @@ function AccountingShapeCard({
     side: 'left' | 'right';
     origX: number;
     lastX: number;
+    touch: boolean;
   } | null>(null);
   const [resizePreview, setResizePreview] = useState<{ x: number; width: number } | null>(null);
 
@@ -102,6 +112,8 @@ function AccountingShapeCard({
   const currency = item.currencySymbol ?? '£';
 
   const beginDrag = (e: React.PointerEvent<HTMLElement>, armed: boolean, capture = true) => {
+    // A palm resting on the card (or its grip) while the pen writes neither selects nor drags it.
+    if (e.pointerType === 'touch' && isPenActiveOn(e.currentTarget)) return;
     e.stopPropagation();
     onSelect();
     if (capture) {
@@ -121,6 +133,7 @@ function AccountingShapeCard({
       lastDy: 0,
       moved: false,
       armed,
+      touch: e.pointerType === 'touch',
     };
   };
 
@@ -131,6 +144,12 @@ function AccountingShapeCard({
     const d = dragRef.current;
     if (!d || d.pointerId !== e.pointerId) return;
     e.stopPropagation();
+    if (d.touch && isPenActiveOn(e.currentTarget)) {
+      // The finger was a palm: the pen landed after it touched the card. Drop the drag.
+      dragRef.current = null;
+      setDragOffset(null);
+      return;
+    }
     const s = Math.max(0.25, scale);
     const rawDx = (e.clientX - d.startClientX) / s;
     const rawDy = (e.clientY - d.startClientY) / s;
@@ -172,6 +191,8 @@ function AccountingShapeCard({
   };
 
   const startResize = (side: 'left' | 'right') => (e: React.PointerEvent<HTMLElement>) => {
+    // A palm on a resize grip while the pen writes is ignored (the card's own handler skips it too).
+    if (e.pointerType === 'touch' && isPenActiveOn(e.currentTarget)) return;
     e.stopPropagation();
     onSelect();
     try {
@@ -186,6 +207,7 @@ function AccountingShapeCard({
       side,
       origX: item.x,
       lastX: item.x,
+      touch: e.pointerType === 'touch',
     };
   };
 
@@ -193,6 +215,12 @@ function AccountingShapeCard({
     const r = resizeRef.current;
     if (!r) return;
     e.stopPropagation();
+    if (r.touch && isPenActiveOn(e.currentTarget)) {
+      // The finger was a palm: the pen landed after it touched the grip. Drop the resize.
+      resizeRef.current = null;
+      setResizePreview(null);
+      return;
+    }
     const dx = (e.clientX - r.startClientX) / Math.max(0.25, scale);
     if (r.side === 'right') {
       const w = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(r.origW + dx)));
@@ -856,6 +884,8 @@ function AccountingShapeCard({
         const target = e.target as HTMLElement;
         // Never select or open the accounting menu when writing on top of it with Apple Pencil / pen
         if (e.pointerType === 'pen' && !target.closest('[data-accounting-toolbar="true"]')) return;
+        // ...and a palm resting on it while the pen writes is ignored altogether.
+        if (e.pointerType === 'touch' && isPenActiveOn(e.currentTarget)) return;
         // Allow Apple Pencil / pen events inside stylus-blank band to pass through to canvas
         if (target.closest('[data-stylus-passthrough="true"]')) return;
         if (e.pointerType === 'mouse' && e.button !== 0) return;

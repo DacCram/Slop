@@ -20,7 +20,7 @@ import {
   resolveStrokeToPageRect,
   type PlacedPageRect,
 } from '../ink/coordinates';
-import { StrokePointSmoother } from '../ink/filter';
+import { StrokePointSmoother, type RawPointerSample } from '../ink/filter';
 import {
   computeStrokeBBox,
   hitTestStroke,
@@ -151,9 +151,35 @@ interface ActiveTouch {
   isStylus: boolean;
 }
 
+/**
+ * Where the pen lifted, from pointerup / touchend. endInkSession maps it like a move and lets
+ * the smoother finish the stroke exactly there instead of trailing behind the tip.
+ */
+export interface InkLiftSample {
+  clientX: number;
+  clientY: number;
+  /** PointerEvent.pressure or Touch.force. Usually 0 at lift; the last move's value is used then. */
+  pressure: number;
+  tiltX: number;
+  tiltY: number;
+  t: number;
+  pointerType: string;
+}
+
+// StrokePointSmoother.finish (contract C6) is being added in ink/filter.ts; call it only if present.
+type FinishingSmoother = StrokePointSmoother & {
+  finish?: (sample?: RawPointerSample) => InkPoint | null;
+};
+
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3.0;
 const PRINTOUT_LEFT_GUTTER = 240;
+/** After the pen lifts, finger contacts that land within this window are still treated as palms. */
+export const PEN_GRACE_MS = 400;
+/** With Finger Draw on, a finger stroke that began this soon before the pen landed was the palm. */
+export const PALM_LEAD_MS = 500;
+/** A pen pointer with no events for this long is treated as lifted (lost pointerup). */
+const PEN_POINTER_STALE_MS = 5000;
 function isIpadDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
@@ -905,7 +931,20 @@ export const ContinuousPageStage = React.forwardRef<
   const canvasRenderedTransformRef = useRef<ViewportTransform>(transform);
   const activeScaleTransformRef = useRef(false);
   const scaleCommitTimerRef = useRef<number | null>(null);
+  // The one "ink touch" slot. It is held by the Pencil (stylus touch) or, with Finger Draw on,
+  // by a finger; inkTouchIsStylusRef says which.
   const stylusTouchIdRef = useRef<number | null>(null);
+  const inkTouchIsStylusRef = useRef(false);
+  const inkTouchStartTsRef = useRef(0);
+  // Pen-wins state. A pen driven by PointerEvents (PC / Android pens; on iPad only until the
+  // stylus touchstart takes the stroke over), when it last lifted, and the finger contacts
+  // (palm, knuckle, wrist) rejected because a pen was engaged: those stay ignored until they lift.
+  const penPointerIdRef = useRef<number | null>(null);
+  const penPointerSeenTsRef = useRef(0);
+  const penLiftTsRef = useRef(-Infinity);
+  const palmTouchIdsRef = useRef<Set<number>>(new Set());
+  const penActiveTimerRef = useRef<number | null>(null);
+  const lastInkPressureRef = useRef(0.5);
   const pinchStateRef = useRef<{ dist: number; cx: number; cy: number } | null>(null);
   const lastWheelZoomTsRef = useRef(0);
   const gestureAnchorRef = useRef<{
@@ -988,14 +1027,68 @@ export const ContinuousPageStage = React.forwardRef<
     ctx.clearRect(0, 0, c.width, c.height);
   }, []);
 
+  /** A pen is touching the screen right now (Pencil touch or pen pointer). Reads refs only. */
+  const isPenDown = useCallback((): boolean => {
+    if (stylusTouchIdRef.current !== null && inkTouchIsStylusRef.current) return true;
+    if (penPointerIdRef.current === null) return false;
+    if (performance.now() - penPointerSeenTsRef.current > PEN_POINTER_STALE_MS) {
+      // Lost pointerup: don't let a vanished pen turn every finger into a palm, or keep
+      // templates locked against finger drags.
+      penPointerIdRef.current = null;
+      containerRef.current?.removeAttribute('data-pen-active');
+      return false;
+    }
+    return true;
+  }, []);
+
+  /** Pen down, or lifted less than PEN_GRACE_MS ago: fingers are palms, not gestures. */
+  const isPenEngaged = useCallback(
+    (): boolean => isPenDown() || performance.now() - penLiftTsRef.current < PEN_GRACE_MS,
+    [isPenDown],
+  );
+
+  // data-pen-active on the stage container mirrors pen engagement for child layers (accounting
+  // templates ignore touch drags while it is set). Imperative DOM only: no React state.
+  const markPenDown = useCallback(() => {
+    if (penActiveTimerRef.current !== null) {
+      window.clearTimeout(penActiveTimerRef.current);
+      penActiveTimerRef.current = null;
+    }
+    containerRef.current?.setAttribute('data-pen-active', 'true');
+  }, []);
+
+  const markPenLift = useCallback(() => {
+    penLiftTsRef.current = performance.now();
+    if (penActiveTimerRef.current !== null) window.clearTimeout(penActiveTimerRef.current);
+    penActiveTimerRef.current = window.setTimeout(() => {
+      penActiveTimerRef.current = null;
+      if (!isPenDown()) containerRef.current?.removeAttribute('data-pen-active');
+    }, PEN_GRACE_MS);
+  }, [isPenDown]);
+
   const resetAllPointerLocks = useCallback(() => {
+    const penWasDown = isPenDown();
     activePointerIdRef.current = null;
     stylusTouchIdRef.current = null;
+    inkTouchIsStylusRef.current = false;
+    penPointerIdRef.current = null;
+    palmTouchIdsRef.current.clear();
     activeModeRef.current = 'none';
     erasingWorkingStrokesRef.current = null;
     erasingDirtyRef.current = false;
+    if (penWasDown) markPenLift();
     clearLiveOverlay();
-  }, [clearLiveOverlay]);
+  }, [clearLiveOverlay, isPenDown, markPenLift]);
+
+  // Never leave the grace timer running, or the attribute set, after unmount.
+  useEffect(() => {
+    const el = containerRef.current;
+    return () => {
+      if (penActiveTimerRef.current !== null) window.clearTimeout(penActiveTimerRef.current);
+      penActiveTimerRef.current = null;
+      el?.removeAttribute('data-pen-active');
+    };
+  }, []);
 
   const handleTileRendered = useCallback(
     (tileKey: string) => {
@@ -2457,6 +2550,31 @@ export const ContinuousPageStage = React.forwardRef<
   });
   const spaceHeldRef = useRef(false);
 
+  // Pen wins: the moment a pen lands, every finger already down becomes a palm and any finger
+  // pan, pinch, Safari gesture, momentum or pending two/three-finger tap is dropped.
+  const freezeFingerGestures = useCallback(() => {
+    const touches = directTouchesRef.current;
+    if (touches.size > 0) {
+      for (const id of touches.keys()) palmTouchIdsRef.current.add(id);
+      touches.clear();
+      panStateRef.current = null;
+      pinchStateRef.current = null;
+      setIsPanning(false);
+    }
+    gestureStartRef.current = { time: 0, maxCount: 0, moved: true };
+    gestureAnchorRef.current = null;
+    cancelMomentum();
+    if (activeScaleTransformRef.current) {
+      if (scaleCommitTimerRef.current !== null) {
+        window.clearTimeout(scaleCommitTimerRef.current);
+        scaleCommitTimerRef.current = null;
+      }
+      activeScaleTransformRef.current = false;
+      paintCanvasesNow();
+      setTransform(transformRef.current);
+    }
+  }, [cancelMomentum, paintCanvasesNow]);
+
   // Clear live overlay whenever viewport transform changes while idle to prevent ghost unzoomed ink/lasso
   useEffect(() => {
     if (activeModeRef.current === 'none') {
@@ -2701,6 +2819,7 @@ export const ContinuousPageStage = React.forwardRef<
       const clampedStartY = Math.max(0, snapped.y);
       lastSigPosRef.current = { x: clampedStartX, y: clampedStartY };
       if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+      lastInkPressureRef.current = pressure > 0 ? pressure : 0.5;
 
       const pt = smootherRef.current.push(
         { x: clampedStartX, y: clampedStartY, pressure, tiltX, tiltY, t, pointerType },
@@ -2724,7 +2843,7 @@ export const ContinuousPageStage = React.forwardRef<
   );
 
   const endInkSession = useCallback(
-    (cancelled = false) => {
+    (cancelled = false, final?: InkLiftSample) => {
       if (holdTimerRef.current) {
         window.clearTimeout(holdTimerRef.current);
         holdTimerRef.current = null;
@@ -2734,6 +2853,30 @@ export const ContinuousPageStage = React.forwardRef<
         liveOverlayRafRef.current = null;
       }
       const mode = activeModeRef.current;
+
+      // Reach the actual lift-off point: map the pointerup / touchend sample exactly like a
+      // move (world coords, ruler snap, writable clamp) and let the smoother end the stroke there.
+      if (!cancelled && final && mode === 'ink' && !snappedShapeRef.current && livePtsRef.current.length > 0) {
+        const smoother = smootherRef.current as FinishingSmoother;
+        if (typeof smoother.finish === 'function') {
+          const rawPt = clientToWorld(final.clientX, final.clientY);
+          if (Number.isFinite(rawPt.x) && Number.isFinite(rawPt.y)) {
+            const snapped = snapPointToRuler(rawPt.x, rawPt.y, ruler, 26, rulerEdgeRef.current);
+            const minWritableX = pageRef.current.printouts.length > 0 ? -PRINTOUT_LEFT_GUTTER : 0;
+            const finished = smoother.finish({
+              x: Math.max(minWritableX, snapped.x),
+              y: Math.max(0, snapped.y),
+              pressure: final.pressure > 0 ? final.pressure : lastInkPressureRef.current,
+              tiltX: final.tiltX,
+              tiltY: final.tiltY,
+              t: final.t,
+              pointerType: final.pointerType,
+            });
+            if (finished) livePtsRef.current.push(finished);
+          }
+        }
+      }
+
       activeModeRef.current = 'none';
       clearLiveOverlay();
 
@@ -2872,6 +3015,8 @@ export const ContinuousPageStage = React.forwardRef<
       activeColor,
       activeSize,
       activeOpacity,
+      ruler,
+      clientToWorld,
       scribbleEraseEnabled,
       handwritingCleanup,
       activeAudioClipId,
@@ -2912,6 +3057,7 @@ export const ContinuousPageStage = React.forwardRef<
       const minWritableX = pageRef.current.printouts.length > 0 ? -PRINTOUT_LEFT_GUTTER : 0;
       const targetX = Math.max(minWritableX, snapped.x);
       const targetY = Math.max(0, snapped.y);
+      if (pressure > 0) lastInkPressureRef.current = pressure;
 
       const pt = smootherRef.current.push({
         x: targetX,
@@ -3030,11 +3176,32 @@ export const ContinuousPageStage = React.forwardRef<
       for (let i = 0; i < touches.length; i++) {
         if (getTouchType(touches[i]) === 'stylus') return false;
       }
+      if (isPenEngaged()) return false;
       return directTouchesRef.current.size === 0 && stylusTouchIdRef.current === null;
     };
 
+    // Text fields on the page itself (template cells, text boxes); not the ruler or any chrome.
+    const isPageTextField = (target: EventTarget | null): boolean =>
+      target instanceof Element &&
+      !!target.closest('input, textarea') &&
+      !!target.closest('[data-stage-world="true"]');
+
     const onTouchStart = (e: TouchEvent) => {
-      if (isInteractiveTarget(e.target)) return;
+      const changed = Array.from(e.changedTouches);
+      const allDirect = changed.every((t) => getTouchType(t) === 'direct');
+      // A palm landing on a page text field while the pen writes must not focus it (keyboard).
+      const palmOnPageField = allDirect && isPenEngaged() && isPageTextField(e.target);
+      if (isInteractiveTarget(e.target) && !palmOnPageField) return;
+      // A touchstart is always a new contact, so a palm id left over from a lost touchend
+      // (Android reuses small identifiers) is stale.
+      for (const t of changed) palmTouchIdsRef.current.delete(t.identifier);
+      // Pen wins: fingers (palm, knuckle, wrist) landing while the pen is engaged are palms,
+      // ignored until they lift. They never pan, pinch, tap-undo, drag a template or deselect.
+      if (allDirect && isPenEngaged()) {
+        e.preventDefault();
+        for (const t of changed) palmTouchIdsRef.current.add(t.identifier);
+        return;
+      }
       if (isTemplateFingerTouch(e.target, e.changedTouches)) return;
       e.preventDefault();
       cancelMomentum();
@@ -3042,16 +3209,30 @@ export const ContinuousPageStage = React.forwardRef<
       ir.onCanvasInteractionStart?.();
       ir.onSelectVectorShape?.(null);
       ir.onSelectAccountingShape?.(null);
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const touch = e.changedTouches[i];
+      for (const touch of changed) {
         const type = getTouchType(touch);
         if (type === 'stylus') lastStylusTouchTsRef.current = performance.now();
-        if (
-          brushRef.current.tool !== 'pan' &&
-          (type === 'stylus' || (ir.fingerDrawing && directTouchesRef.current.size === 0))
-        ) {
-          if (stylusTouchIdRef.current !== null) ir.endInkSession(false);
+        if (type === 'stylus' && brushRef.current.tool !== 'pan') {
+          freezeFingerGestures();
+          if (stylusTouchIdRef.current !== null) {
+            if (inkTouchIsStylusRef.current) {
+              // A second Pencil contact: the first one's touchend was lost. Keep its stroke.
+              ir.endInkSession(false);
+            } else {
+              // Finger Draw: a finger holds the ink slot. A smear that began just before the
+              // Pencil landed was the palm, so drop it; an older finger stroke is kept.
+              const palmLead = performance.now() - inkTouchStartTsRef.current < PALM_LEAD_MS;
+              palmTouchIdsRef.current.add(stylusTouchIdRef.current);
+              stylusTouchIdRef.current = null;
+              ir.endInkSession(palmLead);
+            }
+          }
           stylusTouchIdRef.current = touch.identifier;
+          inkTouchIsStylusRef.current = true;
+          inkTouchStartTsRef.current = performance.now();
+          // iPad: the pen pointerdown came first; from here the touch path owns the stroke.
+          penPointerIdRef.current = null;
+          markPenDown();
           const tilt = toTilt(touch);
           ir.beginInkSession(
             touch.clientX,
@@ -3059,7 +3240,30 @@ export const ContinuousPageStage = React.forwardRef<
             touch.force || 0.5,
             tilt.tx,
             tilt.ty,
-            type === 'stylus' ? 'pen' : 'touch',
+            'pen',
+            e.timeStamp || performance.now(),
+          );
+          continue;
+        }
+        if (type === 'direct' && isPenEngaged()) {
+          // Arrived together with the Pencil, or in the grace period after it.
+          palmTouchIdsRef.current.add(touch.identifier);
+          continue;
+        }
+        if (brushRef.current.tool !== 'pan' && ir.fingerDrawing && directTouchesRef.current.size === 0) {
+          // Finger Draw (no pen engaged, so this can never take ink away from the Pencil).
+          if (stylusTouchIdRef.current !== null) ir.endInkSession(false);
+          stylusTouchIdRef.current = touch.identifier;
+          inkTouchIsStylusRef.current = false;
+          inkTouchStartTsRef.current = performance.now();
+          const tilt = toTilt(touch);
+          ir.beginInkSession(
+            touch.clientX,
+            touch.clientY,
+            touch.force || 0.5,
+            tilt.tx,
+            tilt.ty,
+            'touch',
             e.timeStamp || performance.now(),
           );
         } else {
@@ -3095,7 +3299,19 @@ export const ContinuousPageStage = React.forwardRef<
       }
     };
 
+    const onlyPalms = (touches: TouchList | undefined): boolean => {
+      if (!touches || touches.length === 0) return false;
+      for (let i = 0; i < touches.length; i++) {
+        if (!palmTouchIdsRef.current.has(touches[i].identifier)) return false;
+      }
+      return true;
+    };
+
     const onTouchMove = (e: TouchEvent) => {
+      if (onlyPalms(e.changedTouches)) {
+        e.preventDefault();
+        return;
+      }
       if (stylusTouchIdRef.current === null && directTouchesRef.current.size === 0 && isInteractiveTarget(e.target)) {
         return;
       }
@@ -3103,6 +3319,7 @@ export const ContinuousPageStage = React.forwardRef<
       const ir = current();
       for (let i = 0; i < e.changedTouches.length; i++) {
         const touch = e.changedTouches[i];
+        if (palmTouchIdsRef.current.has(touch.identifier)) continue;
         if (stylusTouchIdRef.current === touch.identifier) {
           const type = getTouchType(touch);
           if (type === 'stylus') lastStylusTouchTsRef.current = performance.now();
@@ -3123,7 +3340,8 @@ export const ContinuousPageStage = React.forwardRef<
           if (Math.hypot(tracked.x - tracked.startX, tracked.y - tracked.startY) > 14) {
             gestureStartRef.current.moved = true;
           }
-          if (stylusTouchIdRef.current !== null && directTouchesRef.current.size === 1) continue;
+          // No finger pan or pinch, at any finger count, while an ink touch is active.
+          if (stylusTouchIdRef.current !== null) continue;
           if (directTouchesRef.current.size === 1 && panStateRef.current) {
             const now = performance.now();
             const dx = touch.clientX - panStateRef.current.x;
@@ -3164,6 +3382,15 @@ export const ContinuousPageStage = React.forwardRef<
     };
 
     const onTouchEnd = (e: TouchEvent) => {
+      if (onlyPalms(e.changedTouches)) {
+        // A palm lifting does nothing: no tap-undo/redo, no momentum, no synthesized click.
+        e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          palmTouchIdsRef.current.delete(e.changedTouches[i].identifier);
+        }
+        if (e.touches && e.touches.length === 0) palmTouchIdsRef.current.clear();
+        return;
+      }
       if (stylusTouchIdRef.current === null && directTouchesRef.current.size === 0 && isInteractiveTarget(e.target)) {
         return;
       }
@@ -3171,10 +3398,30 @@ export const ContinuousPageStage = React.forwardRef<
       const ir = current();
       for (let i = 0; i < e.changedTouches.length; i++) {
         const touch = e.changedTouches[i];
+        if (palmTouchIdsRef.current.delete(touch.identifier)) continue;
         if (stylusTouchIdRef.current === touch.identifier) {
+          const wasStylus = inkTouchIsStylusRef.current;
           stylusTouchIdRef.current = null;
+          inkTouchIsStylusRef.current = false;
           if (getTouchType(touch) === 'stylus') lastStylusTouchTsRef.current = performance.now();
-          ir.endInkSession(e.type === 'touchcancel');
+          if (wasStylus) markPenLift();
+          if (e.type === 'touchcancel') {
+            // iPadOS can cancel every touch once it classifies a resting palm. Keep a Pencil
+            // stroke that already has a shape; a finger stroke or a dot is still discarded.
+            const keepInk = wasStylus && activeModeRef.current === 'ink' && livePtsRef.current.length >= 2;
+            ir.endInkSession(!keepInk);
+          } else {
+            const tilt = toTilt(touch);
+            ir.endInkSession(false, {
+              clientX: touch.clientX,
+              clientY: touch.clientY,
+              pressure: touch.force || 0,
+              tiltX: tilt.tx,
+              tiltY: tilt.ty,
+              t: e.timeStamp || performance.now(),
+              pointerType: wasStylus ? 'pen' : 'touch',
+            });
+          }
         } else if (directTouchesRef.current.has(touch.identifier)) {
           directTouchesRef.current.delete(touch.identifier);
           if (directTouchesRef.current.size === 1) {
@@ -3210,13 +3457,27 @@ export const ContinuousPageStage = React.forwardRef<
           }
         }
       }
+      // Safety net for a lost palm touchend: nothing is on the glass any more.
+      if (e.touches && e.touches.length === 0) palmTouchIdsRef.current.clear();
     };
+
+    // WebKit builds GestureEvents from any two touches, the Pencil included, so a palm plus the
+    // Pencil would zoom the page mid-stroke. Touch pinch runs on the TouchEvent path; the gesture
+    // path is only for trackpads (macOS, iPad Magic Keyboard), which send no touches.
+    const touchOrPenInvolved = (): boolean =>
+      directTouchesRef.current.size > 0 ||
+      stylusTouchIdRef.current !== null ||
+      palmTouchIdsRef.current.size > 0 ||
+      isPenEngaged();
 
     const onGestureStart = (e: Event) => {
       const ge = e as SafariGestureEvent;
       ge.preventDefault();
       ge.stopPropagation();
-      if (directTouchesRef.current.size >= 2) return;
+      if (touchOrPenInvolved()) {
+        gestureAnchorRef.current = null;
+        return;
+      }
       cancelMomentum();
       const { mx, my } = stagePoint(ge.clientX, ge.clientY);
       const t = transformRef.current;
@@ -3226,7 +3487,11 @@ export const ContinuousPageStage = React.forwardRef<
       const ge = e as SafariGestureEvent;
       ge.preventDefault();
       ge.stopPropagation();
-      if (directTouchesRef.current.size >= 2 || performance.now() - lastWheelZoomTsRef.current < 80) return;
+      if (touchOrPenInvolved()) {
+        gestureAnchorRef.current = null;
+        return;
+      }
+      if (performance.now() - lastWheelZoomTsRef.current < 80) return;
       const scaleFactor = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
       if (!gestureAnchorRef.current) {
         const { mx, my } = stagePoint(ge.clientX, ge.clientY);
@@ -3247,6 +3512,8 @@ export const ContinuousPageStage = React.forwardRef<
     const onGestureEnd = (e: Event) => {
       e.preventDefault();
       e.stopPropagation();
+      // A touch-built gesture was ignored, so there is nothing to commit (and no repaint mid-stroke).
+      if (gestureAnchorRef.current === null && touchOrPenInvolved()) return;
       gestureAnchorRef.current = null;
       if (scaleCommitTimerRef.current !== null) {
         window.clearTimeout(scaleCommitTimerRef.current);
@@ -3263,44 +3530,88 @@ export const ContinuousPageStage = React.forwardRef<
       if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
         lastPointerClientRef.current = { x: e.clientX, y: e.clientY };
       }
+      if (e.pointerType === 'pen' && e.pointerId === penPointerIdRef.current) {
+        penPointerSeenTsRef.current = performance.now();
+      }
     };
+    // Safety net: a pen pointerup that never reaches the stage (released over a child that
+    // stops propagation, or outside the stage) still ends pen engagement.
+    const onWindowPenUp = (e: PointerEvent) => {
+      if (e.pointerType === 'pen' && e.pointerId === penPointerIdRef.current) {
+        penPointerIdRef.current = null;
+        markPenLift();
+      }
+    };
+    // Same reference for add and remove, so re-running this effect doesn't stack handlers.
+    const onTouchForceChange = (e: Event) => onTouchMove(e as TouchEvent);
 
     el.addEventListener('touchstart', onTouchStart, { passive: false });
     el.addEventListener('touchmove', onTouchMove, { passive: false });
     el.addEventListener('touchend', onTouchEnd, { passive: false });
     el.addEventListener('touchcancel', onTouchEnd, { passive: false });
-    el.addEventListener('touchforcechange', ((e: Event) => onTouchMove(e as TouchEvent)) as EventListener, { passive: false });
+    el.addEventListener('touchforcechange', onTouchForceChange, { passive: false });
     document.addEventListener('touchmove', onDocumentTouchMove, { passive: false, capture: true });
     document.addEventListener('gesturestart', onGestureStart, { passive: false, capture: true });
     document.addEventListener('gesturechange', onGestureChange, { passive: false, capture: true });
     document.addEventListener('gestureend', onGestureEnd, { passive: false, capture: true });
     window.addEventListener('pointermove', onTrackPointer, { passive: true });
+    window.addEventListener('pointerup', onWindowPenUp, { passive: true, capture: true });
+    window.addEventListener('pointercancel', onWindowPenUp, { passive: true, capture: true });
     return () => {
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchcancel', onTouchEnd);
-      el.removeEventListener('touchforcechange', ((e: Event) => onTouchMove(e as TouchEvent)) as EventListener);
+      el.removeEventListener('touchforcechange', onTouchForceChange);
       document.removeEventListener('touchmove', onDocumentTouchMove, { capture: true });
       document.removeEventListener('gesturestart', onGestureStart, { capture: true });
       document.removeEventListener('gesturechange', onGestureChange, { capture: true });
       document.removeEventListener('gestureend', onGestureEnd, { capture: true });
       window.removeEventListener('pointermove', onTrackPointer);
+      window.removeEventListener('pointerup', onWindowPenUp, { capture: true });
+      window.removeEventListener('pointercancel', onWindowPenUp, { capture: true });
     };
-  }, [applyLiveTransform, cancelMomentum, startMomentum, paintCanvasesNow]);
+  }, [
+    applyLiveTransform,
+    cancelMomentum,
+    startMomentum,
+    paintCanvasesNow,
+    freezeFingerGestures,
+    isPenEngaged,
+    markPenDown,
+    markPenLift,
+  ]);
+
+  // iPad sends the Pencil as both PointerEvents and stylus TouchEvents; while (or just after) the
+  // stylus touch owns the stroke, the duplicate pen PointerEvents are ignored. A Finger Draw finger
+  // holding the ink slot does not count: it must never block the pen.
+  const stylusTouchOwnsPen = (): boolean =>
+    (stylusTouchIdRef.current !== null && inkTouchIsStylusRef.current) ||
+    performance.now() - lastStylusTouchTsRef.current < 300;
 
   const handlePointerDown: React.PointerEventHandler<HTMLDivElement> = (e) => {
     if (
       e.pointerType === 'touch' ||
-      (e.pointerType === 'pen' &&
-        (stylusTouchIdRef.current !== null ||
-          performance.now() - lastStylusTouchTsRef.current < 300)) ||
+      (e.pointerType === 'pen' && stylusTouchOwnsPen()) ||
       (e.target instanceof Element &&
         e.target.closest(
           '[data-popover-root="true"], [data-no-canvas-touch="true"], [data-modal-backdrop="true"]',
         ))
     ) {
       return;
+    }
+    if (e.pointerType === 'pen' && brushRef.current.tool !== 'pan') {
+      // Pen wins (PC / Android pens, and iPad until the stylus touchstart takes over).
+      freezeFingerGestures();
+      if (stylusTouchIdRef.current !== null && !inkTouchIsStylusRef.current) {
+        // Finger Draw: a resting finger holds the ink slot. Drop it if it only just started.
+        palmTouchIdsRef.current.add(stylusTouchIdRef.current);
+        stylusTouchIdRef.current = null;
+        endInkSession(performance.now() - inkTouchStartTsRef.current < PALM_LEAD_MS);
+      }
+      penPointerIdRef.current = e.pointerId;
+      penPointerSeenTsRef.current = performance.now();
+      markPenDown();
     }
     cancelMomentum();
     onCanvasInteractionStart?.();
@@ -3360,9 +3671,7 @@ export const ContinuousPageStage = React.forwardRef<
   const handlePointerMove: React.PointerEventHandler<HTMLDivElement> = (e) => {
     if (
       e.pointerType === 'touch' ||
-      (e.pointerType === 'pen' &&
-        (stylusTouchIdRef.current !== null ||
-          performance.now() - lastStylusTouchTsRef.current < 300)) ||
+      (e.pointerType === 'pen' && stylusTouchOwnsPen()) ||
       activePointerIdRef.current !== e.pointerId
     ) {
       return;
@@ -3401,11 +3710,15 @@ export const ContinuousPageStage = React.forwardRef<
   };
 
   const handlePointerUp: React.PointerEventHandler<HTMLDivElement> = (e) => {
+    // Before the guard: on iPad the stylus touch owns the stroke and the guard drops this event,
+    // but the pen has still lifted.
+    if (e.pointerType === 'pen' && penPointerIdRef.current === e.pointerId) {
+      penPointerIdRef.current = null;
+      markPenLift();
+    }
     if (
       e.pointerType === 'touch' ||
-      (e.pointerType === 'pen' &&
-        (stylusTouchIdRef.current !== null ||
-          performance.now() - lastStylusTouchTsRef.current < 300)) ||
+      (e.pointerType === 'pen' && stylusTouchOwnsPen()) ||
       activePointerIdRef.current !== e.pointerId
     ) {
       return;
@@ -3424,7 +3737,19 @@ export const ContinuousPageStage = React.forwardRef<
       }
       return;
     }
-    endInkSession(e.type === 'pointercancel');
+    if (e.type === 'pointercancel') {
+      endInkSession(true);
+      return;
+    }
+    endInkSession(false, {
+      clientX: e.clientX,
+      clientY: e.clientY,
+      pressure: e.pressure ?? 0,
+      tiltX: e.tiltX ?? 0,
+      tiltY: e.tiltY ?? 0,
+      t: e.timeStamp || performance.now(),
+      pointerType: e.pointerType,
+    });
   };
 
   useEffect(() => {
@@ -3481,17 +3806,13 @@ export const ContinuousPageStage = React.forwardRef<
     };
   }, [applyLiveTransform, cancelMomentum]);
 
-  // Keyboard pan & undo/redo
+  // Keyboard pan (Space + drag). Keyboard undo/redo (Ctrl/Cmd+Z, Shift+Z, Ctrl+Y) belongs to
+  // EditorView alone; handling it here as well undid two steps per press. The stage keeps
+  // onUndo/onRedo for the two- and three-finger taps.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.code === 'Space') spaceHeldRef.current = true;
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) onRedo();
-        else onUndo();
-      }
     };
     const up = (e: KeyboardEvent) => {
       if (e.code === 'Space') spaceHeldRef.current = false;
@@ -3502,9 +3823,9 @@ export const ContinuousPageStage = React.forwardRef<
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [onUndo, onRedo]);
+  }, []);
 
-  // Keyboard shortcuts are handled above; wheel/gesture/multi-touch are consolidated in the capture effect above.
+  // Wheel/gesture/multi-touch are consolidated in the capture effects above.
 
   // Selected lasso group bbox (strokes + text boxes)
   const selectionBBox = useMemo(() => {

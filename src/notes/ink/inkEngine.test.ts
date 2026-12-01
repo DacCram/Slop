@@ -12,6 +12,7 @@ import {
   hitTestStroke,
   resolveStrokeRenderColor,
   splitStrokeByEraser,
+  stabilizeHighlighterPoints,
 } from './geometry';
 import {
   duplicateSelectedStrokes,
@@ -73,7 +74,16 @@ describe('Ink Engine - Filter, Curves & Pressure', () => {
       pointerType: 'pen',
     });
     expect(p1).not.toBeNull();
-    expect(p1!.x).toBeCloseTo(112.4, 3);
+    // Rate-independent smoothing: a big jump is followed most of the way at once (no startup
+    // lag) without overshooting the raw sample.
+    expect(p1!.x).toBeGreaterThan(110);
+    expect(p1!.x).toBeLessThanOrEqual(120);
+
+    // finish() ends the stroke exactly where the pen lifted.
+    const last = smoother.finish({ x: 140, y: 112, pressure: 0.6, tiltX: 0, tiltY: 0, t: 1032, pointerType: 'pen' });
+    expect(last).not.toBeNull();
+    expect(last!.x).toBeCloseTo(140, 3);
+    expect(last!.y).toBeCloseTo(112, 3);
   });
 });
 
@@ -189,7 +199,7 @@ describe('Ink Engine - Geometry, Shapes, Lasso & Dark Paper', () => {
     expect(computePointRadius(lightPt, 'pen', baseSize, 80, 80)).toBeCloseTo(0.535, 3);
   });
 
-  it('renders highlighter as a filled ribbon with flat caps at full opacity', () => {
+  it('renders highlighter as one round-capped stroke at full opacity (no outline holes)', () => {
     const ctx = {
       save: vi.fn(),
       restore: vi.fn(),
@@ -225,8 +235,25 @@ describe('Ink Engine - Geometry, Shapes, Lasso & Dark Paper', () => {
     };
     drawStroke(ctx as unknown as CanvasRenderingContext2D, hlStroke);
     expect(ctx.globalAlpha).toBe(1);
-    expect(ctx.arc).not.toHaveBeenCalled();
-    expect(ctx.fill).toHaveBeenCalledTimes(1);
-    expect(ctx.stroke).not.toHaveBeenCalled();
+    expect(ctx.fill).not.toHaveBeenCalled();
+    expect(ctx.stroke).toHaveBeenCalledTimes(1);
+    expect(ctx.lineCap).toBe('round');
+    expect(ctx.lineJoin).toBe('round');
+    expect(ctx.lineWidth).toBe(20);
+  });
+
+  it('stabilises a hooked highlighter landing so the stroke cannot fold into a notch', () => {
+    // Pencil lands, wobbles backwards 2 units, then sweeps right.
+    const pts = [
+      { x: 10, y: 20, p: 0.5, tx: 0, ty: 0, t: 1 },
+      { x: 8, y: 20.4, p: 0.5, tx: 0, ty: 0, t: 4 },
+      { x: 9, y: 20.1, p: 0.5, tx: 0, ty: 0, t: 8 },
+      ...Array.from({ length: 30 }, (_, i) => ({ x: 12 + i * 4, y: 20, p: 0.5, tx: 0, ty: 0, t: 12 + i * 4 })),
+    ];
+    const out = stabilizeHighlighterPoints(pts, 10);
+    expect(out.length).toBeGreaterThan(2);
+    // Every kept point moves forward along the stroke: no backward hook remains.
+    for (let i = 1; i < out.length; i++) expect(out[i].x).toBeGreaterThanOrEqual(out[i - 1].x - 0.01);
+    expect(out[out.length - 1].x).toBeCloseTo(pts[pts.length - 1].x, 3);
   });
 });

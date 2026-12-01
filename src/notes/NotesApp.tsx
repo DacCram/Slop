@@ -1,4 +1,13 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { NotesProvider, useNotes } from './data/NotesContext';
 import {
   getNotebookLastPageId,
@@ -7,7 +16,7 @@ import {
   writeNotesSetting,
 } from './data/idbStore';
 import { AppearanceProvider } from './hooks/useNotesAppearance';
-import { useNotesViewport } from './hooks/useNotesViewport';
+import { useDeviceShell, useKeyboardInsetCssVar } from './hooks/useNotesViewport';
 import { DashboardView } from './views/DashboardView';
 import { PairingApprovalModal } from './components/PairingApprovalModal';
 
@@ -23,9 +32,46 @@ const MobileShell = lazy(() =>
 const BackupRestoreModal = lazy(() =>
   import('./components/BackupRestoreModal').then((m) => ({ default: m.BackupRestoreModal })),
 );
-const NotesCommandPalette = lazy(() =>
-  import('./components/NotesCommandPalette').then((m) => ({ default: m.NotesCommandPalette })),
-);
+type PaletteModule = {
+  default: typeof import('./components/NotesCommandPalette').NotesCommandPalette;
+};
+let paletteModule: PaletteModule | null = null;
+let palettePromise: Promise<PaletteModule> | null = null;
+
+/** Loads the command palette chunk once; called at idle so the first open is instant. */
+function preloadCommandPalette(): Promise<PaletteModule> {
+  if (!palettePromise) {
+    palettePromise = import('./components/NotesCommandPalette').then((m) => {
+      paletteModule = { default: m.NotesCommandPalette };
+      return paletteModule;
+    });
+    palettePromise.catch(() => {
+      palettePromise = null;
+    });
+  }
+  return palettePromise;
+}
+
+const NotesCommandPalette = lazy((): Promise<PaletteModule> => {
+  const ready = paletteModule;
+  if (ready) {
+    // React.lazy checks for a synchronous resolution right after calling .then(), so once the
+    // chunk is prefetched the palette renders in the same pass. That lets a flushSync open
+    // from a tap mount (and focus) the input inside the gesture, which iOS needs before it
+    // will raise the keyboard.
+    const thenable = {
+      then: (onFulfilled: (m: PaletteModule) => unknown) => onFulfilled(ready),
+    };
+    return thenable as unknown as Promise<PaletteModule>;
+  }
+  return preloadCommandPalette();
+});
+
+type PaletteView = 'search' | 'shortcuts';
+
+/** Fired on Ctrl/Cmd+F in the editor. The editor's search field calls preventDefault() and
+ *  focuses itself; if nobody claims it, the command palette opens instead. */
+const EDITOR_SEARCH_EVENT = 'slopnotes:editor-search';
 const OneNoteImportModal = lazy(() =>
   import('./components/OneNoteImportModal').then((m) => ({ default: m.OneNoteImportModal })),
 );
@@ -83,12 +129,19 @@ function NotesShell() {
     createPage,
     renamePage,
   } = useNotes();
-  const viewport = useNotesViewport();
+  const { deviceClass, isPhoneShell } = useDeviceShell();
+  useKeyboardInsetCssVar();
   const [route, setRoute] = useState<ActiveRoute>({ view: 'dashboard' });
   const restoreStageRef = useRef<'pending' | 'restoring' | 'done'>('pending');
   const pendingRestorePageIdRef = useRef<string | null>(null);
 
+  // CSS hooks for phone/tablet-only rules (16px inputs on phones, bottom sheets).
+  useLayoutEffect(() => {
+    document.documentElement.dataset.device = deviceClass;
+  }, [deviceClass]);
+
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteView, setPaletteView] = useState<PaletteView | undefined>(undefined);
   const [importOpen, setImportOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -250,13 +303,63 @@ function NotesShell() {
     [pages, sections, notebooks, createSection, createPage],
   );
 
-  // Global Ctrl+K / Cmd+K and Ctrl+F / Cmd+F command palette shortcut
+  // Opens the palette synchronously. Called from taps (dashboard search capsule, editor search
+  // orb), so with the chunk prefetched the input mounts and takes focus inside the gesture.
+  // DashboardView wires this straight to onClick, so `view` can arrive as a click event.
+  const openPalette = useCallback((view?: PaletteView) => {
+    const nextView: PaletteView | undefined =
+      view === 'search' || view === 'shortcuts' ? view : undefined;
+    flushSync(() => {
+      setPaletteView(nextView);
+      setPaletteOpen(true);
+    });
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-testid="command-palette-input"]',
+    );
+    input?.focus({ preventScroll: true });
+  }, []);
+
+  // Prefetch the palette chunk once the app is idle (Safari has no requestIdleCallback).
+  useEffect(() => {
+    if (!loaded || isPhoneShell) return;
+    const run = () => {
+      void preloadCommandPalette().catch(() => {});
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(run, { timeout: 4000 });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(run, 1500);
+    return () => window.clearTimeout(timer);
+  }, [loaded, isPhoneShell]);
+
+  // Ctrl/Cmd+K toggles the command palette. Ctrl/Cmd+F in the editor first offers the event
+  // to the editor's search field (Shift widens it to all notes); the palette only opens if the
+  // field does not claim it. Elsewhere Ctrl/Cmd+F toggles the palette as before.
+  const routeViewRef = useRef(route.view);
+  routeViewRef.current = route.view;
+  const isPhoneShellRef = useRef(isPhoneShell);
+  isPhoneShellRef.current = isPhoneShell;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f')) {
-        e.preventDefault();
-        setPaletteOpen((o) => !o);
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'k' && key !== 'f') return;
+      e.preventDefault();
+      if (e.repeat) return;
+      if (key === 'f' && routeViewRef.current === 'editor' && !isPhoneShellRef.current) {
+        const ev = new CustomEvent(EDITOR_SEARCH_EVENT, {
+          cancelable: true,
+          detail: { scope: e.shiftKey ? 'all' : 'page' },
+        });
+        window.dispatchEvent(ev);
+        if (ev.defaultPrevented) {
+          setPaletteOpen(false);
+          return;
+        }
       }
+      setPaletteView(undefined);
+      setPaletteOpen((o) => !o);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -273,7 +376,6 @@ function NotesShell() {
     );
   }
 
-  const isMobile = viewport.width <= 480;
   const activeEditorPage =
     route.view === 'editor' ? pages.find((p) => p.id === route.pageId && !p.deleted) : undefined;
   const defaultNb = notebooks.find((n) => !n.deleted);
@@ -281,7 +383,8 @@ function NotesShell() {
 
   return (
     <>
-      {isMobile ? (
+      <div className="sn-statusbar-scrim" aria-hidden />
+      {isPhoneShell ? (
         <Suspense fallback={<ViewLoadingFallback />}>
           <MobileShell
             onOpenSettings={() => setSettingsOpen(true)}
@@ -297,7 +400,7 @@ function NotesShell() {
               onOpenNotebook={(nbId) => void handleOpenNotebook(nbId)}
               onQuickNote={() => void handleQuickNote()}
               onOpenLibrary={(tab) => setRoute({ view: 'library', tab })}
-              onOpenCommandPalette={() => setPaletteOpen(true)}
+              onOpenCommandPalette={openPalette}
               onOpenImport={() => setImportOpen(true)}
               onOpenBackup={() => setBackupOpen(true)}
               onOpenTodos={() => setTodoOverlayOpen(true)}
@@ -328,7 +431,7 @@ function NotesShell() {
                 onSelectPage={(pageId) => setRoute({ view: 'editor', pageId })}
                 onOpenNotebook={(nbId) => void handleOpenNotebook(nbId)}
                 onBackDashboard={() => setRoute({ view: 'dashboard' })}
-                onOpenCommandPalette={() => setPaletteOpen(true)}
+                onOpenCommandPalette={openPalette}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onOpenFindTags={() => {
                   setFindTagsTab('tags');
@@ -344,6 +447,7 @@ function NotesShell() {
             <Suspense fallback={null}>
               <NotesCommandPalette
                 open={paletteOpen}
+                initialView={paletteView}
                 onClose={closePalette}
                 onOpenPage={(pageId) => setRoute({ view: 'editor', pageId })}
                 onOpenNotebook={(nbId) => void handleOpenNotebook(nbId)}

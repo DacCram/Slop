@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, BookOpen, FilePlus2, FileText, Keyboard, Search, X } from 'lucide-react';
 import { useNotes } from '../data/NotesContext';
-import { searchAllNotes } from '../features/ocrAndSearch';
+import { useNotesSearch } from '../hooks/useNotesSearch';
 import { useOsShortcuts } from '../hooks/useOsShortcuts';
+
+export type NotesCommandPaletteView = 'search' | 'shortcuts';
 
 interface NotesCommandPaletteProps {
   open: boolean;
+  /** 'shortcuts' opens straight onto the keyboard and gesture sheet. */
+  initialView?: NotesCommandPaletteView;
   onClose: () => void;
   onOpenPage: (pageId: string) => void;
   onOpenNotebook: (notebookId: string) => void;
@@ -15,8 +19,69 @@ interface NotesCommandPaletteProps {
   onOpenSettings: () => void;
 }
 
+interface ShortcutRow {
+  keys: string;
+  label: string;
+}
+
+interface ShortcutGroup {
+  title: string;
+  rows: ShortcutRow[];
+}
+
+/** Grouped keyboard, pen and touch shortcuts shown on the palette's shortcut sheet. */
+export function buildShortcutGroups(
+  formatShortcut: (key: string, opts?: { shift?: boolean; alt?: boolean }) => string,
+): ShortcutGroup[] {
+  return [
+    {
+      title: 'Navigate',
+      rows: [
+        { keys: 'PgUp / PgDn', label: 'Previous / next page' },
+        { keys: 'Home / End', label: 'Start / end of the document' },
+        { keys: formatShortcut('G'), label: 'Go to page' },
+        { keys: formatShortcut('F'), label: 'Find in this document' },
+        { keys: formatShortcut('K'), label: 'Search all notes' },
+        { keys: 'Space + drag', label: 'Pan the page' },
+        { keys: `${formatShortcut('+')} / - / 0`, label: 'Zoom in / out / reset' },
+      ],
+    },
+    {
+      title: 'Edit',
+      rows: [
+        { keys: formatShortcut('Z'), label: 'Undo' },
+        { keys: `${formatShortcut('Y')} / ${formatShortcut('Z', { shift: true })}`, label: 'Redo' },
+        { keys: formatShortcut('A'), label: 'Select all' },
+        { keys: formatShortcut('D'), label: 'Duplicate' },
+        { keys: `${formatShortcut('C')} / V`, label: 'Copy / paste' },
+        { keys: 'Del / Backspace', label: 'Delete selection' },
+        { keys: 'Arrows / Shift+Arrows', label: 'Nudge selection' },
+        { keys: 'Esc', label: 'Deselect, close menus, clear search' },
+      ],
+    },
+    {
+      title: 'Pen and tools',
+      rows: [
+        { keys: 'B / H / E / L / T / V', label: 'Pen, highlighter, eraser, lasso, text, select' },
+        { keys: '[ / ]', label: 'Thinner / thicker' },
+        { keys: '1 2 3 4', label: 'Pick a colour' },
+      ],
+    },
+    {
+      title: 'iPad and pen',
+      rows: [
+        { keys: 'Two-finger tap', label: 'Undo' },
+        { keys: 'Three-finger tap', label: 'Redo' },
+        { keys: 'Pencil / pen button', label: 'Switch between pen and eraser' },
+        { keys: 'Pinch', label: 'Zoom' },
+      ],
+    },
+  ];
+}
+
 export function NotesCommandPalette({
   open,
+  initialView,
   onClose,
   onOpenPage,
   onOpenNotebook,
@@ -25,50 +90,34 @@ export function NotesCommandPalette({
   onOpenLibrary,
   onOpenSettings,
 }: NotesCommandPaletteProps) {
-  const { activeNotebooks, activeSections, activePages } = useNotes();
+  const { activePages } = useNotes();
   const { formatShortcut } = useOsShortcuts();
   const [query, setQuery] = useState('');
-  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(initialView === 'shortcuts');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setQuery('');
-      setShowShortcuts(false);
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 30);
-    }
-  }, [open]);
+  // Reset when (re)opened. Focus runs in the layout phase, i.e. in the same commit as the
+  // open, so a flushSync open from a tap keeps the gesture and iOS raises the keyboard;
+  // the input's autoFocus covers the first mount the same way.
+  useLayoutEffect(() => {
+    if (!open) return;
+    setQuery('');
+    setShowShortcuts(initialView === 'shortcuts');
+    setSelectedIndex(0);
+    if (document.activeElement !== inputRef.current) inputRef.current?.focus();
+  }, [open, initialView]);
 
-  const matchingNotebooks = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return activeNotebooks.slice(0, 6);
-    return activeNotebooks.filter(
-      (n) =>
-        n.title.toLowerCase().includes(q) ||
-        (n.courseCode ?? '').toLowerCase().includes(q) ||
-        (n.folder ?? '').toLowerCase().includes(q),
-    );
-  }, [query, activeNotebooks]);
+  const { notebooks: matchingNotebooks, pages: results } = useNotesSearch(query);
 
-  const results = useMemo(() => {
-    if (!query.trim()) {
-      return [...activePages]
-        .sort((a, b) => b.updatedWallMs - a.updatedWallMs)
-        .slice(0, 18)
-        .map((p) => ({
-          pageId: p.id,
-          pageTitle: p.title,
-          notebookTitle: activeNotebooks.find((n) => n.id === p.notebookId)?.title ?? 'Notebook',
-          sectionTitle: activeSections.find((s) => s.id === p.sectionId)?.title ?? 'Section',
-          snippet: p.ocrText?.slice(0, 72) || `${p.strokes.length} strokes`,
-          matchSource: 'recent' as const,
-        }));
-    }
-    return searchAllNotes(query, activeNotebooks, activeSections, activePages).slice(0, 18);
-  }, [query, activeNotebooks, activeSections, activePages]);
+  const pageCountByNotebook = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of activePages) counts.set(p.notebookId, (counts.get(p.notebookId) ?? 0) + 1);
+    return counts;
+  }, [activePages]);
+
+  const shortcutGroups = useMemo(() => buildShortcutGroups(formatShortcut), [formatShortcut]);
 
   const totalItems = matchingNotebooks.length + results.length;
 
@@ -160,17 +209,25 @@ export function NotesCommandPalette({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="lg-surface-strong flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-[32px] text-[var(--sn-ink)]"
+        className="lg-surface-strong flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-[32px] text-[var(--sn-ink)] supports-[height:100dvh]:max-h-[min(80dvh,calc(100dvh-var(--notes-keyboard-inset-bottom,0px)-3.5rem))]"
       >
         <div className="flex items-center gap-3 border-b border-[var(--sn-glass-border)] px-5 py-4">
           <Search className="h-5 w-5 shrink-0 text-[var(--sn-subtle)]" />
           <input
             ref={inputRef}
             data-testid="command-palette-input"
+            type="search"
+            enterKeyHint="search"
+            autoFocus
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            aria-label="Search notebooks and pages"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to a notebook, page, handwriting, or printout…"
-            className="flex-1 bg-transparent text-base text-[var(--sn-ink)] outline-none placeholder:text-[var(--sn-subtle)]"
+            className="min-w-0 flex-1 appearance-none bg-transparent text-base text-[var(--sn-ink)] outline-none placeholder:text-[var(--sn-subtle)] [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
           />
           <span className="hidden rounded-full border border-[var(--sn-glass-border)] bg-[var(--sn-surface-soft)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--sn-muted)] sm:inline-flex">
             {formatShortcut('K')}
@@ -218,6 +275,8 @@ export function NotesCommandPalette({
           </button>
           <button
             type="button"
+            data-testid="command-palette-shortcuts-toggle"
+            aria-pressed={showShortcuts}
             onClick={() => setShowShortcuts((s) => !s)}
             className={`inline-flex items-center gap-1 rounded-full px-3 py-1 transition ${
               showShortcuts
@@ -240,22 +299,34 @@ export function NotesCommandPalette({
         </div>
 
         {showShortcuts ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2 p-6 text-xs text-[var(--sn-muted)]">
-            <div><kbd className="font-mono text-[var(--sn-ink)]">{formatShortcut('Z')}</kbd> Undo</div>
-            <div><kbd className="font-mono text-[var(--sn-ink)]">{formatShortcut('Y')} / {formatShortcut('Z', { shift: true })}</kbd> Redo</div>
-            <div><kbd className="font-mono text-[var(--sn-ink)]">{formatShortcut('A')}</kbd> Select all</div>
-            <div><kbd className="font-mono text-[var(--sn-ink)]">{formatShortcut('D')}</kbd> Duplicate</div>
-            <div><kbd className="font-mono text-[var(--sn-ink)]">{formatShortcut('C')} / V</kbd> Copy / Paste</div>
-            <div><kbd className="font-mono text-[var(--sn-ink)]">Del / Backspace</kbd> Delete selection</div>
-            <div><kbd className="font-mono text-[var(--sn-ink)]">Arrows / Shift+Arrows</kbd> Nudge</div>
-            <div><kbd className="font-mono text-[var(--sn-ink)]">{formatShortcut('+')} / - / 0</kbd> Zoom</div>
-            <div><kbd className="font-mono text-[var(--sn-ink)]">{formatShortcut('F')} / K</kbd> Search</div>
-            <div><kbd className="font-mono text-[var(--sn-ink)]">B / H / E / L / T / V</kbd> Tools</div>
+          <div
+            data-testid="command-palette-shortcuts"
+            className="grid min-h-0 flex-1 grid-cols-1 gap-x-8 gap-y-5 overflow-y-auto overscroll-contain px-6 py-5 text-xs sn-scrollbar-thin sm:grid-cols-2"
+          >
+            {shortcutGroups.map((group) => (
+              <section key={group.title} aria-label={group.title}>
+                <h3 className="mb-1.5 border-b border-[var(--sn-glass-border)] pb-1.5 font-mono text-[10px] font-normal uppercase tracking-wider text-[var(--sn-subtle)]">
+                  {group.title}
+                </h3>
+                <dl className="space-y-0.5">
+                  {group.rows.map((row) => (
+                    <div key={row.label} className="flex items-baseline justify-between gap-3 py-1">
+                      <dt className="min-w-0 text-[var(--sn-muted)]">{row.label}</dt>
+                      <dd className="shrink-0">
+                        <kbd className="rounded-md border border-[var(--sn-glass-border)] bg-[var(--sn-surface-soft)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--sn-ink)]">
+                          {row.keys}
+                        </kbd>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
           </div>
         ) : (
           <div
             ref={listRef}
-            className="min-h-[340px] max-h-[58vh] flex-1 overflow-y-auto overscroll-contain p-3 sn-scrollbar-thin"
+            className="min-h-[min(340px,calc(100dvh-var(--notes-keyboard-inset-bottom,0px)-17rem))] max-h-[58vh] flex-1 overflow-y-auto overscroll-contain p-3 sn-scrollbar-thin"
           >
             {matchingNotebooks.length > 0 && (
               <div className="mb-3 space-y-1">
@@ -264,7 +335,7 @@ export function NotesCommandPalette({
                 </div>
                 {matchingNotebooks.map((nb, idx) => {
                   const isActive = idx === selectedIndex;
-                  const nbPageCount = activePages.filter((p) => p.notebookId === nb.id).length;
+                  const nbPageCount = pageCountByNotebook.get(nb.id) ?? 0;
                   return (
                     <button
                       key={nb.id}
@@ -377,7 +448,9 @@ export function NotesCommandPalette({
               close
             </span>
           </div>
-          <span className="ml-auto font-mono text-[11px]">{totalItems} items</span>
+          <span className="ml-auto font-mono text-[11px]">
+            {showShortcuts ? 'Shortcuts' : `${totalItems} items`}
+          </span>
         </div>
       </div>
     </div>

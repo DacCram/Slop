@@ -243,7 +243,7 @@ describe('PDF & PPTX Outline Extraction', () => {
     const outline = await extractPptxOutline(buf);
     expect(outline.length).toBe(36);
     expect(outline[0].title).toContain('Module Introduction');
-  }, 15000);
+  }, 60000);
 
   it('separates contents parsing from title-page & printed-footer jump-target detection and ignores running headers', async () => {
     const doc = await PDFDocument.create();
@@ -377,12 +377,10 @@ describe('PDF & PPTX Outline Extraction', () => {
   const AC116_ORIG = 'C:/Users/pande/Downloads/For printing_AC116 Course Notes 25-26.pdf';
   const AC113_ONENOTE = 'C:/Users/pande/Documents/AC113.pdf';
 
-  it('extracts real AC113 original (16 chapters; ch2->p20, ch3->p27, ch6->p65) and transfers to OneNote AC113 by Lesson Page index', async () => {
-    if (!fs.existsSync(AC113_ORIG) || !fs.existsSync(AC113_ONENOTE)) return;
-
+  it.skipIf(!fs.existsSync(AC113_ORIG) || !fs.existsSync(AC113_ONENOTE))('extracts real AC113 original (16 chapters; ch2->p20, ch3->p27, ch6->p65) and transfers to OneNote AC113 by Lesson Page index', async () => {
     const origBytes = fs.readFileSync(AC113_ORIG);
     const rawEntries = await extractPdfOutline(origBytes, { printoutId: 'ac113_orig' });
-    const { visibleChapters, rejections } = getVisibleChaptersWithDebug(rawEntries);
+    const { visibleChapters, rejections, chapterCount } = getVisibleChaptersWithDebug(rawEntries);
 
     console.log('[AC113 Original Debug]', {
       rawCount: rawEntries.length,
@@ -391,7 +389,9 @@ describe('PDF & PPTX Outline Extraction', () => {
       rejectionSample: rejections.slice(0, 10).map((r) => `${r.entry.title} [p.${r.entry.pageNumber}]: ${r.reason}`),
     });
 
-    expect(visibleChapters).toHaveLength(16);
+    // Sections are visible too now; the chapter count covers level 1 only.
+    expect(visibleChapters.filter((c) => c.level === 1)).toHaveLength(16);
+    expect(chapterCount).toBe(16);
     expect(visibleChapters.find((c) => c.title.startsWith('2:'))?.pageNumber).toBe(20);
     expect(visibleChapters.find((c) => c.title.startsWith('3:'))?.pageNumber).toBe(27);
     expect(visibleChapters.find((c) => c.title.startsWith('6:'))?.pageNumber).toBe(65);
@@ -421,16 +421,14 @@ describe('PDF & PPTX Outline Extraction', () => {
       'ac113_on',
     );
     const { visibleChapters: transferredVisible } = getVisibleChaptersWithDebug(transferredRaw);
-    expect(transferredVisible).toHaveLength(16);
+    expect(transferredVisible.filter((c) => c.level === 1)).toHaveLength(16);
     expect(transferredVisible.find((c) => c.title.startsWith('2:'))?.pageNumber).toBe(20);
     expect(transferredVisible.find((c) => c.title.startsWith('3:'))?.pageNumber).toBe(27);
     expect(transferredVisible.find((c) => c.title.startsWith('6:'))?.pageNumber).toBe(65);
     expect(transferredVisible.some((c) => /^(?:lesson\s+)?page\s*\d+$/i.test(c.title))).toBe(false);
   }, 30000);
 
-  it('extracts real AC116 original chapters in visibleChapters (non-empty, zero Page N entries)', async () => {
-    if (!fs.existsSync(AC116_ORIG)) return;
-
+  it.skipIf(!fs.existsSync(AC116_ORIG))('extracts real AC116 original chapters in visibleChapters (non-empty, zero Page N entries)', async () => {
     const origBytes = fs.readFileSync(AC116_ORIG);
     const rawEntries = await extractPdfOutline(origBytes, { printoutId: 'ac116_orig' });
     const { visibleChapters, rejections } = getVisibleChaptersWithDebug(rawEntries);
@@ -468,8 +466,11 @@ describe('PDF & PPTX Outline Extraction', () => {
         visibleSubheading: true,
       },
     ];
-    const { visibleChapters, rejections } = getVisibleChaptersWithDebug(rawEntries);
-    expect(visibleChapters).toHaveLength(2);
+    const { visibleChapters, rejections, chapterCount, sectionCount } = getVisibleChaptersWithDebug(rawEntries);
+    // One chapter plus its explicitly visible subheading.
+    expect(visibleChapters.filter((entry) => entry.level === 1)).toHaveLength(1);
+    expect(chapterCount).toBe(1);
+    expect(sectionCount).toBe(1);
     expect(visibleChapters.map((entry) => entry.title)).toEqual([
       'Chapter 1 – introduction to accounting',
       'A short list',

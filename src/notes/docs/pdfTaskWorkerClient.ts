@@ -128,15 +128,24 @@ export async function analyzeOneNotePdfInWorker(
   return analyzeOneNotePdf(bytes, fileName);
 }
 
+/**
+ * The export never reads version history, and each page can carry up to 15 full snapshots of
+ * its strokes. Dropping them keeps the structured clone to the worker small and fast.
+ */
+export function stripPagesForExport(pages: readonly NotePage[]): NotePage[] {
+  return pages.map((p) => (p.versions && p.versions.length > 0 ? { ...p, versions: [] } : p));
+}
+
 export async function exportPdfInWorker(pages: NotePage[]): Promise<Uint8Array> {
+  const lean = stripPagesForExport(pages);
   if (canUseTaskWorker()) {
     try {
-      const buf = await runInTaskWorker<ArrayBuffer>({ type: 'exportPdf', pages });
+      const buf = await runInTaskWorker<ArrayBuffer>({ type: 'exportPdf', pages: lean });
       return new Uint8Array(buf);
     } catch {
       // fall back to main thread
     }
   }
   const { exportPagesToPdfBytes } = await import('../features/exportPage');
-  return exportPagesToPdfBytes(pages);
+  return exportPagesToPdfBytes(lean);
 }

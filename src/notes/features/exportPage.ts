@@ -6,6 +6,8 @@ import {
   PDFDocument,
   PDFName,
   PDFNumber,
+  PDFObjectCopier,
+  PDFPage,
   PDFString,
   StandardFonts,
   lineTo,
@@ -19,8 +21,8 @@ import {
   setLineWidth,
   setStrokingColor,
   stroke,
+  type PDFEmbeddedPage,
   type PDFFont,
-  type PDFPage,
   type PDFRef,
 } from 'pdf-lib';
 import {
@@ -34,6 +36,7 @@ import type {
   NotePage,
   OutlineEntry,
   PageShapeItem,
+  PrintoutPlacement,
 } from '../data/types';
 import { loadDocxDocument, loadXlsxDocument } from '../docs/officeAndImageDocuments';
 import { loadPdfFromBuffer } from '../docs/pdfDocument';
@@ -1125,6 +1128,147 @@ function pointInRect(x: number, y: number, rect: PlacedPageRect): boolean {
 }
 
 /**
+ * How one source PDF page of a printout lands in the export.
+ * - `embed: false`: the page is copied as-is (`copyPages`), keeping links/annotations.
+ * - `embed: true`: the page is drawn as a form XObject on a larger page (annotation margin
+ *   or an original-base page whose ink spills past the page edge).
+ * The pre-pass that batches copyPages/embedPages and the per-page loop both read this plan,
+ * so the two can never disagree about which pages were copied or embedded.
+ */
+interface PrintoutPagePlan {
+  embed: boolean;
+  /** Original-base printouts only: the expanded-canvas layout for this page. */
+  metrics?: ReturnType<typeof computeExpandedCanvasMetrics>;
+}
+
+function planPrintoutPage(
+  page: NotePage,
+  pr: PrintoutPlacement,
+  localIdx: number,
+  origW: number,
+  origH: number,
+): PrintoutPagePlan {
+  if (!pr.isOriginalBase) {
+    return { embed: Math.max(0, pr.annotationExtensionPt ?? 0) > 0 };
+  }
+  const tf = pr.pageTransforms?.[localIdx];
+  const strokesForPage = page.strokes.filter(
+    (s) =>
+      s.coordSpace === 'normalized-page' &&
+      (!s.printoutId || s.printoutId === pr.id) &&
+      (s.printoutPageIndex ?? 0) === localIdx,
+  );
+  const metrics = computeExpandedCanvasMetrics({
+    originalWidthPt: origW,
+    originalHeightPt: origH,
+    rectPt: tf?.rectPt,
+    strokesForPage,
+    lockedAnnotationBoundsUV: tf?.lockedAnnotationBoundsUV,
+    extensionPt: pr.annotationExtensionPt,
+  });
+  const needsExpanded =
+    metrics.minXPt < -0.5 ||
+    metrics.minYPt < -0.5 ||
+    metrics.maxXPt > origW + 0.5 ||
+    metrics.maxYPt > origH + 0.5;
+  return { embed: needsExpanded, metrics };
+}
+
+/**
+ * Copies and embeds every source page a printout needs through ONE object copier.
+ * pdf-lib builds a fresh PDFObjectCopier per copyPages/embedPages call, so per-page calls
+ * re-serialise shared fonts and images once per page (a 5 MB, 144-page handout became 91 MB).
+ *
+ * This does what copyPages does internally (copier.copy(page.node) + register), but shares the
+ * copier between the copied pages and the pages that get embedded, so a printout whose pages
+ * are partly copied and partly embedded (original-base pages where only some ink spills past
+ * the edge) still writes each shared resource once. A node to embed is copied but not
+ * registered as a page: it already lives in outDoc's context, so embedPages turns it into a
+ * form XObject without copying it again.
+ */
+async function batchCopyAndEmbedPrintoutPages(
+  outDoc: PDFDocument,
+  srcDoc: PDFDocument,
+  indices: readonly number[],
+  plans: readonly PrintoutPagePlan[],
+): Promise<{ copied: Map<number, PDFPage>; embedded: Map<number, PDFEmbeddedPage> }> {
+  const copied = new Map<number, PDFPage>();
+  const embedded = new Map<number, PDFEmbeddedPage>();
+  await srcDoc.flush();
+  const copier = PDFObjectCopier.for(srcDoc.context, outDoc.context);
+  const toEmbed: Array<{ srcIdx: number; page: PDFPage }> = [];
+  indices.forEach((srcIdx, localIdx) => {
+    const node = copier.copy(srcDoc.getPage(srcIdx).node);
+    if (plans[localIdx].embed) {
+      toEmbed.push({ srcIdx, page: PDFPage.of(node, outDoc.context.nextRef(), outDoc) });
+    } else {
+      copied.set(srcIdx, PDFPage.of(node, outDoc.context.register(node), outDoc));
+    }
+  });
+  if (toEmbed.length > 0) {
+    const embeddedOut = await outDoc.embedPages(toEmbed.map((e) => e.page));
+    toEmbed.forEach((e, i) => embedded.set(e.srcIdx, embeddedOut[i]));
+  }
+  return { copied, embedded };
+}
+
+/**
+ * Embeds the locked vector-annotation pages an original-base printout draws, in one call.
+ * If the batch fails (a malformed page), the map comes back empty and the caller embeds
+ * page by page, skipping only the bad one, exactly as before.
+ */
+async function batchEmbedLockedAnnotationPages(
+  outDoc: PDFDocument,
+  annPdfDoc: PDFDocument | null,
+  pr: PrintoutPlacement,
+  pageCount: number,
+): Promise<Map<number, PDFEmbeddedPage>> {
+  const out = new Map<number, PDFEmbeddedPage>();
+  if (!annPdfDoc || !pr.isOriginalBase) return out;
+  const annPageCount = annPdfDoc.getPageCount();
+  const wanted: number[] = [];
+  for (let localIdx = 0; localIdx < pageCount; localIdx++) {
+    const tf = pr.pageTransforms?.[localIdx];
+    const annIdx = tf?.lockedAnnotationPdfPageIndex;
+    if (annIdx === undefined || !tf?.lockedAnnotationBoundsUV) continue;
+    if (!Number.isInteger(annIdx) || annIdx < 0 || annIdx >= annPageCount) continue;
+    if (!wanted.includes(annIdx)) wanted.push(annIdx);
+  }
+  if (wanted.length === 0) return out;
+  try {
+    const embeddedOut = await outDoc.embedPdf(annPdfDoc, wanted);
+    wanted.forEach((annIdx, i) => out.set(annIdx, embeddedOut[i]));
+  } catch {
+    out.clear();
+  }
+  return out;
+}
+
+/** World-space y of an outline entry mapped to a PDF destination y (bottom-up points). */
+function outlineDestY(
+  entry: OutlineEntry,
+  targetRef: PdfExportedPageRef,
+  matchingRect: PlacedPageRect | undefined,
+): number {
+  const { pdfH, targetRectPt } = targetRef;
+  // yRatio (0..1 within the page's content rect, which targetRectPt is in the PDF) survives
+  // relinks and re-layouts, so prefer it, but only when the bookmark landed on the very page
+  // the entry names; after a fallback to another page the ratio would point at the wrong text.
+  const yRatio = entry.yRatio;
+  const onEntryPage =
+    !!entry.printoutId &&
+    targetRef.printoutId === entry.printoutId &&
+    targetRef.localPageIndex === Math.max(0, entry.pageNumber - 1);
+  if (onEntryPage && typeof yRatio === 'number' && Number.isFinite(yRatio)) {
+    const r = Math.max(0, Math.min(1, yRatio));
+    return Math.max(0, Math.min(pdfH, pdfH - (targetRectPt.y + r * targetRectPt.height)));
+  }
+  if (!matchingRect) return pdfH;
+  const relY = (entry.yOffset - matchingRect.y) / Math.max(1, matchingRect.height);
+  return Math.max(0, Math.min(pdfH, pdfH - relY * pdfH));
+}
+
+/**
  * Lossless vector PDF export:
  * - Copies original PDF pages with outDoc.copyPages() without rasterizing backgrounds
  * - Renders ink strokes, text boxes, vector shapes, and accounting tables as pure PDF vectors
@@ -1188,11 +1332,26 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
         let curY = Math.max(pr.y, runningY) + (pr.offsetY ?? 0);
         const drawX = pr.x + (pr.offsetX ?? 0);
 
+        // Decide copy-vs-embed for every page first, then copy/embed them in one batch so
+        // shared fonts and images are written once per printout instead of once per page.
+        const plans = indices.map((srcIdx, localIdx) => {
+          const { width, height } = srcDoc.getPage(srcIdx).getSize();
+          return planPrintoutPage(page, pr, localIdx, width, height);
+        });
+        const batch = await batchCopyAndEmbedPrintoutPages(outDoc, srcDoc, indices, plans);
+        const embeddedAnnByIdx = await batchEmbedLockedAnnotationPages(
+          outDoc,
+          annPdfDoc,
+          pr,
+          indices.length,
+        );
+
         for (let localIdx = 0; localIdx < indices.length; localIdx++) {
           const srcIdx = indices[localIdx];
           const srcPage = srcDoc.getPage(srcIdx);
           const { width: origW, height: origH } = srcPage.getSize();
           const tf = pr.pageTransforms?.[localIdx];
+          const plan = plans[localIdx];
 
           let pdfPage: PDFPage;
           let pdfW = origW;
@@ -1204,35 +1363,17 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
           let rect: PlacedPageRect;
 
           if (pr.isOriginalBase) {
-            const strokesForPage = page.strokes.filter(
-              (s) =>
-                s.coordSpace === 'normalized-page' &&
-                (!s.printoutId || s.printoutId === pr.id) &&
-                (s.printoutPageIndex ?? 0) === localIdx,
-            );
             const lockedBoundsUV = tf?.lockedAnnotationBoundsUV;
-            const metrics = computeExpandedCanvasMetrics({
-              originalWidthPt: origW,
-              originalHeightPt: origH,
-              rectPt: tf?.rectPt,
-              strokesForPage,
-              lockedAnnotationBoundsUV: lockedBoundsUV,
-              extensionPt: pr.annotationExtensionPt,
-            });
-            const needsExpanded =
-              metrics.minXPt < -0.5 ||
-              metrics.minYPt < -0.5 ||
-              metrics.maxXPt > origW + 0.5 ||
-              metrics.maxYPt > origH + 0.5;
+            const metrics = plan.metrics!;
             sourceRectForInk = tf?.rectPt ?? { x: 0, y: 0, width: origW, height: origH };
 
-            if (needsExpanded) {
+            if (plan.embed) {
               pdfW = metrics.expandedWidthPt;
               pdfH = metrics.expandedHeightPt;
               pdfPage = outDoc.addPage([pdfW, pdfH]);
               const worldPerPt = pr.width / Math.max(1, origW);
               drawWhiteboardPaperVector(pdfPage, page, pdfW, pdfH, 1 / worldPerPt);
-              const embedded = await outDoc.embedPage(srcPage);
+              const embedded = batch.embedded.get(srcIdx)!;
               // The original page stays anchored at its pre-expansion world
               // position; expansion lives in the surrounding margin so ink and
               // page never shift when the extension changes.
@@ -1249,7 +1390,7 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
                 height: origH,
               };
             } else {
-              const [copiedPage] = await outDoc.copyPages(srcDoc, [srcIdx]);
+              const copiedPage = batch.copied.get(srcIdx)!;
               outDoc.addPage(copiedPage);
               pdfPage = copiedPage;
             }
@@ -1260,9 +1401,9 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
               lockedBoundsUV
             ) {
               try {
-                const [embeddedAnn] = await outDoc.embedPdf(annPdfDoc, [
-                  tf.lockedAnnotationPdfPageIndex,
-                ]);
+                const embeddedAnn =
+                  embeddedAnnByIdx.get(tf.lockedAnnotationPdfPageIndex) ??
+                  (await outDoc.embedPdf(annPdfDoc, [tf.lockedAnnotationPdfPageIndex]))[0];
                 const b = lockedBoundsUV;
                 pdfPage.drawPage(embeddedAnn, {
                   x: targetRectPt.x + b.uMin * targetRectPt.width,
@@ -1328,12 +1469,12 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
             const tileW = worldW + extX * 2;
             const tileH = worldH + extY * 2;
 
-            if (extensionPt > 0) {
+            if (plan.embed) {
               pdfW = origW + extensionPt * 2;
               pdfH = origH + extensionPt * 2;
               pdfPage = outDoc.addPage([pdfW, pdfH]);
               drawWhiteboardPaperVector(pdfPage, page, pdfW, pdfH, 1 / wPerPtX);
-              const embedded = await outDoc.embedPage(srcPage);
+              const embedded = batch.embedded.get(srcIdx)!;
               pdfPage.drawPage(embedded, {
                 x: extensionPt,
                 y: pdfH - extensionPt - origH,
@@ -1348,7 +1489,7 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
               };
               sourceRectForInk = sourceRect;
             } else {
-              const [copiedPage] = await outDoc.copyPages(srcDoc, [srcIdx]);
+              const copiedPage = batch.copied.get(srcIdx)!;
               outDoc.addPage(copiedPage);
               pdfPage = copiedPage;
               targetRectPt = sourceRect;
@@ -1589,11 +1730,7 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
           exportedRefsForPage[0];
 
         const matchingPlacement = placedRectsForPage.find((p) => p.refInfo === targetRef);
-        let destY = targetRef.pdfH;
-        if (matchingPlacement) {
-          const relY = (entry.yOffset - matchingPlacement.rect.y) / Math.max(1, matchingPlacement.rect.height);
-          destY = Math.max(0, Math.min(targetRef.pdfH, targetRef.pdfH - relY * targetRef.pdfH));
-        }
+        const destY = outlineDestY(entry, targetRef, matchingPlacement?.rect);
 
         outlineBookmarkEntries.push({
           title: entry.title,
@@ -1879,7 +2016,9 @@ export function triggerFileDownload(blob: Blob, fileName: string): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  // iOS Safari/PWA shows a download confirmation (or opens a viewer) and only reads the blob
+  // URL after the user answers; revoking after 2 s raced that sheet. 60 s is ample.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 // Re-export helper for consumers needing to normalize before export

@@ -8,7 +8,6 @@ import {
   savePagePreview,
 } from '../data/idbStore';
 import type { NotePage } from '../data/types';
-import { loadPdfFromBuffer } from '../docs/pdfDocument';
 import { resolveStrokeRenderColor } from '../ink/geometry';
 
 interface PageThumbnailProps {
@@ -100,6 +99,9 @@ async function generatePrintoutThumbnail(page: NotePage): Promise<string | null>
           rec.name.toLowerCase().endsWith('.pdf');
 
         if (isPdf) {
+          // Loaded on demand so pdfjs stays off the dashboard's startup path. Same
+          // module instance as the editor's static import, so the doc cache is shared.
+          const { loadPdfFromBuffer } = await import('../docs/pdfDocument');
           const doc = await loadPdfFromBuffer(rec.bytes, rec.name, lastPrintout.pageRange, {
             cacheKey: targetBlobId,
             knownTransforms: lastPrintout.pageTransforms,

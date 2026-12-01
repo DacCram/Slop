@@ -87,7 +87,7 @@ import {
   type NotesDriveBackupMeta,
 } from '../backup/driveBackup';
 import { getNotesApiEndpoint } from '../sync/endpoint';
-import { buildImportedEntitiesForSections, type ParsedOneNoteExport } from '../import/onenoteImporter';
+import type { ParsedOneNoteExport } from '../import/onenoteImporter';
 
 export type SaveIndicatorState = 'saved' | 'saving' | 'offline' | 'error';
 
@@ -1555,6 +1555,9 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
       existingNotebook?: NoteNotebook;
       existingBlobId?: string;
     }) => {
+      // Loaded on demand so jszip and pdfjs stay off the dashboard's startup path.
+      // The import modal has already loaded this module by the time we get here.
+      const { buildImportedEntitiesForSections } = await import('../import/onenoteImporter');
       const blobId =
         params.existingBlobId ??
         `blob_on_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;

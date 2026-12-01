@@ -124,10 +124,15 @@
 }
 
 /* ---- Notebook index tabs: one per section, on the card's outer edge ---- */
-/* A hovered or focused card rises above its neighbours so an opened tab is never covered. */
-.sn-folio:hover,
+/* A hovered or focused card rises above its neighbours so an opened tab is never covered.
+   Hover is gated so a tapped card on iPad does not stay raised. */
 .sn-folio:focus-within {
   z-index: 4;
+}
+@media (hover: hover) {
+  .sn-folio:hover {
+    z-index: 4;
+  }
 }
 .sn-index-tabs {
   position: absolute;
