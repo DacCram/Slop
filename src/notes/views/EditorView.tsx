@@ -4208,7 +4208,11 @@ export function EditorView({
       {/* Bottom-right stack: scroll-to-top orb above the zoom pill, both clear of the
           home indicator and the stage scrollbar. */}
       {!fullscreen && (
-        <div className="sn-editor-br-stack pointer-events-none fixed z-30 flex flex-col items-end gap-2">
+        <div
+          className={`sn-editor-br-stack pointer-events-none fixed z-30 flex flex-col items-end gap-2 transition-[margin] duration-200 ease-out ${
+            outlineOpen ? 'max-sm:hidden sm:mr-[316px] xl:mr-[356px] min-[1800px]:mr-[396px]' : ''
+          }`}
+        >
           {jumpBack && (
             <button
               type="button"
