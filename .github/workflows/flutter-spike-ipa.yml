@@ -21,7 +21,7 @@ permissions:
 jobs:
   build:
     name: Build unsigned iPad IPA
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     permissions:
       contents: read
@@ -242,6 +242,7 @@ jobs:
               "subtitle": "Native iPad note-taking & PDF ink studio",
               "description": "SideStore update source for SlopNotes iPad builds.",
               "iconURL": icon_url,
+              "featuredApps": [bundle_id],
               "apps": [
                   {
                       "name": "SlopNotes",
