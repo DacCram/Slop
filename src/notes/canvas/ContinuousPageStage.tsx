@@ -55,7 +55,7 @@ import type {
   ViewportTransform,
 } from '../ink/types';
 import { CanvasRuler } from './CanvasRuler';
-import { createPageZoomRecovery, pageZoomToStageTransform } from './pageZoomRecovery';
+import { createPageZoomRecovery, pageZoomToStageTransform, pinChromeToViewport } from './pageZoomRecovery';
 
 type SafariGestureEvent = Event & { clientX: number; clientY: number; scale: number };
 
@@ -2631,12 +2631,34 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
         paintCanvasesNow();
       },
     });
-    vv.addEventListener('resize', recovery.onViewportChange);
-    vv.addEventListener('scroll', recovery.onViewportChange);
-    recovery.onViewportChange();
+    // Until (or if Safari never allows) the reset, keep the toolbars on screen at normal size.
+    let pinRaf = 0;
+    let pinInterval: number | null = null;
+    const pinNow = () => {
+      pinRaf = 0;
+      const cur = window.visualViewport;
+      pinChromeToViewport(document, cur);
+      const zoomed = !!cur && Math.abs(cur.scale - 1) > 0.01;
+      // Popovers and drawers opened while zoomed get pinned too.
+      if (zoomed && pinInterval === null) pinInterval = window.setInterval(pinNow, 300);
+      if (!zoomed && pinInterval !== null) {
+        window.clearInterval(pinInterval);
+        pinInterval = null;
+      }
+    };
+    const onChange = () => {
+      recovery.onViewportChange();
+      if (!pinRaf) pinRaf = window.requestAnimationFrame(pinNow);
+    };
+    vv.addEventListener('resize', onChange);
+    vv.addEventListener('scroll', onChange);
+    onChange();
     return () => {
-      vv.removeEventListener('resize', recovery.onViewportChange);
-      vv.removeEventListener('scroll', recovery.onViewportChange);
+      vv.removeEventListener('resize', onChange);
+      vv.removeEventListener('scroll', onChange);
+      if (pinRaf) window.cancelAnimationFrame(pinRaf);
+      if (pinInterval !== null) window.clearInterval(pinInterval);
+      pinChromeToViewport(document, null);
       recovery.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -3049,6 +3049,7 @@ export function EditorView({
         <button
           type="button"
           onClick={() => setFullscreen(false)}
+          data-vv-pin="true"
           className="lg-orb fixed right-4 z-50 h-10 w-10 text-[var(--sn-ink)] sn-float-top"
           aria-label="Exit Fullscreen"
           title="Exit Fullscreen"
@@ -3058,7 +3059,7 @@ export function EditorView({
       )}
 
       {/* Floating Contextual Pills (Status / Audio / Lasso / Paste) */}
-      <div className="pointer-events-none fixed inset-x-0 z-40 flex flex-col items-center gap-2 px-3 sn-float-below-top">
+      <div data-vv-pin="true" className="pointer-events-none fixed inset-x-0 z-40 flex flex-col items-center gap-2 px-3 sn-float-below-top">
         {(statusBanner || audioStatus) && (
           <div className="lg-surface-strong pointer-events-auto flex items-center gap-3 rounded-full px-4 py-1.5 text-xs text-[var(--sn-ink)]">
             {recordingClipId && (
@@ -3296,6 +3297,7 @@ export function EditorView({
           onClick={() => setSidebarOpen(true)}
           title="Page overview"
           aria-label="Open page overview"
+          data-vv-pin="true"
           className="lg-pill fixed left-1.5 top-1/2 z-30 flex h-14 w-[18px] -translate-y-1/2 items-center justify-center text-[var(--sn-muted)] opacity-60 transition hover:w-6 hover:opacity-100"
         >
           <ChevronRight className="h-3.5 w-3.5" />
@@ -3319,6 +3321,7 @@ export function EditorView({
           onTouchStart={(e) => e.stopPropagation()}
           aria-hidden={!sidebarOpen}
           style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
+          data-vv-pin="true"
           className={`lg-surface-strong fixed bottom-24 left-3 z-30 flex w-[300px] flex-col overflow-hidden rounded-[32px] p-3 text-xs transition-all duration-200 ease-out sn-float-drawer ${
             sidebarOpen
               ? 'visible translate-x-0 opacity-100'

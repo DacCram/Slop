@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPageZoomRecovery, pageZoomToStageTransform, type ViewportLike } from './pageZoomRecovery';
+import { createPageZoomRecovery, pageZoomToStageTransform, pinChromeToViewport, type ViewportLike } from './pageZoomRecovery';
 
 describe('pageZoomToStageTransform', () => {
   const t = { tx: 40, ty: -300, scale: 1.2 };
@@ -31,6 +31,29 @@ describe('pageZoomToStageTransform', () => {
     const wy = (cy - t.ty) / t.scale;
     expect(out.scale * wx + out.tx).toBeCloseTo(512);
     expect(out.scale * wy + out.ty).toBeCloseTo(384);
+  });
+});
+
+describe('pinChromeToViewport', () => {
+  it('pins top-level chrome to the visible screen while zoomed and clears it at 1x', () => {
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<div class="sn-editor-chrome" id="a"><div data-vv-pin="true" id="nested"></div></div><div data-vv-pin="true" id="b"></div>';
+    document.body.appendChild(root);
+    const a = root.querySelector('#a') as HTMLElement;
+    const b = root.querySelector('#b') as HTMLElement;
+    Object.defineProperty(b, 'offsetLeft', { value: 900 });
+    Object.defineProperty(b, 'offsetTop', { value: 700 });
+    pinChromeToViewport(root, { scale: 2, offsetLeft: 100, offsetTop: 50, width: 512, height: 384 });
+    expect(a.style.getPropertyValue('scale')).toBe('0.5');
+    expect(b.style.getPropertyValue('translate')).toBe('-350px -300px');
+    // Layout position after pin + scale, viewed through Safari's zoom, is the 1x position.
+    expect((900 - 350 - 100) * 2).toBe(900);
+    expect(root.querySelector<HTMLElement>('#nested')!.dataset.vvPinned).toBeUndefined();
+    pinChromeToViewport(root, { scale: 1, offsetLeft: 0, offsetTop: 0, width: 1024, height: 768 });
+    expect(a.style.getPropertyValue('scale')).toBe('');
+    expect(b.dataset.vvPinned).toBeUndefined();
+    root.remove();
   });
 });
 

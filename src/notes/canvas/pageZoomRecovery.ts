@@ -41,6 +41,40 @@ export function pageZoomToStageTransform(
   return { scale, tx: bx - (ax - t.tx) * r, ty: by - (ay - t.ty) * r };
 }
 
+/** Floating editor chrome that must stay on screen, at normal size, while Safari is page-zoomed. */
+export const VIEWPORT_PIN_SELECTOR = '.sn-editor-chrome, [data-vv-pin]';
+
+/**
+ * Keep fixed toolbars glued to the visible screen while Safari is page-zoomed (the fallback when
+ * Safari will not reset its zoom). A fixed element sits in the layout viewport, which Safari
+ * magnifies by `vv.scale` and pans by `vv.offset*`. Scaling it by 1/scale about its own corner and
+ * shifting it by `offset + L/scale - L` puts it back where, and at the size, it is at zoom 1.
+ * Uses the individual `translate`/`scale` properties so existing `transform` classes still apply.
+ */
+export function pinChromeToViewport(root: ParentNode, vv: ViewportLike | null): void {
+  const zoomed = !!vv && Math.abs(vv.scale - 1) > 0.01;
+  root.querySelectorAll<HTMLElement>(VIEWPORT_PIN_SELECTOR).forEach((el) => {
+    if (!zoomed || !vv) {
+      if (el.dataset.vvPinned) {
+        el.style.removeProperty('translate');
+        el.style.removeProperty('scale');
+        el.style.removeProperty('transform-origin');
+        delete el.dataset.vvPinned;
+      }
+      return;
+    }
+    // Nested pinned elements move with their pinned ancestor.
+    if (el.parentElement?.closest(VIEWPORT_PIN_SELECTOR)) return;
+    const s = vv.scale;
+    const L = el.offsetLeft;
+    const T = el.offsetTop;
+    el.dataset.vvPinned = '1';
+    el.style.setProperty('transform-origin', '0 0');
+    el.style.setProperty('scale', `${1 / s}`);
+    el.style.setProperty('translate', `${vv.offsetLeft + L / s - L}px ${vv.offsetTop + T / s - T}px`);
+  });
+}
+
 export interface PageZoomRecoveryOptions {
   getViewport: () => ViewportLike | null;
   /** True while something (a finger, an editable field) means the zoom should be left alone. */
