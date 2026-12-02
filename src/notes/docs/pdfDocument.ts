@@ -4,6 +4,7 @@ import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist/lega
 import type { PagePrintoutTransform, PdfRectPt, SourceImageSpec } from '../data/types';
 export type { SourceImageSpec };
 import type { PageTextIndex, PageTextSpan, PrintoutDocument, PrintoutPageInfo } from './types';
+import { areQueuedRendersPaused, onQueuedRendersResumed } from './renderPause';
 
 const isVitestOrNode =
   typeof window === 'undefined' ||
@@ -27,8 +28,19 @@ const QUEUED_RENDER_CONCURRENCY =
 let queuedRendersActive = 0;
 const queuedRenderWaiters: Array<() => void> = [];
 
+/** pdf.js continuations of queued renders held by a zoom in progress (see renderPause). */
+const pausedRenderContinuations: Array<() => void> = [];
+
+function grantQueuedRenderSlots(): void {
+  while (!areQueuedRendersPaused() && queuedRendersActive < QUEUED_RENDER_CONCURRENCY) {
+    const next = queuedRenderWaiters.pop();
+    if (!next) return;
+    next();
+  }
+}
+
 function acquireQueuedRenderSlot(): Promise<void> {
-  if (queuedRendersActive < QUEUED_RENDER_CONCURRENCY) {
+  if (!areQueuedRendersPaused() && queuedRendersActive < QUEUED_RENDER_CONCURRENCY) {
     queuedRendersActive += 1;
     return Promise.resolve();
   }
@@ -42,9 +54,19 @@ function acquireQueuedRenderSlot(): Promise<void> {
 
 function releaseQueuedRenderSlot(): void {
   queuedRendersActive = Math.max(0, queuedRendersActive - 1);
-  const next = queuedRenderWaiters.pop();
-  if (next) next();
+  grantQueuedRenderSlots();
 }
+
+/** pdf.js calls this between render slices of a queued render. */
+function continueQueuedRender(cont: () => void): void {
+  if (areQueuedRendersPaused()) pausedRenderContinuations.push(cont);
+  else cont();
+}
+
+onQueuedRendersResumed(() => {
+  for (const cont of pausedRenderContinuations.splice(0)) cont();
+  grantQueuedRenderSlots();
+});
 /**
  * Latest renderPage call per canvas. A call that is still awaiting its page (or
  * the first-render analysis) when a newer call for the same canvas starts must
@@ -1286,6 +1308,7 @@ export async function loadPdfFromBuffer(
           viewport,
           ...(options?.transparentBackground ? { background: 'rgba(0,0,0,0)' } : {}),
         });
+        if (queued) task.onContinue = continueQueuedRender;
         activeRenderTasks.set(canvas, task);
 
         try {

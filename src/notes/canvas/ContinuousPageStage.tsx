@@ -12,6 +12,7 @@ import type {
 import { loadDocxDocument, loadXlsxDocument } from '../docs/officeAndImageDocuments';
 import { loadPdfFromBuffer } from '../docs/pdfDocument';
 import { loadPptxFromBuffer } from '../docs/pptxDocument';
+import { setQueuedRendersPaused } from '../docs/renderPause';
 import type { PrintoutDocument, PrintoutPageInfo } from '../docs/types';
 import { cleanupHandwritingStroke } from '../ink/cleanup';
 import {
@@ -219,6 +220,47 @@ const PAN_SETTLE_REPAINT_MS = 140;
 const PREVIEW_CAPTURE_IDLE_MS = 700;
 /** Gesture state is ignored after this long, so a lost touchend never blocks the preview. */
 const PREVIEW_CAPTURE_MAX_DEFER_MS = 8000;
+/**
+ * Past the zoom limits a pinch stretches on a rubber band: it follows the fingers at this
+ * fraction at first, and can never go more than about 20% past the limit.
+ */
+const ZOOM_RUBBER_BAND_RESISTANCE = 0.55;
+const ZOOM_RUBBER_BAND_LIMIT = 0.2;
+/** Released past a limit, the zoom eases back to it over this long. */
+const ZOOM_SPRING_BACK_MS = 260;
+/**
+ * When a zoom-out uncovers the edge of the painted canvases, they are repainted further out
+ * than the live zoom (by this factor, about the screen centre), so one repaint covers the
+ * rest of a fast pinch instead of ink and paper lines vanishing at the edges until release.
+ */
+const ZOOM_OUT_PREPAINT_FACTOR = 0.62;
+/** A zoom with no end event (Ctrl+wheel) commits this long after its last step. */
+const SCALE_COMMIT_IDLE_MS = 110;
+/** With the fingers or a trackpad pinch still down, a paused zoom commits after this long. */
+const SCALE_COMMIT_HELD_MS = 420;
+
+function rubberBandStretch(over: number): number {
+  const limit = ZOOM_RUBBER_BAND_LIMIT;
+  return limit * (1 - 1 / (1 + (ZOOM_RUBBER_BAND_RESISTANCE * over) / limit));
+}
+
+/**
+ * The scale a pinch shows for the scale its fingers ask for: the same inside the zoom limits,
+ * and past them a rubber band that resists more the further it is pulled.
+ */
+export function rubberBandZoomScale(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return MIN_ZOOM;
+  if (raw < MIN_ZOOM) return MIN_ZOOM * Math.exp(-rubberBandStretch(Math.log(MIN_ZOOM / raw)));
+  if (raw > MAX_ZOOM) return MAX_ZOOM * Math.exp(rubberBandStretch(Math.log(raw / MAX_ZOOM)));
+  return raw;
+}
+
+/** Mark a scale gesture as running or finished; page rasterising holds while it runs. */
+function setScaleGestureActive(ref: { current: boolean }, active: boolean): void {
+  if (ref.current === active) return;
+  ref.current = active;
+  setQueuedRendersPaused(active);
+}
 function isIpadDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
@@ -728,7 +770,16 @@ export function zoomTransformAround(
   ax: number,
   ay: number,
 ): ViewportTransform {
-  const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextScale));
+  return scaleTransformAround(prev, Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextScale)), ax, ay);
+}
+
+/** zoomTransformAround without the zoom limits (rubber band, spring-back, prepaint). */
+function scaleTransformAround(
+  prev: ViewportTransform,
+  scale: number,
+  ax: number,
+  ay: number,
+): ViewportTransform {
   const ratio = scale / Math.max(0.0001, prev.scale);
   return { tx: ax - (ax - prev.tx) * ratio, ty: ay - (ay - prev.ty) * ratio, scale };
 }
@@ -763,14 +814,37 @@ const VirtualizedPrintoutTile = React.memo(function VirtualizedPrintoutTile({
     };
   }, []);
 
+  // What the canvas last finished rendering. A small zoom-out keeps that sharper bitmap
+  // (the GPU scales it down) instead of re-rasterising the page right after the gesture.
+  const renderedRef = useRef<{
+    doc: PrintoutDocument;
+    pageIdx: number;
+    darkPaper: boolean;
+    scale: number;
+  } | null>(null);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const last = renderedRef.current;
+    if (
+      last &&
+      last.doc === item.doc &&
+      last.pageIdx === item.pageIdx &&
+      last.darkPaper === darkPaper &&
+      backingScale < last.scale &&
+      backingScale >= last.scale * 0.6 &&
+      canvas.width > 0
+    ) {
+      return;
+    }
     let cancelled = false;
     void item.doc
       .renderPage(item.pageIdx, canvas, backingScale, { darkPaper, queued: true })
       .then(() => {
-        if (!cancelled) onRenderedRef.current?.(item.key);
+        if (cancelled) return;
+        renderedRef.current = { doc: item.doc, pageIdx: item.pageIdx, darkPaper, scale: backingScale };
+        onRenderedRef.current?.(item.key);
       })
       .catch(() => {});
     return () => {
@@ -1056,6 +1130,18 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
   const panSettleTimerRef = useRef<number | null>(null);
   const activeScaleTransformRef = useRef(false);
   const scaleCommitTimerRef = useRef<number | null>(null);
+  /** The ease back inside the zoom limits after a rubber-band pinch. */
+  const zoomSpringRef = useRef<{ raf: number; finish: () => void } | null>(null);
+  /** Stage-local midpoint of the last pinch frame: the spring-back zooms about it. */
+  const lastPinchAnchorRef = useRef<{ x: number; y: number } | null>(null);
+  const lastInterimPaintTsRef = useRef(0);
+  /**
+   * World Y range of page tiles kept mounted for a zoom-out still in progress (the usual
+   * range follows the committed zoom, which only updates when the gesture ends).
+   */
+  const [liveTileRange, setLiveTileRange] = useState<{ top: number; bottom: number } | null>(null);
+  const requestedTileRangeRef = useRef<{ top: number; bottom: number } | null>(null);
+  const mountedTileRangeRef = useRef({ top: 0, bottom: Number.POSITIVE_INFINITY });
   // The one "ink touch" slot. It is held by the Pencil (stylus touch) or, with Finger Draw on,
   // by a finger; inkTouchIsStylusRef says which.
   const stylusTouchIdRef = useRef<number | null>(null);
@@ -1070,7 +1156,8 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
   const palmTouchIdsRef = useRef<Set<number>>(new Set());
   const penActiveTimerRef = useRef<number | null>(null);
   const lastInkPressureRef = useRef(0.5);
-  const pinchStateRef = useRef<{ dist: number; cx: number; cy: number } | null>(null);
+  /** `raw` is the scale the fingers ask for; past the limits the page shows less (rubber band). */
+  const pinchStateRef = useRef<{ dist: number; cx: number; cy: number; raw: number } | null>(null);
   const lastWheelZoomTsRef = useRef(0);
   const gestureAnchorRef = useRef<{
     startScale: number;
@@ -1291,6 +1378,11 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       if (scrollBarFadeTimerRef.current) window.clearTimeout(scrollBarFadeTimerRef.current);
       if (momentumRafRef.current) window.cancelAnimationFrame(momentumRafRef.current);
       if (scrollAnimRafRef.current) window.cancelAnimationFrame(scrollAnimRafRef.current);
+      if (zoomSpringRef.current) {
+        window.cancelAnimationFrame(zoomSpringRef.current.raf);
+        zoomSpringRef.current = null;
+      }
+      setScaleGestureActive(activeScaleTransformRef, false);
       if (renderRafRef.current !== null) {
         window.cancelAnimationFrame(renderRafRef.current);
         renderRafRef.current = null;
@@ -1783,8 +1875,12 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     }
   }, []);
 
-  const paintCanvasesNow = useCallback(() => {
-    const t = transformRef.current;
+  /**
+   * Repaint the paper, highlighter and ink canvases, at the live transform or at `at` (a
+   * zoomed-out transform mid-pinch, which the CSS shift then scales up to the live one).
+   */
+  const paintCanvasesNow = useCallback((at?: ViewportTransform) => {
+    const t = at ?? transformRef.current;
     const vs = viewportSizeRef.current;
     const wd = worldDimsRef.current;
     const curPage = pageRef.current;
@@ -1846,6 +1942,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, pw, ph);
       ctx.setTransform(dpr * t.scale, 0, 0, dpr * t.scale, (t.tx + ov) * dpr, (t.ty + ov) * dpr);
+      let drawn = 0;
       for (const stroke of activeStrokes) {
         if (isHl ? stroke.tool !== 'highlighter' : stroke.tool === 'highlighter') continue;
         if (
@@ -1857,8 +1954,15 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
           continue;
         }
         drawStroke(ctx, stroke, { darkPaper, cacheOutline: true });
+        drawn += 1;
       }
       ctx.restore();
+      if (isHl) {
+        // The highlighter layer blends (multiply/screen) with everything under it on every
+        // composited frame; with nothing on it, take it out of the page entirely.
+        const display = drawn > 0 ? '' : 'none';
+        if (canvas.style.display !== display) canvas.style.display = display;
+      }
     };
 
     paintLayer(highlighterCanvasRef.current, true);
@@ -1936,16 +2040,61 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     };
 
     if (activeScaleTransformRef.current) {
-      const sRatio = t.scale / Math.max(0.01, rt.scale);
+      const vsz = viewportSizeRef.current;
       // The canvases sit at (-ov, -ov) with their transform origin there, so scaling about
       // that corner needs ov * (1 - sRatio) added back to keep the zoom anchored.
-      const dx = t.tx - rt.tx * sRatio + painted.ov * (1 - sRatio);
-      const dy = t.ty - rt.ty * sRatio + painted.ov * (1 - sRatio);
+      const shiftFor = (r: ViewportTransform, p: { w: number; h: number; ov: number }) => {
+        const sRatio = t.scale / Math.max(0.01, r.scale);
+        const dx = t.tx - r.tx * sRatio + p.ov * (1 - sRatio);
+        const dy = t.ty - r.ty * sRatio + p.ov * (1 - sRatio);
+        const left = -p.ov + dx;
+        const top = -p.ov + dy;
+        const covered =
+          left <= 0.5 &&
+          top <= 0.5 &&
+          left + (p.w + 2 * p.ov) * sRatio >= vsz.width - 0.5 &&
+          top + (p.h + 2 * p.ov) * sRatio >= vsz.height - 0.5;
+        return { sRatio, dx, dy, covered };
+      };
+      // How far further out than the live zoom to prepare for (tiles and the interim repaint).
+      const zoomOutAhead = (sRatio: number) =>
+        sRatio < 1
+          ? Math.min(1, Math.max(ZOOM_OUT_PREPAINT_FACTOR, (MIN_ZOOM * 0.8) / Math.max(0.01, t.scale)))
+          : 1;
+      let shift = shiftFor(rt, painted);
+      const nowTs = performance.now();
+      if (!shift.covered && nowTs - lastInterimPaintTsRef.current > 40) {
+        // The bitmap no longer reaches the screen edges (a zoom-out, or a pinch that moved far):
+        // repaint once, zoomed further out than the live view, and keep scaling that.
+        lastInterimPaintTsRef.current = nowTs;
+        const k = zoomOutAhead(shift.sRatio);
+        paintCanvasesNow(
+          k < 1 ? scaleTransformAround(t, t.scale * k, vsz.width / 2, vsz.height / 2) : { ...t },
+        );
+        shift = shiftFor(canvasRenderedTransformRef.current, canvasPaintedSizeRef.current);
+      }
       setCanvasShift(
-        Math.abs(sRatio - 1) > 0.0005
-          ? `translate3d(${dx}px, ${dy}px, 0) scale(${sRatio})`
-          : `translate3d(${dx}px, ${dy}px, 0)`,
+        Math.abs(shift.sRatio - 1) > 0.0005
+          ? `translate3d(${shift.dx}px, ${shift.dy}px, 0) scale(${shift.sRatio})`
+          : `translate3d(${shift.dx}px, ${shift.dy}px, 0)`,
       );
+
+      // Page tiles follow the committed zoom; mount the ones a zoom-out is bringing into view
+      // now (they show as blank pages and rasterise once the gesture ends).
+      const liveTop = -t.ty / Math.max(0.01, t.scale);
+      const liveBottom = (vsz.height - t.ty) / Math.max(0.01, t.scale);
+      const mounted = mountedTileRangeRef.current;
+      const requested = requestedTileRangeRef.current;
+      if (
+        (liveTop < mounted.top || liveBottom > mounted.bottom) &&
+        (!requested || liveTop < requested.top || liveBottom > requested.bottom)
+      ) {
+        const k = zoomOutAhead(t.scale / Math.max(0.01, committedTransformRef.current.scale));
+        const extra = ((liveBottom - liveTop) * (1 / k - 1)) / 2 + vsz.height * 0.35;
+        const next = { top: Math.max(0, liveTop - extra), bottom: liveBottom + extra };
+        requestedTileRangeRef.current = next;
+        setLiveTileRange(next);
+      }
       return;
     }
 
@@ -2007,21 +2156,24 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       lastViewportMoveTsRef.current = performance.now();
 
       if (scaleChanged && !opts?.immediateCommit) {
-        activeScaleTransformRef.current = true;
+        setScaleGestureActive(activeScaleTransformRef, true);
         if (scaleCommitTimerRef.current !== null) window.clearTimeout(scaleCommitTimerRef.current);
+        // Fingers (or a trackpad pinch) still down: the gesture commits when it ends, so only
+        // a longer pause commits early. That keeps the commit's repaint out of the pinch.
+        const held = pinchStateRef.current !== null || gestureAnchorRef.current !== null;
         scaleCommitTimerRef.current = window.setTimeout(() => {
           scaleCommitTimerRef.current = null;
-          activeScaleTransformRef.current = false;
+          setScaleGestureActive(activeScaleTransformRef, false);
           paintCanvasesNow();
           lastCommitTsRef.current = performance.now();
           setTransform(transformRef.current);
-        }, 110);
+        }, held ? SCALE_COMMIT_HELD_MS : SCALE_COMMIT_IDLE_MS);
         scheduleRenderFrame();
         return;
       }
 
       if (opts?.immediateCommit) {
-        activeScaleTransformRef.current = false;
+        setScaleGestureActive(activeScaleTransformRef, false);
         if (scaleCommitTimerRef.current !== null) {
           window.clearTimeout(scaleCommitTimerRef.current);
           scaleCommitTimerRef.current = null;
@@ -2052,7 +2204,53 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     [scheduleRenderFrame, paintCanvasesNow],
   );
 
+  /**
+   * Ease a rubber-banded zoom back inside the limits about (anchor), then commit. Returns
+   * false (and does nothing) when the zoom is already inside them.
+   */
+  const startZoomSpringBack = useCallback(
+    (anchor: { x: number; y: number } | null): boolean => {
+      const from = transformRef.current.scale;
+      const to = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, from));
+      if (!(Math.abs(to - from) > 0.0005)) return false;
+      if (zoomSpringRef.current) return true;
+      const vs = viewportSizeRef.current;
+      const ax = anchor?.x ?? vs.width / 2;
+      const ay = anchor?.y ?? vs.height / 2;
+      const startTs = performance.now();
+      const stepTo = (scale: number, final: boolean) =>
+        applyLiveTransform(
+          (prev) => scaleTransformAround(prev, scale, ax, ay),
+          final ? { immediateCommit: true } : undefined,
+        );
+      const frame = () => {
+        const spring = zoomSpringRef.current;
+        if (!spring) return;
+        const p = Math.min(1, Math.max(0, (performance.now() - startTs) / ZOOM_SPRING_BACK_MS));
+        if (p >= 1) {
+          zoomSpringRef.current = null;
+          stepTo(to, true);
+          return;
+        }
+        stepTo(from + (to - from) * (1 - Math.pow(1 - p, 3)), false);
+        spring.raf = window.requestAnimationFrame(frame);
+      };
+      const finish = () => {
+        const spring = zoomSpringRef.current;
+        if (!spring) return;
+        window.cancelAnimationFrame(spring.raf);
+        zoomSpringRef.current = null;
+        stepTo(to, true);
+      };
+      zoomSpringRef.current = { raf: window.requestAnimationFrame(frame), finish };
+      return true;
+    },
+    [applyLiveTransform],
+  );
+
   const cancelMomentum = useCallback(() => {
+    // A new touch, wheel or jump lands the spring-back at its end at once.
+    zoomSpringRef.current?.finish();
     if (momentumRafRef.current !== null) {
       window.cancelAnimationFrame(momentumRafRef.current);
       momentumRafRef.current = null;
@@ -2785,13 +2983,23 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
   const visTopWorld = Math.max(0, -transform.ty / transform.scale - viewportSize.height * 0.35);
   const visBottomWorld =
     (-transform.ty + viewportSize.height) / transform.scale + viewportSize.height * 0.35;
+  const tileTopWorld = liveTileRange ? Math.min(visTopWorld, liveTileRange.top) : visTopWorld;
+  const tileBottomWorld = liveTileRange
+    ? Math.max(visBottomWorld, liveTileRange.bottom)
+    : visBottomWorld;
+  mountedTileRangeRef.current = { top: tileTopWorld, bottom: tileBottomWorld };
   const visiblePrintoutTiles = useMemo(() => {
     const filtered = placedPages.filter(
-      (p) => p.y + p.height >= visTopWorld && p.y <= visBottomWorld,
+      (p) => p.y + p.height >= tileTopWorld && p.y <= tileBottomWorld,
     );
     visibleTileKeysRef.current = filtered.map((p) => p.key).join('|');
     return filtered;
-  }, [placedPages, visTopWorld, visBottomWorld]);
+  }, [placedPages, tileTopWorld, tileBottomWorld]);
+  useEffect(() => {
+    if (activeScaleTransformRef.current) return;
+    requestedTileRangeRef.current = null;
+    setLiveTileRange(null);
+  }, [transform]);
 
   const resolvedStrokeCacheRef = useRef(
     new WeakMap<InkStroke, { rectsRef: PlacedPageRect[]; resolved: InkStroke }>(),
@@ -2877,6 +3085,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     directTouchesRef.current.size > 0 ||
     momentumRafRef.current !== null ||
     scrollAnimRafRef.current !== null ||
+    zoomSpringRef.current !== null ||
     activeScaleTransformRef.current ||
     gestureAnchorRef.current !== null ||
     activeModeRef.current !== 'none';
@@ -2907,7 +3116,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
         window.clearTimeout(scaleCommitTimerRef.current);
         scaleCommitTimerRef.current = null;
       }
-      activeScaleTransformRef.current = false;
+      setScaleGestureActive(activeScaleTransformRef, false);
       paintCanvasesNow();
       setTransform(transformRef.current);
     }
@@ -3638,6 +3847,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
               dist: Math.hypot(touches[1].x - touches[0].x, touches[1].y - touches[0].y),
               cx: (touches[0].x + touches[1].x) * 0.5,
               cy: (touches[0].y + touches[1].y) * 0.5,
+              raw: transformRef.current.scale,
             };
             panStateRef.current = null;
           }
@@ -3712,9 +3922,12 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
             const dxMid = cx - prevPinch.cx;
             const dyMid = cy - prevPinch.cy;
             const ratio = prevPinch.dist > 5 ? dist / prevPinch.dist : 1;
-            pinchStateRef.current = { dist, cx, cy };
+            // The fingers set a raw scale; past the zoom limits the page follows it on a rubber band.
+            const raw = Math.min(MAX_ZOOM * 4, Math.max(MIN_ZOOM / 4, prevPinch.raw * ratio));
+            pinchStateRef.current = { dist, cx, cy, raw };
+            lastPinchAnchorRef.current = { x: mx, y: my };
             applyLiveTransform((prev) => {
-              const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.scale * ratio));
+              const scale = rubberBandZoomScale(raw);
               const factor = scale / prev.scale;
               return {
                 tx: mx - (mx - prev.tx) * factor + dxMid,
@@ -3775,6 +3988,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
             panStateRef.current = { x: remaining.x, y: remaining.y };
             panVelocityRef.current = { vx: 0, vy: 0, lastTime: performance.now() };
             pinchStateRef.current = null;
+            if (activeScaleTransformRef.current) startZoomSpringBack(lastPinchAnchorRef.current);
           } else if (directTouchesRef.current.size === 0) {
             const elapsed = performance.now() - gestureStartRef.current.time;
             if (!gestureStartRef.current.moved && e.type !== 'touchcancel') {
@@ -3791,12 +4005,16 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
             panStateRef.current = null;
             pinchStateRef.current = null;
             setIsPanning(false);
-            if (activeScaleTransformRef.current) {
+            if (
+              activeScaleTransformRef.current &&
+              zoomSpringRef.current === null &&
+              !startZoomSpringBack(lastPinchAnchorRef.current)
+            ) {
               if (scaleCommitTimerRef.current !== null) {
                 window.clearTimeout(scaleCommitTimerRef.current);
                 scaleCommitTimerRef.current = null;
               }
-              activeScaleTransformRef.current = false;
+              setScaleGestureActive(activeScaleTransformRef, false);
               paintCanvasesNow();
               setTransform(transformRef.current);
             }
@@ -3846,7 +4064,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       }
       const anchor = gestureAnchorRef.current;
       applyLiveTransform(() => {
-        const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, anchor.startScale * scaleFactor));
+        const scale = rubberBandZoomScale(anchor.startScale * scaleFactor);
         const factor = scale / anchor.startScale;
         return {
           tx: anchor.mx - (anchor.mx - anchor.startTx) * factor,
@@ -3860,12 +4078,16 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       e.stopPropagation();
       // A touch-built gesture was ignored, so there is nothing to commit (and no repaint mid-stroke).
       if (gestureAnchorRef.current === null && touchOrPenInvolved()) return;
+      const anchor = gestureAnchorRef.current;
       gestureAnchorRef.current = null;
+      // Already easing back (the touch path started it), or about to: that commits at its end.
+      if (zoomSpringRef.current !== null) return;
+      if (anchor && startZoomSpringBack({ x: anchor.mx, y: anchor.my })) return;
       if (scaleCommitTimerRef.current !== null) {
         window.clearTimeout(scaleCommitTimerRef.current);
         scaleCommitTimerRef.current = null;
       }
-      activeScaleTransformRef.current = false;
+      setScaleGestureActive(activeScaleTransformRef, false);
       paintCanvasesNow();
       setTransform(transformRef.current);
     };
@@ -3921,6 +4143,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     applyLiveTransform,
     cancelMomentum,
     startMomentum,
+    startZoomSpringBack,
     paintCanvasesNow,
     freezeFingerGestures,
     isPenEngaged,

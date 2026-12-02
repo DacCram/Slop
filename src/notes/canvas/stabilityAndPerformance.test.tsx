@@ -16,7 +16,7 @@ import {
   splitStrokeByEraser,
 } from '../ink/geometry';
 import type { InkStroke } from '../ink/types';
-import { ContinuousPageStage } from './ContinuousPageStage';
+import { ContinuousPageStage, rubberBandZoomScale } from './ContinuousPageStage';
 
 function makePage(overrides?: Partial<NotePage>): NotePage {
   return {
@@ -119,6 +119,7 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     act(() => {
       root.unmount();
     });
@@ -508,6 +509,9 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
     vi.useFakeTimers();
     const page = makePage({ strokes: [makeStroke('s_pinch', 100, 100, 220, 140)] });
     const { stage } = renderStage(page, 'pen');
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
     const inkCanvas = stage.querySelector('canvas[data-preview-layer="ink"]') as HTMLCanvasElement;
     const inkCtx = inkCanvas.getContext('2d') as unknown as {
       clearRect: ReturnType<typeof vi.fn>;
@@ -689,6 +693,187 @@ describe('SlopNotes Stability, Pen Continuity, Eraser & Viewport Memory', () => 
       dispatchTouch('touchend', [], spread);
       vi.advanceTimersByTime(200);
     });
+    vi.useRealTimers();
+  });
+
+  it('rubber-bands the zoom past its limits, following the fingers less the further it goes', () => {
+    for (const s of [0.5, 0.75, 1, 2, 3]) expect(rubberBandZoomScale(s)).toBeCloseTo(s, 10);
+    // Just past a limit it still follows (continuous), then resists and never goes ~20% past.
+    expect(rubberBandZoomScale(0.4999)).toBeCloseTo(0.5, 3);
+    const below = [0.45, 0.4, 0.3, 0.2, 0.1, 0.01].map(rubberBandZoomScale);
+    for (let i = 1; i < below.length; i++) expect(below[i]).toBeLessThan(below[i - 1]);
+    for (const s of below) {
+      expect(s).toBeLessThan(0.5);
+      expect(s).toBeGreaterThan(0.5 * 0.81);
+    }
+    expect(rubberBandZoomScale(0.4)).toBeGreaterThan(0.4); // resists: shows less than asked
+    const above = [3.2, 4, 6, 12].map(rubberBandZoomScale);
+    for (let i = 1; i < above.length; i++) expect(above[i]).toBeGreaterThan(above[i - 1]);
+    for (const s of above) {
+      expect(s).toBeGreaterThan(3);
+      expect(s).toBeLessThan(3 * 1.23);
+    }
+    expect(rubberBandZoomScale(Number.NaN)).toBe(0.5);
+    expect(rubberBandZoomScale(0)).toBe(0.5);
+  });
+
+  it('repaints once, further out, when a pinch zooms out past the painted edge, keeping ink anchored', () => {
+    vi.useFakeTimers();
+    const page = makePage({ strokes: [makeStroke('s_out', 100, 100, 220, 140)] });
+    const { stage } = renderStage(page, 'pen');
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    const inkCanvas = stage.querySelector('canvas[data-preview-layer="ink"]') as HTMLCanvasElement;
+    const world = stage.querySelector('[data-stage-world="true"]') as HTMLElement;
+    const inkCtx = inkCanvas.getContext('2d') as unknown as {
+      clearRect: ReturnType<typeof vi.fn>;
+      setTransform: ReturnType<typeof vi.fn>;
+    };
+    const ov = 128;
+    const vw = parseFloat(inkCanvas.style.width) - 2 * ov;
+    const vh = parseFloat(inkCanvas.style.height) - 2 * ov;
+    const clearsBefore = inkCtx.clearRect.mock.calls.length;
+    const before = parseShift(world.style.transform);
+
+    const dispatchTouch = (
+      type: 'touchstart' | 'touchmove' | 'touchend',
+      touches: Array<{ identifier: number; clientX: number; clientY: number }>,
+      changedTouches = touches,
+    ) => {
+      const evt = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(evt, { touches, targetTouches: touches, changedTouches });
+      stage.dispatchEvent(evt);
+    };
+    const fingers = [
+      { identifier: 621, clientX: 300, clientY: 400 },
+      { identifier: 622, clientX: 700, clientY: 400 },
+    ];
+    const pinched = [
+      { identifier: 621, clientX: 450, clientY: 400 },
+      { identifier: 622, clientX: 650, clientY: 400 },
+    ];
+    act(() => {
+      dispatchTouch('touchstart', fingers);
+      dispatchTouch('touchmove', pinched);
+      vi.advanceTimersByTime(20);
+    });
+    const after = parseShift(world.style.transform);
+    expect(after.s).toBeLessThan(before.s * 0.6);
+
+    // Repainted mid-pinch (once), zoomed further out than the live view...
+    const clearsMid = inkCtx.clearRect.mock.calls.length;
+    expect(clearsMid).toBeGreaterThan(clearsBefore);
+    const shift = parseShift(inkCanvas.style.transform);
+    expect(shift.s).toBeGreaterThan(1);
+    // ...so the scaled bitmap still covers the whole screen.
+    const left = -ov + shift.x;
+    const top = -ov + shift.y;
+    expect(left).toBeLessThanOrEqual(0.5);
+    expect(top).toBeLessThanOrEqual(0.5);
+    expect(left + (vw + 2 * ov) * shift.s).toBeGreaterThanOrEqual(vw - 0.5);
+    expect(top + (vh + 2 * ov) * shift.s).toBeGreaterThanOrEqual(vh - 0.5);
+
+    // A world point painted into the canvas lands where the world layer puts it.
+    const paint = inkCtx.setTransform.mock.calls.filter((c) => c[0] !== 1).at(-1) as number[];
+    const dpr = 2;
+    for (const w of [0, 150, 600]) {
+      const canvasX = (paint[4] + paint[0] * w) / dpr;
+      const canvasY = (paint[5] + paint[3] * w) / dpr;
+      expect(-ov + shift.x + shift.s * canvasX).toBeCloseTo(after.x + w * after.s, 3);
+      expect(-ov + shift.y + shift.s * canvasY).toBeCloseTo(after.y + w * after.s, 3);
+    }
+
+    // A little more zoom-out stays inside that bitmap: no second repaint.
+    act(() => {
+      dispatchTouch('touchmove', [
+        { identifier: 621, clientX: 455, clientY: 400 },
+        { identifier: 622, clientX: 645, clientY: 400 },
+      ]);
+      vi.advanceTimersByTime(60);
+    });
+    expect(inkCtx.clearRect.mock.calls.length).toBe(clearsMid);
+
+    act(() => {
+      dispatchTouch('touchend', [], pinched);
+      vi.advanceTimersByTime(50);
+    });
+    vi.useRealTimers();
+  });
+
+  it('rubber-bands a pinch past the minimum zoom and eases back to it once the fingers lift', async () => {
+    const page = makePage({ strokes: [makeStroke('s_band', 100, 100, 220, 140)] });
+    const { stage } = renderStage(page, 'pen');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    const world = stage.querySelector('[data-stage-world="true"]') as HTMLElement;
+    const dispatchTouch = (
+      type: 'touchstart' | 'touchmove' | 'touchend',
+      touches: Array<{ identifier: number; clientX: number; clientY: number }>,
+      changedTouches = touches,
+    ) => {
+      const evt = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(evt, { touches, targetTouches: touches, changedTouches });
+      stage.dispatchEvent(evt);
+    };
+    const fingers = [
+      { identifier: 631, clientX: 200, clientY: 400 },
+      { identifier: 632, clientX: 800, clientY: 400 },
+    ];
+    const pinched = [
+      { identifier: 631, clientX: 460, clientY: 400 },
+      { identifier: 632, clientX: 540, clientY: 400 },
+    ];
+    act(() => {
+      dispatchTouch('touchstart', fingers);
+      dispatchTouch('touchmove', pinched);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    const stretched = parseShift(world.style.transform).s;
+    expect(stretched).toBeLessThan(0.5);
+    expect(stretched).toBeGreaterThan(0.4);
+    // The midpoint between the fingers is the anchor.
+    const anchorWorldX = (500 - parseShift(world.style.transform).x) / stretched;
+
+    act(() => dispatchTouch('touchend', [], pinched));
+    // Easing back, not snapped.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    const mid = parseShift(world.style.transform).s;
+    expect(mid).toBeGreaterThan(stretched);
+    expect(mid).toBeLessThan(0.5);
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 450));
+    });
+    const settled = parseShift(world.style.transform);
+    expect(settled.s).toBeCloseTo(0.5, 6);
+    expect(stage.getAttribute('data-zoom')).toBe('0.50');
+    expect((500 - settled.x) / settled.s).toBeCloseTo(anchorWorldX, 3);
+  });
+
+  it('takes the highlighter layer out of the page while it has nothing on it', () => {
+    vi.useFakeTimers();
+    const pen = makeStroke('s_pen_only', 100, 100, 220, 140);
+    const { stage } = renderStage(makePage({ strokes: [pen] }), 'pen');
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    const hl = stage.querySelector('canvas[data-preview-layer="highlighter"]') as HTMLCanvasElement;
+    expect(hl.style.display).toBe('none');
+
+    renderStage(
+      makePage({ strokes: [pen, { ...makeStroke('s_hl', 120, 300, 320, 300), tool: 'highlighter' }] }),
+      'pen',
+    );
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(hl.style.display).toBe('');
     vi.useRealTimers();
   });
 

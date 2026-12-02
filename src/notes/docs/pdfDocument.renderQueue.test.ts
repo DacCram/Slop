@@ -6,6 +6,7 @@ import path from 'node:path';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadPdfFromBuffer } from './pdfDocument';
+import { setQueuedRendersPaused } from './renderPause';
 import type { PrintoutDocument } from './types';
 
 const SAMPLE_PDF = path.resolve(process.cwd(), 'public-notes/samples/ac116-seminar1.pdf');
@@ -19,6 +20,7 @@ async function load(name: string) {
 }
 
 afterEach(() => {
+  setQueuedRendersPaused(false);
   while (docs.length) docs.pop()?.dispose?.();
   vi.restoreAllMocks();
 });
@@ -36,7 +38,11 @@ function fakeCanvas() {
   return { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
 }
 
-type Deferred = { resolve: () => void; canvas: unknown };
+type Deferred = {
+  resolve: () => void;
+  canvas: unknown;
+  task: { onContinue?: ((cont: () => void) => void) | null };
+};
 
 async function spyOnRender(manual = false) {
   const task = pdfjsLib.getDocument({ data: new Uint8Array(fs.readFileSync(SAMPLE_PDF)) });
@@ -50,8 +56,12 @@ async function spyOnRender(manual = false) {
     const promise = new Promise<void>((r) => {
       resolve = r;
     });
-    pending.push({ resolve, canvas: params.canvas });
-    return { promise, cancel: vi.fn() };
+    const task: Deferred['task'] & { promise: Promise<void>; cancel: () => void } = {
+      promise,
+      cancel: vi.fn(),
+    };
+    pending.push({ resolve, canvas: params.canvas, task });
+    return task;
   }) as unknown as typeof proto.render);
   return { spy, pending };
 }
@@ -162,6 +172,50 @@ describe('queued renderPage calls', () => {
     await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
     pending[2].resolve();
     await last;
+  }, 30000);
+
+  it('holds queued renders while a zoom is in progress, but not export or thumbnails', async () => {
+    const { spy, pending } = await spyOnRender(true);
+    const doc = await load('ac116-pause.pdf');
+    setQueuedRendersPaused(true);
+    const tile = doc.renderPage(1, fakeCanvas(), 2, { queued: true });
+    const exportCanvas = fakeCanvas();
+    const exported = doc.renderPage(2, exportCanvas, 2);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(pending.map((p) => p.canvas)).toEqual([exportCanvas]);
+
+    setQueuedRendersPaused(false);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    pending.forEach((p) => p.resolve());
+    await Promise.all([tile, exported]);
+  }, 30000);
+
+  it('pauses a running queued render between slices until the zoom ends', async () => {
+    const { spy, pending } = await spyOnRender(true);
+    const doc = await load('ac116-slices.pdf');
+    const tile = doc.renderPage(1, fakeCanvas(), 2, { queued: true });
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    const onContinue = pending[0].task.onContinue;
+    expect(typeof onContinue).toBe('function');
+
+    const now = vi.fn();
+    onContinue!(now);
+    expect(now).toHaveBeenCalledTimes(1);
+
+    setQueuedRendersPaused(true);
+    const held = vi.fn();
+    onContinue!(held);
+    expect(held).not.toHaveBeenCalled();
+    setQueuedRendersPaused(false);
+    expect(held).toHaveBeenCalledTimes(1);
+
+    // Unqueued renders get no hook.
+    const other = doc.renderPage(2, fakeCanvas(), 2);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    expect(pending[1].task.onContinue ?? null).toBeNull();
+    pending.forEach((p) => p.resolve());
+    await Promise.all([tile, other]);
   }, 30000);
 
   it('leaves unqueued callers (export, thumbnails) out of the queue', async () => {

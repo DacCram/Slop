@@ -726,6 +726,90 @@ describe('ContinuousPageStage iPad Pinch Isolation & Printout Stability', () => 
     expect(mockRenderPage.mock.calls.map((c) => (c as unknown[])[2])).toEqual(settledScales);
   });
 
+  it('mounts the page tiles a zoom-out pinch brings into view before the fingers lift', async () => {
+    await saveBlobRecord({
+      id: 'blob_pdf_1',
+      name: 'sample.pdf',
+      mimeType: 'application/pdf',
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      createdAt: 1000,
+    });
+    const docWithPages = mockDoc as { pageCount: number };
+    docWithPages.pageCount = 14;
+    try {
+      act(() => {
+        root.render(
+          <div style={{ width: 1024, height: 768 }}>
+            <ContinuousPageStage
+              page={makeTestPage(true)}
+              activeTool="pen"
+              activeColor="#000000"
+              activeSize={3}
+              activeOpacity={1}
+              darkPaper={false}
+              fingerDrawing={false}
+              shapeSnapEnabled={false}
+              scribbleEraseEnabled={false}
+              ruler={{ visible: false, cx: 400, cy: 300, angleDeg: 0, length: 400 }}
+              onRulerChange={vi.fn()}
+              selectedStrokeIds={[]}
+              onSelectionChange={vi.fn()}
+              onPageMutate={vi.fn()}
+              onUndo={vi.fn()}
+              onRedo={vi.fn()}
+              onZoomChange={vi.fn()}
+            />
+          </div>,
+        );
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 80));
+      });
+      const stage = host.querySelector('[data-testid="continuous-page-stage"]') as HTMLElement;
+      const tiles = () => host.querySelectorAll('[data-testid^="printout-tile-"]').length;
+      const before = tiles();
+      expect(before).toBeGreaterThan(0);
+      expect(before).toBeLessThan(14);
+
+      const touch = (
+        type: string,
+        touches: Array<{ identifier: number; clientX: number; clientY: number }>,
+        changed = touches,
+      ) => {
+        const evt = new Event(type, { bubbles: true, cancelable: true });
+        Object.assign(evt, { touches, targetTouches: touches, changedTouches: changed });
+        stage.dispatchEvent(evt);
+      };
+      const fingers = [
+        { identifier: 801, clientX: 200, clientY: 400 },
+        { identifier: 802, clientX: 800, clientY: 400 },
+      ];
+      const pinched = [
+        { identifier: 801, clientX: 420, clientY: 400 },
+        { identifier: 802, clientX: 580, clientY: 400 },
+      ];
+      act(() => {
+        touch('touchstart', fingers);
+        touch('touchmove', pinched);
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60));
+      });
+      // Fingers still down, zoom not committed yet: the newly visible pages are already there.
+      expect(stage.getAttribute('data-zoom')).not.toBe('1.00');
+      expect(tiles()).toBeGreaterThan(before);
+
+      act(() => touch('touchend', [], pinched));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 500));
+      });
+      expect(stage.getAttribute('data-zoom')).toBe('0.50');
+      expect(tiles()).toBeGreaterThan(before);
+    } finally {
+      docWithPages.pageCount = 1;
+    }
+  });
+
   it('waits for fingers to lift and the view to settle before capturing the page preview', async () => {
     await saveBlobRecord({
       id: 'blob_pdf_1',
