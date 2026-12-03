@@ -125,6 +125,8 @@ const VersionHistoryModal = lazy(() =>
 import { createVectorShapeItem } from '../components/VectorShapeLayer';
 import { loadBlobRecord, readNotesSetting, savePagePreview, writeNotesSetting } from '../data/idbStore';
 import { applyStoredNotesTheme, setDocumentTopBarColor } from '../hooks/notesTheme';
+import { visitFromOtherDevice } from '../data/notebookVisit';
+import { isTouchLogEnabled, TouchLogPanel } from '../canvas/TouchLogPanel';
 import { useNotes } from '../data/NotesContext';
 import type {
   NotePage,
@@ -290,10 +292,13 @@ export function EditorView({
     deletePage,
     updatePage,
     savePageAsTemplate,
+    recordNotebookVisit,
   } = useNotes();
 
   const { isApple, formatShortcut } = useOsShortcuts();
   const stageRef = useRef<ContinuousPageStageHandle | null>(null);
+  // On-device input diagnostics (?touchlog); off unless asked for.
+  const [touchLogOn] = useState(isTouchLogEnabled);
   const dockRowRef = useRef<HTMLDivElement | null>(null);
   const eraserModeRowRef = useRef<HTMLDivElement | null>(null);
   const lassoModeRowRef = useRef<HTMLDivElement | null>(null);
@@ -667,7 +672,24 @@ export function EditorView({
   }, []);
 
   const lastPreviewCaptureAtRef = useRef<number>(0);
+  // Cross-device resume: remember (and sync) the page and place being read in this notebook.
+  const recordVisitNow = useCallback(() => {
+    const cur = pageRef.current;
+    const vp = stageRef.current?.getViewport?.();
+    if (!cur || !vp || !recordNotebookVisit) return;
+    const safeScale = Math.max(0.1, vp.scale);
+    recordNotebookVisit(cur.notebookId, {
+      pageId: cur.id,
+      tx: vp.tx,
+      ty: vp.ty,
+      scale: vp.scale,
+      worldX: Math.max(0, -vp.tx / safeScale),
+      worldY: Math.max(0, (76 - vp.ty) / safeScale),
+    });
+  }, [recordNotebookVisit]);
+
   const captureCurrentPreview = useCallback(() => {
+    recordVisitNow();
     const curId = pageRef.current?.id;
     if (!curId) return;
     const dataUrl = stageRef.current?.captureViewportPreview();
@@ -675,7 +697,32 @@ export function EditorView({
       lastPreviewCaptureAtRef.current = Date.now();
       void savePagePreview(curId, dataUrl);
     }
-  }, []);
+  }, [recordVisitNow]);
+
+  // Leaving the app (switching device, locking the iPad) records the place straight away.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') recordVisitNow();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', recordVisitNow);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', recordVisitNow);
+    };
+  }, [recordVisitNow]);
+
+  // Opening a page counts as a visit once the stage has restored its place.
+  useEffect(() => {
+    const id = window.setTimeout(recordVisitNow, 1200);
+    return () => window.clearTimeout(id);
+  }, [page?.id, recordVisitNow]);
+
+  // Another device read further on this page since this device last had it open.
+  const resumeViewport = useMemo(() => {
+    const v = visitFromOtherDevice(notebook?.lastVisit);
+    return v ? { pageId: v.pageId, worldY: v.worldY, scale: v.scale, at: v.at } : null;
+  }, [notebook?.lastVisit]);
 
   const handleBackDashboard = useCallback(() => {
     captureCurrentPreview();
@@ -1922,6 +1969,7 @@ export function EditorView({
             onCanvasInteractionStart={handleCanvasInteractionStart}
             onPlacedPagesChange={setPlacedPages}
             onViewportSettled={captureCurrentPreview}
+            resumeViewport={resumeViewport}
             onScrolledDownChange={setScrolledDown}
             onVisiblePageChange={setVisiblePage}
           />
@@ -4275,6 +4323,9 @@ export function EditorView({
             </button>
           )}
 
+          {/* Page selector and scroll-to-top share one row. */}
+          {((visiblePage && visiblePage.pageCount > 1) || scrolledDown) && (
+          <div data-testid="editor-page-row" className="flex items-center gap-2">
           {visiblePage && visiblePage.pageCount > 1 && (
             <div
               data-popover-root="true"
@@ -4346,6 +4397,8 @@ export function EditorView({
               <ArrowUp className="h-4 w-4" />
             </button>
           )}
+          </div>
+          )}
 
           <div
             data-popover-root="true"
@@ -4396,6 +4449,8 @@ export function EditorView({
           </div>
         </div>
       )}
+
+      {touchLogOn && <TouchLogPanel />}
 
       {/* Narrow screens: search opens as a full-width sheet under the status bar */}
       {searchOverlayOpen && !fullscreen && (

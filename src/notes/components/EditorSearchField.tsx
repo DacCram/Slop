@@ -843,33 +843,40 @@ export function EditorSearchField({
   }
 
   const expanded = focused || showList;
+  // At rest with nothing typed, the field is a search orb; a tap (or Ctrl/Cmd+F) focuses the
+  // input inside it, which grows it into the full field. It shrinks back once left empty.
+  const collapsed = !expanded && !hasQuery;
   return (
     <div
       ref={rootRef}
       data-testid="editor-search"
       data-popover-root="true"
       data-no-canvas-touch="true"
-      className={`relative flex w-full min-w-0 justify-center ${className ?? ''}`}
+      data-collapsed={collapsed ? 'true' : undefined}
+      className={`relative flex w-full min-w-0 justify-end ${className ?? ''}`}
       {...rootHandlers}
     >
       <label
         data-expanded={expanded ? 'true' : undefined}
-        className={`lg-pill flex h-11 w-full min-w-0 cursor-text items-center gap-1.5 pl-3.5 pr-1.5 transition-[max-width,border-color] duration-200 ease-out ${
-          expanded
-            ? 'max-w-[520px] border-[var(--sn-accent)] xl:max-w-[600px]'
-            : hasQuery
-              ? 'max-w-[360px] xl:max-w-[460px]'
-              : 'max-w-[240px] xl:max-w-[420px]'
+        title={collapsed ? `Search (${formatShortcut('F')})` : undefined}
+        className={`flex min-w-0 cursor-text items-center gap-1.5 overflow-hidden transition-[max-width,width,border-color,padding] duration-200 ease-out motion-reduce:transition-none ${
+          collapsed
+            ? 'lg-orb h-10 w-10 max-w-[40px] cursor-pointer justify-center rounded-full px-0 text-[var(--sn-ink)]'
+            : 'lg-pill h-11'
+        } ${
+          collapsed
+            ? ''
+            : expanded
+              ? 'w-full max-w-[520px] border-[var(--sn-accent)] pl-3.5 pr-1.5 xl:max-w-[600px]'
+              : 'w-full max-w-[360px] pl-3.5 pr-1.5 xl:max-w-[460px]'
         }`}
       >
-        <Search className="h-4 w-4 shrink-0 text-[var(--sn-subtle)]" aria-hidden />
-        {input}
+        <Search
+          className={`h-4 w-4 shrink-0 ${collapsed ? 'text-[var(--sn-ink)]' : 'text-[var(--sn-subtle)]'}`}
+          aria-hidden
+        />
+        <span className={collapsed ? 'sn-search-collapsed-input' : 'contents'}>{input}</span>
         {stepper}
-        {!hasQuery && !expanded ? (
-          <kbd className="hidden shrink-0 rounded-full border border-[var(--sn-glass-border)] bg-[var(--sn-surface-soft)] px-2 py-0.5 font-mono text-[10px] text-[var(--sn-muted)] xl:[@media(hover:hover)]:inline-block">
-            {formatShortcut('F')}
-          </kbd>
-        ) : null}
       </label>
       {showList ? (
         <div

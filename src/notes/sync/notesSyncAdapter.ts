@@ -485,6 +485,15 @@ export class NotesSyncAdapter {
   }
 }
 
+function pickNewerVisit(
+  a: NoteNotebook['lastVisit'],
+  b: NoteNotebook['lastVisit'],
+): NoteNotebook['lastVisit'] {
+  if (!a) return b;
+  if (!b) return a;
+  return (b.at ?? 0) > (a.at ?? 0) ? b : a;
+}
+
 export function mergeRemoteChangesetWithDiff(
   local: NotesDatabaseState,
   remote: NotesSyncPayload['changeset'],
@@ -501,9 +510,17 @@ export function mergeRemoteChangesetWithDiff(
   for (const r of remote.notebooks ?? []) {
     const parsed = JSON.parse(r.dataJson) as NoteNotebook;
     const cur = nbMap.get(r.id);
+    // The last visit (cross-device resume) merges on its own clock: the newest visit survives
+    // whichever side wins the record, so a rename on one device and reading on another both stick.
+    const newerVisit = pickNewerVisit(cur?.lastVisit, parsed.lastVisit);
     if (!cur || r.updatedAt > cur.updatedAt) {
-      nbMap.set(r.id, parsed);
-      changed.notebooks.push(parsed);
+      const next = newerVisit === parsed.lastVisit ? parsed : { ...parsed, lastVisit: newerVisit };
+      nbMap.set(r.id, next);
+      changed.notebooks.push(next);
+    } else if (newerVisit && newerVisit !== cur.lastVisit) {
+      const next = { ...cur, lastVisit: newerVisit };
+      nbMap.set(r.id, next);
+      changed.notebooks.push(next);
     }
   }
 

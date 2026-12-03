@@ -24,11 +24,13 @@ import {
 import type {
   CustomPageTemplate,
   NoteNotebook,
+  NotebookVisit,
   NotePage,
   NoteSection,
   NotesDatabaseState,
   PageVersionSnapshot,
 } from './types';
+import { getDeviceId, getDeviceLabel, shouldRecordVisit, visitTimesByPage } from './notebookVisit';
 import {
   connectWithNotesSetupToken,
   disconnectNotesAccount,
@@ -154,6 +156,8 @@ interface NotesContextValue {
   ) => Promise<{ notebook: NoteNotebook; section: NoteSection; page: NotePage }>;
   renameNotebook: (id: string, title: string) => Promise<void>;
   updateNotebook: (nb: NoteNotebook) => Promise<void>;
+  /** Remember (and sync) the page and place last read in a notebook, throttled. */
+  recordNotebookVisit: (notebookId: string, visit: Omit<NotebookVisit, 'deviceId' | 'deviceLabel' | 'at'>) => void;
   deleteNotebook: (id: string) => Promise<void>;
   restoreNotebook: (id: string) => Promise<void>;
   createSection: (notebookId: string, title: string, color?: string) => Promise<NoteSection>;
@@ -1159,6 +1163,34 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     [commitState, triggerSyncNow, bumpTodayStat],
   );
 
+  const recordNotebookVisit = useCallback(
+    (notebookId: string, partial: Omit<NotebookVisit, 'deviceId' | 'deviceLabel' | 'at'>) => {
+      const prev = stateRef.current.notebooks.find((x) => x.id === notebookId);
+      if (!prev || prev.deleted || prev.purged) return;
+      const visit: NotebookVisit = {
+        ...partial,
+        at: Date.now(),
+        deviceId: getDeviceId(),
+        deviceLabel: getDeviceLabel(),
+      };
+      if (![visit.tx, visit.ty, visit.scale, visit.worldX, visit.worldY].every(Number.isFinite)) return;
+      if (!shouldRecordVisit(prev.lastVisit, visit)) return;
+      const updated: NoteNotebook = {
+        ...prev,
+        lastVisit: visit,
+        updatedAt: syncRef.current!.nextHlcAfter(prev.updatedAt),
+      };
+      commitState((p) => ({
+        ...p,
+        notebooks: p.notebooks.map((x) => (x.id === updated.id ? updated : x)),
+      }));
+      // Rides the normal debounced sync (3.5 s), not an immediate push.
+      syncRef.current!.markDirty('notebooks', updated.id);
+      void saveNotebookRecord(updated);
+    },
+    [commitState],
+  );
+
   const updateNotebook = useCallback(
     async (nb: NoteNotebook) => {
       const prev = stateRef.current.notebooks.find((x) => x.id === nb.id);
@@ -1772,16 +1804,18 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
       ),
     [state.pages, activeNotebookIds, activeSectionIds],
   );
+  // Visits synced from other devices count as views, so "On your desk" follows you across devices.
+  const visitTimes = useMemo(() => visitTimesByPage(state.notebooks), [state.notebooks]);
   const recentPages = useMemo(
     () =>
       [...activePages]
         .sort((a, b) => {
-          const ta = Math.max(a.updatedWallMs, lastViewedMap[a.id] ?? 0);
-          const tb = Math.max(b.updatedWallMs, lastViewedMap[b.id] ?? 0);
+          const ta = Math.max(a.updatedWallMs, lastViewedMap[a.id] ?? 0, visitTimes[a.id] ?? 0);
+          const tb = Math.max(b.updatedWallMs, lastViewedMap[b.id] ?? 0, visitTimes[b.id] ?? 0);
           return tb - ta;
         })
         .slice(0, 8),
-    [activePages, lastViewedMap],
+    [activePages, lastViewedMap, visitTimes],
   );
   const deletedPages = useMemo(
     () =>
@@ -1878,6 +1912,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
       createNotebookWithStarter,
       renameNotebook,
       updateNotebook,
+      recordNotebookVisit,
       deleteNotebook,
       restoreNotebook,
       createSection,
@@ -1955,6 +1990,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
       createNotebookWithStarter,
       renameNotebook,
       updateNotebook,
+      recordNotebookVisit,
       deleteNotebook,
       restoreNotebook,
       createSection,

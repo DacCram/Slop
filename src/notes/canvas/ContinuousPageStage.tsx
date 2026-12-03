@@ -18,6 +18,7 @@ import { cleanupHandwritingStroke } from '../ink/cleanup';
 import {
   attachNormalizedCoordinates,
   computeExpandedCanvasMetrics,
+
   resolveStrokeToPageRect,
   type PlacedPageRect,
 } from '../ink/coordinates';
@@ -67,6 +68,8 @@ export interface ContinuousPageStageHandle {
   scrollToWorldY: (y: number) => void;
   scrollToTop: () => void;
   getCurrentWorldY: () => number;
+  /** The committed-or-live viewport transform right now. */
+  getViewport: () => ViewportTransform;
   getViewportCenterWorld: () => { x: number; y: number };
   clientToWorld: (clientX: number, clientY: number) => { x: number; y: number };
   /** Apply a tool/brush change to the input pipeline at once, before React re-renders. */
@@ -141,6 +144,8 @@ interface ContinuousPageStageProps {
   onCanvasInteractionStart?: () => void;
   onPlacedPagesChange?: (placedPages: PlacedPageRect[]) => void;
   onViewportSettled?: () => void;
+  /** Another device's newer place on this page, applied when the page opens. */
+  resumeViewport?: StageResumeViewport | null;
   onScrolledDownChange?: (scrolledDown: boolean) => void;
   /** Fires when the printout page at 40% of the viewport height changes (no React state). */
   onVisiblePageChange?: (page: StageVisiblePage | null) => void;
@@ -312,16 +317,36 @@ function defaultTransform(): ViewportTransform {
   };
 }
 
-function readPersistedViewport(page: NotePage): ViewportTransform | null {
+/** Where another device last read this page (the notebook's synced last visit). */
+export interface StageResumeViewport {
+  pageId: string;
+  worldY: number;
+  scale: number;
+  at: number;
+}
+
+function readPersistedViewport(page: NotePage, resume?: StageResumeViewport | null): ViewportTransform | null {
   const local = readPageViewport(page.id);
   const remote = page.lastViewport;
-  let chosen: { tx: number; ty: number; scale: number } | null = null;
+  let chosen: { tx: number; ty: number; scale: number; updatedAt?: number } | null = null;
   if (local && remote) {
     const localTs = local.updatedAt ?? 0;
     const remoteTs = remote.updatedAt ?? 0;
     chosen = remoteTs > localTs ? remote : local;
   } else {
     chosen = local ?? remote ?? null;
+  }
+  // Read further on another device since: keep this screen's zoom and horizontal position
+  // (screens differ), but scroll to the same place on the page.
+  if (
+    resume &&
+    resume.pageId === page.id &&
+    Number.isFinite(resume.worldY) &&
+    resume.at > (chosen?.updatedAt ?? 0)
+  ) {
+    const base = chosen ?? defaultTransform();
+    const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, chosen ? base.scale : resume.scale || 1));
+    chosen = { tx: base.tx, ty: 76 - Math.max(0, resume.worldY) * scale, scale };
   }
   if (chosen) {
     return {
@@ -1011,6 +1036,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     onCanvasInteractionStart,
     onPlacedPagesChange,
     onViewportSettled,
+    resumeViewport,
     onScrolledDownChange,
     onVisiblePageChange,
     zoomTarget,
@@ -1055,8 +1081,10 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
   const [viewportSize, setViewportSize] = useState({ width: 1180, height: 740 });
   const viewportSizeRef = useRef(viewportSize);
   viewportSizeRef.current = viewportSize;
+  const resumeViewportRef = useRef(resumeViewport);
+  resumeViewportRef.current = resumeViewport;
   const [transform, setTransform] = useState<ViewportTransform>(
-    () => readPersistedViewport(page) ?? defaultTransform(),
+    () => readPersistedViewport(page, resumeViewport) ?? defaultTransform(),
   );
   const loadedPageIdRef = useRef<string>(page.id);
   const transformRef = useRef(transform);
@@ -1343,7 +1371,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     renderedPrintoutTileKeysRef.current.clear();
     setContinuousExtra({ w: 0, h: 0 });
     setWorldLayoutNonce((n) => n + 1);
-    const saved = readPersistedViewport(pageRef.current);
+    const saved = readPersistedViewport(pageRef.current, resumeViewportRef.current);
     const nextT = saved ?? defaultTransform();
     restoredWorldYRef.current = Math.max(0, (76 - nextT.ty) / Math.max(0.1, nextT.scale));
     transformRef.current = nextT;
@@ -2410,6 +2438,7 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
         };
         scrollAnimRafRef.current = window.requestAnimationFrame(step);
       },
+      getViewport: () => ({ ...transformRef.current }),
       getCurrentWorldY: () => {
         const { ty, scale } = transformRef.current;
         return Math.max(0, (96 - ty) / Math.max(0.1, scale));

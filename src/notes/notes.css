@@ -740,3 +740,14 @@ html[data-sn-inking='1'] .sn-editor-chrome * {
     transition: none;
   }
 }
+
+/* Collapsed editor search orb: the input stays mounted and focusable (tap, Ctrl/Cmd+F) but
+   takes no room until focus grows the field. */
+.sn-search-collapsed-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}

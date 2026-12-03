@@ -290,6 +290,24 @@ export interface NoteNotebook {
   deleted?: boolean;
   deletedAt?: number;
   purged?: boolean;
+  /** Where the notebook was last read, on any device (synced, last writer wins). */
+  lastVisit?: NotebookVisit;
+}
+
+/** The page and scroll position someone last had open in a notebook, and on which device. */
+export interface NotebookVisit {
+  pageId: string;
+  tx: number;
+  ty: number;
+  scale: number;
+  worldX: number;
+  worldY: number;
+  /** Wall-clock ms when the visit was recorded. */
+  at: number;
+  /** Random per-install id, so a device can tell its own visits from others'. */
+  deviceId: string;
+  /** Human label such as "iPad" or "Windows PC". */
+  deviceLabel: string;
 }
 
 export interface CustomPageTemplate {

@@ -1,3 +1,4 @@
+import { resolveVisitPage } from './data/notebookVisit';
 import React, {
   Suspense,
   lazy,
@@ -282,8 +283,10 @@ function NotesShell() {
       const nbPages = pages
         .filter((p) => p.notebookId === notebookId && !p.deleted)
         .sort((a, b) => b.updatedWallMs - a.updatedWallMs);
+      // The synced last visit (any device) wins; this device's own memory is the fallback.
+      const visited = resolveVisitPage(notebooks.find((n) => n.id === notebookId), nbPages);
       const lastPageId = getNotebookLastPageId(notebookId);
-      const remembered = lastPageId ? nbPages.find((p) => p.id === lastPageId) : undefined;
+      const remembered = visited ?? (lastPageId ? nbPages.find((p) => p.id === lastPageId) : undefined);
       if (remembered) {
         setRoute({ view: 'editor', pageId: remembered.id });
         return;

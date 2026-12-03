@@ -1,3 +1,4 @@
+import { visitFromOtherDevice } from '../data/notebookVisit';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ArrowUpRight,
@@ -279,6 +280,15 @@ export function DashboardView({
   const spotlightNb = spotlightPage
     ? activeNotebooks.find((n) => n.id === spotlightPage.notebookId)
     : undefined;
+  // Last read on another device (and more recently than it was edited): say where.
+  const spotlightAwayVisit = visitFromOtherDevice(spotlightNb?.lastVisit);
+  const spotlightAway =
+    spotlightAwayVisit &&
+    spotlightPage &&
+    spotlightAwayVisit.pageId === spotlightPage.id &&
+    spotlightAwayVisit.at >= spotlightPage.updatedWallMs
+      ? spotlightAwayVisit
+      : undefined;
   const spotlightSec = spotlightPage
     ? activeSections.find((s) => s.id === spotlightPage.sectionId)
     : undefined;
@@ -729,11 +739,19 @@ export function DashboardView({
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs">
                           <span className="font-semibold text-[var(--sn-accent)]">On your desk</span>
-                          <span className="text-[var(--sn-subtle)]">
-                            {' '}
-                            edited{' '}
-                            {formatRelativeTime(spotlightPage.updatedWallMs).replace('Just now', 'just now')}
-                          </span>
+                          {spotlightAway ? (
+                            <span data-testid="dashboard-desk-away" className="text-[var(--sn-subtle)]">
+                              {' '}
+                              read on your {spotlightAway.deviceLabel}{' '}
+                              {formatRelativeTime(spotlightAway.at).replace('Just now', 'just now')}
+                            </span>
+                          ) : (
+                            <span className="text-[var(--sn-subtle)]">
+                              {' '}
+                              edited{' '}
+                              {formatRelativeTime(spotlightPage.updatedWallMs).replace('Just now', 'just now')}
+                            </span>
+                          )}
                         </span>
                         {spotlightPage.printouts.length > 0 && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-[var(--sn-glass-border)] bg-[var(--sn-surface-soft)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--sn-muted)]">
