@@ -30,7 +30,7 @@ import { FaceContent, FlipCard, getCardDefinitionImage } from '../components/Fli
 import { toggleKeyTermHighlight } from '../components/FormattedCardText';
 import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
-import { previewGradeLabel, previewLabels, RATING_LABELS } from '../lib/sm2';
+import { previewGradeDue, previewGradeLabel, previewLabels, RATING_LABELS } from '../lib/sm2';
 import { GradeScale } from '../components/GradeScale';
 import { CardMemoryInfo } from '../components/CardMemoryInfo';
 import { useFeatureEnabled } from '../hooks/useFeatureEnabled';
@@ -789,6 +789,17 @@ export function GlobalReviewMode({
         : '',
     [currentItem],
   );
+  const dueForGrade = useCallback(
+    (g: number) =>
+      currentItem
+        ? previewGradeDue(currentItem.card, g, Date.now(), {
+            deckId: currentItem.deck.id,
+            scheduler: currentItem.deck.settings.scheduler,
+            desiredRetention: currentItem.deck.settings.desiredRetention,
+          })
+        : null,
+    [currentItem],
+  );
 
   const activeFolder = useMemo(() => {
     if (isAllSelected || selectedFolderIds.length !== 1) return null;
@@ -916,7 +927,7 @@ export function GlobalReviewMode({
 
         {/* 2. PC Original Horizontal Folder Selection Pills (hidden on mobile, spacious horizontal recap strip on PC) */}
         {folders.length > 0 && !touchTablet && (
-          <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5 flex-1 min-w-0 justify-center">
+          <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5 flex-1 min-w-0 [justify-content:safe_center]">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] inline-flex items-center gap-1 shrink-0">
               <AnimatedFolderIcon className="h-3.5 w-3.5" />
               <span>Recap:</span>
@@ -1779,6 +1790,7 @@ export function GlobalReviewMode({
                     key={currentItem?.card.id ?? 'none'}
                     labels={intervals}
                     previewFor={previewForGrade}
+                    dueFor={dueForGrade}
                     registerSubmit={registerGradeSubmit}
                     onRate={(r, g) => handleAnswer(r, false, g)}
                   />

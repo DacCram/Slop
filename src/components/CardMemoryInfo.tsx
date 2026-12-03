@@ -42,7 +42,7 @@ export function CardMemoryInfo({ card, scheduler }: { card: SRSCard; scheduler: 
   const m = summariseMemory(card, scheduler);
 
   return (
-    <div className="relative flex justify-center" data-testid="card-memory-info">
+    <div className="relative flex justify-center transition-opacity duration-150" data-testid="card-memory-info" data-memory-info>
       <button
         type="button"
         onClick={(e) => {

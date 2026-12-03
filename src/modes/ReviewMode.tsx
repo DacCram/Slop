@@ -37,7 +37,7 @@ import { EditCardModal } from '../components/EditCardModal';
 import { GeminiExplainModal } from '../components/GeminiExplainModal';
 import { Modal } from '../components/Modal';
 import { checkWrittenAnswer, cleanQuestionTerm } from '../lib/studyQuestions';
-import { isReviewDue, limitsLeft, dailyFor, nextDueAt, previewGradeLabel, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
+import { isReviewDue, limitsLeft, dailyFor, nextDueAt, previewGradeDue, previewGradeLabel, previewLabels, type CardFilter, RATING_LABELS } from '../lib/sm2';
 import { GradeScale } from '../components/GradeScale';
 import { CardMemoryInfo } from '../components/CardMemoryInfo';
 import { useFeatureEnabled } from '../hooks/useFeatureEnabled';
@@ -651,6 +651,10 @@ export function ReviewMode({
   }, []);
   const previewForGrade = useCallback(
     (g: number) => (current && previewOpts ? previewGradeLabel(current, g, Date.now(), previewOpts) : ''),
+    [current, previewOpts],
+  );
+  const dueForGrade = useCallback(
+    (g: number) => (current && previewOpts ? previewGradeDue(current, g, Date.now(), previewOpts) : null),
     [current, previewOpts],
   );
 
@@ -1842,6 +1846,7 @@ export function ReviewMode({
                           key={current?.id ?? 'none'}
                           labels={labels}
                           previewFor={previewForGrade}
+                          dueFor={dueForGrade}
                           initial={isTypeIn ? suggestedRating : null}
                           registerSubmit={registerGradeSubmit}
                           onRate={(r, g) => rate(r, false, false, g)}

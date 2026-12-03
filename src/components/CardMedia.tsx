@@ -208,7 +208,9 @@ export function CardTextWithImage({ text, textLength, imageUrl, variant = 'card'
       data-image-shape={hasImage ? shape ?? 'unknown' : undefined}
       className={cx(
         'w-full',
-        !compact && 'min-h-full',
+        // shrink-0: an explicit min-height drops flexbox's content-size minimum, so without it a long
+        // answer shrank to the viewport and its centred first lines were pushed above the scroll top
+        !compact && 'min-h-full shrink-0',
         hasImage && layout === 'split'
           ? 'grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] items-center gap-4 sm:gap-6'
           : 'flex flex-col items-center justify-center',
@@ -216,7 +218,7 @@ export function CardTextWithImage({ text, textLength, imageUrl, variant = 'card'
     >
       <div
         className={cx(
-          'min-w-0 flex flex-col items-center',
+          'min-w-0 flex flex-col items-center shrink-0',
           hasImage && layout === 'split' && 'justify-center',
           !hasImage && !compact && 'my-auto',
           hasImage && layout === 'stack' && 'shrink-0',

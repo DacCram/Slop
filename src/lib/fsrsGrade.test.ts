@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SRSCard } from '../types';
 import { clampGrade, isWholeGrade, nearestRating, scheduleFsrs, scheduleFsrsGrade } from './fsrs';
-import { isReviewDue, previewGradeLabel, reviewDueMoment, schedule, scheduleGrade } from './sm2';
+import { isReviewDue, previewGradeDue, previewGradeLabel, reviewDueMoment, schedule, scheduleGrade } from './sm2';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 20, 12);
@@ -33,11 +33,12 @@ function reviewCard(): SRSCard {
 }
 
 describe('fine-grained FSRS grading', () => {
-  it('clamps and rounds grades to one decimal in [1, 4]', () => {
+  it('clamps and rounds grades to two decimals in [1, 4]', () => {
     expect(clampGrade(0)).toBe(1);
     expect(clampGrade(9)).toBe(4);
-    expect(clampGrade(2.66)).toBe(2.7);
-    expect(isWholeGrade(3.02)).toBe(true);
+    expect(clampGrade(2.666)).toBe(2.67);
+    expect(isWholeGrade(3.002)).toBe(true);
+    expect(isWholeGrade(3.02)).toBe(false);
     expect(isWholeGrade(3.2)).toBe(false);
     expect(nearestRating(2.4)).toBe(2);
     expect(nearestRating(2.5)).toBe(3);
@@ -105,6 +106,31 @@ describe('fine-grained FSRS grading', () => {
       const due = scheduleFsrsGrade(card, g, NOW).fsrs!.due;
       expect(due).toBeGreaterThan(good);
       expect(due).toBeLessThan(easy);
+    }
+  });
+
+  it('sweeping the slider changes the time smoothly, with no multi-x jumps near a grade', () => {
+    // Again (relearn, minutes) -> Hard (days) is the widest span on the scale; at 0.1 resolution
+    // the preview jumped 1.6d -> 3d -> 6d within a few pixels of Hard.
+    const card = reviewCard();
+    const delay = (g: number) => {
+      const c = scheduleFsrsGrade(card, g, NOW);
+      return (c.dueAt ?? c.fsrs!.due) - NOW;
+    };
+    let prev = delay(1);
+    for (let i = 101; i <= 400; i++) {
+      const d = delay(i / 100);
+      expect(d).toBeGreaterThanOrEqual(prev);
+      expect(d / prev).toBeLessThan(1.12);
+      prev = d;
+    }
+  });
+
+  it('previewGradeDue matches the moment the card is actually scheduled for', () => {
+    const card = reviewCard();
+    for (const g of [1, 1.8, 2, 3.4, 4]) {
+      const next = scheduleGrade(card, g, NOW, { scheduler: 'fsrs' });
+      expect(previewGradeDue(card, g, NOW, { scheduler: 'fsrs' })).toBe(next.dueAt ?? next.fsrs!.due);
     }
   });
 

@@ -166,6 +166,17 @@ export function scheduleGrade(card: SRSCard, grade: number, now: number = Date.n
   return schedule(card, nearestRating(grade), now, options);
 }
 
+/**
+ * Exact moment a card would next be due if rated with this grade (whole or in-between).
+ * Used to show the calendar day next to the interval while grading ("4.3d · Mon").
+ */
+export function previewGradeDue(card: SRSCard, grade: number, now: number = Date.now(), options?: ScheduleOptions): number {
+  const next = scheduleGrade(card, grade, now, options);
+  if (next.state === 'learning' && next.dueAt) return next.dueAt;
+  if (next.fsrs?.due && next.fsrs.lastReview === now) return next.fsrs.due;
+  return now + Math.max(0, next.interval) * 86_400_000;
+}
+
 /** Interval preview label for a fractional grade (falls back to the nearest rating under SM-2). */
 export function previewGradeLabel(card: SRSCard, grade: number, now: number = Date.now(), options?: ScheduleOptions): string {
   const resolved = resolveScheduleOptions(options);

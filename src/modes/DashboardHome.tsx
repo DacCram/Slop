@@ -1880,7 +1880,7 @@ export function DashboardHome({
             </div>
 
             {/* 12-Week Grid */}
-            <div className="flex items-center justify-center overflow-x-auto py-1">
+            <div className="flex items-center [justify-content:safe_center] overflow-x-auto py-1">
               <div className="flex items-start gap-1 sm:gap-1.5">
                 {/* Day Labels on Left */}
                 <div className="flex flex-col justify-between h-[84px] sm:h-[106px] text-[10px] sm:text-xs font-mono text-[var(--text-secondary)] pr-1 select-none">

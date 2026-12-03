@@ -339,6 +339,32 @@ export function FaceContent({
   // When isAnswer is explicitly false (Question / Term side), suppress image rendering.
   const displayImageUrl = isAnswer === false ? undefined : imageUrl;
 
+  // Long answers scroll inside the card; fade the edge that has more text beyond it
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState<{ up: boolean; down: boolean }>({ up: false, down: false });
+  const measure = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const up = el.scrollTop > 2;
+    const down = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+    setMore((m) => (m.up === up && m.down === down ? m : { up, down }));
+  }, []);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [measure, text, displayImageUrl]);
+  const fade = 'transparent, #000 28px, #000 calc(100% - 28px), transparent';
+  const mask =
+    more.up || more.down
+      ? `linear-gradient(to bottom, ${more.up ? '' : '#000, '}${fade}${more.down ? '' : ', #000'})`
+      : undefined;
+
   return (
     <div className="flex h-full max-h-full min-h-0 flex-col p-4 sm:p-7 md:p-8 justify-between overflow-hidden">
       {/* Header bar: Utility icons cleanly spaced in card corners */}
@@ -356,8 +382,11 @@ export function FaceContent({
 
       {/* Main card body: vertically centered when fitting, scrollable when long without top-clipping */}
       <div
+        ref={bodyRef}
+        onScroll={measure}
+        data-scroll-more={more.down ? 'down' : more.up ? 'up' : undefined}
         className="scrollbar-thin flex-1 min-h-0 overflow-y-auto overscroll-contain w-full px-2 sm:px-6 py-2 sm:py-3 flex flex-col select-none cursor-pointer"
-        style={{ touchAction: 'pan-y' }}
+        style={{ touchAction: 'pan-y', maskImage: mask, WebkitMaskImage: mask }}
         onMouseDown={(e) => {
           if (e.detail > 1) e.preventDefault();
         }}

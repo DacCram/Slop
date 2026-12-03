@@ -267,7 +267,7 @@ export function TypeRushMode({ deck, onExit, onSwitchMode }: TypeRushModeProps) 
           </button>
 
           {onSwitchMode && (
-            <div className="flex items-center justify-center min-w-0 overflow-x-auto no-scrollbar">
+            <div className="flex items-center [justify-content:safe_center] min-w-0 overflow-x-auto no-scrollbar">
               <StudyModeSwitcher currentMode="typerush" onSelectMode={onSwitchMode} compact includeAllGames />
             </div>
           )}
@@ -410,7 +410,7 @@ export function TypeRushMode({ deck, onExit, onSwitchMode }: TypeRushModeProps) 
         </button>
 
         {onSwitchMode && (
-          <div className="hidden sm:flex items-center justify-center min-w-0 overflow-x-auto no-scrollbar">
+          <div className="hidden sm:flex items-center [justify-content:safe_center] min-w-0 overflow-x-auto no-scrollbar">
             <StudyModeSwitcher currentMode="typerush" onSelectMode={onSwitchMode} compact includeAllGames />
           </div>
         )}
