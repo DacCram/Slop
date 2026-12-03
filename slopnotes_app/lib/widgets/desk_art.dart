@@ -22,6 +22,12 @@ class InkUnderline extends StatefulWidget {
 
 class _InkUnderlineState extends State<InkUnderline>
     with SingleTickerProviderStateMixin {
+  static const int _totalMs = 1520;
+  static const int _mainDelayMs = 180;
+  static const int _mainDurationMs = 1100;
+  static const int _flickDelayMs = 1000;
+  static const int _flickDurationMs = 520;
+
   late final AnimationController _ctrl;
 
   @override
@@ -29,7 +35,7 @@ class _InkUnderlineState extends State<InkUnderline>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: _totalMs),
     )..forward();
   }
 
@@ -45,11 +51,27 @@ class _InkUnderlineState extends State<InkUnderline>
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (context, _) {
+        final double mainT;
+        final double flickT;
+        if (reduceMotion) {
+          mainT = 1.0;
+          flickT = 1.0;
+        } else {
+          const curve = Cubic(0.65, 0.0, 0.35, 1.0);
+          final elapsedMs = _ctrl.value * _totalMs;
+          final rawMain =
+              ((elapsedMs - _mainDelayMs) / _mainDurationMs).clamp(0.0, 1.0);
+          final rawFlick =
+              ((elapsedMs - _flickDelayMs) / _flickDurationMs).clamp(0.0, 1.0);
+          mainT = curve.transform(rawMain);
+          flickT = curve.transform(rawFlick);
+        }
         return CustomPaint(
           size: Size(double.infinity, widget.height),
           painter: _InkUnderlinePainter(
             color: widget.color,
-            progress: reduceMotion ? 1.0 : Curves.easeOutCubic.transform(_ctrl.value),
+            mainProgress: mainT,
+            flickProgress: flickT,
           ),
         );
       },
@@ -60,15 +82,17 @@ class _InkUnderlineState extends State<InkUnderline>
 class _InkUnderlinePainter extends CustomPainter {
   _InkUnderlinePainter({
     required this.color,
-    required this.progress,
+    required this.mainProgress,
+    required this.flickProgress,
   });
 
   final Color color;
-  final double progress;
+  final double mainProgress;
+  final double flickProgress;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0 || progress <= 0) return;
+    if (size.width <= 0 || size.height <= 0 || mainProgress <= 0) return;
     final sx = size.width / 220.0;
     final sy = size.height / 14.0;
 
@@ -85,7 +109,7 @@ class _InkUnderlinePainter extends CustomPainter {
     final mainPaint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.0
+      ..strokeWidth = 3.2
       ..strokeCap = StrokeCap.round;
 
     final flickPaint = Paint()
@@ -94,28 +118,32 @@ class _InkUnderlinePainter extends CustomPainter {
       ..strokeWidth = 2.0
       ..strokeCap = StrokeCap.round;
 
-    if (progress >= 0.999) {
+    if (mainProgress >= 0.999) {
       canvas.drawPath(mainPath, mainPaint);
-      canvas.drawPath(flickPath, flickPaint);
-      return;
+    } else {
+      for (final metric in mainPath.computeMetrics()) {
+        final sub = metric.extractPath(0, metric.length * mainProgress);
+        canvas.drawPath(sub, mainPaint);
+      }
     }
 
-    for (final metric in mainPath.computeMetrics()) {
-      final sub = metric.extractPath(0, metric.length * progress);
-      canvas.drawPath(sub, mainPaint);
-    }
-    if (progress > 0.45) {
-      final flickT = ((progress - 0.45) / 0.55).clamp(0.0, 1.0);
-      for (final metric in flickPath.computeMetrics()) {
-        final sub = metric.extractPath(0, metric.length * flickT);
-        canvas.drawPath(sub, flickPaint);
+    if (flickProgress > 0) {
+      if (flickProgress >= 0.999) {
+        canvas.drawPath(flickPath, flickPaint);
+      } else {
+        for (final metric in flickPath.computeMetrics()) {
+          final sub = metric.extractPath(0, metric.length * flickProgress);
+          canvas.drawPath(sub, flickPaint);
+        }
       }
     }
   }
 
   @override
   bool shouldRepaint(covariant _InkUnderlinePainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.progress != progress;
+      oldDelegate.color != color ||
+      oldDelegate.mainProgress != mainProgress ||
+      oldDelegate.flickProgress != flickProgress;
 }
 
 @immutable
@@ -273,4 +301,166 @@ class _InkTrailPainter extends CustomPainter {
       oldDelegate.days != days ||
       oldDelegate.accent != accent ||
       oldDelegate.surface != surface;
+}
+
+@immutable
+class SlopFolioSectionTab {
+  const SlopFolioSectionTab({
+    required this.label,
+    required this.color,
+    this.onTap,
+  });
+
+  final String label;
+  final Color color;
+  final VoidCallback? onTap;
+}
+
+/// Sculpted Liquid Glass Folio vessel matching `.sn-folio` + `.sn-folio-spine`
+/// + `.sn-index-tabs` in `ca6c104:notes.css` & `deskSurfaces.css`.
+class SlopFolio extends StatelessWidget {
+  const SlopFolio({
+    super.key,
+    required this.tokens,
+    required this.child,
+    this.spineColor,
+    this.spineWidth = 7.0,
+    this.borderRadius = 28.0,
+    this.padding = const EdgeInsets.all(14),
+    this.sectionTabs = const <SlopFolioSectionTab>[],
+    this.onTap,
+    this.enableBlur = false,
+  });
+
+  final SlopTokens tokens;
+  final Widget child;
+  final Color? spineColor;
+  final double spineWidth;
+  final double borderRadius;
+  final EdgeInsetsGeometry padding;
+  final List<SlopFolioSectionTab> sectionTabs;
+  final VoidCallback? onTap;
+  final bool enableBlur;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveSpine = spineColor ?? tokens.accent;
+    final body = SlopGlassSurface(
+      tokens: tokens,
+      borderRadius: borderRadius,
+      padding: EdgeInsets.zero,
+      enableBlur: enableBlur,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 14, 0, 14),
+              child: Container(
+                width: spineWidth,
+                decoration: BoxDecoration(
+                  color: effectiveSpine,
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: const <double>[0.0, 0.35, 1.0],
+                    colors: <Color>[
+                      Color.alphaBlend(
+                        Colors.white.withValues(alpha: 0.34),
+                        effectiveSpine,
+                      ),
+                      Color.alphaBlend(
+                        Colors.white.withValues(alpha: 0.06),
+                        effectiveSpine,
+                      ),
+                      Color.alphaBlend(
+                        Colors.black.withValues(alpha: 0.16),
+                        effectiveSpine,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: padding,
+                child: child,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final interactive = onTap == null
+        ? body
+        : Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(borderRadius),
+              child: body,
+            ),
+          );
+
+    if (sectionTabs.isEmpty) return interactive;
+
+    final visibleTabs = math.min(sectionTabs.length, 4);
+    final minStackHeight =
+        26.0 + visibleTabs * 22.0 + (visibleTabs - 1) * 5.0 + 8.0;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(right: 11),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minStackHeight),
+            child: interactive,
+          ),
+        ),
+        Positioned(
+          top: 26,
+          right: 0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              for (var i = 0; i < visibleTabs; i++)
+                Padding(
+                  padding: EdgeInsets.only(
+                    bottom: i < visibleTabs - 1 ? 5.0 : 0.0,
+                  ),
+                  child: Tooltip(
+                    message: sectionTabs[i].label,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: sectionTabs[i].onTap,
+                      child: Container(
+                        width: 11,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: sectionTabs[i].color,
+                          borderRadius: const BorderRadius.horizontal(
+                            right: Radius.circular(9),
+                          ),
+                          boxShadow: <BoxShadow>[
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.25),
+                              blurRadius: 6,
+                              offset: const Offset(2, 2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }

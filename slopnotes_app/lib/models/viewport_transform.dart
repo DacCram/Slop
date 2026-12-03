@@ -156,17 +156,12 @@ ViewportTransform sanitizeViewportTransform({
   final safeWorldH =
       worldHeight.isFinite && worldHeight > 0 ? worldHeight : 2200.0;
 
+  // Website `defaultTransform()`: 100% zoom, world origin 304px in from the
+  // left on wide windows (24px below 1100px), 76px from the top.
   ViewportTransform fitDefault() {
-    final targetW = hasPrintouts
-        ? (firstPrintoutWidth ?? 680.0) + 180.0
-        : 920.0;
-    final fitScale = (vw / math.max(320.0, targetW)).clamp(0.45, 2.0);
-    final fitTx = hasPrintouts
-        ? -(leftGutter * 0.55) * fitScale
-        : ((vw - safeWorldW * fitScale) * 0.5).clamp(-400.0, 120.0);
     return ViewportTransform(
-      scale: fitScale,
-      offset: Offset(fitTx, 76.0),
+      scale: 1.0,
+      offset: Offset(vw >= 1100 ? 304.0 : 24.0, 76.0),
     );
   }
 
@@ -174,7 +169,7 @@ ViewportTransform sanitizeViewportTransform({
     return fitDefault();
   }
 
-  final s = saved.scale.clamp(0.4, 3.5);
+  final s = saved.scale.clamp(0.5, 3.0); // website MIN_ZOOM/MAX_ZOOM
   final tx = saved.tx;
   final ty = saved.ty;
   if (!tx.isFinite || !ty.isFinite || !s.isFinite) {

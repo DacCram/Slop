@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/workspace.dart';
 import '../theme/slop_theme.dart';
 
 class NewNotebookResult {
@@ -10,12 +11,14 @@ class NewNotebookResult {
     this.courseCode,
     this.folder,
     required this.colorHex,
+    this.starterRuling = PaperTemplate.blank,
   });
 
   final String title;
   final String? courseCode;
   final String? folder;
   final String colorHex;
+  final PaperTemplate starterRuling;
 }
 
 Future<NewNotebookResult?> showNewNotebookModal({
@@ -55,6 +58,7 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
   final TextEditingController _codeCtrl = TextEditingController();
   final TextEditingController _folderCtrl = TextEditingController();
   late String _selectedColorHex;
+  PaperTemplate _starterRuling = PaperTemplate.blank;
 
   @override
   void initState() {
@@ -99,6 +103,7 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
         folder:
             _folderCtrl.text.trim().isEmpty ? null : _folderCtrl.text.trim(),
         colorHex: _selectedColorHex,
+        starterRuling: _starterRuling,
       ),
     );
   }
@@ -125,16 +130,18 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
             // Header
             Row(
               children: <Widget>[
-                Text(
-                  'New Notebook',
-                  style: TextStyle(
-                    color: tokens.text,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w500,
-                    fontFamily: tokens.serifFamily,
+                Expanded(
+                  child: Text(
+                    'New Notebook',
+                    style: TextStyle(
+                      color: tokens.text,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w500,
+                      fontFamily: tokens.serifFamily,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 SlopOrbButton(
                   tokens: tokens,
                   icon: Icons.close,
@@ -257,7 +264,7 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
             ),
             const SizedBox(height: 18),
 
-            // Title input
+            // Title input (input index 0)
             _fieldLabel(tokens, 'TITLE'),
             const SizedBox(height: 6),
             SlopGlassTextField(
@@ -270,7 +277,7 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
             ),
             const SizedBox(height: 14),
 
-            // Code (optional) & Folder (optional)
+            // Code (input index 1) & Folder (input index 2)
             Row(
               children: <Widget>[
                 Expanded(
@@ -309,6 +316,46 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
                 ),
               ],
             ),
+            if (widget.existingFolders.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: <Widget>[
+                  for (final f in widget.existingFolders)
+                    GestureDetector(
+                      onTap: () => setState(() => _folderCtrl.text = f),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: previewFolder == f
+                              ? tokens.accentSoft
+                              : tokens.surfaceSoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: previewFolder == f
+                                ? tokens.accent
+                                : tokens.glassBorder,
+                          ),
+                        ),
+                        child: Text(
+                          f,
+                          style: TextStyle(
+                            color: previewFolder == f
+                                ? tokens.accent
+                                : tokens.textMuted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 16),
 
             // Cover Jewel Swatches
@@ -356,11 +403,55 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
                   ),
               ],
             ),
+            const SizedBox(height: 14),
+
+            // Optional Starter Ruling
+            _fieldLabel(tokens, 'STARTER PAPER'),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                for (final tpl in PaperTemplate.values)
+                  GestureDetector(
+                    onTap: () => setState(() => _starterRuling = tpl),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _starterRuling == tpl
+                            ? tokens.activeBg
+                            : tokens.surfaceSoft,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: _starterRuling == tpl
+                              ? Colors.transparent
+                              : tokens.glassBorder,
+                        ),
+                      ),
+                      child: Text(
+                        tpl.name[0].toUpperCase() + tpl.name.substring(1),
+                        style: TextStyle(
+                          color: _starterRuling == tpl
+                              ? tokens.activeInk
+                              : tokens.textMuted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 22),
 
             // Cancel / Create Notebook actions
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 10,
+              runSpacing: 8,
               children: <Widget>[
                 OutlinedButton(
                   onPressed: () => Navigator.of(context).pop(),
@@ -381,27 +472,33 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
                     style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                   ),
                 ),
-                const SizedBox(width: 10),
-                ElevatedButton(
-                  onPressed: canCreate ? _submit : null,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: tokens.accent,
-                    foregroundColor: tokens.accentFg,
-                    disabledBackgroundColor:
-                        tokens.accent.withValues(alpha: 0.42),
-                    disabledForegroundColor:
-                        tokens.accentFg.withValues(alpha: 0.7),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 11,
+                Semantics(
+                  identifier: 'btn-create-notebook-submit',
+                  button: true,
+                  child: ElevatedButton(
+                    onPressed: canCreate ? _submit : null,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: tokens.activeBg,
+                      foregroundColor: tokens.activeInk,
+                      disabledBackgroundColor:
+                          tokens.activeBg.withValues(alpha: 0.38),
+                      disabledForegroundColor:
+                          tokens.activeInk.withValues(alpha: 0.65),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
+                    child: const Text(
+                      'Create Notebook',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  child: const Text(
-                    'Create Notebook',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],

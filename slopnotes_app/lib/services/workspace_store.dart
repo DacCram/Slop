@@ -33,6 +33,10 @@ class WorkspaceStore extends ChangeNotifier {
   PlatformStorage? _cachedStorage;
   final List<NoteNotebook> _notebooks = <NoteNotebook>[];
   final List<NoteSection> _sections = <NoteSection>[];
+
+  /// Sections unlocked during this app session (website `unlockedSectionIds`:
+  /// in-memory only, so locks re-apply on the next launch).
+  final Set<String> unlockedSectionIds = <String>{};
   final List<NotePage> _pages = <NotePage>[];
   final List<Map<String, Object?>> _templates = <Map<String, Object?>>[];
   final Map<String, int> _dailyEditCounts = <String, int>{};
@@ -84,6 +88,36 @@ class WorkspaceStore extends ChangeNotifier {
         .where((p) => !p.isDeleted && !deletedNbIds.contains(p.notebookId))
         .toList()
       ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+  }
+
+  /// Website `lastViewedMap`: when each page was last opened on this device.
+  final Map<String, int> _lastViewedMs = <String, int>{};
+
+  /// Website recency: `max(updatedWallMs, lastViewedMap[id])`.
+  int pageRecencyMs(NotePage page) =>
+      math.max(page.updatedAtMs, _lastViewedMs[page.id] ?? 0);
+
+  /// Website `recentPages` order (most recently edited or viewed first).
+  List<NotePage> get recentPages {
+    final list = activePages;
+    final indexed = <(int, NotePage)>[
+      for (var i = 0; i < list.length; i++) (i, list[i]),
+    ]..sort((a, b) {
+        final byRecency = pageRecencyMs(b.$2).compareTo(pageRecencyMs(a.$2));
+        return byRecency != 0 ? byRecency : a.$1.compareTo(b.$1);
+      });
+    return <NotePage>[for (final e in indexed) e.$2];
+  }
+
+  /// Website `markPageViewed`; persisted like the site's localStorage map.
+  void markPageViewed(String pageId) {
+    _lastViewedMs[pageId] = DateTime.now().millisecondsSinceEpoch;
+    notifyListeners();
+    unawaited(
+      storage
+          .writeString('last_viewed.json', jsonEncode(_lastViewedMs))
+          .catchError((Object _) {}),
+    );
   }
 
   List<NotePage> get deletedPages => _pages
@@ -151,6 +185,20 @@ class WorkspaceStore extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    try {
+      final viewed = await storage.readString('last_viewed.json');
+      if (viewed != null && viewed.isNotEmpty) {
+        final decoded = jsonDecode(viewed);
+        if (decoded is Map) {
+          _lastViewedMs
+            ..clear()
+            ..addAll(<String, int>{
+              for (final e in decoded.entries)
+                if (e.value is num) e.key.toString(): (e.value as num).toInt(),
+            });
+        }
+      }
+    } catch (_) {}
     final raw = await storage.readString('workspace_index.json');
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -200,9 +248,8 @@ class WorkspaceStore extends ChangeNotifier {
       }
     }
 
-    if (_notebooks.isEmpty) {
-      await _seedStarterWorkspace();
-    }
+    // Website `buildSeedState`: a fresh install starts empty (Dashboard shows
+    // the "Your quiet studio awaits" Empty Studio card), no starter notebook.
 
     _loaded = true;
     notifyListeners();
@@ -295,7 +342,7 @@ class WorkspaceStore extends ChangeNotifier {
     final sec = NoteSection(
       id: secId,
       notebookId: nbId,
-      title: 'Notes',
+      title: 'General',
       colorHex: chosenColor,
       order: 0,
       createdAtMs: now,
@@ -305,10 +352,13 @@ class WorkspaceStore extends ChangeNotifier {
       id: pgId,
       notebookId: nbId,
       sectionId: secId,
-      title: 'Page 1',
+      // Website createNotebookWithStarter: "<notebook> Notes", lined paper.
+      title: '${nb.title} Notes',
       order: 0,
       createdAtMs: now,
       updatedAtMs: now,
+      paperTemplate: PaperTemplate.lined,
+      paperTone: PaperTone.ivory,
     );
 
     _notebooks.add(nb);
@@ -435,13 +485,36 @@ class WorkspaceStore extends ChangeNotifier {
     onLocalMutation?.call('sections', sectionId);
   }
 
+  /// Website `setSectionPassword`: stores the SHA-256 hex `passwordHash` on
+  /// the section (synced via `webExtra`); null removes the lock.
+  Future<void> setSectionPasswordHash(String sectionId, String? hash) async {
+    final idx = _sections.indexWhere((s) => s.id == sectionId);
+    if (idx < 0) return;
+    final extra = Map<String, Object?>.from(
+      _sections[idx].webExtra ?? const <String, Object?>{},
+    );
+    if (hash == null || hash.isEmpty) {
+      extra.remove('passwordHash');
+    } else {
+      extra['passwordHash'] = hash;
+    }
+    _sections[idx] = _sections[idx].copyWith(
+      webExtra: extra,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    notifyListeners();
+    await _persistIndex();
+    onLocalMutation?.call('sections', sectionId);
+  }
+
   Future<NotePage> createPage(
     String notebookId,
     String sectionId,
     String title, {
     String? parentPageId,
-    PaperTemplate paperTemplate = PaperTemplate.blank,
-    PaperTone paperTone = PaperTone.warmCream,
+    // Website createPage defaults: lined ruling, default (ivory) paper.
+    PaperTemplate paperTemplate = PaperTemplate.lined,
+    PaperTone paperTone = PaperTone.ivory,
     List<PagePrintout> printouts = const <PagePrintout>[],
     List<OutlineEntry> outline = const <OutlineEntry>[],
   }) async {
@@ -509,7 +582,7 @@ class WorkspaceStore extends ChangeNotifier {
       final sections = sectionsForNotebook(nb.id);
       targetSectionId = sections.isNotEmpty
           ? sections.first.id
-          : (await createSection(nb.id, 'Notes')).id;
+          : (await createSection(nb.id, 'General')).id;
     }
 
     final rawName = tpl['name']?.toString().trim() ?? '';
@@ -592,7 +665,7 @@ class WorkspaceStore extends ChangeNotifier {
     final web = WebSchemaMapper.pageToWebJson(page, payload, '');
     final now = DateTime.now();
     final cleanName = name?.trim() ?? '';
-    final id = 'tpl_${now.microsecondsSinceEpoch}';
+    final id = _newId('tpl');
     final template = <String, Object?>{
       'id': id,
       'name': cleanName.isEmpty ? '${page.title} Template' : cleanName,

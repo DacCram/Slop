@@ -44,14 +44,22 @@ void main() {
     await tester.tap(find.byTooltip('Import / Insert'));
     await tester.pump();
 
+    // ca6c104 Insert popover: printout CTA, 2-col grid, Pin Tag row.
     for (final label in <String>[
+      'INSERT ONTO PAGE',
+      'PDF / Office Printout',
       'Picture',
-      'Audio clip',
+      'Audio',
       'Text Box',
       'Checklist',
-      'Table (text grid)',
+      'Table',
       'Web Clip',
-      'Pin / Find Tags',
+      'PIN TAG',
+      'Find Tags',
+      'Todo',
+      'Important',
+      'Question',
+      'Definition',
     ]) {
       expect(find.text(label), findsOneWidget, reason: 'Missing $label');
     }
@@ -94,14 +102,20 @@ void main() {
     final page = ws.activePages.first;
     await tester.tap(find.byTooltip('Paper & Tools'));
     await tester.pump();
+    // ca6c104 Page Studio popover sections and actions.
     for (final label in <String>[
-      'PAGE STUDIO',
+      'Page Studio',
+      'PAPER RULING',
+      'PAPER TONE',
+      'PAGE FORMAT',
+      'ANNOTATION SPACE',
+      'Relink / Replace Original PDF',
       'Reading Mode',
-      'Relink Original PDF',
-      'Export & Slopcards',
-      'Version History',
+      'To SlopCards',
+      'To Tasks',
+      'Versions',
+      'Lock Section',
       'Save Template',
-      'Protect Section',
     ]) {
       expect(find.text(label), findsOneWidget, reason: 'Missing $label');
     }
@@ -109,7 +123,7 @@ void main() {
     await tester.tap(find.text('A4'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(ws.pageById(page.id)?.webExtra?['paperSize'], 'A4');
+    expect(ws.pageById(page.id)?.webExtra?['paperSize'], 'a4');
   });
 
   test('Slopcards CSV and SVG export carry page content', () {

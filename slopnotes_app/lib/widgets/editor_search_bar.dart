@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/workspace.dart';
 import '../services/workspace_store.dart';
 import '../theme/slop_theme.dart';
+import '../utils/os_shortcuts.dart';
 import 'continuous_canvas.dart';
 
 enum EditorSearchScope { page, all }
@@ -80,7 +81,12 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
   void didUpdateWidget(covariant EditorSearchBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.page.id != widget.page.id) {
-      _clear();
+      // Mid-build: reset locally only (the editor clears its own highlight
+      // state on page switch), never call back into the parent here.
+      _ctrl.clear();
+      _hits = <EditorFindHit>[];
+      _activeIndex = -1;
+      _dropdownOpen = false;
     }
   }
 
@@ -200,16 +206,40 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
     final otherPages =
         _scope == EditorSearchScope.all ? _otherPageMatches() : const <NotePage>[];
 
+    // Website inline field: 44px pill, 240/420px idle (lg/xl), 360/460px
+    // with a query, 520/600px focused; overlay/compact variants fill width.
+    final width = MediaQuery.sizeOf(context).width;
+    final xl = width >= 1280;
+    final inline = widget.onClose == null && !widget.compact;
+    final hasQuery = _ctrl.text.trim().isNotEmpty;
+    final pillMax = !inline
+        ? double.infinity
+        : _focusNode.hasFocus
+            ? (xl ? 600.0 : 520.0)
+            : hasQuery
+                ? (xl ? 460.0 : 360.0)
+                : (xl ? 420.0 : 240.0);
+    final counter = !hasQuery
+        ? null
+        : (_hits.isEmpty
+            ? '0 of 0'
+            : '${_activeIndex >= 0 ? _activeIndex + 1 : '–'} of ${_hits.length}');
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        SlopGlassPill(
+        Center(
+          child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          constraints: BoxConstraints(maxWidth: pillMax, minHeight: 44),
+          child: SlopGlassPill(
           tokens: tokens,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
           child: Row(
             children: <Widget>[
-              Icon(Icons.search, size: 15, color: tokens.textSubtle),
+              Icon(Icons.search, size: 16, color: tokens.textSubtle),
               const SizedBox(width: 6),
               Expanded(
                 child: TextField(
@@ -218,24 +248,45 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
                   autofocus: widget.autofocus,
                   onChanged: _runSearch,
                   onSubmitted: (_) => _stepHit(1),
-                  style: TextStyle(color: tokens.text, fontSize: 12.5),
+                  style: TextStyle(color: tokens.text, fontSize: 14),
                   decoration: InputDecoration(
                     isDense: true,
                     border: InputBorder.none,
-                    hintText: 'Find on page or notes…',
-                    hintStyle: TextStyle(color: tokens.textSubtle, fontSize: 12),
+                    hintText: _scope == EditorSearchScope.all
+                        ? 'Search all notes'
+                        : 'Search this document',
+                    hintStyle: TextStyle(color: tokens.textSubtle, fontSize: 14),
                   ),
                 ),
               ),
-              if (_hits.isNotEmpty) ...<Widget>[
-                Text(
-                  '${_activeIndex + 1}/${_hits.length}',
-                  style: TextStyle(
-                    color: tokens.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+              if (inline && xl && !hasQuery)
+                Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSoft,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: tokens.glassBorder),
+                  ),
+                  child: Text(
+                    OsShortcuts.detect().format('Mod+F'),
+                    style: TextStyle(
+                      color: tokens.textMuted,
+                      fontSize: 10,
+                      fontFamily: tokens.monoFontFamily,
+                    ),
                   ),
                 ),
+              if (counter != null)
+                Text(
+                  counter,
+                  style: TextStyle(
+                    color: tokens.textSubtle,
+                    fontSize: 10.5,
+                    fontFamily: tokens.monoFontFamily,
+                  ),
+                ),
+              if (_hits.isNotEmpty) ...<Widget>[
                 const SizedBox(width: 4),
                 InkWell(
                   onTap: () => _stepHit(-1),
@@ -277,6 +328,8 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
             ],
           ),
         ),
+          ),
+        ),
         if (_dropdownOpen && _ctrl.text.trim().isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -292,7 +345,9 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
                         children: <Widget>[
                           _scopeChip(
                             tokens,
@@ -301,7 +356,6 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
                             onTap: () =>
                                 setState(() => _scope = EditorSearchScope.page),
                           ),
-                          const SizedBox(width: 6),
                           _scopeChip(
                             tokens,
                             label: 'All notes',

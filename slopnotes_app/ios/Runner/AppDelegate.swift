@@ -1,10 +1,14 @@
+import AVFoundation
 import Flutter
 import PDFKit
 import UIKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate,
+  AVSpeechSynthesizerDelegate
+{
   private var nativeChannel: FlutterMethodChannel?
+  private let speechSynth = AVSpeechSynthesizer()
 
   override func application(
     _ application: UIApplication,
@@ -54,6 +58,25 @@ import UIKit
         let ok = Self.presentShareSheet(path: path, subject: subject)
         result(ok)
       }
+
+    case "speakText":
+      guard let args = call.arguments as? [String: Any],
+            let text = args["text"] as? String else {
+        result(false)
+        return
+      }
+      speechSynth.delegate = self
+      if speechSynth.isSpeaking {
+        speechSynth.stopSpeaking(at: .immediate)
+      }
+      speechSynth.speak(AVSpeechUtterance(string: text))
+      result(true)
+
+    case "stopSpeaking":
+      if speechSynth.isSpeaking {
+        speechSynth.stopSpeaking(at: .immediate)
+      }
+      result(nil)
 
     default:
       result(FlutterMethodNotImplemented)
@@ -188,5 +211,19 @@ import UIKit
     }
     topVC.present(activityVC, animated: true)
     return true
+  }
+
+  func speechSynthesizer(
+    _ synthesizer: AVSpeechSynthesizer,
+    didFinish utterance: AVSpeechUtterance
+  ) {
+    nativeChannel?.invokeMethod("speechFinished", arguments: nil)
+  }
+
+  func speechSynthesizer(
+    _ synthesizer: AVSpeechSynthesizer,
+    didCancel utterance: AVSpeechUtterance
+  ) {
+    nativeChannel?.invokeMethod("speechFinished", arguments: nil)
   }
 }

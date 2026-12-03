@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:pdf/widgets.dart' as pw;
 
 import '../models/workspace.dart';
 import 'pdf_exporter.dart';
@@ -82,6 +83,29 @@ class NotesExportService {
     buf.writeln('<!-- ${const HtmlEscape().convert(page.title)} -->');
     buf.writeln('</svg>');
     return buf.toString();
+  }
+
+  /// Website "Whole notebook PDF": every page of the notebook, in order, in
+  /// one PDF document.
+  static Future<Uint8List> notebookPdf({
+    required WorkspaceStore workspace,
+    required String notebookId,
+    required PlatformStorage storage,
+  }) async {
+    final doc = pw.Document();
+    for (final page in workspace.pagesForNotebook(notebookId)) {
+      final payload = await workspace.loadPagePayload(page.id);
+      await PdfExporter.appendPageToDocument(
+        doc: doc,
+        page: page,
+        inkDoc: payload.inkDoc,
+        textBoxes: payload.textBoxes,
+        vectorShapes: payload.vectorShapes,
+        accountingShapes: payload.accountingShapes,
+        storage: storage,
+      );
+    }
+    return doc.save();
   }
 
   /// Whole-notebook export uses one PDF per page inside a ZIP so no page is

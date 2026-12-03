@@ -263,6 +263,19 @@ void main() {
       (nb) => nb.title == 'Jazz History',
     );
     expect(created.folder, 'Music');
+
+    // Switch back to Grid view and verify delete-to-trash orb on card
+    await tester.tap(find.byTooltip('Grid view'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Move to Recycle Bin'), findsWidgets);
+    await tester.tap(find.byTooltip('Move to Recycle Bin').first);
+    await tester.pumpAndSettle();
+    expect(ws.deletedNotebooks, isNotEmpty);
+
+    // Switch to Recycle Bin via SlopLiquidSegmentedRow
+    await tester.tap(find.textContaining('Recycle Bin').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Empty Recycle Bin'), findsOneWidget);
   });
 
   test('Save Template round-trips page content into a new page', () async {

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/workspace.dart';
+import '../services/settings_store.dart';
 import '../services/todo_store.dart';
 import '../theme/slop_theme.dart';
 
@@ -8,6 +11,7 @@ Future<void> showSlopcardsTodoOverlay({
   required BuildContext context,
   required SlopTokens tokens,
   required TodoStore todoStore,
+  SettingsStore? settingsStore,
 }) {
   return showDialog<void>(
     context: context,
@@ -15,18 +19,27 @@ Future<void> showSlopcardsTodoOverlay({
     builder: (ctx) => _SlopcardsTodoOverlay(
       tokens: tokens,
       todoStore: todoStore,
+      settingsStore: settingsStore,
     ),
   );
 }
+
+enum _TodoStatusFilter { open, overdue, done, all }
+
+enum _TodoViewTab { all, today }
+
+enum _TodoSortMode { manual, due, priority }
 
 class _SlopcardsTodoOverlay extends StatefulWidget {
   const _SlopcardsTodoOverlay({
     required this.tokens,
     required this.todoStore,
+    this.settingsStore,
   });
 
   final SlopTokens tokens;
   final TodoStore todoStore;
+  final SettingsStore? settingsStore;
 
   @override
   State<_SlopcardsTodoOverlay> createState() => _SlopcardsTodoOverlayState();
@@ -34,16 +47,30 @@ class _SlopcardsTodoOverlay extends StatefulWidget {
 
 class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
   final TextEditingController _newTaskCtrl = TextEditingController();
+  final TextEditingController _searchCtrl = TextEditingController();
+
   bool _newUrgent = false;
   String? _newDueDate;
   bool _showCompleted = false;
+  bool _searchOpen = false;
+  String _searchQuery = '';
+  _TodoStatusFilter _statusFilter = _TodoStatusFilter.open;
+  _TodoViewTab _viewTab = _TodoViewTab.all;
+  _TodoSortMode _sortMode = _TodoSortMode.manual;
   String? _editingId;
   String? _expandedOptionsId;
+  String? _syncNotice;
 
   @override
   void dispose() {
     _newTaskCtrl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
+  }
+
+  String _todayIso() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 
   Future<void> _submitNewTask() async {
@@ -53,13 +80,120 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
     final created = await widget.todoStore.addTodo(
       text,
       urgent: _newUrgent,
-      dueDateIso: _newDueDate,
+      dueDateIso:
+          _newDueDate ?? (_viewTab == _TodoViewTab.today ? _todayIso() : null),
     );
+    if (!mounted) return;
     setState(() {
       _newUrgent = false;
       _newDueDate = null;
       _expandedOptionsId = created.id;
     });
+  }
+
+  Future<void> _syncSlopcards() async {
+    final ss = widget.settingsStore;
+    final apiUrl = ss?.settings.slopcardsApiUrl.trim() ?? '';
+    final token = ss?.slopcardsToken.trim() ?? '';
+    if (apiUrl.isEmpty || token.isEmpty) {
+      setState(() {
+        _syncNotice =
+            'Add a Slopcards endpoint and token in Settings to sync tasks.';
+      });
+      return;
+    }
+    setState(() => _syncNotice = null);
+    await widget.todoStore.syncWithSlopcards(apiUrl: apiUrl, token: token);
+    if (!mounted) return;
+    setState(() {
+      _syncNotice = widget.todoStore.lastSyncError ?? 'Tasks synced.';
+    });
+  }
+
+  Future<void> _insertTemplate(String kind) async {
+    final title = switch (kind) {
+      'exam' => 'Exam Prep',
+      'assignment' => 'Assignment Submission',
+      _ => 'Lecture Review',
+    };
+    final steps = switch (kind) {
+      'exam' => const <String>[
+          'Review lecture slides',
+          'Attempt past paper questions',
+          'Summarize weak topics',
+        ],
+      'assignment' => const <String>[
+          'Check rubric requirements',
+          'Draft calculations & commentary',
+          'Proofread and export PDF',
+        ],
+      _ => const <String>[
+          'Re-read annotated notes',
+          'Flag open questions',
+          'Generate flashcards',
+        ],
+    };
+    final created = await widget.todoStore.addTodo(
+      title,
+      urgent: kind == 'assignment',
+      dueDateIso: _todayIso(),
+    );
+    for (final step in steps) {
+      await widget.todoStore.addSubtask(created.id, step);
+    }
+    if (!mounted) return;
+    setState(() => _expandedOptionsId = created.id);
+  }
+
+  List<SlopTodoItem> _filterAndSort(List<SlopTodoItem> source) {
+    final today = _todayIso();
+    final q = _searchQuery.trim().toLowerCase();
+    final list = source.where((t) {
+      if (_viewTab == _TodoViewTab.today) {
+        final due = t.dueDateIso ?? '';
+        if (due.isEmpty || due.compareTo(today) > 0) return false;
+      }
+      if (q.isNotEmpty) {
+        final matchesTitle = t.title.toLowerCase().contains(q);
+        final matchesNotes = t.notes.toLowerCase().contains(q);
+        final matchesSub =
+            t.subtasks.any((s) => s.title.toLowerCase().contains(q));
+        if (!matchesTitle && !matchesNotes && !matchesSub) return false;
+      }
+      switch (_statusFilter) {
+        case _TodoStatusFilter.open:
+          return !t.completed;
+        case _TodoStatusFilter.overdue:
+          return t.isDueOrOverdue;
+        case _TodoStatusFilter.done:
+          return t.completed;
+        case _TodoStatusFilter.all:
+          return true;
+      }
+    }).toList();
+
+    switch (_sortMode) {
+      case _TodoSortMode.manual:
+        list.sort((a, b) {
+          if (a.urgent != b.urgent) return a.urgent ? -1 : 1;
+          return a.order.compareTo(b.order);
+        });
+      case _TodoSortMode.due:
+        list.sort((a, b) {
+          final da = a.dueDateIso ?? '9999-99-99';
+          final db = b.dueDateIso ?? '9999-99-99';
+          final cmp = da.compareTo(db);
+          if (cmp != 0) return cmp;
+          return a.order.compareTo(b.order);
+        });
+      case _TodoSortMode.priority:
+        list.sort((a, b) {
+          if (a.urgent != b.urgent) return a.urgent ? -1 : 1;
+          if (a.completed != b.completed) return a.completed ? 1 : -1;
+          return b.updatedAtMs.compareTo(a.updatedAtMs);
+        });
+    }
+    return list;
   }
 
   @override
@@ -71,16 +205,21 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
         final open = widget.todoStore.openItems;
         final completed = widget.todoStore.completedItems;
         final dueItems = widget.todoStore.dueNotificationItems;
+        final filtered = _filterAndSort(widget.todoStore.allItems);
+        final canReorder = _statusFilter == _TodoStatusFilter.open &&
+            _viewTab == _TodoViewTab.all &&
+            _sortMode == _TodoSortMode.manual &&
+            _searchQuery.trim().isEmpty;
 
         return Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540, maxHeight: 680),
+            constraints: const BoxConstraints(maxWidth: 620, maxHeight: 720),
             child: SlopGlassCard(
               tokens: tokens,
               strong: true,
-              borderRadius: 22,
+              borderRadius: 28,
               padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -93,12 +232,17 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
                         size: 20,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        'Slopcards To-dos',
-                        style: TextStyle(
-                          color: tokens.text,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
+                      Flexible(
+                        child: Text(
+                          'To-Do List',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: tokens.text,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                            fontFamily: tokens.serifFamily,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -123,12 +267,152 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
                       const Spacer(),
                       SlopOrbButton(
                         tokens: tokens,
+                        icon: Icons.search,
+                        tooltip: 'Search tasks',
+                        size: 32,
+                        active: _searchOpen,
+                        onTap: () => setState(() {
+                          _searchOpen = !_searchOpen;
+                          if (!_searchOpen) {
+                            _searchCtrl.clear();
+                            _searchQuery = '';
+                          }
+                        }),
+                      ),
+                      const SizedBox(width: 6),
+                      SlopOrbButton(
+                        tokens: tokens,
+                        icon: Icons.refresh,
+                        tooltip: 'Sync SlopCards tasks',
+                        size: 32,
+                        onTap: widget.todoStore.syncing
+                            ? null
+                            : () => unawaited(_syncSlopcards()),
+                      ),
+                      const SizedBox(width: 6),
+                      SlopOrbButton(
+                        tokens: tokens,
                         icon: Icons.close,
+                        tooltip: 'Close',
                         size: 32,
                         onTap: () => Navigator.of(context).pop(),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+
+                  // View tabs + Status + Sort bar
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      SlopLiquidSegmentedRow<_TodoViewTab>(
+                        tokens: tokens,
+                        compact: true,
+                        options: <SlopLiquidOption<_TodoViewTab>>[
+                          SlopLiquidOption<_TodoViewTab>(
+                            value: _TodoViewTab.all,
+                            label: 'All (${widget.todoStore.allItems.length})',
+                          ),
+                          const SlopLiquidOption<_TodoViewTab>(
+                            value: _TodoViewTab.today,
+                            label: 'Today',
+                          ),
+                        ],
+                        selectedValue: _viewTab,
+                        onSelected: (v) => setState(() => _viewTab = v),
+                      ),
+                      SlopGlassPill(
+                        tokens: tokens,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 1,
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<_TodoStatusFilter>(
+                            value: _statusFilter,
+                            isDense: true,
+                            dropdownColor: tokens.glassStrong,
+                            style: TextStyle(color: tokens.text, fontSize: 11.5),
+                            items: const <DropdownMenuItem<_TodoStatusFilter>>[
+                              DropdownMenuItem(
+                                value: _TodoStatusFilter.open,
+                                child: Text('Status: Open'),
+                              ),
+                              DropdownMenuItem(
+                                value: _TodoStatusFilter.overdue,
+                                child: Text('Status: Overdue'),
+                              ),
+                              DropdownMenuItem(
+                                value: _TodoStatusFilter.done,
+                                child: Text('Status: Done'),
+                              ),
+                              DropdownMenuItem(
+                                value: _TodoStatusFilter.all,
+                                child: Text('Status: All'),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setState(() => _statusFilter = v);
+                            },
+                          ),
+                        ),
+                      ),
+                      SlopGlassPill(
+                        tokens: tokens,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 1,
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<_TodoSortMode>(
+                            value: _sortMode,
+                            isDense: true,
+                            dropdownColor: tokens.glassStrong,
+                            style: TextStyle(color: tokens.text, fontSize: 11.5),
+                            items: const <DropdownMenuItem<_TodoSortMode>>[
+                              DropdownMenuItem(
+                                value: _TodoSortMode.manual,
+                                child: Text('Sort: Manual'),
+                              ),
+                              DropdownMenuItem(
+                                value: _TodoSortMode.due,
+                                child: Text('Sort: Due'),
+                              ),
+                              DropdownMenuItem(
+                                value: _TodoSortMode.priority,
+                                child: Text('Sort: Priority'),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setState(() => _sortMode = v);
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  if (_searchOpen) ...<Widget>[
+                    const SizedBox(height: 10),
+                    SlopGlassTextField(
+                      tokens: tokens,
+                      controller: _searchCtrl,
+                      autofocus: true,
+                      hintText: 'Filter tasks...',
+                      onChanged: (v) => setState(() => _searchQuery = v),
+                    ),
+                  ],
+
+                  if (_syncNotice != null) ...<Widget>[
+                    const SizedBox(height: 8),
+                    Text(
+                      _syncNotice!,
+                      style: TextStyle(color: tokens.accent, fontSize: 11.5),
+                    ),
+                  ],
+
                   // Review notification banner ONLY for tasks with an explicit due date.
                   if (dueItems.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 10),
@@ -167,6 +451,7 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
                     ),
                   ],
                   const SizedBox(height: 12),
+
                   // Quick Add bar
                   Row(
                     children: <Widget>[
@@ -212,29 +497,81 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: <Widget>[
+                        Text(
+                          'Templates:',
+                          style: TextStyle(
+                            color: tokens.textSubtle,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _templatePill(
+                          tokens,
+                          'Exam Prep',
+                          () => _insertTemplate('exam'),
+                        ),
+                        const SizedBox(width: 6),
+                        _templatePill(
+                          tokens,
+                          'Assignment',
+                          () => _insertTemplate('assignment'),
+                        ),
+                        const SizedBox(width: 6),
+                        _templatePill(
+                          tokens,
+                          'Lecture Review',
+                          () => _insertTemplate('lecture'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   Expanded(
                     child: ListView(
                       children: <Widget>[
-                        ReorderableListView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          buildDefaultDragHandles: false,
-                          itemCount: open.length,
-                          onReorderItem: (oldIdx, newIdx) {
-                            widget.todoStore.reorderOpen(oldIdx, newIdx);
-                          },
-                          itemBuilder: (context, idx) {
-                            final item = open[idx];
-                            return AnimatedSize(
-                              key: ValueKey<String>(item.id),
-                              duration: const Duration(milliseconds: 220),
-                              curve: Curves.easeOutCubic,
-                              child: _buildTodoTile(tokens, item, idx),
-                            );
-                          },
-                        ),
-                        if (completed.isNotEmpty) ...<Widget>[
+                        if (canReorder)
+                          ReorderableListView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            buildDefaultDragHandles: false,
+                            itemCount: open.length,
+                            onReorderItem: (oldIdx, newIdx) {
+                              widget.todoStore.reorderOpen(oldIdx, newIdx);
+                            },
+                            itemBuilder: (context, idx) {
+                              final item = open[idx];
+                              return AnimatedSize(
+                                key: ValueKey<String>(item.id),
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                child: _buildTodoTile(tokens, item, idx),
+                              );
+                            },
+                          )
+                        else if (filtered.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 28),
+                            child: Center(
+                              child: Text(
+                                'No matching tasks.',
+                                style: TextStyle(
+                                  color: tokens.textSubtle,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          for (final item in filtered)
+                            _buildTodoTile(tokens, item, -1),
+                        if (_statusFilter == _TodoStatusFilter.open &&
+                            completed.isNotEmpty) ...<Widget>[
                           const SizedBox(height: 10),
                           InkWell(
                             borderRadius: BorderRadius.circular(10),
@@ -281,6 +618,28 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
           ),
         );
       },
+    );
+  }
+
+  Widget _templatePill(SlopTokens tokens, String label, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: tokens.surfaceSoft,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: tokens.glassBorder),
+        ),
+        child: Text(
+          '+ $label',
+          style: TextStyle(
+            color: tokens.textMuted,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
     );
   }
 
@@ -452,9 +811,7 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
                     ),
                     backgroundColor: tokens.surfaceRaised,
                     onPressed: () {
-                      final now = DateTime.now();
-                      final iso =
-                          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+                      final iso = _todayIso();
                       widget.todoStore.updateTodo(
                         item.id,
                         (t) => t.copyWith(
@@ -481,54 +838,79 @@ class _SlopcardsTodoOverlayState extends State<_SlopcardsTodoOverlay> {
   }
 
   Future<void> _promptSubtask(String todoId) async {
-    final ctrl = TextEditingController();
     final res = await showDialog<String>(
       context: context,
-      builder: (ctx) => SlopGlassModal(
-        tokens: widget.tokens,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              'Add Subtask',
-              style: TextStyle(
-                color: widget.tokens.text,
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 16),
-            SlopGlassTextField(
-              tokens: widget.tokens,
-              controller: ctrl,
-              autofocus: true,
-            ),
-            const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: <Widget>[
-                SlopGlassButton(
-                  tokens: widget.tokens,
-                  label: 'Cancel',
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-                const SizedBox(width: 10),
-                SlopGlassButton(
-                  tokens: widget.tokens,
-                  label: 'Add',
-                  primary: true,
-                  onPressed: () => Navigator.pop(ctx, ctrl.text),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+      barrierColor: widget.tokens.backdrop,
+      builder: (ctx) => _AddSubtaskDialog(tokens: widget.tokens),
     );
-    ctrl.dispose();
     if (res != null && res.trim().isNotEmpty) {
       await widget.todoStore.addSubtask(todoId, res);
     }
+  }
+}
+
+class _AddSubtaskDialog extends StatefulWidget {
+  const _AddSubtaskDialog({required this.tokens});
+
+  final SlopTokens tokens;
+
+  @override
+  State<_AddSubtaskDialog> createState() => _AddSubtaskDialogState();
+}
+
+class _AddSubtaskDialogState extends State<_AddSubtaskDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = widget.tokens;
+    return SlopGlassModal(
+      tokens: tokens,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            'Add Subtask',
+            style: TextStyle(
+              color: tokens.text,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 16),
+          SlopGlassTextField(
+            tokens: tokens,
+            controller: _ctrl,
+            autofocus: true,
+            onSubmitted: (v) => Navigator.pop(context, v),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: <Widget>[
+              SlopGlassButton(
+                tokens: tokens,
+                label: 'Cancel',
+                onPressed: () => Navigator.pop(context),
+              ),
+              const SizedBox(width: 10),
+              SlopGlassButton(
+                tokens: tokens,
+                label: 'Add',
+                primary: true,
+                onPressed: () => Navigator.pop(context, _ctrl.text),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }

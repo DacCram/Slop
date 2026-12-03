@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/slop_theme.dart';
 
-/// Atmospheric studio background with subtle radial blooms and accent glow.
+/// Atmospheric studio background with 3 radial blooms matching `.lg-desk-bg`.
 class SlopDeskBackground extends StatelessWidget {
   const SlopDeskBackground({
     super.key,
@@ -18,6 +18,7 @@ class SlopDeskBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Stack(
+      fit: StackFit.expand,
       children: <Widget>[
         Positioned.fill(child: ColoredBox(color: tokens.bg)),
         Positioned.fill(
@@ -25,12 +26,14 @@ class SlopDeskBackground extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: RadialGradient(
-                  center: const Alignment(-0.55, -0.85),
-                  radius: 1.15,
+                  center: const Alignment(-0.56, -1.05),
+                  radius: 1.25,
                   colors: <Color>[
-                    tokens.glowPrimary,
-                    Colors.transparent,
+                    tokens.bgBloom,
+                    // Fade to the same colour, not transparent black (CSS-style)
+                    tokens.bgBloom.withValues(alpha: 0),
                   ],
+                  stops: const <double>[0.0, 0.65],
                 ),
               ),
             ),
@@ -41,12 +44,32 @@ class SlopDeskBackground extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: RadialGradient(
-                  center: const Alignment(0.82, -0.65),
-                  radius: 0.95,
+                  center: const Alignment(0.76, -0.76),
+                  radius: 1.0,
                   colors: <Color>[
-                    tokens.glowAccent,
-                    Colors.transparent,
+                    tokens.accentSoft,
+                    // Fade to the same colour, not transparent black (CSS-style)
+                    tokens.accentSoft.withValues(alpha: 0),
                   ],
+                  stops: const <double>[0.0, 0.58],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(0.0, 1.0),
+                  radius: 1.25,
+                  colors: <Color>[
+                    tokens.bgEdge,
+                    // Fade to the same colour, not transparent black (CSS-style)
+                    tokens.bgEdge.withValues(alpha: 0),
+                  ],
+                  stops: const <double>[0.0, 0.72],
                 ),
               ),
             ),
@@ -56,6 +79,82 @@ class SlopDeskBackground extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Architectural 24px micro-dot studio backdrop matching `.lg-canvas-bg`.
+class SlopCanvasBackground extends StatelessWidget {
+  const SlopCanvasBackground({
+    super.key,
+    required this.tokens,
+    required this.child,
+    this.dotSpacing = 24.0,
+    this.dotRadius = 1.0,
+  });
+
+  final SlopTokens tokens;
+  final Widget child;
+  final double dotSpacing;
+  final double dotRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(
+          child: IgnorePointer(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _CanvasDotMatrixPainter(
+                  backgroundColor: tokens.bgCanvas,
+                  dotColor: tokens.borderStrong,
+                  spacing: dotSpacing,
+                  radius: dotRadius,
+                ),
+              ),
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+class _CanvasDotMatrixPainter extends CustomPainter {
+  const _CanvasDotMatrixPainter({
+    required this.backgroundColor,
+    required this.dotColor,
+    required this.spacing,
+    required this.radius,
+  });
+
+  final Color backgroundColor;
+  final Color dotColor;
+  final double spacing;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = backgroundColor,
+    );
+    if (spacing <= 0 || size.width <= 0 || size.height <= 0) return;
+    final dotPaint = Paint()..color = dotColor;
+    final half = spacing / 2.0;
+    for (var y = half; y < size.height; y += spacing) {
+      for (var x = half; x < size.width; x += spacing) {
+        canvas.drawCircle(Offset(x, y), radius, dotPaint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CanvasDotMatrixPainter oldDelegate) =>
+      oldDelegate.backgroundColor != backgroundColor ||
+      oldDelegate.dotColor != dotColor ||
+      oldDelegate.spacing != spacing ||
+      oldDelegate.radius != radius;
 }
 
 /// Core Apple-style Liquid Glass vessel with backdrop blur, translucency,
@@ -195,32 +294,50 @@ class SlopOrbButton extends StatelessWidget {
     this.size = 38,
     this.active = false,
     this.activeColor,
+    this.iconColor,
+    this.useAccentFill = false,
     this.badgeCount = 0,
     this.enableBlur = false,
+    this.iconBuilder,
+    this.overlay,
+    this.disabledOpacity = 1.0,
   });
 
   final SlopTokens tokens;
   final IconData icon;
+
+  /// Custom glyph painter (used where Material has no matching icon, e.g. the
+  /// website's lucide Eraser). Receives the resolved foreground colour/size.
+  final Widget Function(Color color, double size)? iconBuilder;
+
+  /// Optional decoration painted on top of the orb (e.g. the pen colour dot).
+  final Widget? overlay;
+
+  /// Opacity applied when [onTap] is null (website `disabled:opacity-35`).
+  final double disabledOpacity;
   final VoidCallback? onTap;
   final String? tooltip;
   final double size;
   final bool active;
   final Color? activeColor;
+  final Color? iconColor;
+  final bool useAccentFill;
   final int badgeCount;
   final bool enableBlur;
 
   @override
   Widget build(BuildContext context) {
     final bgColor = active
-        ? (activeColor ?? tokens.accent)
-        : tokens.glassStrong;
-    final fgColor = active
-        ? (activeColor != null
-            ? (contrastRatio(activeColor!, Colors.white) >= 3.2
-                ? Colors.white
-                : const Color(0xFF141113))
-            : tokens.accentFg)
-        : tokens.text;
+        ? (activeColor ?? (useAccentFill ? tokens.accent : tokens.activeBg))
+        : tokens.glassOrb;
+    final fgColor = iconColor ??
+        (active
+            ? (activeColor != null
+                ? (contrastRatio(activeColor!, Colors.white) >= 3.2
+                    ? Colors.white
+                    : const Color(0xFF141113))
+                : (useAccentFill ? tokens.accentFg : tokens.activeInk))
+            : tokens.ink);
 
     final orbContent = Container(
       width: size,
@@ -251,7 +368,9 @@ class SlopOrbButton extends StatelessWidget {
         ],
       ),
       alignment: Alignment.center,
-      child: Icon(icon, size: size * 0.46, color: fgColor),
+      child: iconBuilder != null
+          ? iconBuilder!(fgColor, size * 0.46)
+          : Icon(icon, size: size * 0.46, color: fgColor),
     );
 
     Widget button = Material(
@@ -269,6 +388,17 @@ class SlopOrbButton extends StatelessWidget {
             : orbContent,
       ),
     );
+
+    if (overlay != null) {
+      button = Stack(
+        clipBehavior: Clip.none,
+        children: <Widget>[button, Positioned.fill(child: IgnorePointer(child: overlay!))],
+      );
+    }
+
+    if (onTap == null && disabledOpacity < 1.0) {
+      button = Opacity(opacity: disabledOpacity, child: button);
+    }
 
     if (badgeCount > 0) {
       button = Stack(
@@ -333,9 +463,14 @@ class SlopGlassModal extends StatelessWidget {
           strong: true,
           borderRadius: 32,
           padding: padding,
-          child: DefaultTextStyle.merge(
-            style: TextStyle(color: tokens.text),
-            child: child,
+          // Transparent Material above the glass fill so ListTiles/InkWells
+          // inside modals paint their ink on top of the glass background.
+          child: Material(
+            type: MaterialType.transparency,
+            child: DefaultTextStyle.merge(
+              style: TextStyle(color: tokens.text),
+              child: child,
+            ),
           ),
         ),
       ),
@@ -356,6 +491,8 @@ class SlopGlassButton extends StatelessWidget {
     this.expand = false,
     this.foreground,
     this.background,
+    this.iconColor,
+    this.accentIconOrb = false,
   });
 
   final SlopTokens tokens;
@@ -370,10 +507,16 @@ class SlopGlassButton extends StatelessWidget {
   final Color? foreground;
   final Color? background;
 
+  /// Optional icon tint (website e.g. accent pencil on secondary buttons).
+  final Color? iconColor;
+
+  /// Website Quick Note CTA: icon inside a 24px accent orb (`pl-2.5`).
+  final bool accentIconOrb;
+
   @override
   Widget build(BuildContext context) {
-    final fg = foreground ?? (primary ? tokens.accentFg : tokens.text);
-    final bg = background ?? (primary ? tokens.accent : tokens.surfaceRaised);
+    final fg = foreground ?? (primary ? tokens.activeInk : tokens.ink);
+    final bg = background ?? (primary ? tokens.activeBg : tokens.glassOrb);
     final child = Row(
       mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -384,8 +527,19 @@ class SlopGlassButton extends StatelessWidget {
             height: 14,
             child: CircularProgressIndicator(strokeWidth: 2, color: fg),
           )
-        else if (icon != null) ...<Widget>[
-          Icon(icon, size: 15, color: fg),
+        else if (icon != null && accentIconOrb) ...<Widget>[
+          Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: tokens.accent,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 14, color: Colors.white),
+          ),
+          const SizedBox(width: 8),
+        ] else if (icon != null) ...<Widget>[
+          Icon(icon, size: 15, color: iconColor ?? fg),
           const SizedBox(width: 7),
         ],
         Flexible(
@@ -407,7 +561,9 @@ class SlopGlassButton extends StatelessWidget {
         onTap: loading ? null : onPressed,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          padding: accentIconOrb
+              ? const EdgeInsets.fromLTRB(10, 7, 16, 7)
+              : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(999),
@@ -644,11 +800,11 @@ class _SlopLiquidSegmentedRowState<T> extends State<SlopLiquidSegmentedRow<T>>
                   height: (bottom - top).clamp(0.0, double.infinity),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: isAccent ? tokens.accent : tokens.surfaceRaised,
+                      color: isAccent ? tokens.accent : tokens.activeBg,
                       borderRadius: BorderRadius.circular(999),
                       border: isAccent
                           ? null
-                          : Border.all(color: tokens.glassBorder),
+                          : Border.all(color: Colors.transparent),
                       boxShadow: <BoxShadow>[
                         BoxShadow(
                           color: tokens.glassShadowColor,
@@ -686,7 +842,7 @@ class _SlopLiquidSegmentedRowState<T> extends State<SlopLiquidSegmentedRow<T>>
                               color: widget.options[i].value == widget.selectedValue
                                   ? (widget.options[i].accent
                                       ? tokens.accentFg
-                                      : tokens.accent)
+                                      : tokens.activeInk)
                                   : tokens.textMuted,
                             ),
                             if (widget.options[i].label.isNotEmpty)
@@ -699,7 +855,7 @@ class _SlopLiquidSegmentedRowState<T> extends State<SlopLiquidSegmentedRow<T>>
                                 color: widget.options[i].value == widget.selectedValue
                                     ? (widget.options[i].accent
                                         ? tokens.accentFg
-                                        : tokens.text)
+                                        : tokens.activeInk)
                                     : tokens.textMuted,
                                 fontSize: 12,
                                 fontWeight:
@@ -720,3 +876,6 @@ class _SlopLiquidSegmentedRowState<T> extends State<SlopLiquidSegmentedRow<T>>
     );
   }
 }
+
+typedef SlopOrb = SlopOrbButton;
+typedef SlopPill = SlopGlassPill;

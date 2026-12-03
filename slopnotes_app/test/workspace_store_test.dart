@@ -14,7 +14,8 @@ void main() {
 
     final ws = WorkspaceStore(storage: IoPlatformStorage(rootDirectory: tmp));
     await ws.load();
-    expect(ws.activeNotebooks.length, 1);
+    // Website buildSeedState: a fresh install starts with no notebooks.
+    expect(ws.activeNotebooks, isEmpty);
 
     final nb = await ws.createNotebook('AC116 Accounting', courseCode: 'AC116');
     await ws.toggleFavouriteNotebook(nb.id);

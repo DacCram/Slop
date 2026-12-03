@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 /// Focused tool set (Pencil intentionally removed per UX spec).
 enum InkTool { pan, lasso, pen, highlighter, eraser, shapes, text }
 
+/// Pen sub-styles for stroke geometry and rendering.
+enum PenStyle { pen, fountain, ballpoint, pencil, brush }
+
 /// One sampled Pencil point in normalized page coordinates.
 ///
 /// `x` and `y` are fractions of the page/canvas width and height, so they are
@@ -82,6 +85,8 @@ class InkStroke {
     this.width = 0.0034,
     this.tool = InkTool.pen,
     this.colorArgb = 0xF0141413,
+    this.penStyle = PenStyle.pen,
+    this.shapeKind,
   });
 
   final String id;
@@ -93,6 +98,8 @@ class InkStroke {
   final double width;
   final InkTool tool;
   final int colorArgb;
+  final PenStyle penStyle;
+  final String? shapeKind;
 
   double widthAt(InkPoint point) {
     if (tool == InkTool.highlighter) {
@@ -129,6 +136,9 @@ class InkStroke {
     double? width,
     InkTool? tool,
     int? colorArgb,
+    PenStyle? penStyle,
+    String? shapeKind,
+    bool clearShapeKind = false,
   }) {
     return InkStroke(
       id: id ?? this.id,
@@ -137,6 +147,8 @@ class InkStroke {
       width: width ?? this.width,
       tool: tool ?? this.tool,
       colorArgb: colorArgb ?? this.colorArgb,
+      penStyle: penStyle ?? this.penStyle,
+      shapeKind: clearShapeKind ? null : (shapeKind ?? this.shapeKind),
     );
   }
 
@@ -145,6 +157,8 @@ class InkStroke {
       'id': id,
       'w': _round(width),
       if (tool != InkTool.pen) 't': tool.name,
+      if (penStyle != PenStyle.pen) 'st': penStyle.name,
+      if (shapeKind != null) 'sk': shapeKind,
       if (colorArgb != 0xF0141413) 'c': colorArgb,
       'p': <Object?>[for (final point in points) point.toJson()],
     };
@@ -170,6 +184,12 @@ class InkStroke {
     }
     final toolName = value['t']?.toString();
     final tool = toolName == 'highlighter' ? InkTool.highlighter : InkTool.pen;
+    final styleName = value['st']?.toString();
+    final penStyle = PenStyle.values.firstWhere(
+      (s) => s.name == styleName,
+      orElse: () => PenStyle.pen,
+    );
+    final shapeKind = value['sk']?.toString();
     final colorArgb = (value['c'] as num?)?.toInt() ?? 0xF0141413;
     return InkStroke(
       id: value['id']?.toString() ?? _newStrokeId(),
@@ -178,6 +198,8 @@ class InkStroke {
       width: _asDouble(value['w']) ?? 0.0034,
       tool: tool,
       colorArgb: colorArgb,
+      penStyle: penStyle,
+      shapeKind: shapeKind,
     );
   }
 }
@@ -229,7 +251,26 @@ class InkDocument extends ChangeNotifier {
 
   int strokeCountForPage(int pageIndex) => _pages[pageIndex]?.length ?? 0;
 
+  bool _undoGroupOpen = false;
+  bool _undoGroupPushed = false;
+
+  /// Groups every change until [endUndoGroup] into ONE undo step (website:
+  /// one eraser gesture = one undoable commit).
+  void beginUndoGroup() {
+    _undoGroupOpen = true;
+    _undoGroupPushed = false;
+  }
+
+  void endUndoGroup() {
+    _undoGroupOpen = false;
+    _undoGroupPushed = false;
+  }
+
   void _pushUndoSnapshot() {
+    if (_undoGroupOpen) {
+      if (_undoGroupPushed) return;
+      _undoGroupPushed = true;
+    }
     final snap = <int, List<InkStroke>>{
       for (final e in _pages.entries) e.key: List<InkStroke>.of(e.value),
     };
@@ -276,7 +317,11 @@ class InkDocument extends ChangeNotifier {
     double width = 0.0034,
     InkTool tool = InkTool.pen,
     int colorArgb = 0xF0141413,
+    PenStyle penStyle = PenStyle.pen,
+    String? shapeKind,
   }) {
+    // A new stroke always starts a fresh undo step.
+    endUndoGroup();
     commitActive();
     _active = InkStroke(
       id: _newStrokeId(),
@@ -285,6 +330,8 @@ class InkDocument extends ChangeNotifier {
       width: width,
       tool: tool,
       colorArgb: colorArgb,
+      penStyle: penStyle,
+      shapeKind: shapeKind,
     );
     _activeNotifier.notify();
   }
@@ -340,6 +387,24 @@ class InkDocument extends ChangeNotifier {
     _active = null;
     _activeNotifier.notify();
   }
+
+  /// Replaces every page's strokes at once (version restore).
+  void replaceAllPages(
+    Map<int, List<InkStroke>> next, {
+    bool recordUndo = true,
+  }) {
+    if (recordUndo) _pushUndoSnapshot();
+    _pages.clear();
+    for (final e in next.entries) {
+      if (e.value.isNotEmpty) _pages[e.key] = List<InkStroke>.of(e.value);
+    }
+    _revision++;
+    notifyListeners();
+  }
+
+  Map<int, List<InkStroke>> snapshotPages() => <int, List<InkStroke>>{
+        for (final e in _pages.entries) e.key: List<InkStroke>.of(e.value),
+      };
 
   void replacePageStrokes(
     int pageIndex,
@@ -412,7 +477,7 @@ class InkDocument extends ChangeNotifier {
         continue;
       }
       changed++;
-      if (pixelMode && stroke.points.length > 2) {
+      if (pixelMode && stroke.points.length >= 2) {
         kept.addAll(_splitStrokeByEraser(stroke, from, to, radius));
       }
     }
@@ -553,34 +618,153 @@ List<InkStroke> _splitStrokeByEraser(
   Offset eB,
   double radius,
 ) {
+  final pts = stroke.points;
+  if (pts.length < 2) return const <InkStroke>[];
+
+  final r = radius + stroke.width * 0.5;
   final out = <InkStroke>[];
   var current = <InkPoint>[];
-  for (final pt in stroke.points) {
-    final hit =
-        _distanceToSegment(pt.offset, eA, eB) <= radius + stroke.width * 0.5;
-    if (hit) {
-      if (current.length >= 2) {
-        out.add(
-          stroke.copyWith(
-            id: _newStrokeId(),
-            points: List<InkPoint>.of(current),
-          ),
-        );
+
+  void flushCurrent() {
+    if (current.length >= 2) {
+      out.add(
+        stroke.copyWith(
+          id: _newStrokeId(),
+          points: List<InkPoint>.of(current),
+        ),
+      );
+    }
+    current = <InkPoint>[];
+  }
+
+  InkPoint lerpPt(InkPoint a, InkPoint b, double t) => InkPoint(
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        pressure: a.pressure + (b.pressure - a.pressure) * t,
+        tilt: a.tilt + (b.tilt - a.tilt) * t,
+        t: (a.t + (b.t - a.t) * t).round(),
+      );
+
+  for (var i = 1; i < pts.length; i++) {
+    final a = pts[i - 1];
+    final b = pts[i];
+    final segHit = _distanceBetweenSegments(a.offset, b.offset, eA, eB) <= r;
+    if (!segHit) {
+      if (i == 1) {
+        current.add(a);
       }
-      current = <InkPoint>[];
-    } else {
-      current.add(pt);
+      current.add(b);
+      continue;
+    }
+
+    final hitInterval = _capsuleSegmentHitInterval(a.offset, b.offset, eA, eB, r);
+    final t0 = hitInterval.$1;
+    final t1 = hitInterval.$2;
+
+    if (i == 1 && t0 > 0.0) {
+      current.add(a);
+    }
+    if (t0 > 1e-6) {
+      current.add(lerpPt(a, b, t0));
+    }
+    flushCurrent();
+    if (t1 < 1.0 - 1e-6) {
+      current.add(lerpPt(a, b, t1));
+      current.add(b);
     }
   }
-  if (current.length >= 2) {
-    out.add(
-      stroke.copyWith(
-        id: _newStrokeId(),
-        points: List<InkPoint>.of(current),
-      ),
-    );
-  }
+
+  flushCurrent();
   return out;
+}
+
+/// Computes the contiguous parameter interval `[t0, t1] ⊆ [0, 1]` where
+/// segment `(a, b)` lies within `r` of capsule segment `(eA, eB)`.
+(double, double) _capsuleSegmentHitInterval(
+  Offset a,
+  Offset b,
+  Offset eA,
+  Offset eB,
+  double r,
+) {
+  final ab = b - a;
+  final abLenSq = ab.dx * ab.dx + ab.dy * ab.dy;
+  if (abLenSq <= 1e-18) {
+    return (0.0, 1.0);
+  }
+
+  double distAt(double t) => _distanceToSegment(a + ab * t, eA, eB);
+
+  // Collect all critical candidate t values where min distance can occur:
+  // endpoints 0, 1; projections of eA and eB onto (a, b); and segment crossing.
+  final candidates = <double>[
+    0.0,
+    1.0,
+    (((eA.dx - a.dx) * ab.dx + (eA.dy - a.dy) * ab.dy) / abLenSq)
+        .clamp(0.0, 1.0),
+    (((eB.dx - a.dx) * ab.dx + (eB.dy - a.dy) * ab.dy) / abLenSq)
+        .clamp(0.0, 1.0),
+  ];
+
+  final eDir = eB - eA;
+  final eLenSq = eDir.dx * eDir.dx + eDir.dy * eDir.dy;
+  if (eLenSq > 1e-18) {
+    final rVec = a - eA;
+    final bDot = ab.dx * eDir.dx + ab.dy * eDir.dy;
+    final denom = abLenSq * eLenSq - bDot * bDot;
+    if (denom.abs() > 1e-18) {
+      final c = ab.dx * rVec.dx + ab.dy * rVec.dy;
+      final f = eDir.dx * rVec.dx + eDir.dy * rVec.dy;
+      candidates.add(((bDot * f - c * eLenSq) / denom).clamp(0.0, 1.0));
+    }
+  }
+
+  var tStar = 0.0;
+  var minDist = distAt(0.0);
+  for (var k = 1; k < candidates.length; k++) {
+    final t = candidates[k];
+    final d = distAt(t);
+    if (d < minDist) {
+      minDist = d;
+      tStar = t;
+    }
+  }
+
+  double t0;
+  if (distAt(0.0) <= r) {
+    t0 = 0.0;
+  } else {
+    var lo = 0.0;
+    var hi = tStar;
+    for (var step = 0; step < 50; step++) {
+      final mid = 0.5 * (lo + hi);
+      if (distAt(mid) <= r) {
+        hi = mid;
+      } else {
+        lo = mid;
+      }
+    }
+    t0 = lo;
+  }
+
+  double t1;
+  if (distAt(1.0) <= r) {
+    t1 = 1.0;
+  } else {
+    var lo = tStar;
+    var hi = 1.0;
+    for (var step = 0; step < 50; step++) {
+      final mid = 0.5 * (lo + hi);
+      if (distAt(mid) <= r) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    t1 = hi;
+  }
+
+  return (t0, t1);
 }
 
 double _distanceToSegment(Offset point, Offset a, Offset b) {
@@ -595,7 +779,34 @@ double _distanceToSegment(Offset point, Offset a, Offset b) {
   return (point - projection).distance;
 }
 
+bool _segmentsIntersect(Offset a, Offset b, Offset c, Offset d) {
+  double cross(Offset o, Offset p, Offset q) =>
+      (p.dx - o.dx) * (q.dy - o.dy) - (p.dy - o.dy) * (q.dx - o.dx);
+  bool onSeg(Offset p, Offset q, Offset r) =>
+      q.dx >= math.min(p.dx, r.dx) - 1e-9 &&
+      q.dx <= math.max(p.dx, r.dx) + 1e-9 &&
+      q.dy >= math.min(p.dy, r.dy) - 1e-9 &&
+      q.dy <= math.max(p.dy, r.dy) + 1e-9;
+
+  final d1 = cross(c, d, a);
+  final d2 = cross(c, d, b);
+  final d3 = cross(a, b, c);
+  final d4 = cross(a, b, d);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
+      ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+  if (d1.abs() <= 1e-9 && onSeg(c, a, d)) return true;
+  if (d2.abs() <= 1e-9 && onSeg(c, b, d)) return true;
+  if (d3.abs() <= 1e-9 && onSeg(a, c, b)) return true;
+  if (d4.abs() <= 1e-9 && onSeg(a, d, b)) return true;
+  return false;
+}
+
 double _distanceBetweenSegments(Offset a, Offset b, Offset c, Offset d) {
+  if (_segmentsIntersect(a, b, c, d)) {
+    return 0.0;
+  }
   var minD = _distanceToSegment(a, c, d);
   minD = math.min(minD, _distanceToSegment(b, c, d));
   minD = math.min(minD, _distanceToSegment(c, a, b));

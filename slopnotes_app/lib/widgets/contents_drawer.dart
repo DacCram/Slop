@@ -181,7 +181,9 @@ class _ContentsDrawerState extends State<ContentsDrawer> {
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: ListTile(
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: ListTile(
                             dense: true,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -251,6 +253,7 @@ class _ContentsDrawerState extends State<ContentsDrawer> {
                                   ],
                                 ),
                               ],
+                            ),
                             ),
                           ),
                         );

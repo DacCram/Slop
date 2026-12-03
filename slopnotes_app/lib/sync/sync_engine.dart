@@ -626,12 +626,30 @@ class SyncEngine extends ChangeNotifier {
     String base,
     String token,
   ) async {
-    final candidates = <String, PagePrintout>{};
+    // blobId -> (local storage path, display name)
+    final candidates = <String, ({String path, String name})>{};
     for (final pg in workspace.activePages) {
       for (final pr in pg.printouts) {
         final bId = pr.canonicalPdfBlobId ?? pr.blobId;
         if (bId != null && bId.isNotEmpty && !_uploadedBlobs.contains(bId)) {
-          candidates[bId] = pr;
+          candidates[bId] = (path: pr.storedPath, name: pr.fileName);
+        }
+      }
+      // Pictures and audio clips inserted on this device (website
+      // `PageImageItem.blobId` / `AudioClipMeta.blobId`).
+      for (final key in const <String>['images', 'audioClips']) {
+        final list = pg.webExtra?[key];
+        if (list is! List) continue;
+        for (final item in list) {
+          if (item is! Map) continue;
+          final bId = item['blobId']?.toString();
+          if (bId == null || bId.isEmpty || _uploadedBlobs.contains(bId)) {
+            continue;
+          }
+          candidates[bId] = (
+            path: assetBlobPath(bId),
+            name: item['fileName']?.toString() ?? bId,
+          );
         }
       }
     }
@@ -639,7 +657,7 @@ class SyncEngine extends ChangeNotifier {
     for (final entry in candidates.entries) {
       final blobId = entry.key;
       final pr = entry.value;
-      final bytes = await workspace.storage.readBytes(pr.storedPath);
+      final bytes = await workspace.storage.readBytes(pr.path);
       if (bytes == null || bytes.isEmpty) continue;
 
       final uri = Uri.parse('$base/api/blobs/${Uri.encodeComponent(blobId)}');
@@ -658,7 +676,7 @@ class SyncEngine extends ChangeNotifier {
           headers: <String, String>{
             'Authorization': 'Bearer $token',
             'Content-Type': 'application/octet-stream',
-            'X-Blob-Name': Uri.encodeComponent(pr.fileName),
+            'X-Blob-Name': Uri.encodeComponent(pr.name),
           },
           body: bytes,
         );
@@ -669,6 +687,35 @@ class SyncEngine extends ChangeNotifier {
       } catch (_) {}
     }
     await _persistState();
+  }
+
+  /// Local storage path for a page asset blob (picture or audio clip).
+  static String assetBlobPath(String blobId) => 'blobs/$blobId';
+
+  /// Loads a page asset blob from local storage, downloading it from
+  /// `/api/blobs/:id` when this device has not seen it yet.
+  Future<Uint8List?> ensureAssetBlob(String blobId) async {
+    final path = assetBlobPath(blobId);
+    final existing = await workspace.storage.readBytes(path);
+    if (existing != null && existing.isNotEmpty) return existing;
+    final token = settingsStore.notesAuthToken.trim();
+    final base = _baseUrl();
+    if (blobId.isEmpty || token.isEmpty || base.isEmpty) return null;
+    final client = httpClient ?? http.Client();
+    try {
+      final res = await client.get(
+        Uri.parse('$base/api/blobs/${Uri.encodeComponent(blobId)}'),
+        headers: <String, String>{'Authorization': 'Bearer $token'},
+      );
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) return null;
+      await workspace.storage.writeBytes(path, res.bodyBytes);
+      _uploadedBlobs.add(blobId);
+      return res.bodyBytes;
+    } catch (_) {
+      return null;
+    } finally {
+      if (httpClient == null) client.close();
+    }
   }
 
   /// Downloads a missing printout original from `/api/blobs/:id` on demand.

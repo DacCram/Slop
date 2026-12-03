@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../theme/slop_theme.dart';
+import 'ink.dart';
 
 enum EraserMode { stroke, pixel }
 
@@ -8,15 +9,17 @@ enum LassoMode { freeform, rect }
 @immutable
 class SlopSettings {
   const SlopSettings({
-    this.surfaceMode = SlopSurfaceMode.fuchsia,
+    this.surfaceMode = SlopSurfaceMode.system,
     this.shadeIndex = 0,
-    this.themePreset = SlopThemePreset.rose,
-    this.fontMode = SlopFontMode.defaultFont,
+    this.surfaceShades = const <String, int>{},
+    this.themePreset = SlopThemePreset.terracotta,
+    this.fontMode = SlopFontMode.sans,
     this.penThickness = 3.0,
-    this.penColorHex = '#1A1A1A',
-    this.highlighterThickness = 16.0,
-    this.highlighterColorHex = '#FDE047',
-    this.eraserThickness = 18.0,
+    this.penColorHex = '#000000',
+    this.penStyle = PenStyle.pen,
+    this.highlighterThickness = 20.0,
+    this.highlighterColorHex = '#FFF200',
+    this.eraserThickness = 14.0,
     this.eraserMode = EraserMode.stroke,
     this.lassoMode = LassoMode.freeform,
     this.shapeSnapEnabled = true,
@@ -26,6 +29,7 @@ class SlopSettings {
     this.handwritingCleanupEnabled = true,
     this.scribbleEraseEnabled = false,
     this.fingerDrawingEnabled = false,
+    this.rulerVisible = false,
     this.darkPaper = false,
     this.overviewPinned = false,
     this.quickNotesNotebookId,
@@ -39,11 +43,13 @@ class SlopSettings {
 
   final SlopSurfaceMode surfaceMode;
   final int shadeIndex;
+  final Map<String, int> surfaceShades;
   final SlopThemePreset themePreset;
   final SlopFontMode fontMode;
 
   final double penThickness;
   final String penColorHex;
+  final PenStyle penStyle;
   final double highlighterThickness;
   final String highlighterColorHex;
   final double eraserThickness;
@@ -57,6 +63,7 @@ class SlopSettings {
   final bool handwritingCleanupEnabled;
   final bool scribbleEraseEnabled;
   final bool fingerDrawingEnabled;
+  final bool rulerVisible;
   final bool darkPaper;
   final bool overviewPinned;
   final String? quickNotesNotebookId;
@@ -68,25 +75,45 @@ class SlopSettings {
   final String? lastOpenPageId;
   final String? lastOpenNotebookId;
 
+  /// Website alias for [shapeSnapEnabled].
+  bool get holdToSnap => shapeSnapEnabled;
+
+  /// Returns the effective shade index for [mode], preferring per-mode saved
+  /// shades, then legacy [shadeIndex] if [mode] is active, else mode default.
+  int effectiveShadeFor(SlopSurfaceMode mode) {
+    if (mode == SlopSurfaceMode.system) return 0;
+    final saved = surfaceShades[mode.name];
+    if (saved != null) return saved.clamp(0, 5);
+    if (mode == surfaceMode) return shadeIndex.clamp(0, 5);
+    for (final info in kSurfaceModes) {
+      if (info.mode == mode) return info.defaultShadeIndex;
+    }
+    return 0;
+  }
+
   SlopSettings copyWith({
     SlopSurfaceMode? surfaceMode,
     int? shadeIndex,
+    Map<String, int>? surfaceShades,
     SlopThemePreset? themePreset,
     SlopFontMode? fontMode,
     double? penThickness,
     String? penColorHex,
+    PenStyle? penStyle,
     double? highlighterThickness,
     String? highlighterColorHex,
     double? eraserThickness,
     EraserMode? eraserMode,
     LassoMode? lassoMode,
     bool? shapeSnapEnabled,
+    bool? holdToSnap,
     bool? highlighterStraightenEnabled,
     bool? autoFadeChromeEnabled,
     bool? pencilHoverPreviewEnabled,
     bool? handwritingCleanupEnabled,
     bool? scribbleEraseEnabled,
     bool? fingerDrawingEnabled,
+    bool? rulerVisible,
     bool? darkPaper,
     bool? overviewPinned,
     String? quickNotesNotebookId,
@@ -102,16 +129,19 @@ class SlopSettings {
     return SlopSettings(
       surfaceMode: surfaceMode ?? this.surfaceMode,
       shadeIndex: shadeIndex ?? this.shadeIndex,
+      surfaceShades: surfaceShades ?? this.surfaceShades,
       themePreset: themePreset ?? this.themePreset,
       fontMode: fontMode ?? this.fontMode,
       penThickness: penThickness ?? this.penThickness,
       penColorHex: penColorHex ?? this.penColorHex,
+      penStyle: penStyle ?? this.penStyle,
       highlighterThickness: highlighterThickness ?? this.highlighterThickness,
       highlighterColorHex: highlighterColorHex ?? this.highlighterColorHex,
       eraserThickness: eraserThickness ?? this.eraserThickness,
       eraserMode: eraserMode ?? this.eraserMode,
       lassoMode: lassoMode ?? this.lassoMode,
-      shapeSnapEnabled: shapeSnapEnabled ?? this.shapeSnapEnabled,
+      shapeSnapEnabled:
+          shapeSnapEnabled ?? holdToSnap ?? this.shapeSnapEnabled,
       highlighterStraightenEnabled:
           highlighterStraightenEnabled ?? this.highlighterStraightenEnabled,
       autoFadeChromeEnabled:
@@ -122,6 +152,7 @@ class SlopSettings {
           handwritingCleanupEnabled ?? this.handwritingCleanupEnabled,
       scribbleEraseEnabled: scribbleEraseEnabled ?? this.scribbleEraseEnabled,
       fingerDrawingEnabled: fingerDrawingEnabled ?? this.fingerDrawingEnabled,
+      rulerVisible: rulerVisible ?? this.rulerVisible,
       darkPaper: darkPaper ?? this.darkPaper,
       overviewPinned: overviewPinned ?? this.overviewPinned,
       quickNotesNotebookId: quickNotesNotebookId ?? this.quickNotesNotebookId,
@@ -140,10 +171,12 @@ class SlopSettings {
   Map<String, Object?> toJson() => <String, Object?>{
     'surfaceMode': surfaceMode.name,
     'shadeIndex': shadeIndex,
+    'surfaceShades': surfaceShades,
     'themePreset': themePreset.name,
     'fontMode': fontMode.name,
     'penThickness': penThickness,
     'penColorHex': penColorHex,
+    if (penStyle != PenStyle.pen) 'penStyle': penStyle.name,
     'highlighterThickness': highlighterThickness,
     'highlighterColorHex': highlighterColorHex,
     'eraserThickness': eraserThickness,
@@ -156,6 +189,7 @@ class SlopSettings {
     'handwritingCleanupEnabled': handwritingCleanupEnabled,
     'scribbleEraseEnabled': scribbleEraseEnabled,
     'fingerDrawingEnabled': fingerDrawingEnabled,
+    'rulerVisible': rulerVisible,
     'darkPaper': darkPaper,
     'overviewPinned': overviewPinned,
     if (quickNotesNotebookId != null)
@@ -169,34 +203,39 @@ class SlopSettings {
   };
 
   static SlopSettings fromJson(Map<String, Object?> map) {
+    final parsedMode = _parseSurfaceMode(
+      (map['surfaceMode'] ?? map['mode'])?.toString(),
+    );
+    final parsedShades = _parseSurfaceShades(map['surfaceShades']);
+    final fallbackShade =
+        parsedShades[parsedMode.name] ?? _defaultShadeForMode(parsedMode);
+
     return SlopSettings(
-      surfaceMode: _enumByName(
-        SlopSurfaceMode.values,
-        map['surfaceMode']?.toString(),
-        SlopSurfaceMode.fuchsia,
-      ),
-      shadeIndex: ((map['shadeIndex'] as num?)?.toInt() ?? 0).clamp(0, 5),
+      surfaceMode: parsedMode,
+      shadeIndex:
+          (_parseInt(map['shadeIndex']) ?? fallbackShade).clamp(0, 5),
+      surfaceShades: parsedShades,
       themePreset: _enumByName(
         SlopThemePreset.values,
-        map['themePreset']?.toString(),
-        SlopThemePreset.rose,
+        (map['themePreset'] ?? map['preset'])?.toString(),
+        SlopThemePreset.terracotta,
       ),
-      fontMode: _enumByName(
-        SlopFontMode.values,
-        map['fontMode']?.toString(),
-        SlopFontMode.defaultFont,
-      ),
+      fontMode: _parseFontMode(map['fontMode']?.toString()),
       penThickness:
-          ((map['penThickness'] as num?)?.toDouble() ?? 3.0).clamp(1.0, 20.0),
-      penColorHex: map['penColorHex']?.toString() ?? '#1A1A1A',
+          (_parseDouble(map['penThickness']) ?? 3.0).clamp(1.0, 20.0),
+      penColorHex: map['penColorHex']?.toString() ?? '#000000',
+      penStyle: _enumByName(
+        PenStyle.values,
+        map['penStyle']?.toString(),
+        PenStyle.pen,
+      ),
       highlighterThickness:
-          ((map['highlighterThickness'] as num?)?.toDouble() ?? 16.0)
+          (_parseDouble(map['highlighterThickness']) ?? 20.0)
               .clamp(8.0, 48.0),
       highlighterColorHex:
-          map['highlighterColorHex']?.toString() ?? '#FDE047',
+          map['highlighterColorHex']?.toString() ?? '#FFF200',
       eraserThickness:
-          ((map['eraserThickness'] as num?)?.toDouble() ?? 18.0)
-              .clamp(6.0, 60.0),
+          (_parseDouble(map['eraserThickness']) ?? 14.0).clamp(6.0, 60.0),
       eraserMode: _enumByName(
         EraserMode.values,
         map['eraserMode']?.toString(),
@@ -207,18 +246,37 @@ class SlopSettings {
         map['lassoMode']?.toString(),
         LassoMode.freeform,
       ),
-      shapeSnapEnabled: map['shapeSnapEnabled'] as bool? ?? true,
-      highlighterStraightenEnabled:
-          map['highlighterStraightenEnabled'] as bool? ?? true,
-      autoFadeChromeEnabled: map['autoFadeChromeEnabled'] as bool? ?? false,
-      pencilHoverPreviewEnabled:
-          map['pencilHoverPreviewEnabled'] as bool? ?? true,
-      handwritingCleanupEnabled:
-          map['handwritingCleanupEnabled'] as bool? ?? true,
-      scribbleEraseEnabled: map['scribbleEraseEnabled'] as bool? ?? false,
-      fingerDrawingEnabled: map['fingerDrawingEnabled'] as bool? ?? false,
-      darkPaper: map['darkPaper'] as bool? ?? false,
-      overviewPinned: map['overviewPinned'] as bool? ?? false,
+      shapeSnapEnabled: _parseBool(
+        map['shapeSnapEnabled'] ?? map['holdToSnap'],
+        fallback: true,
+      ),
+      highlighterStraightenEnabled: _parseBool(
+        map['highlighterStraightenEnabled'],
+        fallback: true,
+      ),
+      autoFadeChromeEnabled: _parseBool(
+        map['autoFadeChromeEnabled'],
+        fallback: false,
+      ),
+      pencilHoverPreviewEnabled: _parseBool(
+        map['pencilHoverPreviewEnabled'],
+        fallback: true,
+      ),
+      handwritingCleanupEnabled: _parseBool(
+        map['handwritingCleanupEnabled'],
+        fallback: true,
+      ),
+      scribbleEraseEnabled: _parseBool(
+        map['scribbleEraseEnabled'],
+        fallback: false,
+      ),
+      fingerDrawingEnabled: _parseBool(
+        map['fingerDrawingEnabled'],
+        fallback: false,
+      ),
+      rulerVisible: _parseBool(map['rulerVisible'], fallback: false),
+      darkPaper: _parseBool(map['darkPaper'], fallback: false),
+      overviewPinned: _parseBool(map['overviewPinned'], fallback: false),
       quickNotesNotebookId: map['quickNotesNotebookId']?.toString(),
       geminiModel: map['geminiModel']?.toString() ?? 'gemini-2.5-flash',
       slopcardsApiUrl: map['slopcardsApiUrl']?.toString() ?? '',
@@ -229,6 +287,104 @@ class SlopSettings {
       lastOpenNotebookId: map['lastOpenNotebookId']?.toString(),
     );
   }
+}
+
+int _defaultShadeForMode(SlopSurfaceMode mode) {
+  if (mode == SlopSurfaceMode.system) return 0;
+  for (final info in kSurfaceModes) {
+    if (info.mode == mode) return info.defaultShadeIndex;
+  }
+  return 0;
+}
+
+int? _parseInt(Object? raw) {
+  if (raw is int) return raw;
+  if (raw is num) {
+    final d = raw.toDouble();
+    return d.isFinite ? d.toInt() : null;
+  }
+  if (raw is String) {
+    final s = raw.trim();
+    final parsedInt = int.tryParse(s);
+    if (parsedInt != null) return parsedInt;
+    final parsedDouble = double.tryParse(s);
+    if (parsedDouble != null && parsedDouble.isFinite) {
+      return parsedDouble.toInt();
+    }
+    return null;
+  }
+  return null;
+}
+
+double? _parseDouble(Object? raw) {
+  if (raw is num) {
+    final d = raw.toDouble();
+    return d.isFinite ? d : null;
+  }
+  if (raw is String) {
+    final d = double.tryParse(raw.trim());
+    return (d != null && d.isFinite) ? d : null;
+  }
+  return null;
+}
+
+bool _parseBool(Object? raw, {required bool fallback}) {
+  if (raw is bool) return raw;
+  if (raw is num) return raw != 0;
+  if (raw is String) {
+    final lower = raw.trim().toLowerCase();
+    if (lower == 'true' || lower == '1') return true;
+    if (lower == 'false' || lower == '0') return false;
+  }
+  return fallback;
+}
+
+SlopSurfaceMode _parseSurfaceMode(String? raw) {
+  if (raw == null) return SlopSurfaceMode.system;
+  switch (raw) {
+    case 'light':
+      return SlopSurfaceMode.sepia;
+    case 'apricot':
+      return SlopSurfaceMode.brown;
+    case 'auto':
+    case 'system':
+      return SlopSurfaceMode.system;
+    default:
+      return _enumByName(SlopSurfaceMode.values, raw, SlopSurfaceMode.system);
+  }
+}
+
+SlopFontMode _parseFontMode(String? raw) {
+  if (raw == null) return SlopFontMode.sans;
+  switch (raw) {
+    case 'default':
+    case 'defaultFont':
+      return SlopFontMode.defaultFont;
+    case 'brutalist-mono':
+    case 'brutalistMono':
+      return SlopFontMode.brutalistMono;
+    case 'sans':
+      return SlopFontMode.sans;
+    case 'mono':
+      return SlopFontMode.mono;
+    default:
+      return _enumByName(SlopFontMode.values, raw, SlopFontMode.sans);
+  }
+}
+
+Map<String, int> _parseSurfaceShades(Object? raw) {
+  if (raw is! Map) return const <String, int>{};
+  final out = <String, int>{};
+  for (final entry in raw.entries) {
+    final keyRaw = entry.key?.toString();
+    final parsedVal = _parseInt(entry.value);
+    if (keyRaw == null || parsedVal == null) continue;
+    final canonical = _parseSurfaceMode(keyRaw);
+    if (canonical == SlopSurfaceMode.system) continue;
+    out[canonical.name] = parsedVal.clamp(0, 5);
+  }
+  if (out.isEmpty) return const <String, int>{};
+  return Map<String, int>.unmodifiable(out);
 }
 
 T _enumByName<T extends Enum>(List<T> values, String? name, T fallback) {

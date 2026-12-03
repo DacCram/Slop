@@ -22,14 +22,38 @@ class OsShortcuts {
   String get alt => isApple ? '⌥' : 'Alt';
   String get shift => isApple ? '⇧' : 'Shift';
 
+  /// Port of the website `formatOsShortcut`: `Ctrl K`, `Ctrl+Shift+Z`,
+  /// `⌘K`, `⇧⌘Z`. Combos without `Mod+` (e.g. `Mod++ / - / 0` tails) keep
+  /// their trailing text.
   String format(String combo) {
-    var out = combo.replaceAll('Mod+', isApple ? '⌘' : 'Ctrl+');
-    out = out.replaceAll('Alt+', isApple ? '⌥' : 'Alt+');
-    out = out.replaceAll('Shift+', isApple ? '⇧' : 'Shift+');
-    if (isApple) {
-      out = out.replaceAll('+', '');
+    if (!combo.startsWith('Mod+')) {
+      return combo
+          .replaceAll('Alt+', isApple ? '⌥' : 'Alt+')
+          .replaceAll('Shift+', isApple ? '⇧' : 'Shift+');
     }
-    return out;
+    var rest = combo.substring(4);
+    var alt = false;
+    var shiftKey = false;
+    while (true) {
+      if (rest.startsWith('Alt+')) {
+        alt = true;
+        rest = rest.substring(4);
+      } else if (rest.startsWith('Shift+')) {
+        shiftKey = true;
+        rest = rest.substring(6);
+      } else {
+        break;
+      }
+    }
+    final key = rest.length == 1 ? rest.toUpperCase() : rest;
+    if (isApple) {
+      return '${alt ? '⌥' : ''}${shiftKey ? '⇧' : ''}⌘$key';
+    }
+    if (alt || shiftKey) {
+      return <String>['Ctrl', if (alt) 'Alt', if (shiftKey) 'Shift', key]
+          .join('+');
+    }
+    return 'Ctrl $key';
   }
 
   List<ShortcutEntry> get entries => <ShortcutEntry>[

@@ -252,6 +252,7 @@ class _Centreline {
     required this.xs,
     required this.ys,
     required this.ps,
+    required this.tilts,
     required this.ts,
     required this.cum,
   });
@@ -260,6 +261,7 @@ class _Centreline {
   final List<double> xs;
   final List<double> ys;
   final List<double> ps;
+  final List<double> tilts;
   final List<int> ts;
   final List<double> cum;
 }
@@ -309,6 +311,7 @@ _Centreline _buildCentrelinePx(
       xs: [for (final p in kept) p.x * size.width],
       ys: [for (final p in kept) p.y * size.height],
       ps: [for (final p in kept) p.pressure.isFinite ? p.pressure : 0.5],
+      tilts: [for (final p in kept) p.tilt.isFinite ? p.tilt : 0.0],
       ts: [for (final p in kept) p.t],
       cum: List<double>.filled(m, 0.0),
     );
@@ -342,10 +345,11 @@ _Centreline _buildCentrelinePx(
   final xs = <double>[];
   final ys = <double>[];
   final ps = <double>[];
+  final tilts = <double>[];
   final ts = <int>[];
   final cum = <double>[];
 
-  void push(double x, double y, double p, int t) {
+  void push(double x, double y, double p, double tilt, int t) {
     if (xs.isNotEmpty) {
       final d = _hypot(x - xs.last, y - ys.last);
       if (d < 1e-6) return;
@@ -356,10 +360,17 @@ _Centreline _buildCentrelinePx(
     xs.add(x);
     ys.add(y);
     ps.add(p.isFinite ? p : 0.5);
+    tilts.add(tilt.isFinite ? tilt : 0.0);
     ts.add(t);
   }
 
-  push(kept[0].x * size.width, kept[0].y * size.height, kept[0].pressure, kept[0].t);
+  push(
+    kept[0].x * size.width,
+    kept[0].y * size.height,
+    kept[0].pressure,
+    kept[0].tilt,
+    kept[0].t,
+  );
   for (var i = 0; i < m - 1; i++) {
     final a = kept[math.max(0, i - 1)];
     final b = kept[i];
@@ -369,7 +380,7 @@ _Centreline _buildCentrelinePx(
     for (var s = 1; s <= steps; s++) {
       final t = s / steps;
       if (s == steps) {
-        push(c.x * size.width, c.y * size.height, c.pressure, c.t);
+        push(c.x * size.width, c.y * size.height, c.pressure, c.tilt, c.t);
         continue;
       }
       final t2 = t * t;
@@ -396,12 +407,21 @@ _Centreline _buildCentrelinePx(
         x,
         y,
         b.pressure + (c.pressure - b.pressure) * t,
+        b.tilt + (c.tilt - b.tilt) * t,
         (b.t + (c.t - b.t) * t).round(),
       );
     }
   }
 
-  return _Centreline(n: xs.length, xs: xs, ys: ys, ps: ps, ts: ts, cum: cum);
+  return _Centreline(
+    n: xs.length,
+    xs: xs,
+    ys: ys,
+    ps: ps,
+    tilts: tilts,
+    ts: ts,
+    cum: cum,
+  );
 }
 
 const double _penPressureBase = 0.66;
@@ -496,6 +516,99 @@ List<double> _penRadii(_Centreline cl, double baseSizePx, bool hardware) {
     radii[i] = math.max(0.2, body[i] * taper);
   }
   return radii;
+}
+
+List<double> _radiiForStyle(
+  _Centreline cl,
+  double baseSizePx,
+  bool hardware,
+  PenStyle style,
+) {
+  switch (style) {
+    case PenStyle.pen:
+      return _penRadii(cl, baseSizePx, hardware);
+    case PenStyle.ballpoint:
+      final n = cl.n;
+      if (n == 0) return const <double>[];
+      final half = math.max(0.4, baseSizePx) / 2.0;
+      final total = cl.cum.last;
+      final taperLen = math.min(6.0, total * 0.16);
+      return List<double>.generate(n, (i) {
+        final p = cl.ps[i].clamp(0.05, 1.0);
+        final pScale = 0.84 + p * 0.22;
+        var taper = 1.0;
+        if (taperLen > 0) {
+          final s = cl.cum[i];
+          final e = total - s;
+          if (s < taperLen) taper = math.min(taper, 0.78 + 0.22 * (s / taperLen));
+          if (e < taperLen) taper = math.min(taper, 0.72 + 0.28 * (e / taperLen));
+        }
+        return math.max(0.25, half * pScale * taper);
+      });
+    case PenStyle.pencil:
+      final n = cl.n;
+      if (n == 0) return const <double>[];
+      final half = math.max(0.4, baseSizePx) / 2.0;
+      return List<double>.generate(n, (i) {
+        final p = cl.ps[i].clamp(0.04, 1.0);
+        final tiltMag = cl.tilts[i].clamp(0.0, 1.0);
+        final pressureScale = 0.45 + p * 0.70;
+        final tiltMult = 1.0 + tiltMag * 1.4;
+        return math.max(0.35, half * pressureScale * tiltMult);
+      });
+    case PenStyle.fountain:
+      final n = cl.n;
+      if (n == 0) return const <double>[];
+      final half = math.max(0.4, baseSizePx) / 2.0;
+      final total = cl.cum.last;
+      final taperLen = math.min(10.0, total * 0.24);
+      const nibAngle = 35.0 * math.pi / 180.0;
+      return List<double>.generate(n, (i) {
+        final p = cl.ps[i].clamp(0.04, 1.0);
+        double dirMod = 1.0;
+        if (n >= 2) {
+          final a = math.max(0, i - 1);
+          final b = math.min(n - 1, i + 1);
+          final dx = cl.xs[b] - cl.xs[a];
+          final dy = cl.ys[b] - cl.ys[a];
+          if (_hypot(dx, dy) > 1e-4) {
+            final theta = math.atan2(dy, dx);
+            dirMod = 0.62 + 0.62 * math.sin(theta - nibAngle).abs();
+          }
+        }
+        var taper = 1.0;
+        if (taperLen > 0) {
+          final s = cl.cum[i];
+          final e = total - s;
+          if (s < taperLen) taper = math.min(taper, 0.48 + 0.52 * (s / taperLen));
+          if (e < taperLen) taper = math.min(taper, 0.36 + 0.64 * (e / taperLen));
+        }
+        final pressureScale = 0.44 + math.pow(p, 0.78) * 0.88;
+        return math.max(0.28, half * pressureScale * dirMod * taper);
+      });
+    case PenStyle.brush:
+      final n = cl.n;
+      if (n == 0) return const <double>[];
+      final half = math.max(0.4, baseSizePx) / 2.0;
+      final total = cl.cum.last;
+      final taperLen = math.min(14.0, total * 0.28);
+      return List<double>.generate(n, (i) {
+        final p = cl.ps[i].clamp(0.04, 1.0);
+        var taper = 1.0;
+        if (taperLen > 0) {
+          final s = cl.cum[i];
+          final e = total - s;
+          if (s < taperLen) {
+            taper = math.min(taper, 0.38 + 0.62 * _easeOutCubic(s / taperLen));
+          }
+          if (e < taperLen) {
+            taper = math.min(taper, 0.24 + 0.76 * _easeOutCubic(e / taperLen));
+          }
+        }
+        final pressureScale = 0.36 + math.pow(p, 0.75) * 1.38;
+        return math.max(0.32, half * pressureScale * taper);
+      });
+  }
 }
 
 int _locate(List<double> cum, int lo, int hi, double s, int hint) {
@@ -604,14 +717,17 @@ bool _segmentFolds(
 Path buildPenInkPath(
   List<InkPoint> points,
   double baseSizeNorm,
-  Size size,
-) {
+  Size size, {
+  PenStyle penStyle = PenStyle.pen,
+}) {
   final path = Path()..fillType = PathFillType.nonZero;
   final finite = points.where(_isFinitePoint).toList(growable: false);
   if (finite.isEmpty) return path;
 
   final baseSizePx = math.max(0.6, baseSizeNorm * size.width);
-  final minStepPx = math.max(0.25, baseSizePx * 0.12);
+  final minStepPx = penStyle == PenStyle.pen
+      ? math.max(0.25, baseSizePx * 0.12)
+      : math.max(0.18, baseSizePx * 0.08);
   final endLen = (2.5 * baseSizePx).clamp(2.0, 10.0);
   final cl = _buildCentrelinePx(
     finite,
@@ -624,7 +740,7 @@ Path buildPenInkPath(
 
   if (cl.n == 0) return path;
   final hardware = strokeHasHardwarePressure(finite);
-  final radii = _penRadii(cl, baseSizePx, hardware);
+  final radii = _radiiForStyle(cl, baseSizePx, hardware, penStyle);
   if (cl.n == 1 || cl.cum.last < 0.25) {
     path.addOval(
       Rect.fromCircle(center: Offset(cl.xs[0], cl.ys[0]), radius: radii[0]),
@@ -792,6 +908,7 @@ class _CachedStrokePath {
     required this.strokeWidth,
     required this.pointCount,
     required this.tool,
+    required this.penStyle,
     required this.path,
   });
 
@@ -800,6 +917,7 @@ class _CachedStrokePath {
   final double strokeWidth;
   final int pointCount;
   final InkTool tool;
+  final PenStyle penStyle;
   final Path path;
 }
 
@@ -807,7 +925,7 @@ final Expando<_CachedStrokePath> _committedPathCache =
     Expando<_CachedStrokePath>('slopnotes_committed_ink_path');
 
 /// Returns a cached [Path] for committed strokes, keyed by `stroke.points`
-/// list identity plus canvas dimensions and point count.
+/// list identity plus canvas dimensions, point count, tool, and penStyle.
 Path getOrBuildCommittedStrokePath(InkStroke stroke, Size size) {
   final pts = stroke.points;
   final hit = _committedPathCache[pts];
@@ -816,7 +934,8 @@ Path getOrBuildCommittedStrokePath(InkStroke stroke, Size size) {
       hit.height == size.height &&
       hit.strokeWidth == stroke.width &&
       hit.pointCount == pts.length &&
-      hit.tool == stroke.tool) {
+      hit.tool == stroke.tool &&
+      hit.penStyle == stroke.penStyle) {
     return hit.path;
   }
 
@@ -824,7 +943,7 @@ Path getOrBuildCommittedStrokePath(InkStroke stroke, Size size) {
   if (stroke.tool == InkTool.highlighter) {
     built = _buildHighlighterCenterlinePath(pts, stroke.width * size.width / 2, size);
   } else {
-    built = buildPenInkPath(pts, stroke.width, size);
+    built = buildPenInkPath(pts, stroke.width, size, penStyle: stroke.penStyle);
   }
 
   _committedPathCache[pts] = _CachedStrokePath(
@@ -833,6 +952,7 @@ Path getOrBuildCommittedStrokePath(InkStroke stroke, Size size) {
     strokeWidth: stroke.width,
     pointCount: pts.length,
     tool: stroke.tool,
+    penStyle: stroke.penStyle,
     path: built,
   );
   return built;

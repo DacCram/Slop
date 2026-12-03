@@ -21,6 +21,29 @@ class PdfExporter {
     PlatformStorage? storage,
   }) async {
     final doc = pw.Document();
+    await appendPageToDocument(
+      doc: doc,
+      page: page,
+      inkDoc: inkDoc,
+      textBoxes: textBoxes,
+      vectorShapes: vectorShapes,
+      accountingShapes: accountingShapes,
+      storage: storage,
+    );
+    return doc.save();
+  }
+
+  /// Appends one note page (blank sheet or every printout page, with ink,
+  /// shapes and text) to [doc]. Used for single pages and whole notebooks.
+  static Future<void> appendPageToDocument({
+    required pw.Document doc,
+    required NotePage page,
+    required InkDocument inkDoc,
+    required List<TextBoxItem> textBoxes,
+    required List<VectorShapeItem> vectorShapes,
+    required List<AccountingShapeItem> accountingShapes,
+    PlatformStorage? storage,
+  }) async {
     final store = storage ?? createDefaultPlatformStorage();
 
     if (page.printouts.isEmpty) {
@@ -62,8 +85,6 @@ class PdfExporter {
         );
       }
     }
-
-    return doc.save();
   }
 
   static Future<String> exportPageToPdf({

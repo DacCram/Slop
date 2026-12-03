@@ -1,20 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../models/workspace.dart';
 import '../services/preview_store.dart';
 import '../services/settings_store.dart';
 import '../services/todo_store.dart';
 import '../services/workspace_store.dart';
 import '../sync/migration_service.dart';
 import '../sync/sync_engine.dart';
+import '../sync/web_schema_mapper.dart';
 import '../theme/slop_theme.dart';
 
-/// First-run migration wizard. Three routes, no master-key entry:
+/// First-run migration & backup wizard. Three routes, no master-key entry:
 ///  * connect an account (Google sign-in on the website + pairing/device code),
-///  * import a website backup JSON file,
+///  * import or export a website-compatible backup JSON file,
 ///  * list and import the latest Google Drive backup.
 Future<void> showMigrationWizard({
   required BuildContext context,
@@ -213,6 +216,146 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
     }
   }
 
+  Map<String, Object?> _todoToWebJson(SlopTodoItem td) {
+    return <String, Object?>{
+      'id': td.id,
+      'title': td.title,
+      'done': td.completed,
+      'priority': td.urgent ? 'urgent' : 'medium',
+      if (td.dueDateIso != null) 'dueDate': td.dueDateIso,
+      if (td.notes.isNotEmpty) 'details': td.notes,
+      'sortOrder': td.order,
+      'createdAt': td.createdAtMs,
+      'updatedAt': td.updatedAtMs,
+      'subtasks': <Map<String, Object?>>[
+        for (final st in td.subtasks)
+          <String, Object?>{
+            'id': st.id,
+            'title': st.title,
+            'done': st.completed,
+          },
+      ],
+    };
+  }
+
+  /// Converts integral `double`s (including `-0.0`) to `int` and non-finite
+  /// `double`s to `null` so `jsonEncode` matches JS `JSON.stringify` for
+  /// `src/notes/backup/snapshot.ts` checksum parity.
+  Object? _normalizeJsonNumbers(Object? value) {
+    if (value is double) {
+      if (!value.isFinite) return null;
+      if (value == 0) return 0;
+      if (value == value.truncateToDouble() &&
+          value.abs() <= 9007199254740991.0) {
+        return value.toInt();
+      }
+      return value;
+    }
+    if (value is List) {
+      return <Object?>[
+        for (final item in value) _normalizeJsonNumbers(item),
+      ];
+    }
+    if (value is Map) {
+      return <String, Object?>{
+        for (final entry in value.entries)
+          entry.key.toString(): _normalizeJsonNumbers(entry.value),
+      };
+    }
+    return value;
+  }
+
+  Future<void> _exportBackupJson() async {
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
+    try {
+      final ws = widget.workspace;
+      final now = DateTime.now();
+      final nowMs = now.millisecondsSinceEpoch;
+      final nbs = ws.allNotebooks;
+      final secs = ws.allSections;
+      final deletedNbAt = <String, int>{
+        for (final nb in nbs)
+          if (nb.isDeleted) nb.id: nb.deletedAtMs ?? nowMs,
+      };
+      final deletedSecAt = <String, int>{
+        for (final sec in secs)
+          if (sec.isDeleted) sec.id: sec.deletedAtMs ?? nowMs,
+      };
+      final pages = <Map<String, Object?>>[];
+      for (final pg in ws.allPages) {
+        final payload = await ws.loadPagePayload(pg.id);
+        final pageJson = WebSchemaMapper.pageToWebJson(
+          pg,
+          payload,
+          pg.updatedAtHlc ?? '',
+        );
+        final parentDeletedAt =
+            deletedNbAt[pg.notebookId] ?? deletedSecAt[pg.sectionId];
+        if (!pg.isDeleted && parentDeletedAt != null) {
+          pageJson['deleted'] = true;
+          pageJson['deletedAt'] ??= parentDeletedAt;
+        }
+        pages.add(pageJson);
+      }
+      final rawState = <String, Object?>{
+        'notebooks': <Object?>[
+          for (final nb in nbs)
+            WebSchemaMapper.notebookToWebJson(nb, nb.updatedAtHlc ?? ''),
+        ],
+        'sections': <Object?>[
+          for (final sec in secs)
+            WebSchemaMapper.sectionToWebJson(sec, sec.updatedAtHlc ?? ''),
+        ],
+        'pages': pages,
+        'templates': ws.templates,
+        'stats': ws.dailyEditCounts,
+      };
+      final state = _normalizeJsonNumbers(rawState)! as Map<String, Object?>;
+      final checksum = MigrationService.computeWebChecksum(jsonEncode(state));
+      final dateStr =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final notebookCount = nbs.where((n) => !n.isDeleted).length;
+      final pageCount = pages.where((p) => p['deleted'] != true).length;
+      final todos = widget.todoStore?.allItems ?? const <SlopTodoItem>[];
+      final snapshot = <String, Object?>{
+        'app': 'slopnotes',
+        'version': 1,
+        'id': 'nb_snap_${nowMs.toRadixString(36)}',
+        'createdAt': nowMs,
+        'notebookCount': notebookCount,
+        'pageCount': pageCount,
+        'checksum': checksum,
+        'state': state,
+        if (todos.isNotEmpty)
+          'todos': _normalizeJsonNumbers(<Object?>[
+            for (final td in todos) _todoToWebJson(td),
+          ]),
+      };
+      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(snapshot)));
+      final fileName = 'slopnotes-backup-$dateStr.json';
+      await ws.storage.exportBytes(
+        bytes: bytes,
+        fileName: fileName,
+        mimeType: 'application/json',
+        subject: 'SlopNotes Backup $dateStr',
+      );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _notice = 'Exported $fileName ($notebookCount notebooks, $pageCount pages).';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _notice = 'Export failed: $e';
+      });
+    }
+  }
+
   Future<void> _listDrive() async {
     setState(() {
       _busy = true;
@@ -327,7 +470,7 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
                 child: Text(
                   widget.firstRun
                       ? 'Welcome to SlopNotes'
-                      : 'Migrate your SlopNotes',
+                      : 'Backups, Migration & Restore',
                   style: TextStyle(
                     color: t.text,
                     fontSize: 21,
@@ -347,7 +490,7 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Bring your notebooks, ink and printouts across. Nothing on the website is deleted.',
+            'Bring your notebooks, ink and printouts across, or export a local .json snapshot. Nothing on the website is deleted.',
             style: TextStyle(color: t.textMuted, fontSize: 12.5),
           ),
           const SizedBox(height: 14),
@@ -410,13 +553,24 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
                   _section(
                     t,
                     icon: Icons.file_upload_outlined,
-                    title: '2 · Import backup JSON',
-                    child: SlopGlassButton(
-                      tokens: t,
-                      label: 'Choose website backup JSON',
-                      icon: Icons.folder_open,
-                      onPressed: _importFile,
-                      expand: true,
+                    title: '2 · Local JSON backup & restore',
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        SlopGlassButton(
+                          tokens: t,
+                          label: 'Choose website backup JSON',
+                          icon: Icons.folder_open,
+                          onPressed: _busy ? null : _importFile,
+                        ),
+                        SlopGlassButton(
+                          tokens: t,
+                          label: 'Export .json Backup',
+                          icon: Icons.download_outlined,
+                          onPressed: _busy ? null : _exportBackupJson,
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -544,12 +698,14 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
             children: <Widget>[
               Icon(icon, size: 16, color: t.accent),
               const SizedBox(width: 8),
-              Text(
-                title,
-                style: TextStyle(
-                  color: t.text,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: t.text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],

@@ -309,6 +309,12 @@ class TextBoxItem {
     this.italic = false,
     this.underline = false,
     this.colorHex = '#1A1A1A',
+    this.fontFamily = 'sans',
+    this.styleVariant,
+    this.isChecklist = false,
+    this.checked = false,
+    this.tag,
+    this.customTagLabel,
   });
 
   final String id;
@@ -322,6 +328,12 @@ class TextBoxItem {
   final bool italic;
   final bool underline;
   final String colorHex;
+  final String fontFamily;
+  final String? styleVariant;
+  final bool isChecklist;
+  final bool checked;
+  final String? tag;
+  final String? customTagLabel;
 
   TextBoxItem copyWith({
     double? x,
@@ -334,6 +346,15 @@ class TextBoxItem {
     bool? italic,
     bool? underline,
     String? colorHex,
+    String? fontFamily,
+    String? styleVariant,
+    bool clearStyleVariant = false,
+    bool? isChecklist,
+    bool? checked,
+    String? tag,
+    bool clearTag = false,
+    String? customTagLabel,
+    bool clearCustomTagLabel = false,
   }) {
     return TextBoxItem(
       id: id,
@@ -347,6 +368,15 @@ class TextBoxItem {
       italic: italic ?? this.italic,
       underline: underline ?? this.underline,
       colorHex: colorHex ?? this.colorHex,
+      fontFamily: fontFamily ?? this.fontFamily,
+      styleVariant:
+          clearStyleVariant ? null : (styleVariant ?? this.styleVariant),
+      isChecklist: isChecklist ?? this.isChecklist,
+      checked: checked ?? this.checked,
+      tag: clearTag ? null : (tag ?? this.tag),
+      customTagLabel: clearCustomTagLabel
+          ? null
+          : (customTagLabel ?? this.customTagLabel),
     );
   }
 
@@ -362,6 +392,12 @@ class TextBoxItem {
     'italic': italic,
     'underline': underline,
     'colorHex': colorHex,
+    if (fontFamily != 'sans') 'fontFamily': fontFamily,
+    if (styleVariant != null) 'styleVariant': styleVariant,
+    if (isChecklist) 'isChecklist': true,
+    if (checked) 'checked': true,
+    if (tag != null) 'tag': tag,
+    if (customTagLabel != null) 'customTagLabel': customTagLabel,
   };
 
   static TextBoxItem? fromJson(Object? raw) {
@@ -378,6 +414,12 @@ class TextBoxItem {
       italic: raw['italic'] as bool? ?? false,
       underline: raw['underline'] as bool? ?? false,
       colorHex: raw['colorHex']?.toString() ?? '#1A1A1A',
+      fontFamily: raw['fontFamily']?.toString() ?? 'sans',
+      styleVariant: raw['styleVariant']?.toString(),
+      isChecklist: raw['isChecklist'] as bool? ?? false,
+      checked: raw['checked'] as bool? ?? false,
+      tag: raw['tag']?.toString(),
+      customTagLabel: raw['customTagLabel']?.toString(),
     );
   }
 }
@@ -394,6 +436,7 @@ class VectorShapeItem {
     this.strokeColorHex = '#1A1A1A',
     this.fillColorHex,
     this.strokeWidth = 2.4,
+    this.rotationDeg = 0.0,
   });
 
   final String id;
@@ -405,6 +448,7 @@ class VectorShapeItem {
   final String strokeColorHex;
   final String? fillColorHex;
   final double strokeWidth;
+  final double rotationDeg;
 
   VectorShapeItem copyWith({
     double? x,
@@ -413,7 +457,9 @@ class VectorShapeItem {
     double? height,
     String? strokeColorHex,
     String? fillColorHex,
+    bool clearFillColor = false,
     double? strokeWidth,
+    double? rotationDeg,
   }) {
     return VectorShapeItem(
       id: id,
@@ -423,8 +469,10 @@ class VectorShapeItem {
       width: width ?? this.width,
       height: height ?? this.height,
       strokeColorHex: strokeColorHex ?? this.strokeColorHex,
-      fillColorHex: fillColorHex ?? this.fillColorHex,
+      fillColorHex:
+          clearFillColor ? null : (fillColorHex ?? this.fillColorHex),
       strokeWidth: strokeWidth ?? this.strokeWidth,
+      rotationDeg: rotationDeg ?? this.rotationDeg,
     );
   }
 
@@ -438,6 +486,7 @@ class VectorShapeItem {
     'strokeColorHex': strokeColorHex,
     if (fillColorHex != null) 'fillColorHex': fillColorHex,
     'strokeWidth': strokeWidth,
+    if (rotationDeg != 0.0) 'rotationDeg': rotationDeg,
   };
 
   static VectorShapeItem? fromJson(Object? raw) {
@@ -457,6 +506,7 @@ class VectorShapeItem {
       strokeColorHex: raw['strokeColorHex']?.toString() ?? '#1A1A1A',
       fillColorHex: raw['fillColorHex']?.toString(),
       strokeWidth: (raw['strokeWidth'] as num?)?.toDouble() ?? 2.4,
+      rotationDeg: (raw['rotationDeg'] as num?)?.toDouble() ?? 0.0,
     );
   }
 }
@@ -469,6 +519,7 @@ class AccountingRow {
     this.amount = '',
     this.isSubtotal = false,
     this.isTotal = false,
+    this.isHeader = false,
   });
 
   final String date;
@@ -476,6 +527,7 @@ class AccountingRow {
   final String amount;
   final bool isSubtotal;
   final bool isTotal;
+  final bool isHeader;
 
   AccountingRow copyWith({
     String? date,
@@ -483,6 +535,7 @@ class AccountingRow {
     String? amount,
     bool? isSubtotal,
     bool? isTotal,
+    bool? isHeader,
   }) {
     return AccountingRow(
       date: date ?? this.date,
@@ -490,6 +543,7 @@ class AccountingRow {
       amount: amount ?? this.amount,
       isSubtotal: isSubtotal ?? this.isSubtotal,
       isTotal: isTotal ?? this.isTotal,
+      isHeader: isHeader ?? this.isHeader,
     );
   }
 
@@ -499,6 +553,7 @@ class AccountingRow {
     'amount': amount,
     if (isSubtotal) 'isSubtotal': true,
     if (isTotal) 'isTotal': true,
+    if (isHeader) 'isHeader': true,
   };
 
   static AccountingRow fromJson(Object? raw) {
@@ -509,8 +564,154 @@ class AccountingRow {
       amount: raw['amount']?.toString() ?? '',
       isSubtotal: raw['isSubtotal'] as bool? ?? false,
       isTotal: raw['isTotal'] as bool? ?? false,
+      isHeader: raw['isHeader'] as bool? ?? false,
     );
   }
+}
+
+/// Parses formatted currency/accounting amounts (`£1,250`, `(450.50)`, `-200`).
+double? parseAccountingAmount(String raw) {
+  var s = raw.trim();
+  if (s.isEmpty) return null;
+  var negative = false;
+  if (s.startsWith('(') && s.endsWith(')')) {
+    negative = true;
+    s = s.substring(1, s.length - 1).trim();
+  }
+  s = s.replaceAll(RegExp(r'[£$€,\s]'), '');
+  if (s.startsWith('(') && s.endsWith(')')) {
+    negative = true;
+    s = s.substring(1, s.length - 1).trim();
+  }
+  if (s.startsWith('-')) {
+    negative = !negative;
+    s = s.substring(1);
+  } else if (s.startsWith('+')) {
+    s = s.substring(1);
+  }
+  final parsed = double.tryParse(s);
+  if (parsed == null || !parsed.isFinite) return null;
+  final rounded = (parsed * 100).round() / 100.0;
+  return negative ? -rounded : rounded;
+}
+
+/// Formats an accounting number with thousands commas and `(X)` for negatives.
+String formatAccountingAmount(double value) {
+  if (!value.isFinite) return '0';
+  final rounded = (value * 100).round() / 100.0;
+  final neg = rounded < 0;
+  final absVal = rounded.abs();
+  final hasDecimals = (absVal - absVal.truncateToDouble()).abs() > 1e-6;
+  final fixed = hasDecimals ? absVal.toStringAsFixed(2) : absVal.toStringAsFixed(0);
+  final parts = fixed.split('.');
+  final intPart = parts[0];
+  final buf = StringBuffer();
+  for (var i = 0; i < intPart.length; i++) {
+    final posFromRight = intPart.length - i;
+    if (i > 0 && posFromRight % 3 == 0) {
+      buf.write(',');
+    }
+    buf.write(intPart[i]);
+  }
+  if (parts.length > 1) {
+    buf.write('.');
+    buf.write(parts[1]);
+  }
+  final formatted = buf.toString();
+  return neg ? '($formatted)' : formatted;
+}
+
+@immutable
+class TAccountTotals {
+  const TAccountTotals({
+    required this.debitTotal,
+    required this.creditTotal,
+    required this.diff,
+    required this.balancedTotal,
+    required this.balanceSide,
+    required this.balanceAmount,
+  });
+
+  final double debitTotal;
+  final double creditTotal;
+  final double diff;
+  final double balancedTotal;
+  /// `'debit'`, `'credit'`, or `'balanced'`.
+  final String balanceSide;
+  final double balanceAmount;
+}
+
+TAccountTotals computeTAccountTotals(AccountingShapeItem item) {
+  var dr = 0.0;
+  for (final r in item.drRows) {
+    dr += parseAccountingAmount(r.amount) ?? 0.0;
+  }
+  var cr = 0.0;
+  for (final r in item.crRows) {
+    cr += parseAccountingAmount(r.amount) ?? 0.0;
+  }
+  dr = (dr * 100).round() / 100.0;
+  cr = (cr * 100).round() / 100.0;
+  final diff = ((dr - cr) * 100).round() / 100.0;
+  final balanced = math.max(dr, cr);
+  final side = diff.abs() < 0.005
+      ? 'balanced'
+      : (diff > 0 ? 'credit' : 'debit');
+  return TAccountTotals(
+    debitTotal: dr,
+    creditTotal: cr,
+    diff: diff,
+    balancedTotal: balanced,
+    balanceSide: side,
+    balanceAmount: diff.abs(),
+  );
+}
+
+List<double?> computeStatementRows(AccountingShapeItem item) {
+  final out = List<double?>.filled(item.statementRows.length, null);
+  if (item.kind == AccountingShapeKind.sofp) {
+    var sectionRunning = 0.0;
+    var grandRunning = 0.0;
+    for (var i = 0; i < item.statementRows.length; i++) {
+      final r = item.statementRows[i];
+      if (r.isHeader) continue;
+      if (r.isSubtotal) {
+        final v = (sectionRunning * 100).round() / 100.0;
+        out[i] = v;
+        grandRunning += v;
+        sectionRunning = 0.0;
+      } else if (r.isTotal) {
+        final v = ((grandRunning + sectionRunning) * 100).round() / 100.0;
+        out[i] = v;
+        sectionRunning = 0.0;
+        grandRunning = 0.0;
+      } else {
+        final parsed = parseAccountingAmount(r.amount);
+        if (parsed != null) {
+          sectionRunning += parsed;
+        }
+        out[i] = parsed;
+      }
+    }
+    return out;
+  }
+
+  // SPL: cumulative running total across rows.
+  var running = 0.0;
+  for (var i = 0; i < item.statementRows.length; i++) {
+    final r = item.statementRows[i];
+    if (r.isHeader) continue;
+    if (r.isSubtotal || r.isTotal) {
+      out[i] = (running * 100).round() / 100.0;
+    } else {
+      final parsed = parseAccountingAmount(r.amount);
+      if (parsed != null) {
+        running += parsed;
+      }
+      out[i] = parsed;
+    }
+  }
+  return out;
 }
 
 /// Accounting templates (T-Account, SPL, SOFP) — completely blank by default
@@ -529,6 +730,16 @@ class AccountingShapeItem {
     this.drRows = const <AccountingRow>[],
     this.crRows = const <AccountingRow>[],
     this.statementRows = const <AccountingRow>[],
+    this.showTitle = true,
+    this.titleInputMode = 'keyboard',
+    this.currencySymbol = '£',
+    this.showDateCol = true,
+    this.showDetailsCol = true,
+    this.showAmountCol = true,
+    this.showTotals = true,
+    this.showBalanceLines = true,
+    this.balanceLabel,
+    this.autoComputeTotals = true,
   });
 
   factory AccountingShapeItem.createBlank({
@@ -545,10 +756,12 @@ class AccountingShapeItem {
           kind: kind,
           x: x,
           y: y,
-          width: 460,
+          width: 520,
           height: 230,
           title: '',
           isHandwrittenTitle: isHandwrittenTitle,
+          titleInputMode: isHandwrittenTitle ? 'stylus-blank' : 'keyboard',
+          balanceLabel: 'Balance c/d',
           drRows: const <AccountingRow>[
             AccountingRow(),
             AccountingRow(),
@@ -568,7 +781,7 @@ class AccountingShapeItem {
           kind: kind,
           x: x,
           y: y,
-          width: 440,
+          width: 520,
           height: 300,
           title: '',
           statementRows: const <AccountingRow>[
@@ -586,7 +799,7 @@ class AccountingShapeItem {
           kind: kind,
           x: x,
           y: y,
-          width: 440,
+          width: 520,
           height: 320,
           title: '',
           statementRows: const <AccountingRow>[
@@ -612,6 +825,16 @@ class AccountingShapeItem {
   final List<AccountingRow> drRows;
   final List<AccountingRow> crRows;
   final List<AccountingRow> statementRows;
+  final bool showTitle;
+  final String titleInputMode;
+  final String currencySymbol;
+  final bool showDateCol;
+  final bool showDetailsCol;
+  final bool showAmountCol;
+  final bool showTotals;
+  final bool showBalanceLines;
+  final String? balanceLabel;
+  final bool autoComputeTotals;
 
   AccountingShapeItem copyWith({
     double? x,
@@ -623,7 +846,22 @@ class AccountingShapeItem {
     List<AccountingRow>? drRows,
     List<AccountingRow>? crRows,
     List<AccountingRow>? statementRows,
+    bool? showTitle,
+    String? titleInputMode,
+    String? currencySymbol,
+    bool? showDateCol,
+    bool? showDetailsCol,
+    bool? showAmountCol,
+    bool? showTotals,
+    bool? showBalanceLines,
+    String? balanceLabel,
+    bool? autoComputeTotals,
   }) {
+    final nextMode = titleInputMode ?? this.titleInputMode;
+    final nextHandwritten = isHandwrittenTitle ??
+        (titleInputMode != null
+            ? titleInputMode == 'stylus-blank'
+            : this.isHandwrittenTitle);
     return AccountingShapeItem(
       id: id,
       kind: kind,
@@ -632,10 +870,20 @@ class AccountingShapeItem {
       width: width ?? this.width,
       height: height ?? this.height,
       title: title ?? this.title,
-      isHandwrittenTitle: isHandwrittenTitle ?? this.isHandwrittenTitle,
+      isHandwrittenTitle: nextHandwritten,
       drRows: drRows ?? this.drRows,
       crRows: crRows ?? this.crRows,
       statementRows: statementRows ?? this.statementRows,
+      showTitle: showTitle ?? this.showTitle,
+      titleInputMode: nextMode,
+      currencySymbol: currencySymbol ?? this.currencySymbol,
+      showDateCol: showDateCol ?? this.showDateCol,
+      showDetailsCol: showDetailsCol ?? this.showDetailsCol,
+      showAmountCol: showAmountCol ?? this.showAmountCol,
+      showTotals: showTotals ?? this.showTotals,
+      showBalanceLines: showBalanceLines ?? this.showBalanceLines,
+      balanceLabel: balanceLabel ?? this.balanceLabel,
+      autoComputeTotals: autoComputeTotals ?? this.autoComputeTotals,
     );
   }
 
@@ -651,6 +899,16 @@ class AccountingShapeItem {
     'drRows': <Object?>[for (final r in drRows) r.toJson()],
     'crRows': <Object?>[for (final r in crRows) r.toJson()],
     'statementRows': <Object?>[for (final r in statementRows) r.toJson()],
+    if (!showTitle) 'showTitle': false,
+    if (titleInputMode != 'keyboard') 'titleInputMode': titleInputMode,
+    if (currencySymbol != '£') 'currencySymbol': currencySymbol,
+    if (!showDateCol) 'showDateCol': false,
+    if (!showDetailsCol) 'showDetailsCol': false,
+    if (!showAmountCol) 'showAmountCol': false,
+    if (!showTotals) 'showTotals': false,
+    if (!showBalanceLines) 'showBalanceLines': false,
+    if (balanceLabel != null) 'balanceLabel': balanceLabel,
+    if (!autoComputeTotals) 'autoComputeTotals': false,
   };
 
   static AccountingShapeItem? fromJson(Object? raw) {
@@ -660,18 +918,31 @@ class AccountingShapeItem {
       (k) => k.name == kindName,
       orElse: () => AccountingShapeKind.tAccount,
     );
+    final handwritten = raw['isHandwrittenTitle'] as bool? ?? false;
+    final mode = raw['titleInputMode']?.toString() ??
+        (handwritten ? 'stylus-blank' : 'keyboard');
     return AccountingShapeItem(
       id: raw['id']?.toString() ?? 'acc_${DateTime.now().microsecondsSinceEpoch}',
       kind: kind,
       x: (raw['x'] as num?)?.toDouble() ?? 0.0,
       y: (raw['y'] as num?)?.toDouble() ?? 0.0,
-      width: (raw['w'] as num?)?.toDouble() ?? 460.0,
+      width: (raw['w'] as num?)?.toDouble() ?? 520.0,
       height: (raw['h'] as num?)?.toDouble() ?? 230.0,
       title: raw['title']?.toString() ?? '',
-      isHandwrittenTitle: raw['isHandwrittenTitle'] as bool? ?? false,
+      isHandwrittenTitle: handwritten || mode == 'stylus-blank',
       drRows: _parseRows(raw['drRows']),
       crRows: _parseRows(raw['crRows']),
       statementRows: _parseRows(raw['statementRows']),
+      showTitle: raw['showTitle'] as bool? ?? true,
+      titleInputMode: mode,
+      currencySymbol: raw['currencySymbol']?.toString() ?? '£',
+      showDateCol: raw['showDateCol'] as bool? ?? true,
+      showDetailsCol: raw['showDetailsCol'] as bool? ?? true,
+      showAmountCol: raw['showAmountCol'] as bool? ?? true,
+      showTotals: raw['showTotals'] as bool? ?? true,
+      showBalanceLines: raw['showBalanceLines'] as bool? ?? true,
+      balanceLabel: raw['balanceLabel']?.toString(),
+      autoComputeTotals: raw['autoComputeTotals'] as bool? ?? true,
     );
   }
 

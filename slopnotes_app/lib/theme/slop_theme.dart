@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
+import '../models/workspace.dart' show PaperTone;
+
 export '../widgets/liquid_glass.dart';
 
 enum SlopSurfaceMode {
@@ -193,7 +195,7 @@ const List<SlopSurfaceModeInfo> kSurfaceModes = <SlopSurfaceModeInfo>[
     mode: SlopSurfaceMode.fuchsia,
     label: 'Fuchsia',
     desc: 'Rich orchid-magenta & berry velvet',
-    defaultShadeIndex: 0,
+    defaultShadeIndex: 2,
     shades: <SlopSurfaceShadeStop>[
       SlopSurfaceShadeStop(hex: '#1B0A18', label: 'Velvet Obsidian'),
       SlopSurfaceShadeStop(hex: '#34112E', label: 'Midnight Orchid'),
@@ -294,34 +296,34 @@ const List<SlopThemePresetInfo> kThemePresets = <SlopThemePresetInfo>[
     preset: SlopThemePreset.monochrome,
     name: 'Mono',
     tagline: 'High-contrast stark noir',
-    accentHex: '#52525B',
+    accentHex: '#FFFFFF',
   ),
 ];
 
 const List<SlopFontModeInfo> kFontModes = <SlopFontModeInfo>[
   SlopFontModeInfo(
     mode: SlopFontMode.defaultFont,
-    label: 'Plus Jakarta',
+    label: 'Newsreader',
     sample: 'Aa',
-    subtitle: 'Studio Sans',
+    subtitle: 'Editorial Serif',
   ),
   SlopFontModeInfo(
     mode: SlopFontMode.sans,
-    label: 'Editorial',
+    label: 'Plus Jakarta',
     sample: 'Aa',
-    subtitle: 'Display Serif',
+    subtitle: 'Clean Sans',
   ),
   SlopFontModeInfo(
     mode: SlopFontMode.mono,
-    label: 'Humanist',
-    sample: 'Aa',
-    subtitle: 'Clean UI',
+    label: 'JetBrains',
+    sample: '01',
+    subtitle: 'Tabular Mono',
   ),
   SlopFontModeInfo(
     mode: SlopFontMode.brutalistMono,
-    label: 'Mono',
+    label: 'Space Mono',
     sample: '01',
-    subtitle: 'JetBrains',
+    subtitle: 'Brutalist Tech',
   ),
 ];
 
@@ -334,6 +336,75 @@ const List<({String label, String hex})> kNotebookColors = <({String label, Stri
   (label: 'Crimson', hex: '#C84B4B'),
   (label: 'Slate', hex: '#52606D'),
   (label: 'Teal', hex: '#2A7B88'),
+];
+
+/// Website-aligned alias for [kNotebookColors].
+const List<({String label, String hex})> kNotebookCoverSwatches = kNotebookColors;
+
+/// Canonical paper tone metadata matching `ca6c104:EditorView.tsx`.
+class SlopPaperToneInfo {
+  const SlopPaperToneInfo({
+    required this.tone,
+    required this.label,
+    required this.hex,
+    required this.isDark,
+  });
+
+  final PaperTone tone;
+  final String label;
+  final String hex;
+  final bool isDark;
+
+  Color get color => hexToColor(hex);
+}
+
+const List<SlopPaperToneInfo> kPaperTones = <SlopPaperToneInfo>[
+  SlopPaperToneInfo(
+    tone: PaperTone.ivory,
+    label: 'Ivory',
+    hex: '#FDFCF9',
+    isDark: false,
+  ),
+  SlopPaperToneInfo(
+    tone: PaperTone.warmCream,
+    label: 'Warm Cream',
+    hex: '#FBF6EA',
+    isDark: false,
+  ),
+  SlopPaperToneInfo(
+    tone: PaperTone.sage,
+    label: 'Sage Tint',
+    hex: '#F1F4EE',
+    isDark: false,
+  ),
+  SlopPaperToneInfo(
+    tone: PaperTone.obsidian,
+    label: 'Obsidian',
+    hex: '#1A1A19',
+    isDark: true,
+  ),
+];
+
+SlopPaperToneInfo paperToneInfo(PaperTone tone) {
+  for (final info in kPaperTones) {
+    if (info.tone == tone) return info;
+  }
+  return kPaperTones.first;
+}
+
+/// Curated 4-swatch ink & neon highlighter palettes from `ca6c104:ink/types.ts`.
+const List<String> kCuratedInkSwatches = <String>[
+  '#000000',
+  '#1D4ED8',
+  '#DC2626',
+  '#15803D',
+];
+
+const List<String> kCuratedHighlighterSwatches = <String>[
+  '#FFF200',
+  '#2EFF66',
+  '#FF4DA6',
+  '#00E5FF',
 ];
 
 const List<String> kInkSwatches = <String>[
@@ -353,6 +424,33 @@ const List<String> kHighlighterSwatches = <String>[
   '#F9A8D4',
   '#FDBA74',
 ];
+
+/// Port of `ca6c104:src/notes/ink/geometry.ts:resolveStrokeRenderColor`.
+/// Flips near-black strokes to pure white and lifts dark inks by 56% when
+/// rendering on Obsidian dark paper, while keeping highlighters and light inks
+/// unchanged.
+Color resolveStrokeRenderColor(
+  Color color, {
+  required bool isHighlighter,
+  required bool darkPaper,
+}) {
+  if (!darkPaper || isHighlighter) return color;
+  final lum = relativeLuminance(color);
+  if (lum < 0.06) {
+    return Color.fromARGB((color.a * 255).round().clamp(0, 255), 255, 255, 255);
+  }
+  if (lum < 0.24) {
+    const lift = 0.56;
+    final r0 = (color.r * 255).round().clamp(0, 255);
+    final g0 = (color.g * 255).round().clamp(0, 255);
+    final b0 = (color.b * 255).round().clamp(0, 255);
+    final r = (r0 + (255 - r0) * lift).round().clamp(0, 255);
+    final g = (g0 + (255 - g0) * lift).round().clamp(0, 255);
+    final b = (b0 + (255 - b0) * lift).round().clamp(0, 255);
+    return Color.fromARGB((color.a * 255).round().clamp(0, 255), r, g, b);
+  }
+  return color;
+}
 
 Color hexToColor(String hex) {
   var clean = hex.trim().replaceAll('#', '');
@@ -391,6 +489,45 @@ double contrastRatio(Color a, Color b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+Color _mixColor(Color a, Color b, double t) {
+  final k = t.clamp(0.0, 1.0);
+  final ar = (a.r * 255).round();
+  final ag = (a.g * 255).round();
+  final ab = (a.b * 255).round();
+  final br = (b.r * 255).round();
+  final bg = (b.g * 255).round();
+  final bb = (b.b * 255).round();
+  return Color.fromARGB(
+    255,
+    (ar + (br - ar) * k).round().clamp(0, 255),
+    (ag + (bg - ag) * k).round().clamp(0, 255),
+    (ab + (bb - ab) * k).round().clamp(0, 255),
+  );
+}
+
+Color ensureMinimumContrast(
+  Color preferredInk,
+  Color targetInk,
+  List<Color> bgColors,
+  double minRatio,
+) {
+  double worstRatio(Color ink) {
+    var minVal = double.infinity;
+    for (final bg in bgColors) {
+      final r = contrastRatio(ink, bg);
+      if (r < minVal) minVal = r;
+    }
+    return minVal;
+  }
+
+  if (worstRatio(preferredInk) >= minRatio) return preferredInk;
+  for (var step = 1; step <= 40; step++) {
+    final candidate = _mixColor(preferredInk, targetInk, step / 40.0);
+    if (worstRatio(candidate) >= minRatio) return candidate;
+  }
+  return targetInk;
+}
+
 class SlopTokens {
   const SlopTokens({
     required this.isDark,
@@ -427,7 +564,29 @@ class SlopTokens {
       'Inter',
       'sans-serif',
     ],
-  });
+    Color? bgCanvas,
+    Color? bgBloom,
+    Color? bgEdge,
+    Color? matBg,
+    Color? glassBgHover,
+    Color? glassOrb,
+    Color? surfaceSoftHover,
+    Color? activeBg,
+    Color? activeInk,
+    Color? accentDeep,
+    Color? paperDefault,
+    this.monoFontFamily = 'JetBrains Mono',
+  })  : bgCanvas = bgCanvas ?? bg,
+        bgBloom = bgBloom ?? glowPrimary,
+        bgEdge = bgEdge ?? bg,
+        matBg = matBg ?? bgElevated,
+        glassBgHover = glassBgHover ?? glassStrong,
+        glassOrb = glassOrb ?? glassStrong,
+        surfaceSoftHover = surfaceSoftHover ?? surfaceSoft,
+        activeBg = activeBg ?? text,
+        activeInk = activeInk ?? bg,
+        accentDeep = accentDeep ?? accent,
+        paperDefault = paperDefault ?? surface;
 
   final bool isDark;
   final Color bg;
@@ -459,137 +618,511 @@ class SlopTokens {
   final String? serifFamily;
   final List<String> fontFamilyFallback;
 
+  // Parity tokens from ca6c104 (`notes.css` / `notesTheme.ts`)
+  final Color bgCanvas;
+  final Color bgBloom;
+  final Color bgEdge;
+  final Color matBg;
+  final Color glassBgHover;
+  final Color glassOrb;
+  final Color surfaceSoftHover;
+  final Color activeBg;
+  final Color activeInk;
+  final Color accentDeep;
+  final Color paperDefault;
+  final String monoFontFamily;
+
+  // Spec aliases matching `PROJECT.md` & `SCOPE.md`
+  Color get surfaceElevated => surfaceRaised;
+  Color get border => glassBorder;
+  Color get borderStrong => glassBorderStrong;
+  Color get glassBg => glass;
+  Color get ink => text;
+  Color get muted => textMuted;
+  Color get subtle => textSubtle;
+  String? get uiFontFamily => fontFamily;
+  String? get cardFontFamily => serifFamily;
+
   /// Semantic colours derive from the active shade so danger/success text
   /// stays readable on light parchment and dark velvet alike.
   Color get error => isDark ? const Color(0xFFFDA4AF) : const Color(0xFFB91C1C);
   Color get onError => isDark ? const Color(0xFF2A0B0F) : Colors.white;
   Color get success => isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857);
 
+  static ({Color accent, Color deep, Color soft, Color fg})
+      resolveNotesAccentVariables({
+    required SlopThemePreset preset,
+    required bool isDark,
+    required SlopSurfaceMode mode,
+    Color? baseColor,
+    Color? cardColor,
+  }) {
+    const darkAnchor = Color(0xFF0B0E14);
+    const editorialDarkAnchor = Color(0xFF080B0E);
+    const preferredDarkFg = Color(0xFF0D1117);
+    final bgs = <Color>[
+      ?baseColor,
+      ?cardColor,
+    ];
+
+    Color adaptAccent(Color preferred, Color target, [double minRatio = 4.5]) {
+      return bgs.isNotEmpty
+          ? ensureMinimumContrast(preferred, target, bgs, minRatio)
+          : preferred;
+    }
+
+    Color pickFg(Color accentColor, [Color darkFg = preferredDarkFg]) {
+      return contrastRatio(Colors.white, accentColor) >=
+              contrastRatio(darkFg, accentColor)
+          ? Colors.white
+          : darkFg;
+    }
+
+    ({Color accent, Color deep, Color soft, Color fg}) buildAdaptive(
+      Color preferred, [
+      Color darkFg = preferredDarkFg,
+    ]) {
+      final resolved = adaptAccent(
+        preferred,
+        isDark ? Colors.white : darkAnchor,
+        4.5,
+      );
+      final deep = isDark
+          ? _mixColor(resolved, Colors.white, 0.14)
+          : _mixColor(resolved, Colors.black, 0.16);
+      return (
+        accent: resolved,
+        deep: deep,
+        soft: resolved.withValues(alpha: isDark ? 0.16 : 0.13),
+        fg: pickFg(resolved, darkFg),
+      );
+    }
+
+    switch (preset) {
+      case SlopThemePreset.emerald:
+        return buildAdaptive(
+          isDark ? const Color(0xFF34D399) : const Color(0xFF047857),
+        );
+      case SlopThemePreset.indigo:
+        return buildAdaptive(
+          isDark ? const Color(0xFF818CF8) : const Color(0xFF4338CA),
+        );
+      case SlopThemePreset.cyan:
+        return buildAdaptive(
+          isDark ? const Color(0xFF38BDF8) : const Color(0xFF0369A1),
+        );
+      case SlopThemePreset.apricot:
+        if (isDark && mode == SlopSurfaceMode.brown) {
+          return (
+            accent: const Color(0xFFDEC1B1),
+            deep: const Color(0xFFEBD2C4),
+            soft: const Color(0xFFDEC1B1).withValues(alpha: 0.18),
+            fg: const Color(0xFF271E18),
+          );
+        }
+        return buildAdaptive(
+          isDark ? const Color(0xFFF59E0B) : const Color(0xFF9A431F),
+        );
+      case SlopThemePreset.rose:
+        return buildAdaptive(
+          isDark ? const Color(0xFFFB7185) : const Color(0xFFBE123C),
+        );
+      case SlopThemePreset.monochrome:
+        return buildAdaptive(
+          isDark ? const Color(0xFFE4E4E7) : const Color(0xFF18181B),
+          const Color(0xFF0A0C10),
+        );
+      case SlopThemePreset.editorial:
+        if (isDark) {
+          return (
+            accent: mode == SlopSurfaceMode.dusk
+                ? const Color(0xFFF3F4F2)
+                : Colors.white,
+            deep: mode == SlopSurfaceMode.dusk
+                ? Colors.white
+                : const Color(0xFFF5ECE5),
+            soft: Colors.white.withValues(alpha: 0.14),
+            fg: mode == SlopSurfaceMode.dusk
+                ? const Color(0xFF1B201E)
+                : mode == SlopSurfaceMode.brown
+                    ? const Color(0xFF271E18)
+                    : const Color(0xFF0A0C10),
+          );
+        }
+        final deepAccent = baseColor != null && mode != SlopSurfaceMode.sepia
+            ? adaptAccent(
+                _mixColor(baseColor, editorialDarkAnchor, 0.86),
+                editorialDarkAnchor,
+                6.0,
+              )
+            : adaptAccent(const Color(0xFF2C2218), editorialDarkAnchor, 6.0);
+        return (
+          accent: deepAccent,
+          deep: _mixColor(deepAccent, Colors.black, 0.25),
+          soft: deepAccent.withValues(alpha: 0.11),
+          fg: pickFg(deepAccent),
+        );
+      case SlopThemePreset.terracotta:
+        return buildAdaptive(
+          isDark ? const Color(0xFFE08262) : const Color(0xFFCC5A36),
+        );
+    }
+  }
+
   static SlopTokens resolve({
     required SlopSurfaceMode surfaceMode,
     required int shadeIndex,
     required SlopThemePreset themePreset,
     required SlopFontMode fontMode,
-    Brightness platformBrightness = Brightness.dark,
+    Brightness platformBrightness = Brightness.light,
   }) {
-    final effectiveMode = surfaceMode == SlopSurfaceMode.system
-        ? (platformBrightness == Brightness.dark
-            ? SlopSurfaceMode.dark
-            : SlopSurfaceMode.sepia)
-        : surfaceMode;
+    String? fontFamily;
+    String? serifFamily;
+    List<String> fontFamilyFallback;
+    switch (fontMode) {
+      case SlopFontMode.defaultFont:
+        fontFamily = 'Newsreader';
+        serifFamily = 'Newsreader';
+        fontFamilyFallback = const <String>['Georgia', 'serif'];
+      case SlopFontMode.sans:
+        fontFamily = 'Plus Jakarta Sans';
+        serifFamily = 'Newsreader';
+        fontFamilyFallback = const <String>[
+          '.SF Pro Text',
+          'Inter',
+          'sans-serif',
+        ];
+      case SlopFontMode.mono:
+        fontFamily = 'JetBrains Mono';
+        serifFamily = 'JetBrains Mono';
+        fontFamilyFallback = const <String>['ui-monospace', 'monospace'];
+      case SlopFontMode.brutalistMono:
+        fontFamily = 'Space Mono';
+        serifFamily = 'Space Mono';
+        fontFamilyFallback = const <String>['ui-monospace', 'monospace'];
+    }
 
+    // 1. System (`Auto`) mode: exact static `:root` light / dark tokens from `notes.css`.
+    if (surfaceMode == SlopSurfaceMode.system) {
+      final isDark = platformBrightness == Brightness.dark;
+      final bg = isDark ? const Color(0xFF141413) : const Color(0xFFFAF9F5);
+      final bgCanvas =
+          isDark ? const Color(0xFF0E0E0D) : const Color(0xFFF1EFE8);
+      final bgBloom =
+          isDark ? const Color(0xFF1D1C1A) : const Color(0xFFFFFFFF);
+      final bgEdge =
+          isDark ? const Color(0xFF10100F) : const Color(0xFFEAE6DC);
+      final surface =
+          isDark ? const Color(0xFF1C1B19) : const Color(0xFFFFFFFF);
+      final surfaceRaised =
+          isDark ? const Color(0xFF23221F) : const Color(0xFFF4F3EE);
+      final matBg =
+          isDark ? const Color(0xFF11100F) : const Color(0xFFECE9E0);
+      final glassBorder = isDark
+          ? const Color.fromRGBO(245, 243, 238, 0.09)
+          : const Color.fromRGBO(20, 20, 19, 0.09);
+      final glassBorderStrong = isDark
+          ? const Color.fromRGBO(245, 243, 238, 0.17)
+          : const Color.fromRGBO(20, 20, 19, 0.16);
+      final glass = isDark
+          ? const Color.fromRGBO(28, 27, 25, 0.90)
+          : const Color.fromRGBO(255, 255, 255, 0.88);
+      final glassBgHover = isDark
+          ? const Color.fromRGBO(35, 34, 31, 0.96)
+          : const Color.fromRGBO(255, 255, 255, 0.96);
+      final glassStrong = isDark
+          ? const Color.fromRGBO(24, 23, 21, 0.97)
+          : const Color.fromRGBO(252, 251, 248, 0.98);
+      final glassOrb = isDark
+          ? const Color.fromRGBO(35, 34, 31, 0.92)
+          : const Color.fromRGBO(255, 255, 255, 0.90);
+      final glassTopHighlight = isDark
+          ? const Color.fromRGBO(255, 255, 255, 0.14)
+          : const Color.fromRGBO(255, 255, 255, 0.90);
+      final glassSheenTop = isDark
+          ? const Color.fromRGBO(255, 255, 255, 0.09)
+          : const Color.fromRGBO(255, 255, 255, 0.78);
+      final glassSheenMid = isDark
+          ? const Color.fromRGBO(255, 255, 255, 0.015)
+          : const Color.fromRGBO(255, 255, 255, 0.18);
+      final glassShadowColor = isDark
+          ? const Color.fromRGBO(0, 0, 0, 0.52)
+          : const Color.fromRGBO(20, 20, 19, 0.10);
+      final text = isDark ? const Color(0xFFF5F3EE) : const Color(0xFF141413);
+      final textMuted =
+          isDark ? const Color(0xFFA6A39B) : const Color(0xFF5C5A55);
+      final textSubtle =
+          isDark ? const Color(0xFF737068) : const Color(0xFF8C8982);
+      final surfaceSoft = isDark
+          ? const Color.fromRGBO(245, 243, 238, 0.055)
+          : const Color.fromRGBO(20, 20, 19, 0.045);
+      final surfaceSoftHover = isDark
+          ? const Color.fromRGBO(245, 243, 238, 0.105)
+          : const Color.fromRGBO(20, 20, 19, 0.085);
+      final activeBg =
+          isDark ? const Color(0xFFF5F3EE) : const Color(0xFF141413);
+      final activeInk =
+          isDark ? const Color(0xFF141413) : const Color(0xFFFAF9F5);
+      final backdrop = isDark
+          ? const Color.fromRGBO(0, 0, 0, 0.58)
+          : const Color.fromRGBO(20, 20, 19, 0.28);
+      final paperDefault =
+          isDark ? const Color(0xFF21201E) : const Color(0xFFFDFCF9);
+
+      final accentVars = resolveNotesAccentVariables(
+        preset: themePreset,
+        isDark: isDark,
+        mode: SlopSurfaceMode.system,
+        baseColor: bg,
+        cardColor: surface,
+      );
+
+      final glowPrimary = isDark
+          ? Color.lerp(bg, accentVars.accent, 0.22)!.withValues(alpha: 0.34)
+          : Colors.white.withValues(alpha: 0.72);
+      final glowAccent = accentVars.soft;
+
+      return SlopTokens(
+        isDark: isDark,
+        bg: bg,
+        bgElevated: surfaceRaised,
+        surface: surface,
+        surfaceRaised: surfaceRaised,
+        surfaceSoft: surfaceSoft,
+        sidebar: matBg.withValues(alpha: 0.92),
+        glass: glass,
+        glassStrong: glassStrong,
+        glassBorder: glassBorder,
+        glassBorderStrong: glassBorderStrong,
+        glassTopHighlight: glassTopHighlight,
+        glassSheenTop: glassSheenTop,
+        glassSheenMid: glassSheenMid,
+        glassShadowColor: glassShadowColor,
+        glowPrimary: glowPrimary,
+        glowAccent: glowAccent,
+        backdrop: backdrop,
+        blurSigma: 16.0,
+        blurSigmaStrong: 20.0,
+        text: text,
+        textMuted: textMuted,
+        textSubtle: textSubtle,
+        accent: accentVars.accent,
+        accentDeep: accentVars.deep,
+        accentSoft: accentVars.soft,
+        accentFg: accentVars.fg,
+        fontFamily: fontFamily,
+        serifFamily: serifFamily,
+        fontFamilyFallback: fontFamilyFallback,
+        bgCanvas: bgCanvas,
+        bgBloom: bgBloom,
+        bgEdge: bgEdge,
+        matBg: matBg,
+        glassBgHover: glassBgHover,
+        glassOrb: glassOrb,
+        surfaceSoftHover: surfaceSoftHover,
+        activeBg: activeBg,
+        activeInk: activeInk,
+        paperDefault: paperDefault,
+      );
+    }
+
+    // 2. Custom Surface Modes (11 modes x 6 shades) via `computeNotesSurfaceTokens`.
     final info = kSurfaceModes.firstWhere(
-      (m) => m.mode == effectiveMode,
-      orElse: () => kSurfaceModes.firstWhere((m) => m.mode == SlopSurfaceMode.fuchsia),
+      (m) => m.mode == surfaceMode,
+      orElse: () =>
+          kSurfaceModes.firstWhere((m) => m.mode == SlopSurfaceMode.dark),
     );
     final idx = shadeIndex.clamp(0, info.shades.length - 1);
     final baseBg = info.shades[idx].color;
-    final lum = relativeLuminance(baseBg);
-    final isDark = lum < 0.24;
 
-    final surface = isDark
-        ? Color.lerp(baseBg, Colors.white, 0.06)!
-        : Color.lerp(baseBg, Colors.white, 0.35)!;
-    final surfaceRaised = isDark
-        ? Color.lerp(baseBg, Colors.white, 0.11)!
-        : Color.lerp(baseBg, Colors.white, 0.55)!;
-    final bgElevated = isDark
-        ? Color.lerp(baseBg, Colors.white, 0.04)!
-        : Color.lerp(baseBg, Colors.white, 0.25)!;
-    final sidebar = isDark
-        ? Color.lerp(baseBg, Colors.black, 0.24)!.withValues(alpha: 0.92)
-        : Color.lerp(baseBg, Colors.white, 0.45)!.withValues(alpha: 0.92);
+    const darkAnchor = Color(0xFF080B0E);
+    final whiteContrast = contrastRatio(Colors.white, baseBg);
+    final blackContrast = contrastRatio(darkAnchor, baseBg);
+    final isDark = whiteContrast >= blackContrast;
+    final baseLum = relativeLuminance(baseBg);
 
-    // Translucent liquid glass surfaces with top specular highlight & inner border
-    final glass = isDark
-        ? Color.lerp(baseBg, Colors.white, 0.08)!.withValues(alpha: 0.72)
-        : Color.lerp(baseBg, Colors.white, 0.65)!.withValues(alpha: 0.76);
-    final glassStrong = isDark
-        ? Color.lerp(baseBg, Colors.white, 0.11)!.withValues(alpha: 0.86)
-        : Color.lerp(baseBg, Colors.white, 0.78)!.withValues(alpha: 0.90);
-    final glassBorder = isDark
-        ? Colors.white.withValues(alpha: 0.14)
-        : Colors.black.withValues(alpha: 0.10);
-    final glassBorderStrong = isDark
-        ? Colors.white.withValues(alpha: 0.22)
-        : Colors.black.withValues(alpha: 0.16);
-    final glassTopHighlight = isDark
-        ? Colors.white.withValues(alpha: 0.16)
-        : Colors.white.withValues(alpha: 0.85);
-    final glassSheenTop = isDark
-        ? Colors.white.withValues(alpha: 0.10)
-        : Colors.white.withValues(alpha: 0.70);
-    final glassSheenMid = isDark
-        ? Colors.white.withValues(alpha: 0.02)
-        : Colors.white.withValues(alpha: 0.18);
-    final glassShadowColor = isDark
-        ? Colors.black.withValues(alpha: 0.44)
-        : const Color(0xFF141413).withValues(alpha: 0.10);
-    final surfaceSoft = isDark
-        ? Colors.white.withValues(alpha: 0.06)
-        : Colors.black.withValues(alpha: 0.045);
-    final backdrop = isDark
-        ? Colors.black.withValues(alpha: 0.58)
-        : const Color(0xFF141413).withValues(alpha: 0.28);
+    late final Color cardHex;
+    late final Color elevatedHex;
+    late final Color textPrimary;
+    late final Color textSecondary;
+    late final Color textTertiary;
+    late final Color borderSubtle;
+    late final Color borderStrong;
+    late final Color glassBg;
+    late final Color glassBgHover;
+    late final Color glassStrong;
+    late final Color glassOrb;
+    late final Color glassTopHighlight;
+    late final Color glassSheenTop;
+    late final Color glassSheenMid;
+    late final Color glassShadowColor;
+    late final Color surfaceSoft;
+    late final Color surfaceSoftHover;
+    late final Color matBg;
+    late final Color bgCanvas;
+    late final Color bgBloom;
+    late final Color bgEdge;
+    late final Color backdrop;
+    late final Color paperDefault;
 
-    final text = isDark ? const Color(0xFFF6F2F5) : const Color(0xFF1A1618);
-    final textMuted = isDark
-        ? const Color(0xFFD1C4CE)
-        : const Color(0xFF4D4449);
-    final textSubtle = isDark
-        ? const Color(0xFFA08E9C)
-        : const Color(0xFF7A6D74);
+    if (isDark) {
+      final isTrueBlack = baseBg.toARGB32() == 0xFF000000;
+      final stepCard = isTrueBlack
+          ? 0.065
+          : baseLum > 0.14
+              ? 0.014
+              : baseLum > 0.1
+                  ? 0.026
+                  : baseLum > 0.05
+                      ? 0.048
+                      : 0.075;
+      final stepElev = baseLum > 0.14
+          ? 0.014
+          : baseLum > 0.1
+              ? 0.024
+              : baseLum > 0.05
+                  ? 0.04
+                  : 0.055;
+      final stepSubtle = baseLum > 0.14
+          ? 0.014
+          : baseLum > 0.1
+              ? 0.024
+              : baseLum > 0.05
+                  ? 0.036
+                  : 0.048;
 
-    final presetInfo = kThemePresets.firstWhere(
-      (p) => p.preset == themePreset,
-      orElse: () => kThemePresets.firstWhere((p) => p.preset == SlopThemePreset.rose),
-    );
-    var accent = presetInfo.accentColor;
-    if (themePreset == SlopThemePreset.monochrome) {
-      accent = isDark ? const Color(0xFFF4F4F5) : const Color(0xFF18181B);
-    } else if (themePreset == SlopThemePreset.editorial && !isDark) {
-      accent = const Color(0xFF27272A);
+      cardHex = _mixColor(baseBg, Colors.white, stepCard);
+      elevatedHex = _mixColor(cardHex, Colors.white, stepElev);
+      final subtleHex = _mixColor(elevatedHex, Colors.white, stepSubtle);
+      final effectivePanelTop =
+          _mixColor(_mixColor(baseBg, cardHex, 0.94), Colors.white, 0.035);
+
+      final textBgs = <Color>[
+        baseBg,
+        cardHex,
+        elevatedHex,
+        subtleHex,
+        effectivePanelTop,
+      ];
+      textPrimary = ensureMinimumContrast(
+        _mixColor(baseBg, Colors.white, 0.96),
+        Colors.white,
+        textBgs,
+        5.2,
+      );
+      textSecondary = ensureMinimumContrast(
+        _mixColor(baseBg, Colors.white, 0.80),
+        Colors.white,
+        textBgs,
+        4.5,
+      );
+      textTertiary = ensureMinimumContrast(
+        _mixColor(baseBg, Colors.white, 0.64),
+        Colors.white,
+        <Color>[baseBg, cardHex, elevatedHex, subtleHex],
+        4.2,
+      );
+
+      borderSubtle = Colors.white.withValues(alpha: 0.13);
+      borderStrong = Colors.white.withValues(alpha: 0.24);
+      glassBg = cardHex.withValues(alpha: 0.88);
+      glassBgHover = elevatedHex.withValues(alpha: 0.95);
+      glassStrong = _mixColor(baseBg, cardHex, 0.70).withValues(alpha: 0.96);
+      glassOrb = elevatedHex.withValues(alpha: 0.90);
+      glassTopHighlight = Colors.white.withValues(alpha: 0.16);
+      glassSheenTop = Colors.white.withValues(alpha: 0.10);
+      glassSheenMid = Colors.white.withValues(alpha: 0.02);
+      glassShadowColor = Colors.black.withValues(alpha: 0.52);
+      surfaceSoft = Colors.white.withValues(alpha: 0.065);
+      surfaceSoftHover = Colors.white.withValues(alpha: 0.12);
+      matBg = _mixColor(baseBg, Colors.black, 0.22);
+      bgCanvas = _mixColor(baseBg, Colors.black, 0.28);
+      bgBloom = _mixColor(baseBg, Colors.white, 0.09);
+      bgEdge = _mixColor(baseBg, Colors.black, 0.22);
+      backdrop = Colors.black.withValues(alpha: 0.58);
+      paperDefault = _mixColor(baseBg, Colors.white, 0.08);
+    } else {
+      cardHex = baseLum >= 0.72
+          ? _mixColor(baseBg, Colors.white, 0.58)
+          : _mixColor(baseBg, Colors.white, 0.46);
+      elevatedHex = _mixColor(baseBg, Colors.white, 0.72);
+      final subtleHex = baseLum >= 0.72
+          ? _mixColor(baseBg, darkAnchor, 0.08)
+          : _mixColor(baseBg, Colors.white, 0.56);
+
+      final textBgs = <Color>[baseBg, cardHex, elevatedHex, subtleHex];
+      textPrimary = ensureMinimumContrast(
+        _mixColor(baseBg, darkAnchor, 0.91),
+        darkAnchor,
+        textBgs,
+        6.0,
+      );
+      textSecondary = ensureMinimumContrast(
+        _mixColor(baseBg, darkAnchor, 0.76),
+        darkAnchor,
+        textBgs,
+        4.85,
+      );
+      textTertiary = ensureMinimumContrast(
+        _mixColor(baseBg, darkAnchor, 0.62),
+        darkAnchor,
+        textBgs,
+        4.5,
+      );
+
+      final borderBase = _mixColor(baseBg, Colors.black, 0.65);
+      borderSubtle = borderBase.withValues(alpha: 0.12);
+      borderStrong = borderBase.withValues(alpha: 0.20);
+      glassBg = cardHex.withValues(alpha: 0.88);
+      glassBgHover = elevatedHex.withValues(alpha: 0.96);
+      glassStrong = _mixColor(cardHex, Colors.white, 0.65).withValues(alpha: 0.98);
+      glassOrb = elevatedHex.withValues(alpha: 0.92);
+      glassTopHighlight = Colors.white.withValues(alpha: 0.90);
+      glassSheenTop = Colors.white.withValues(alpha: 0.78);
+      glassSheenMid = Colors.white.withValues(alpha: 0.18);
+      glassShadowColor = const Color(0xFF141413).withValues(alpha: 0.12);
+      final softBase = _mixColor(baseBg, Colors.black, 0.80);
+      surfaceSoft = softBase.withValues(alpha: 0.05);
+      surfaceSoftHover = softBase.withValues(alpha: 0.095);
+      matBg = _mixColor(baseBg, Colors.black, 0.065);
+      bgCanvas = _mixColor(baseBg, Colors.black, 0.045);
+      bgBloom = Colors.white;
+      bgEdge = _mixColor(baseBg, Colors.black, 0.08);
+      backdrop = const Color(0xFF141413).withValues(alpha: 0.28);
+      paperDefault = _mixColor(baseBg, Colors.white, 0.82);
     }
 
-    // Ensure readable foreground on accent pills.
-    final accentFg = contrastRatio(accent, Colors.white) >= 3.2
+    final activeBg = textPrimary;
+    final activeInk = contrastRatio(Colors.white, textPrimary) >=
+            contrastRatio(baseBg, textPrimary)
         ? Colors.white
-        : const Color(0xFF141113);
-    final accentSoft = accent.withValues(alpha: isDark ? 0.20 : 0.14);
-    final glowPrimary = isDark
-        ? Color.lerp(baseBg, accent, 0.22)!.withValues(alpha: 0.34)
-        : Colors.white.withValues(alpha: 0.72);
-    final glowAccent = accent.withValues(alpha: isDark ? 0.16 : 0.12);
+        : baseBg;
 
-    String? fontFamily;
-    String? serifFamily;
-    switch (fontMode) {
-      case SlopFontMode.defaultFont:
-        fontFamily = 'Plus Jakarta Sans';
-        serifFamily = 'Newsreader';
-      case SlopFontMode.sans:
-        fontFamily = 'Newsreader';
-        serifFamily = 'Newsreader';
-      case SlopFontMode.mono:
-        fontFamily = '.SF Pro Rounded';
-        serifFamily = 'Newsreader';
-      case SlopFontMode.brutalistMono:
-        fontFamily = 'JetBrains Mono';
-        serifFamily = 'JetBrains Mono';
-    }
+    final accentVars = resolveNotesAccentVariables(
+      preset: themePreset,
+      isDark: isDark,
+      mode: info.mode,
+      baseColor: baseBg,
+      cardColor: cardHex,
+    );
+
+    final glowPrimary = isDark
+        ? Color.lerp(baseBg, accentVars.accent, 0.22)!.withValues(alpha: 0.34)
+        : Colors.white.withValues(alpha: 0.72);
+    final glowAccent = accentVars.soft;
 
     return SlopTokens(
       isDark: isDark,
       bg: baseBg,
-      bgElevated: bgElevated,
-      surface: surface,
-      surfaceRaised: surfaceRaised,
+      bgElevated: elevatedHex,
+      surface: cardHex,
+      surfaceRaised: elevatedHex,
       surfaceSoft: surfaceSoft,
-      sidebar: sidebar,
-      glass: glass,
+      sidebar: matBg.withValues(alpha: 0.92),
+      glass: glassBg,
       glassStrong: glassStrong,
-      glassBorder: glassBorder,
-      glassBorderStrong: glassBorderStrong,
+      glassBorder: borderSubtle,
+      glassBorderStrong: borderStrong,
       glassTopHighlight: glassTopHighlight,
       glassSheenTop: glassSheenTop,
       glassSheenMid: glassSheenMid,
@@ -598,15 +1131,27 @@ class SlopTokens {
       glowAccent: glowAccent,
       backdrop: backdrop,
       blurSigma: 16.0,
-      blurSigmaStrong: 22.0,
-      text: text,
-      textMuted: textMuted,
-      textSubtle: textSubtle,
-      accent: accent,
-      accentSoft: accentSoft,
-      accentFg: accentFg,
+      blurSigmaStrong: 20.0,
+      text: textPrimary,
+      textMuted: textSecondary,
+      textSubtle: textTertiary,
+      accent: accentVars.accent,
+      accentDeep: accentVars.deep,
+      accentSoft: accentVars.soft,
+      accentFg: accentVars.fg,
       fontFamily: fontFamily,
       serifFamily: serifFamily,
+      fontFamilyFallback: fontFamilyFallback,
+      bgCanvas: bgCanvas,
+      bgBloom: bgBloom,
+      bgEdge: bgEdge,
+      matBg: matBg,
+      glassBgHover: glassBgHover,
+      glassOrb: glassOrb,
+      surfaceSoftHover: surfaceSoftHover,
+      activeBg: activeBg,
+      activeInk: activeInk,
+      paperDefault: paperDefault,
     );
   }
 
