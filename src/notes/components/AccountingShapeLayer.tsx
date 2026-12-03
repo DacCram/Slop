@@ -1,11 +1,15 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Copy,
+  EyeOff,
   GripHorizontal,
   Move,
   PenLine,
   Plus,
+  Scale,
+  Sigma,
   Trash2,
+  Type,
 } from 'lucide-react';
 import {
   computeStatementRows,
@@ -13,6 +17,7 @@ import {
   formatAccountingAmount,
   makeEmptyTAccountRow,
 } from '../accounting/accountingShapes';
+import { normalizeAmountInput } from '../accounting/amountInput';
 import type {
   AccountingShapeItem,
   FinancialLineRow,
@@ -29,6 +34,19 @@ export interface AccountingShapeLayerProps {
   onDuplicateShape: (id: string) => void;
   onDeleteShape: (id: string) => void;
 }
+
+// Row remove buttons: always visible (faint) on touch screens, on hover or while editing the
+// row with a mouse.
+const ROW_REMOVE_CLASS =
+  'ml-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[13px] leading-none text-rose-500 opacity-50 transition-opacity hover:bg-rose-500/15 hover:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/trow:opacity-100 [@media(hover:hover)]:group-hover/srow:opacity-100 group-focus-within/trow:opacity-100 group-focus-within/srow:opacity-100';
+
+const ADD_ROW_CLASS =
+  'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium text-[var(--sn-accent)] transition hover:bg-[var(--sn-accent-soft)] active:scale-95';
+
+const TB_BTN =
+  'inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-full px-2 font-medium transition hover:bg-[var(--sn-surface-soft)]';
+const TB_ON = 'bg-[var(--sn-accent-soft)] text-[var(--sn-accent)]';
+const TB_SEP = 'mx-0.5 h-4 w-px bg-[var(--sn-glass-border-strong)]';
 
 const GRID_X = 24;
 const GRID_Y = 28;
@@ -110,6 +128,124 @@ function AccountingShapeCard({
   const cellPadX = Math.round(8 * widthScale);
   const cellPadY = Math.round(5 * widthScale);
   const currency = item.currencySymbol ?? '£';
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  // Typing: the first change after focusing a field is one undo step; the rest of that edit
+  // rides along with it (so undo removes a whole entry, not one letter).
+  const editSessionRef = useRef(false);
+  const editChange = (updated: AccountingShapeItem) => {
+    onChange(updated, { undoable: !editSessionRef.current });
+    editSessionRef.current = true;
+  };
+
+  // Keyboard flow between cells, spreadsheet style. Cells carry data-acc-side/row/col.
+  const pendingFocusRef = useRef<{ side: string; row: number; col: string } | null>(null);
+  const focusCell = (side: string, row: number, col: string): boolean => {
+    const el = cardRef.current?.querySelector<HTMLInputElement>(
+      `[data-acc-side="${side}"][data-acc-row="${row}"][data-acc-col="${col}"]`,
+    );
+    if (!el) return false;
+    el.focus();
+    const n = el.value.length;
+    try {
+      el.setSelectionRange(n, n);
+    } catch {
+      /* not a text field */
+    }
+    return true;
+  };
+  useEffect(() => {
+    const p = pendingFocusRef.current;
+    if (!p) return;
+    pendingFocusRef.current = null;
+    focusCell(p.side, p.row, p.col);
+  });
+
+  const fieldPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType === 'pen') {
+      e.preventDefault();
+      return;
+    }
+    if (e.pointerType !== 'touch') e.stopPropagation();
+  };
+
+  /** Rows of a side, the row-insert and row-remove operations, and when a row is blank. */
+  const sideOps = (side: string) => {
+    if (side === 'debitRows' || side === 'creditRows') {
+      const list = (item[side] ?? []) as TAccountRow[];
+      return {
+        count: list.length,
+        isBlank: (i: number) => !!list[i] && !list[i].date.trim() && !list[i].details.trim() && !list[i].amount.trim(),
+        insertAfter: (i: number) => {
+          const next = [...list.slice(0, i + 1), makeEmptyTAccountRow(), ...list.slice(i + 1)];
+          onChange({ ...item, [side]: next }, { undoable: true });
+        },
+        remove: (i: number) => {
+          if (list.length <= 1) return false;
+          onChange({ ...item, [side]: list.filter((_, k) => k !== i) }, { undoable: true });
+          return true;
+        },
+      };
+    }
+    const list = item.statementRows ?? [];
+    return {
+      count: list.length,
+      isBlank: (i: number) => !!list[i] && !list[i].isSubtotal && !list[i].isTotal && !list[i].label.trim() && !list[i].amount.trim(),
+      insertAfter: (i: number) => {
+        const row: FinancialLineRow = { id: makeRowId(item.kind), label: '', amount: '', indent: item.kind === 'sofp' };
+        onChange({ ...item, statementRows: [...list.slice(0, i + 1), row, ...list.slice(i + 1)] }, { undoable: true });
+      },
+      remove: (i: number) => {
+        if (list.length <= 1) return false;
+        onChange({ ...item, statementRows: list.filter((_, k) => k !== i) }, { undoable: true });
+        return true;
+      },
+    };
+  };
+
+  const onCellKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, side: string, row: number, col: string) => {
+    const ops = sideOps(side);
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (!focusCell(side, row + 1, col) && !focusCell(side, row + 2, col)) {
+        ops.insertAfter(row);
+        pendingFocusRef.current = { side, row: row + 1, col };
+      }
+      return;
+    }
+    if ((e.key === 'Enter' && e.shiftKey) || e.key === 'ArrowUp') {
+      e.preventDefault();
+      focusCell(side, row - 1, col);
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      focusCell(side, row + 1, col);
+      return;
+    }
+    if (e.key === 'Backspace' && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0 && ops.isBlank(row)) {
+      e.preventDefault();
+      if (ops.remove(row)) pendingFocusRef.current = { side, row: Math.max(0, row - 1), col };
+    }
+  };
+
+  /** Props for a typed cell: keyboard flow, undo grouping, and (amounts) sums + formatting. */
+  const cellProps = (side: string, row: number, col: string, commitAmount?: (value: string) => void) => ({
+    'data-acc-side': side,
+    'data-acc-row': row,
+    'data-acc-col': col,
+    onPointerDown: fieldPointerDown,
+    onFocus: () => {
+      editSessionRef.current = false;
+    },
+    onBlur: commitAmount
+      ? (e: React.FocusEvent<HTMLInputElement>) => {
+          const tidy = normalizeAmountInput(e.target.value);
+          if (tidy !== e.target.value) commitAmount(tidy);
+        }
+      : undefined,
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => onCellKeyDown(e, side, row, col),
+  });
 
   const beginDrag = (e: React.PointerEvent<HTMLElement>, armed: boolean, capture = true) => {
     // A palm resting on the card (or its grip) while the pen writes neither selects nor drags it.
@@ -274,7 +410,7 @@ function AccountingShapeCard({
       patch: Partial<TAccountRow>,
     ) => {
       const current = item[side] ?? [];
-      onChange({
+      editChange({
         ...item,
         [side]: current.map((r) => (r.id === rowId ? { ...r, ...patch } : r)),
       });
@@ -283,16 +419,20 @@ function AccountingShapeCard({
     const deleteSideRow = (side: 'debitRows' | 'creditRows', rowId: string) => {
       const current = item[side] ?? [];
       if (current.length <= 1) return;
-      onChange({
-        ...item,
-        [side]: current.filter((r) => r.id !== rowId),
-      });
+      onChange(
+        {
+          ...item,
+          [side]: current.filter((r) => r.id !== rowId),
+        },
+        { undoable: true },
+      );
     };
 
     const renderSideCells = (
       row: TAccountRow | undefined,
       side: 'debitRows' | 'creditRows',
       sideList: TAccountRow[],
+      idx: number,
     ) => {
       if (!row) {
         return (
@@ -303,38 +443,28 @@ function AccountingShapeCard({
       }
       return (
         <div
-          className="group/trow flex flex-1 items-center gap-1.5"
+          className="group/trow flex min-w-0 flex-1 items-center gap-1.5"
           style={{ padding: `${cellPadY}px ${cellPadX}px` }}
         >
           {showDate && (
             <input
               type="text"
               value={row.date}
-              placeholder=""
-              onPointerDown={(e) => {
-                if (e.pointerType === 'pen') {
-                  e.preventDefault();
-                  return;
-                }
-                if (e.pointerType !== 'touch') e.stopPropagation();
-              }}
+              placeholder={isSelected ? 'Date' : ''}
+              aria-label={`${side === 'debitRows' ? 'Debit' : 'Credit'} row ${idx + 1} date`}
+              {...cellProps(side, idx, 'date')}
               onChange={(e) => updateSideRow(side, row.id, { date: e.target.value })}
               style={{ color: mutedInk }}
-              className="w-[54px] shrink-0 bg-transparent text-[11px] outline-none"
+              className="w-[46px] min-w-0 shrink bg-transparent text-[11px] outline-none"
             />
           )}
           {showDetails && (
             <input
               type="text"
               value={row.details}
-              placeholder=""
-              onPointerDown={(e) => {
-                if (e.pointerType === 'pen') {
-                  e.preventDefault();
-                  return;
-                }
-                if (e.pointerType !== 'touch') e.stopPropagation();
-              }}
+              placeholder={isSelected ? 'Details' : ''}
+              aria-label={`${side === 'debitRows' ? 'Debit' : 'Credit'} row ${idx + 1} details`}
+              {...cellProps(side, idx, 'details')}
               onChange={(e) => updateSideRow(side, row.id, { details: e.target.value })}
               style={{ color: inkColor }}
               className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none"
@@ -345,17 +475,12 @@ function AccountingShapeCard({
               type="text"
               inputMode="decimal"
               value={row.amount}
-              placeholder=""
-              onPointerDown={(e) => {
-                if (e.pointerType === 'pen') {
-                  e.preventDefault();
-                  return;
-                }
-                if (e.pointerType !== 'touch') e.stopPropagation();
-              }}
+              placeholder={isSelected ? '0' : ''}
+              aria-label={`${side === 'debitRows' ? 'Debit' : 'Credit'} row ${idx + 1} amount`}
+              {...cellProps(side, idx, 'amount', (v) => updateSideRow(side, row.id, { amount: v }))}
               onChange={(e) => updateSideRow(side, row.id, { amount: e.target.value })}
               style={{ color: inkColor, fontVariantNumeric: 'tabular-nums' }}
-              className="w-[74px] shrink-0 bg-transparent text-right font-mono text-[12.5px] tabular-nums outline-none"
+              className="w-[74px] min-w-[44px] shrink bg-transparent text-right font-mono text-[12.5px] tabular-nums outline-none"
             />
           )}
           {isSelected && sideList.length > 1 && (
@@ -367,7 +492,8 @@ function AccountingShapeCard({
                 deleteSideRow(side, row.id);
               }}
               title="Remove row"
-              className="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[11px] text-rose-500 opacity-0 transition-opacity hover:bg-rose-500/15 group-hover/trow:opacity-100"
+              aria-label="Remove row"
+              className={ROW_REMOVE_CLASS}
             >
               ×
             </button>
@@ -416,17 +542,15 @@ function AccountingShapeCard({
             <input
               type="text"
               value={item.title}
-              placeholder=""
-              onPointerDown={(e) => {
-                if (e.pointerType === 'pen') {
-                  e.preventDefault();
-                  return;
-                }
-                if (e.pointerType !== 'touch') e.stopPropagation();
+              placeholder="Account name"
+              aria-label="Account name"
+              onPointerDown={fieldPointerDown}
+              onFocus={() => {
+                editSessionRef.current = false;
               }}
-              onChange={(e) => onChange({ ...item, title: e.target.value })}
+              onChange={(e) => editChange({ ...item, title: e.target.value })}
               style={{ color: inkColor }}
-              className="sn-serif w-full bg-transparent text-center text-[17px] font-semibold tracking-tight outline-none"
+              className="sn-serif w-full placeholder:font-normal placeholder:opacity-40 bg-transparent text-center text-[17px] font-semibold tracking-tight outline-none"
             />
           </div>
         )}
@@ -506,7 +630,9 @@ function AccountingShapeCard({
                     <span
                       className="w-[74px] shrink-0 text-right font-mono text-[10.5px] font-semibold uppercase tracking-wider"
                       style={{ color: mutedInk }}
-                    />
+                    >
+                      {currency}
+                    </span>
                   )}
                 </div>
               ))}
@@ -521,13 +647,46 @@ function AccountingShapeCard({
               style={{ borderBottom: `1px solid ${ruleHairline}` }}
             >
               <div style={{ borderRight: `2px solid ${ruleStrong}` }} className="flex min-w-0">
-                {renderSideCells(debitRows[idx], 'debitRows', debitRows)}
+                {renderSideCells(debitRows[idx], 'debitRows', debitRows, idx)}
               </div>
               <div className="flex min-w-0">
-                {renderSideCells(creditRows[idx], 'creditRows', creditRows)}
+                {renderSideCells(creditRows[idx], 'creditRows', creditRows, idx)}
               </div>
             </div>
           ))}
+
+          {/* Add a line on either side (visible while the card is selected) */}
+          {isSelected && (
+            <div className="grid grid-cols-2" data-accounting-toolbar="true">
+              {(['debitRows', 'creditRows'] as const).map((side, i) => (
+                <div
+                  key={side}
+                  className="flex"
+                  style={{ borderRight: i === 0 ? `2px solid ${ruleStrong}` : undefined }}
+                >
+                  <button
+                    type="button"
+                    data-testid={`acc-add-${side}-${item.id}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const count = (item[side] ?? []).length;
+                      sideOps(side).insertAfter(count - 1);
+                      pendingFocusRef.current = {
+                        side,
+                        row: count,
+                        col: showDetails ? 'details' : showAmount ? 'amount' : 'date',
+                      };
+                    }}
+                    className={ADD_ROW_CLASS}
+                  >
+                    <Plus className="h-3 w-3" />
+                    {i === 0 ? 'Debit line' : 'Credit line'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Balance c/d row (above totals, on the lighter side) */}
           {hasBalanceCd && (
@@ -593,7 +752,7 @@ function AccountingShapeCard({
     const displayRows = computeStatementRows(item);
 
     const updateRow = (rowId: string, patch: Partial<FinancialLineRow>) => {
-      onChange({
+      editChange({
         ...item,
         statementRows: rawRows.map((r) => (r.id === rowId ? { ...r, ...patch } : r)),
       });
@@ -601,10 +760,13 @@ function AccountingShapeCard({
 
     const deleteRow = (rowId: string) => {
       if (rawRows.length <= 1) return;
-      onChange({
-        ...item,
-        statementRows: rawRows.filter((r) => r.id !== rowId),
-      });
+      onChange(
+        {
+          ...item,
+          statementRows: rawRows.filter((r) => r.id !== rowId),
+        },
+        { undoable: true },
+      );
     };
 
     // For SOFP balance status indicator
@@ -637,22 +799,22 @@ function AccountingShapeCard({
             <input
               type="text"
               value={item.title}
-              placeholder=""
-              onPointerDown={(e) => {
-                if (e.pointerType === 'pen') {
-                  e.preventDefault();
-                  return;
-                }
-                if (e.pointerType !== 'touch') e.stopPropagation();
+              placeholder={item.kind === 'sofp' ? 'Statement of financial position' : 'Statement of profit or loss'}
+              aria-label="Statement title"
+              onPointerDown={fieldPointerDown}
+              onFocus={() => {
+                editSessionRef.current = false;
               }}
-              onChange={(e) => onChange({ ...item, title: e.target.value })}
+              onChange={(e) => editChange({ ...item, title: e.target.value })}
               style={{ color: inkColor }}
-              className="sn-serif min-w-0 flex-1 bg-transparent text-[16px] font-semibold tracking-tight outline-none"
+              className="sn-serif placeholder:font-normal placeholder:opacity-40 min-w-0 flex-1 bg-transparent text-[16px] font-semibold tracking-tight outline-none"
             />
             <span
               className="shrink-0 font-mono text-[11px] font-semibold uppercase tracking-wider"
               style={{ color: mutedInk }}
-            />
+            >
+              {currency}
+            </span>
           </div>
         )}
 
@@ -675,13 +837,9 @@ function AccountingShapeCard({
                   <input
                     type="text"
                     value={rawRow.label}
-                    onPointerDown={(e) => {
-                      if (e.pointerType === 'pen') {
-                        e.preventDefault();
-                        return;
-                      }
-                      if (e.pointerType !== 'touch') e.stopPropagation();
-                    }}
+                    placeholder={isSelected ? 'Heading' : ''}
+                    aria-label={`Heading ${idx + 1}`}
+                    {...cellProps('statementRows', idx, 'label')}
                     onChange={(e) => updateRow(row.id, { label: e.target.value })}
                     style={{ color: inkColor }}
                     className="min-w-0 flex-1 bg-transparent text-[11.5px] font-bold uppercase tracking-[0.08em] outline-none"
@@ -695,7 +853,8 @@ function AccountingShapeCard({
                         deleteRow(row.id);
                       }}
                       title="Delete row"
-                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[11px] text-rose-500 opacity-0 transition-opacity hover:bg-rose-500/15 group-hover/srow:opacity-100"
+                      aria-label="Delete row"
+                      className={ROW_REMOVE_CLASS}
                     >
                       ×
                     </button>
@@ -716,13 +875,9 @@ function AccountingShapeCard({
                 <input
                   type="text"
                   value={rawRow.label}
-                  onPointerDown={(e) => {
-                    if (e.pointerType === 'pen') {
-                      e.preventDefault();
-                      return;
-                    }
-                    if (e.pointerType !== 'touch') e.stopPropagation();
-                  }}
+                  placeholder={isSelected ? (row.isTotal ? 'Total' : row.isSubtotal ? 'Subtotal' : 'Line item') : ''}
+                  aria-label={`Line ${idx + 1}`}
+                  {...cellProps('statementRows', idx, 'label')}
                   onChange={(e) => updateRow(row.id, { label: e.target.value })}
                   style={{
                     color: inkColor,
@@ -762,14 +917,9 @@ function AccountingShapeCard({
                       type="text"
                       inputMode="decimal"
                       value={rawRow.amount}
-                      placeholder=""
-                      onPointerDown={(e) => {
-                        if (e.pointerType === 'pen') {
-                          e.preventDefault();
-                          return;
-                        }
-                        if (e.pointerType !== 'touch') e.stopPropagation();
-                      }}
+                      placeholder={isSelected ? '0' : ''}
+                      aria-label={`Line ${idx + 1} amount`}
+                      {...cellProps('statementRows', idx, 'amount', (v) => updateRow(row.id, { amount: v }))}
                       onChange={(e) => updateRow(row.id, { amount: e.target.value })}
                       style={{ color: inkColor, fontVariantNumeric: 'tabular-nums' }}
                       className={`w-full bg-transparent text-right font-mono text-[12.5px] tabular-nums outline-none ${
@@ -788,7 +938,8 @@ function AccountingShapeCard({
                       deleteRow(row.id);
                     }}
                     title="Delete row"
-                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[11px] text-rose-500 opacity-0 transition-opacity hover:bg-rose-500/15 group-hover/srow:opacity-100"
+                    aria-label="Delete row"
+                    className={ROW_REMOVE_CLASS}
                   >
                     ×
                   </button>
@@ -797,6 +948,33 @@ function AccountingShapeCard({
             );
           })}
         </div>
+
+        {isSelected && (
+          <div className="mt-1 flex flex-wrap items-center gap-1" data-accounting-toolbar="true">
+            {(
+              [
+                ['line', 'Line'],
+                ['heading', 'Heading'],
+                ['subtotal', 'Subtotal'],
+              ] as const
+            ).map(([variant, label]) => (
+              <button
+                key={variant}
+                type="button"
+                data-testid={`acc-add-${variant}-${item.id}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  addStatementRow(variant);
+                }}
+                className={ADD_ROW_CLASS}
+              >
+                <Plus className="h-3 w-3" />
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {sofpBalanceState !== 'none' && (
           <div className="mt-1.5 flex justify-end px-1">
@@ -817,14 +995,17 @@ function AccountingShapeCard({
     );
   };
 
-  const addStatementRow = () => {
+  const addStatementRow = (variant: 'line' | 'heading' | 'subtotal' = 'line') => {
     const rows = item.statementRows ?? [];
-    const newRow: FinancialLineRow = {
-      id: makeRowId(item.kind),
-      label: 'Line item',
-      amount: '',
-      indent: item.kind === 'sofp',
-    };
+    const newRow: FinancialLineRow =
+      variant === 'heading'
+        ? { id: makeRowId(item.kind), label: '', amount: '', isHeader: true }
+        : variant === 'subtotal'
+          ? { id: makeRowId(item.kind), label: '', amount: '', isSubtotal: true }
+          : { id: makeRowId(item.kind), label: '', amount: '', indent: item.kind === 'sofp' };
+    const lastTotal = rows.length - 1;
+    const at = lastTotal >= 0 && rows[lastTotal].isTotal ? lastTotal : rows.length;
+    pendingFocusRef.current = { side: 'statementRows', row: at, col: 'label' };
     // Insert before the final total row if one exists so totals stay at the bottom
     const lastTotalIdx = rows.length - 1;
     if (lastTotalIdx >= 0 && rows[lastTotalIdx].isTotal) {
@@ -833,9 +1014,9 @@ function AccountingShapeCard({
         newRow,
         rows[lastTotalIdx],
       ];
-      onChange({ ...item, statementRows: nextRows });
+      onChange({ ...item, statementRows: nextRows }, { undoable: true });
     } else {
-      onChange({ ...item, statementRows: [...rows, newRow] });
+      onChange({ ...item, statementRows: [...rows, newRow] }, { undoable: true });
     }
   };
 
@@ -845,14 +1026,9 @@ function AccountingShapeCard({
       ? 'stylus-blank'
       : 'keyboard';
 
-  const cycleTitleMode = () => {
-    if (titleMode === 'keyboard') {
-      onChange({ ...item, showTitle: true, titleInputMode: 'stylus-blank' });
-    } else if (titleMode === 'stylus-blank') {
-      onChange({ ...item, showTitle: false });
-    } else {
-      onChange({ ...item, showTitle: true, titleInputMode: 'keyboard' });
-    }
+  const setTitleMode = (mode: 'keyboard' | 'stylus-blank' | 'hidden') => {
+    if (mode === 'hidden') onChange({ ...item, showTitle: false }, { undoable: true });
+    else onChange({ ...item, showTitle: true, titleInputMode: mode }, { undoable: true });
   };
 
   const isTAccount = item.kind === 't-account';
@@ -868,6 +1044,7 @@ function AccountingShapeCard({
 
   return (
     <div
+      ref={cardRef}
       data-testid={`accounting-shape-${item.id}`}
       data-accounting-shape="true"
       style={{
@@ -917,174 +1094,144 @@ function AccountingShapeCard({
           : 'z-20 cursor-grab transition-shadow'
       } ${isSelected ? 'ring-1 ring-[var(--sn-accent)]' : 'hover:border-[var(--sn-accent)]/50'}`}
     >
-      {/* Floating Liquid Glass Mini-Toolbar when Selected */}
+      {/* Toolbar: one row above the card, sized in screen pixels at any zoom. */}
       {isSelected && (
         <div
           data-testid={`accounting-toolbar-${item.id}`}
           data-accounting-toolbar="true"
           onPointerDown={(e) => e.stopPropagation()}
-          className="lg-surface-strong absolute -top-12 left-7 z-30 flex flex-wrap items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-[var(--sn-ink)]"
+          style={{
+            bottom: `calc(100% + ${12 / Math.max(0.25, scale)}px)`,
+            left: 0,
+            transform: `scale(${1 / Math.max(0.25, scale)})`,
+            transformOrigin: '0 100%',
+          }}
+          className="lg-surface-strong absolute z-30 flex flex-nowrap items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-1 text-[11.5px] text-[var(--sn-ink)]"
         >
-          {/* Drag Handle */}
           <button
             type="button"
             onPointerDown={startMove}
             onPointerMove={moveDrag}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
-            title="Drag to move (hold Alt to disable grid snap)"
-            className="inline-flex h-6 cursor-grab items-center gap-1 rounded-full px-1.5 hover:bg-[var(--sn-surface-soft)] active:cursor-grabbing"
+            title="Drag to move (Shift snaps to the grid)"
+            aria-label="Move"
+            className={`${TB_BTN} cursor-grab active:cursor-grabbing`}
           >
             <GripHorizontal className="h-3.5 w-3.5 text-[var(--sn-accent)]" />
           </button>
+          <span className={TB_SEP} />
 
-          <span className="h-3.5 w-px bg-[var(--sn-glass-border-strong)]" />
+          {/* Title: typed, handwritten (a blank band to write in), or none */}
+          <div role="radiogroup" aria-label="Title" className="flex items-center rounded-full bg-[var(--sn-surface-soft)] p-0.5">
+            {(isTAccount
+              ? ([
+                  ['keyboard', 'Typed title', <Type key="i" className="h-3 w-3" />],
+                  ['stylus-blank', 'Handwritten title', <PenLine key="i" className="h-3 w-3" />],
+                  ['hidden', 'No title', <EyeOff key="i" className="h-3 w-3" />],
+                ] as const)
+              : ([
+                  ['keyboard', 'Show title', <Type key="i" className="h-3 w-3" />],
+                  ['hidden', 'No title', <EyeOff key="i" className="h-3 w-3" />],
+                ] as const)
+            ).map(([mode, label, icon]) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={titleMode === mode}
+                aria-label={label}
+                title={label}
+                onClick={() => setTitleMode(mode)}
+                className={`inline-flex h-6 w-7 items-center justify-center rounded-full transition ${
+                  titleMode === mode ? 'bg-[var(--sn-glass-strong)] text-[var(--sn-accent)] shadow-sm' : 'text-[var(--sn-muted)]'
+                }`}
+              >
+                {icon}
+              </button>
+            ))}
+          </div>
 
           {isTAccount ? (
             <>
+              <span className={TB_SEP} />
+              {(
+                [
+                  ['showDateCol', 'Date', showDateCol],
+                  ['showDetailsCol', 'Details', showDetailsCol],
+                  ['showAmountCol', 'Amounts', showAmountCol],
+                ] as const
+              ).map(([key, label, on]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={on}
+                  title={`${on ? 'Hide' : 'Show'} the ${label.toLowerCase()} column`}
+                  onClick={() => onChange({ ...item, [key]: !on }, { undoable: true })}
+                  className={`${TB_BTN} ${on ? 'text-[var(--sn-ink)]' : 'text-[var(--sn-subtle)] line-through'}`}
+                >
+                  {label}
+                </button>
+              ))}
+              <span className={TB_SEP} />
               <button
                 type="button"
-                onClick={cycleTitleMode}
-                title="Cycle title mode: Keyboard / Stylus Blank / Hidden"
-                className={`inline-flex h-6 items-center gap-1 rounded-full px-2 font-medium transition ${
-                  titleMode === 'stylus-blank'
-                    ? 'bg-[var(--sn-accent-soft)] text-[var(--sn-accent)]'
-                    : 'hover:bg-[var(--sn-surface-soft)]'
-                }`}
-              >
-                <PenLine className="h-3 w-3" />
-                <span>
-                  {titleMode === 'keyboard'
-                    ? 'Title: Key'
-                    : titleMode === 'stylus-blank'
-                      ? 'Title: Pencil'
-                      : 'Title: Off'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onChange({ ...item, showDateCol: !showDateCol })}
-                className={`h-6 rounded-full px-2 font-medium transition ${
-                  showDateCol
-                    ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
-                    : 'hover:bg-[var(--sn-surface-soft)]'
-                }`}
-              >
-                Date
-              </button>
-              <button
-                type="button"
-                onClick={() => onChange({ ...item, showDetailsCol: !showDetailsCol })}
-                className={`h-6 rounded-full px-2 font-medium transition ${
-                  showDetailsCol
-                    ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
-                    : 'hover:bg-[var(--sn-surface-soft)]'
-                }`}
-              >
-                Details
-              </button>
-              <button
-                type="button"
-                onClick={() => onChange({ ...item, showAmountCol: !showAmountCol })}
-                className={`h-6 rounded-full px-2 font-medium transition ${
-                  showAmountCol
-                    ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
-                    : 'hover:bg-[var(--sn-surface-soft)]'
-                }`}
-              >
-                {currency}
-              </button>
-              <button
-                type="button"
+                aria-pressed={showBalanceAndTotals}
                 onClick={() =>
-                  onChange({
-                    ...item,
-                    showTotals: !showBalanceAndTotals,
-                    showBalanceLines: !showBalanceAndTotals,
-                  })
+                  onChange(
+                    { ...item, showTotals: !showBalanceAndTotals, showBalanceLines: !showBalanceAndTotals },
+                    { undoable: true },
+                  )
                 }
-                title="Toggle Balance c/d, Balance b/d & Total lines"
-                className={`h-6 rounded-full px-2 font-medium transition ${
-                  showBalanceAndTotals
-                    ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
-                    : 'hover:bg-[var(--sn-surface-soft)]'
-                }`}
+                title="Balance the account: balance c/d, totals and balance b/d"
+                className={`${TB_BTN} ${showBalanceAndTotals ? TB_ON : ''}`}
               >
-                Bal & Totals
-              </button>
-
-              <span className="h-3.5 w-px bg-[var(--sn-glass-border-strong)]" />
-
-              <button
-                type="button"
-                onClick={() =>
-                  onChange({
-                    ...item,
-                    debitRows: [...(item.debitRows ?? []), makeEmptyTAccountRow()],
-                  })
-                }
-                className="inline-flex h-6 items-center gap-0.5 rounded-full px-2 font-medium hover:bg-[var(--sn-surface-soft)]"
-              >
-                <Plus className="h-3 w-3" />
-                Dr Row
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onChange({
-                    ...item,
-                    creditRows: [...(item.creditRows ?? []), makeEmptyTAccountRow()],
-                  })
-                }
-                className="inline-flex h-6 items-center gap-0.5 rounded-full px-2 font-medium hover:bg-[var(--sn-surface-soft)]"
-              >
-                <Plus className="h-3 w-3" />
-                Cr Row
+                <Scale className="h-3.5 w-3.5" />
+                Balance
               </button>
             </>
           ) : (
             <>
+              <span className={TB_SEP} />
               <button
                 type="button"
-                onClick={addStatementRow}
-                className="inline-flex h-6 items-center gap-0.5 rounded-full px-2 font-medium hover:bg-[var(--sn-surface-soft)]"
+                aria-pressed={autoCalc}
+                onClick={() => onChange({ ...item, autoComputeTotals: !autoCalc }, { undoable: true })}
+                title="Work out subtotals and totals automatically"
+                className={`${TB_BTN} ${autoCalc ? TB_ON : ''}`}
               >
-                <Plus className="h-3 w-3" />
-                Row
-              </button>
-              <button
-                type="button"
-                onClick={() => onChange({ ...item, autoComputeTotals: !autoCalc })}
-                title="Auto-calculate subtotals and totals"
-                className={`h-6 rounded-full px-2 font-medium transition ${
-                  autoCalc
-                    ? 'bg-[var(--sn-active-bg)] text-[var(--sn-active-ink)]'
-                    : 'hover:bg-[var(--sn-surface-soft)]'
-                }`}
-              >
-                Auto-calc
+                <Sigma className="h-3.5 w-3.5" />
+                Auto totals
               </button>
             </>
           )}
 
-          <span className="h-3.5 w-px bg-[var(--sn-glass-border-strong)]" />
-
           <button
             type="button"
-            onClick={onDuplicate}
-            title="Duplicate"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[var(--sn-surface-soft)]"
+            onClick={() => {
+              const order = ['£', '$', '€'];
+              const next = order[(order.indexOf(currency) + 1) % order.length];
+              onChange({ ...item, currencySymbol: next }, { undoable: true });
+            }}
+            title="Currency"
+            aria-label={`Currency: ${currency}`}
+            className={`${TB_BTN} w-7 font-semibold`}
           >
-            <Copy className="h-3 w-3" />
+            {currency}
+          </button>
+
+          <span className={TB_SEP} />
+          <button type="button" onClick={onDuplicate} title="Duplicate" aria-label="Duplicate" className={TB_BTN}>
+            <Copy className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={onDelete}
             title="Delete"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-full text-rose-500 hover:bg-rose-500/15"
+            aria-label="Delete"
+            className={`${TB_BTN} text-rose-500 hover:bg-rose-500/15`}
           >
-            <Trash2 className="h-3 w-3" />
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
