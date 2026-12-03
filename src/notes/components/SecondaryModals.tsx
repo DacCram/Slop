@@ -18,7 +18,6 @@ import {
 import { useNotes } from '../data/NotesContext';
 import { readNotesSetting, saveBlobRecord, writeNotesSetting } from '../data/idbStore';
 import type { NotePage, NoteSection } from '../data/types';
-import { buildWebClipPdfBytes } from '../docs/webClipToPdf';
 import {
   NOTES_GEMINI_MODELS,
   getStoredGeminiModel,
@@ -1102,6 +1101,7 @@ export function WebClipperModal({
       }
 
       const finalTitle = clipTitle || clipUrl || 'Web Clip';
+      const { buildWebClipPdfBytes } = await import('../docs/webClipToPdf');
       const pdfBytes = await buildWebClipPdfBytes({
         title: finalTitle,
         url: clipUrl || undefined,

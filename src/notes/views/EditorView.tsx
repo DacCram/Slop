@@ -127,6 +127,7 @@ import { loadBlobRecord, readNotesSetting, savePagePreview, writeNotesSetting } 
 import { applyStoredNotesTheme, setDocumentTopBarColor } from '../hooks/notesTheme';
 import { localOutline, pointsToSvgPath } from '../components/vectorShapeGeometry';
 import { visitFromOtherDevice } from '../data/notebookVisit';
+import { LaserPointer } from '../canvas/LaserPointer';
 import { isTouchLogEnabled, TouchLogPanel } from '../canvas/TouchLogPanel';
 import { useNotes } from '../data/NotesContext';
 import type {
@@ -139,7 +140,10 @@ import type {
   VectorShapeKind,
 } from '../data/types';
 import { loadDocumentFromFile } from '../docs/officeAndImageDocuments';
-import { convertOfficeToCanonicalPdf, describeOfficeConversion } from '../docs/officeToPdf';
+import { describeOfficeConversion, type OfficeConversionResult } from '../docs/officeConversionNote';
+
+// The Office converter (pdf-lib, JSZip) loads only when an Office file is imported.
+const loadOfficeToPdf = () => import('../docs/officeToPdf');
 import {
   extractDocxOutlineEntries,
   extractPdfOutline,
@@ -323,6 +327,18 @@ export function EditorView({
 
   const { isApple, formatShortcut } = useOsShortcuts();
   const stageRef = useRef<ContinuousPageStageHandle | null>(null);
+  // Laser pointer (presenting): Pencil/mouse draw a fading trail over the stage, never saved.
+  const stageHostRef = useRef<HTMLDivElement | null>(null);
+  const [laserOn, setLaserOn] = useState(false);
+  useEffect(() => {
+    if (!laserOn) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLaserOn(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [laserOn]);
+
   // On-device input diagnostics (?touchlog); off unless asked for.
   const [touchLogOn] = useState(isTouchLogEnabled);
   const dockRowRef = useRef<HTMLDivElement | null>(null);
@@ -888,6 +904,7 @@ export function EditorView({
         setStatusBanner('Original Office file is missing locally; cannot retry conversion.');
         return;
       }
+      const { convertOfficeToCanonicalPdf } = await loadOfficeToPdf();
       const converted = await convertOfficeToCanonicalPdf(
         {
           name: fallback.fileName,
@@ -1046,9 +1063,10 @@ export function EditorView({
       let extractedOutline: OutlineEntry[] = [];
 
       // Convert Office files first so layout, Contents, navigation and export all use the canonical PDF.
-      let officeConversion: Awaited<ReturnType<typeof convertOfficeToCanonicalPdf>> = null;
+      let officeConversion: OfficeConversionResult | null = null;
       let layoutFile: File = file;
       if (kind === 'pptx' || kind === 'docx' || kind === 'xlsx') {
+        const { convertOfficeToCanonicalPdf } = await loadOfficeToPdf();
         officeConversion = await convertOfficeToCanonicalPdf(
           { name: file.name, bytes: rawBytes },
           { authToken: readNotesSetting(SETTING_NOTES_AUTH_TOKEN) },
@@ -1838,6 +1856,7 @@ export function EditorView({
   const searchCommands = useMemo<EditorSearchCommand[]>(
     () => [
       { id: 'export-pdf', label: 'Download page as PDF', keywords: ['export', 'pdf', 'download', 'save'], run: exportPagePdf },
+      { id: 'laser', label: 'Laser pointer', keywords: ['present', 'point', 'pointer', 'teach', 'screen share'], run: () => setLaserOn((v) => !v) },
       { id: 'share-pdf', label: 'Share page as PDF', keywords: ['share', 'send', 'airdrop', 'mail'], run: () => { if (page) sharePdf.share([page], safePdfName(page.title)); } },
       { id: 'export-notebook', label: 'Download whole notebook as PDF', keywords: ['export', 'notebook', 'pdf'], run: exportNotebookPdf },
       { id: 'export-png', label: 'Export page as PNG (300 DPI)', keywords: ['png', 'image', 'picture'], run: exportPng },
@@ -1969,7 +1988,8 @@ export function EditorView({
       }}
     >
       {/* Full-Bleed Infinite Whiteboard Stage (Bottom-most interactive layer) */}
-      <div className="absolute inset-0 z-0 flex">
+      <div ref={stageHostRef} className="absolute inset-0 z-0 flex">
+        <LaserPointer active={laserOn} containerRef={stageHostRef} />
         {isSectionLocked ? (
           <div className="lg-desk-bg flex flex-1 flex-col items-center justify-center gap-4 p-6">
             <div className="lg-orb h-14 w-14 text-[var(--sn-accent)]">
@@ -4166,6 +4186,23 @@ export function EditorView({
                 }`}
               >
                 <Type className="h-4 w-4" />
+              </button>
+
+              {/* Laser pointer: a fading trail for presenting; nothing is saved */}
+              <button
+                type="button"
+                data-testid="tool-laser"
+                aria-pressed={laserOn}
+                title={laserOn ? 'Laser pointer on (Esc to stop)' : 'Laser pointer'}
+                aria-label="Laser pointer"
+                onClick={() => setLaserOn((v) => !v)}
+                className={`lg-orb h-9 w-9 shrink-0 sm:h-10 sm:w-10 ${laserOn ? 'lg-orb-active' : 'text-[var(--sn-ink)]'}`}
+              >
+                <span
+                  aria-hidden
+                  className="block h-2.5 w-2.5 rounded-full bg-[#FF3B30]"
+                  style={{ boxShadow: laserOn ? '0 0 8px 2px rgba(255,59,48,0.75)' : '0 0 4px rgba(255,59,48,0.5)' }}
+                />
               </button>
 
               <div className="mx-0.5 h-6 w-px shrink-0 bg-[var(--sn-glass-border)]" />
