@@ -263,7 +263,7 @@ void _paintStroke(
     canvas.drawRect(
       rect,
       Paint()
-        ..color = const Color(0xFFD97757)
+        ..color = const Color(0xFF2747C9)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4,
     );

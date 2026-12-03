@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/workspace.dart';
 import '../services/speech.dart';
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 
 /// Port of `ca6c104:src/notes/components/SecondaryModals.tsx`
 /// `ImmersiveReaderModal`: a full-page, backdrop-free reading view of the
@@ -74,48 +75,18 @@ class _ImmersiveReaderViewState extends State<ImmersiveReaderView> {
           widget.onClose();
         }
       },
+      // Reading is content, so the page is opaque paper; only the floating
+      // capsule at the top is glass.
       child: ColoredBox(
-        color: t.bg,
-        child: Column(
+        color: t.paper,
+        child: Stack(
           children: <Widget>[
-            Padding(
-              padding: EdgeInsets.fromLTRB(16, top + 16, 16, 0),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 896),
-                  child: SlopGlassPill(
-                    tokens: t,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        _pillButton(
-                          t,
-                          icon: Icons.arrow_back,
-                          label: 'Back to Page',
-                          onTap: widget.onClose,
-                        ),
-                        const Spacer(),
-                        _pillButton(
-                          t,
-                          label: _speaking ? 'Stop Reading' : 'Read Aloud',
-                          accent: true,
-                          onTap: () => _toggleSpeak(body),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Expanded(
+            Positioned.fill(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+                padding: EdgeInsets.fromLTRB(24, top + 96, 24, 64),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 768),
+                    constraints: const BoxConstraints(maxWidth: 720),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
@@ -123,7 +94,8 @@ class _ImmersiveReaderViewState extends State<ImmersiveReaderView> {
                           widget.page.title,
                           style: TextStyle(
                             color: t.text,
-                            fontSize: 36,
+                            fontSize: 38,
+                            height: 1.15,
                             fontWeight: FontWeight.w500,
                             letterSpacing: -0.6,
                             fontFamily: t.serifFamily,
@@ -147,47 +119,47 @@ class _ImmersiveReaderViewState extends State<ImmersiveReaderView> {
                 ),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _pillButton(
-    SlopTokens t, {
-    IconData? icon,
-    required String label,
-    required VoidCallback onTap,
-    bool accent = false,
-  }) {
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: accent ? t.accentSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (icon != null) ...<Widget>[
-                Icon(icon, size: 14, color: accent ? t.accent : t.text),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  color: accent ? t.accent : t.text,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
+            Positioned(
+              top: top + 14,
+              left: 16,
+              right: 16,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 880),
+                  child: GlassSurface(
+                    tokens: t,
+                    radius: 999,
+                    padding: const EdgeInsets.all(5),
+                    child: Row(
+                      children: <Widget>[
+                        GlassCapsule(
+                          tokens: t,
+                          label: 'Back to Page',
+                          icon: Icons.arrow_back_rounded,
+                          variant: GlassCapsuleVariant.ghost,
+                          onPressed: widget.onClose,
+                        ),
+                        const Spacer(),
+                        GlassCapsule(
+                          tokens: t,
+                          label: _speaking ? 'Stop Reading' : 'Read Aloud',
+                          icon: _speaking
+                              ? Icons.stop_rounded
+                              : Icons.volume_up_outlined,
+                          variant: _speaking
+                              ? GlassCapsuleVariant.primary
+                              : GlassCapsuleVariant.ghost,
+                          background: _speaking ? null : t.accentSoft,
+                          foreground: _speaking ? null : t.accent,
+                          onPressed: () => _toggleSpeak(body),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

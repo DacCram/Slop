@@ -25,6 +25,7 @@ import '../theme/slop_theme.dart'
         paperToneInfo;
 import 'accounting_shape_layer.dart';
 import 'canvas_ruler.dart';
+import 'glass/glass.dart';
 import 'ink_painter.dart';
 import 'liquid_glass.dart';
 import 'rich_inserts_layer.dart';
@@ -594,6 +595,11 @@ class ContinuousCanvasController {
   void duplicateLassoSelection() => _state?._duplicateSelected();
   void copyLassoSelection() => _state?._copySelected();
   void pasteLassoClipboard() => _state?._pasteClipboard();
+  bool get hasLassoClipboard => !(_state?._lassoClipboard.isEmpty ?? true);
+
+  /// Website arrow-key nudge: moves the selection by [deltaWorld] (undoable).
+  void nudgeLassoSelection(Offset deltaWorld) =>
+      _state?._nudgeSelected(deltaWorld);
   void tidyLassoSelection() => _state?._tidySelected();
   void recolorLassoSelection(int colorArgb) {
     final r = (colorArgb >> 16) & 0xFF;
@@ -2823,26 +2829,20 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
 
   Widget _selectionSwatch(String hex) {
     final color = hexToColor(hex);
-    return Tooltip(
-      message: 'Recolour selection · $hex',
-      child: Semantics(
-        button: true,
-        label: 'Recolour selected content $hex',
-        child: InkWell(
-          onTap: () => _recolorSelected(hex),
-          borderRadius: BorderRadius.circular(999),
-          child: Container(
-            width: 17,
-            height: 17,
-            margin: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: widget.tokens.glassBorderStrong,
-                width: 1,
-              ),
-            ),
+    final hit = math.max(30.0, GlassMetrics.minTapTargetFor(context));
+    return GlassPressable(
+      tooltip: 'Recolour selection · $hex',
+      semanticLabel: 'Recolour selected content $hex',
+      onPressed: () => _recolorSelected(hex),
+      builder: (context, state) => SizedBox(
+        width: hit - 4,
+        height: hit,
+        child: Center(
+          child: ColorSwatchCircle(
+            tokens: widget.tokens,
+            color: color,
+            size: 24,
+            focused: state.focused,
           ),
         ),
       ),
@@ -2855,36 +2855,25 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     required VoidCallback onTap,
     bool emphasized = false,
   }) {
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        label: label,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(999),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: emphasized
-                  ? widget.tokens.accentSoft
-                  : widget.tokens.surfaceSoft,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: widget.tokens.glassBorder, width: 1),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                color: emphasized ? widget.tokens.accent : widget.tokens.text,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-      ),
+    return GlassCapsule(
+      tokens: widget.tokens,
+      label: label,
+      tooltip: tooltip,
+      variant: emphasized
+          ? GlassCapsuleVariant.primary
+          : GlassCapsuleVariant.ghost,
+      height: 32,
+      fontSize: 12.5,
+      onPressed: onTap,
     );
   }
+
+  Widget _selectionBarDivider() => Container(
+        width: 1,
+        height: 18,
+        margin: const EdgeInsets.symmetric(horizontal: 6),
+        color: widget.tokens.glassBorderStrong,
+      );
 
   Color _paperBgColor() {
     if (widget.settings.darkPaper || widget.page.paperTone == PaperTone.obsidian) {
@@ -3425,6 +3414,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                               selectedId: _effectiveSelectedAccountingId,
                               lassoSelectedIds: _selectedAccountingShapeIds,
                               darkPaper: darkPaper,
+                              tokens: widget.tokens,
                               accentColor: widget.tokens.accent,
                               onSelect: _setSelectedAccountingId,
                               onUpdate: (updated) {
@@ -3482,6 +3472,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
 
                             // Text Boxes layer
                             TextBoxLayer(
+                              tokens: widget.tokens,
                               textBoxes: widget.textBoxes,
                               activeId: widget.activeTextBoxId,
                               textModeActive:
@@ -3535,9 +3526,10 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                                 ),
                               ),
 
-                            // Unified orange dashed Lasso selection transform box
+                            // Unified accent dashed Lasso selection transform box
                             if (selectionBoxWorld != null)
                               _LassoSelectionBox(
+                                tokens: widget.tokens,
                                 bounds: selectionBoxWorld,
                                 onTranslate: _translateLassoSelection,
                                 onScaleCorner: _scaleLassoSelection,
@@ -3558,6 +3550,7 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                                     normSizeForSlice: _normRefSizeForSlice,
                                     isRectMode: widget.settings.lassoMode ==
                                         LassoMode.rect,
+                                    color: widget.tokens.accent,
                                   ),
                                 ),
                               ),
@@ -3615,10 +3608,10 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: const Color(0xFFD97757),
+                          color: widget.tokens.accent,
                           width: 1.5,
                         ),
-                        color: const Color(0x28D97757),
+                        color: widget.tokens.accent.withValues(alpha: 0.16),
                       ),
                     ),
                   ),
@@ -3633,104 +3626,139 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
                   child: Center(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: SlopGlassPill(
+                      // Glass capsule with circular actions.
+                      child: GlassSurface(
                         key: _selectionBarKey,
                         tokens: widget.tokens,
+                        strong: true,
+                        radius: GlassMetrics.capsuleRadius,
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
+                          horizontal: 6,
+                          vertical: 3,
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Text(
-                              '${_selectedStrokeIds.length + _selectedTextBoxIds.length + _selectedVectorShapeIds.length + _selectedAccountingShapeIds.length} selected',
-                              style: TextStyle(
-                                color: widget.tokens.text,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Container(
+                                height: 28,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: widget.tokens.accentSoft,
+                                  borderRadius: BorderRadius.circular(
+                                    GlassMetrics.capsuleRadius,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${_selectedStrokeIds.length + _selectedTextBoxIds.length + _selectedVectorShapeIds.length + _selectedAccountingShapeIds.length} selected',
+                                  style: TextStyle(
+                                    color: widget.tokens.accent,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              width: 1,
-                              height: 18,
-                              color: widget.tokens.glassBorder,
-                            ),
-                            const SizedBox(width: 6),
-                            for (final hex in kCuratedInkSwatches)
-                              _selectionSwatch(hex),
-                            const SizedBox(width: 6),
-                            Container(
-                              width: 1,
-                              height: 18,
-                              color: widget.tokens.glassBorder,
-                            ),
-                            const SizedBox(width: 6),
-                            SlopOrbButton(
-                              tokens: widget.tokens,
-                              tooltip: 'Duplicate selection',
-                              icon: Icons.add,
-                              size: 28,
-                              onTap: _duplicateSelected,
-                            ),
-                            SlopOrbButton(
-                              tokens: widget.tokens,
-                              tooltip: 'Copy selection',
-                              icon: Icons.content_copy,
-                              size: 28,
-                              badgeCount: _lassoClipboard.itemCount,
-                              onTap: _copySelected,
-                            ),
-                            SlopOrbButton(
-                              tokens: widget.tokens,
-                              tooltip: _lassoClipboard.isEmpty
-                                  ? 'Paste (copy something first)'
-                                  : 'Paste copied content',
-                              icon: Icons.content_paste,
-                              size: 28,
-                              onTap: _lassoClipboard.isEmpty
-                                  ? null
-                                  : _pasteClipboard,
-                            ),
-                            SlopOrbButton(
-                              tokens: widget.tokens,
-                              tooltip: 'Delete selected',
-                              icon: Icons.delete_outline,
-                              size: 28,
-                              activeColor: widget.tokens.error,
-                              active: true,
-                              onTap: _deleteSelected,
-                            ),
-                            const SizedBox(width: 6),
-                            _selectionTextAction(
-                              label: 'Tidy',
-                              tooltip: 'Tidy selected handwriting',
-                              onTap: _tidySelected,
-                            ),
-                            const SizedBox(width: 4),
-                            _selectionTextAction(
-                              label: '→ Text',
-                              tooltip: 'Add text box (no OCR; type manually)',
-                              onTap: () => _promoteSelected(isMath: false),
-                            ),
-                            const SizedBox(width: 4),
-                            _selectionTextAction(
-                              label: '→ Math',
-                              tooltip:
-                                  'Add outlined math box (no OCR; type manually)',
-                              onTap: () => _promoteSelected(isMath: true),
-                            ),
-                            const SizedBox(width: 4),
-                            _selectionTextAction(
-                              label: 'Done',
-                              tooltip: 'Clear selection',
-                              onTap: _clearSelection,
-                              emphasized: true,
-                            ),
-                          ],
+                              _selectionBarDivider(),
+                              for (final hex in kCuratedInkSwatches)
+                                _selectionSwatch(hex),
+                              _selectionBarDivider(),
+                              GlassOrb(
+                                tokens: widget.tokens,
+                                tooltip: 'Duplicate selection',
+                                icon: Icons.add,
+                                size: GlassMetrics.orbSmall,
+                                variant: GlassOrbVariant.plain,
+                                onPressed: _duplicateSelected,
+                              ),
+                              GlassOrb(
+                                tokens: widget.tokens,
+                                tooltip: 'Copy selection',
+                                icon: Icons.content_copy,
+                                size: GlassMetrics.orbSmall,
+                                iconSize: 15,
+                                variant: GlassOrbVariant.plain,
+                                badgeCount: _lassoClipboard.itemCount,
+                                onPressed: _copySelected,
+                              ),
+                              GlassOrb(
+                                tokens: widget.tokens,
+                                tooltip: _lassoClipboard.isEmpty
+                                    ? 'Paste (copy something first)'
+                                    : 'Paste copied content',
+                                icon: Icons.content_paste,
+                                size: GlassMetrics.orbSmall,
+                                iconSize: 15,
+                                variant: GlassOrbVariant.plain,
+                                onPressed: _lassoClipboard.isEmpty
+                                    ? null
+                                    : _pasteClipboard,
+                              ),
+                              GlassOrb(
+                                tokens: widget.tokens,
+                                tooltip: 'Delete selected',
+                                icon: Icons.delete_outline,
+                                size: GlassMetrics.orbSmall,
+                                variant: GlassOrbVariant.plain,
+                                iconColor: widget.tokens.error,
+                                onPressed: _deleteSelected,
+                              ),
+                              _selectionBarDivider(),
+                              _selectionTextAction(
+                                label: 'Tidy',
+                                tooltip: 'Tidy selected handwriting',
+                                onTap: _tidySelected,
+                              ),
+                              _selectionTextAction(
+                                label: '→ Text',
+                                tooltip: 'Add text box (no OCR; type manually)',
+                                onTap: () => _promoteSelected(isMath: false),
+                              ),
+                              _selectionTextAction(
+                                label: '→ Math',
+                                tooltip:
+                                    'Add outlined math box (no OCR; type manually)',
+                                onTap: () => _promoteSelected(isMath: true),
+                              ),
+                              const SizedBox(width: 4),
+                              _selectionTextAction(
+                                label: 'Done',
+                                tooltip: 'Clear selection',
+                                onTap: _clearSelection,
+                                emphasized: true,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
+                    ),
+                  ),
+                ),
+
+              // Website "Paste N item(s) here" pill: copied lasso content
+              // stays pasteable after the selection is cleared.
+              if (!_hasSelection &&
+                  !_lassoClipboard.isEmpty &&
+                  widget.showInlineLassoActionBar &&
+                  widget.activeTool == InkTool.lasso)
+                Positioned(
+                  top: 86,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: GlassCapsule(
+                      key: const ValueKey<String>('lasso-paste-pill'),
+                      tokens: widget.tokens,
+                      label: 'Paste ${_lassoClipboard.itemCount} '
+                          '${_lassoClipboard.itemCount == 1 ? 'item' : 'items'} here',
+                      icon: Icons.content_paste,
+                      variant: GlassCapsuleVariant.primary,
+                      height: 36,
+                      fontSize: 12.5,
+                      onPressed: _pasteClipboard,
                     ),
                   ),
                 ),
@@ -3938,6 +3966,20 @@ class _ContinuousCanvasState extends State<ContinuousCanvas>
     _applyClipboard(_lassoClipboard, _targetPageIndex(), Offset(step, step));
   }
 
+  void _nudgeSelected(Offset deltaWorld) {
+    if (!_hasSelection) return;
+    if (_selectedStrokeIds.isNotEmpty) {
+      // Checkpoint first so the nudge is one undo step, as on the website.
+      final pageIdx = _targetPageIndex();
+      widget.inkDoc.replacePageStrokes(
+        pageIdx,
+        widget.inkDoc.strokesForPage(pageIdx),
+      );
+    }
+    _translateLassoSelection(deltaWorld);
+    setState(() {});
+  }
+
   /// No native OCR is bundled in this build: ink-only selections get a manual
   /// entry placeholder, while selected text is carried into the new box.
   void _promoteSelected({required bool isMath}) {
@@ -4142,12 +4184,14 @@ class _PrintoutExtensionPainter extends CustomPainter {
 
 class _LassoSelectionBox extends StatefulWidget {
   const _LassoSelectionBox({
+    required this.tokens,
     required this.bounds,
     required this.onTranslate,
     required this.onScaleCorner,
     required this.onRotateDelta,
   });
 
+  final SlopTokens tokens;
   final Rect bounds;
   final ValueChanged<Offset> onTranslate;
   final void Function(String corner, Offset deltaWorld) onScaleCorner;
@@ -4163,7 +4207,8 @@ class _LassoSelectionBoxState extends State<_LassoSelectionBox> {
   @override
   Widget build(BuildContext context) {
     final b = widget.bounds;
-    const orange = Color(0xFFD97757);
+    final tokens = widget.tokens;
+    final accent = tokens.accent;
     return Positioned(
       left: b.left - 10,
       top: b.top - 34,
@@ -4180,7 +4225,7 @@ class _LassoSelectionBoxState extends State<_LassoSelectionBox> {
               onPanUpdate: (d) => widget.onTranslate(d.delta),
               child: CustomPaint(
                 size: b.size,
-                painter: const _DashedRoundedBoxPainter(color: orange),
+                painter: _DashedRoundedBoxPainter(color: accent),
               ),
             ),
           ),
@@ -4212,21 +4257,32 @@ class _LassoSelectionBoxState extends State<_LassoSelectionBox> {
                 _lastAngle = next;
               },
               onPanEnd: (_) => _lastAngle = null,
-              child: Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: orange,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.85),
-                    width: 1.5,
+              child: Tooltip(
+                message: 'Rotate selection',
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.grab,
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: tokens.paper, width: 2),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: tokens.glassShadowColor,
+                          blurRadius: 10,
+                          spreadRadius: -1,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Icon(
+                      Icons.rotate_right,
+                      size: 14,
+                      color: tokens.accentFg,
+                    ),
                   ),
-                ),
-                child: const Icon(
-                  Icons.rotate_right,
-                  size: 14,
-                  color: Colors.white,
                 ),
               ),
             ),
@@ -4246,13 +4302,25 @@ class _LassoSelectionBoxState extends State<_LassoSelectionBox> {
       top: top,
       child: GestureDetector(
         onPanUpdate: (d) => widget.onScaleCorner(corner, d.delta),
-        child: Container(
-          width: 16,
-          height: 16,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFD97757), width: 2),
+        // Circular paper knob with an ink-blue ring. Tests find these by
+        // `Container` + white circle + 16px width, so keep that structure.
+        child: MouseRegion(
+          cursor: SystemMouseCursors.precise,
+          child: Container(
+            width: 16,
+            height: 16,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: widget.tokens.accent, width: 2),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: widget.tokens.glassShadowColor,
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -4305,6 +4373,7 @@ class _LassoOverlayPainter extends CustomPainter {
     required this.worldHeight,
     required this.normSizeForSlice,
     this.isRectMode = false,
+    this.color = const Color(0xFF2747C9),
   });
 
   final List<Offset> points;
@@ -4314,6 +4383,7 @@ class _LassoOverlayPainter extends CustomPainter {
   final double worldHeight;
   final Size Function(PlacedPrintoutSlice) normSizeForSlice;
   final bool isRectMode;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -4330,7 +4400,7 @@ class _LassoOverlayPainter extends CustomPainter {
       );
     }
 
-    const orange = Color(0xFFD97757);
+    final orange = color;
     if (isRectMode) {
       final rect = Rect.fromPoints(toWorld(points.first), toWorld(points.last));
       canvas.drawRect(

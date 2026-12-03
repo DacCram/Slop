@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,12 +15,22 @@ import '../theme/slop_theme.dart';
 import '../utils/os_shortcuts.dart';
 import '../widgets/command_palette.dart';
 import '../widgets/desk_art.dart';
+import '../widgets/glass/glass.dart';
 import '../widgets/new_notebook_modal.dart';
 import '../widgets/notes_theme_picker.dart';
 import '../widgets/page_thumbnail.dart';
 import '../widgets/settings_studio_dialog.dart';
 import '../widgets/todo_overlay.dart';
 import '../widgets/web_clipper_modal.dart';
+
+// "Ink on glass" dashboard layout constants. Chrome (top capsule, popovers,
+// selectors) is liquid glass; content (page thumbnails, notebook covers) is
+// opaque paper lying on the desk.
+const double _kBarTop = 12;
+const double _kBarHeight = 56;
+const double _kSearchRowHeight = 44;
+const double _kMaxContentWidth = 1440;
+const double _kSectionGap = 48;
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
@@ -68,6 +79,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _gridView = true;
   bool _utilitiesOpen = false;
   bool _quickNoteBusy = false;
+
+  static const Map<String, String> _sortLabels = <String, String>{
+    'recent': 'Recent',
+    'name': 'Name',
+    'pages': 'Most pages',
+  };
 
   void _openSettings(SlopTokens tokens) {
     if (widget.onOpenSettings != null) {
@@ -151,7 +168,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
         final filteredNotebooks = allNotebooks.where((n) {
           if (_favouritesOnly && !n.isFavourite) return false;
-          if (_folderFilter != null && n.folder != _folderFilter) return false;
+          if (_folderFilter != null && n.folder?.trim() != _folderFilter) {
+            return false;
+          }
           return true;
         }).toList()
           ..sort((a, b) {
@@ -186,160 +205,133 @@ class _DashboardScreenState extends State<DashboardScreen> {
           body: SlopDeskBackground(
             tokens: tokens,
             child: SafeArea(
+              bottom: false,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final width = constraints.maxWidth;
-                  final isWide = width >= 960;
-                  final isTablet = width >= 640;
-                  final hPad = width >= 1024 ? 40.0 : (isTablet ? 32.0 : 16.0); // website px-4 / sm:px-8 / lg:px-10
-                  final contentWidth =
-                      math.min(width - hPad * 2, 1600.0);
-                  final rightInset = math.max(hPad, (width - contentWidth) / 2);
+                  final compact = width < 640;
+                  final hPad =
+                      width >= 1024 ? 40.0 : (compact ? 16.0 : 32.0);
+                  final contentWidth = math.max(
+                    0.0,
+                    math.min(width - hPad * 2, _kMaxContentWidth),
+                  );
+                  final sideInset =
+                      math.max(hPad, (width - contentWidth) / 2);
+                  final chromeHeight = compact
+                      ? _kBarHeight + 8 + _kSearchRowHeight
+                      : _kBarHeight;
+                  final contentTop =
+                      _kBarTop + chromeHeight + (compact ? 24.0 : 36.0);
+                  final bottomInset = MediaQuery.paddingOf(context).bottom;
+
+                  final content = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      _buildHeader(
+                        tokens,
+                        dateLabel,
+                        allNotebooks.length,
+                        allPages.length,
+                        openTodoCount,
+                        contentWidth,
+                      ),
+                      SizedBox(height: compact ? 32 : 44),
+                      if (allNotebooks.isEmpty)
+                        _buildEmptyStudio(tokens, contentWidth)
+                      else ...<Widget>[
+                        _buildDeskRow(
+                          tokens,
+                          resumePage,
+                          resumeNb,
+                          resumeSec,
+                          openTodoCount,
+                          allPages.length,
+                          trashCount,
+                          contentWidth,
+                        ),
+                        const SizedBox(height: _kSectionGap + 8),
+                        _buildFilterBar(
+                          tokens,
+                          folders,
+                          narrow: contentWidth < 600,
+                        ),
+                        const SizedBox(height: 22),
+                        _buildNotebooksSection(
+                          tokens,
+                          filteredNotebooks,
+                          contentWidth,
+                        ),
+                        if (recentPages.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: _kSectionGap + 8),
+                          _buildRecentHeader(tokens),
+                          const SizedBox(height: 18),
+                          _buildRecentPagesGrid(
+                            tokens,
+                            recentPages,
+                            contentWidth,
+                          ),
+                        ],
+                      ],
+                    ],
+                  );
 
                   return Stack(
                     fit: StackFit.expand,
                     children: <Widget>[
                       SingleChildScrollView(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: hPad,
-                          vertical: 18,
+                        padding: EdgeInsets.fromLTRB(
+                          sideInset,
+                          contentTop,
+                          sideInset,
+                          56 + bottomInset,
                         ),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 1600),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: <Widget>[
-                                _buildTopPillBar(
-                                  tokens,
-                                  shortcuts,
-                                  width,
-                                ),
-                                const SizedBox(height: 32),
-                                _buildHeaderRow(
-                                  tokens,
-                                  dateLabel,
-                                  allNotebooks.length,
-                                  allPages.length,
-                                  openTodoCount,
-                                  width,
-                                ),
-                                const SizedBox(height: 30),
-                                if (allNotebooks.isEmpty) ...<Widget>[
-                                  _buildEmptyStudio(tokens, width),
-                                  const SizedBox(height: 36),
-                                ] else ...<Widget>[
-                                  if (isWide)
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: <Widget>[
-                                        Expanded(
-                                          flex: 7,
-                                          child: _buildResumeCard(
-                                            tokens,
-                                            resumePage,
-                                            resumeNb,
-                                            resumeSec,
-                                            isWide: true,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 20),
-                                        Expanded(
-                                          flex: 5,
-                                          child: _buildStudioRhythmCard(
-                                            tokens,
-                                            openTodoCount,
-                                            allPages.length,
-                                            trashCount,
-                                            twoColLinks: false,
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  else ...<Widget>[
-                                    _buildResumeCard(
-                                      tokens,
-                                      resumePage,
-                                      resumeNb,
-                                      resumeSec,
-                                      isWide: isTablet,
-                                    ),
-                                    const SizedBox(height: 16),
-                                    _buildStudioRhythmCard(
-                                      tokens,
-                                      openTodoCount,
-                                      allPages.length,
-                                      trashCount,
-                                      twoColLinks: isTablet,
-                                    ),
-                                  ],
-                                  const SizedBox(height: 24),
-                                  _buildFilterBar(tokens, folders),
-                                  const SizedBox(height: 18),
-                                  _buildNotebooksSection(
-                                    tokens,
-                                    filteredNotebooks,
-                                    width >= 1320
-                                        ? 4
-                                        : (isWide ? 3 : (isTablet ? 2 : 1)),
-                                  ),
-                                  if (recentPages.isNotEmpty) ...<Widget>[
-                                    const SizedBox(height: 28),
-                                    Row(
-                                      children: <Widget>[
-                                        Text(
-                                          'RECENT PAGES',
-                                          style: TextStyle(
-                                            color: tokens.textSubtle,
-                                            fontSize: 11,
-                                            fontFamily: tokens.monoFontFamily,
-                                            fontWeight: FontWeight.w700,
-                                            letterSpacing: 1.4,
-                                          ),
-                                        ),
-                                        const Spacer(),
-                                        GestureDetector(
-                                          onTap: () =>
-                                              widget.onOpenLibrary('all'),
-                                          child: Text(
-                                            'All Notebooks ↗',
-                                            style: TextStyle(
-                                              color: tokens.textMuted,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 12),
-                                    _buildRecentPagesGrid(
-                                      tokens,
-                                      recentPages,
-                                      width >= 1320
-                                          ? 4
-                                          : (isWide ? 4 : (isTablet ? 2 : 1)),
-                                    ),
-                                  ],
-                                  const SizedBox(height: 36),
+                        child: content,
+                      ),
+                      // Soft desk fade so content scrolling up under the
+                      // floating glass capsule does not show a hard edge.
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: _kBarTop + _kBarHeight * 0.5,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: <Color>[
+                                  tokens.deskTop,
+                                  tokens.deskTop.withValues(alpha: 0),
                                 ],
-                              ],
+                              ),
                             ),
                           ),
+                        ),
+                      ),
+                      Positioned(
+                        top: _kBarTop,
+                        left: sideInset,
+                        right: sideInset,
+                        child: _buildTopBar(
+                          tokens,
+                          shortcuts,
+                          width,
+                          compact: compact,
                         ),
                       ),
                       if (_utilitiesOpen) ...<Widget>[
                         Positioned.fill(
                           child: GestureDetector(
-                            behavior: HitTestBehavior.translucent,
+                            behavior: HitTestBehavior.opaque,
                             onTap: _closeUtilities,
                             child: const SizedBox.expand(),
                           ),
                         ),
                         Positioned(
-                          right: rightInset,
-                          top: 72,
+                          right: sideInset,
+                          top: _kBarTop + _kBarHeight + 8,
                           child: _buildUtilitiesMenu(tokens, trashCount),
                         ),
                       ],
@@ -354,17 +346,163 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // Shared bits
+  // ---------------------------------------------------------------------------
+
+  Widget _sectionTitle(SlopTokens tokens, String text, {double size = 24}) {
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: tokens.text,
+        fontSize: size,
+        height: 1.15,
+        fontWeight: FontWeight.w500,
+        fontFamily: tokens.serifFamily,
+        letterSpacing: -0.3,
+      ),
+    );
+  }
+
+  Widget _countBadge(SlopTokens tokens, int count, {bool accent = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: accent ? tokens.accentSoft : tokens.surfaceSoft,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        '$count',
+        style: TextStyle(
+          color: accent ? tokens.accent : tokens.textMuted,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _dot(Color color, {double size = 8}) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+
+  /// Rounded menu row used inside glass popovers: circular glyph, label,
+  /// optional detail line and trailing widget; capsule highlight on hover.
+  Widget _menuRow(
+    SlopTokens tokens, {
+    required IconData icon,
+    required String label,
+    String? detail,
+    required VoidCallback onTap,
+    bool accentIcon = false,
+    bool danger = false,
+    Widget? trailing,
+  }) {
+    final fg = danger ? tokens.error : tokens.text;
+    return GlassPressable(
+      onPressed: onTap,
+      pressScale: 0.98,
+      builder: (context, state) {
+        final highlighted = state.hovered || state.pressed || state.focused;
+        return Container(
+          constraints: BoxConstraints(minHeight: detail == null ? 44 : 54),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+          decoration: BoxDecoration(
+            color: highlighted ? tokens.surfaceSoftHover : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: danger
+                      ? tokens.error.withValues(alpha: 0.10)
+                      : (accentIcon ? tokens.accentSoft : tokens.surfaceSoft),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  icon,
+                  size: 17,
+                  color: danger
+                      ? tokens.error
+                      : (accentIcon ? tokens.accent : tokens.textMuted),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (detail != null) ...<Widget>[
+                      const SizedBox(height: 1),
+                      Text(
+                        detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textSubtle,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (trailing != null) ...<Widget>[
+                const SizedBox(width: 8),
+                trailing,
+                const SizedBox(width: 6),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _hairline(SlopTokens tokens, {double vertical = 6}) {
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: vertical, horizontal: 10),
+      child: Container(height: 1, color: tokens.glassBorder),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Top glass capsule
+  // ---------------------------------------------------------------------------
+
   Widget _buildSyncPill(SlopTokens tokens, double width) {
     final isAuthenticated =
         widget.settingsStore.notesAuthToken.trim().isNotEmpty;
     final engine = widget.syncEngine;
-    final showText = width >= 640;
+    // Mid widths (640-759) share the bar with the inline search, so the
+    // pill collapses to its dot there as well as on phones.
+    final showText = width >= 760;
 
     if (!isAuthenticated) {
       return _syncPillShell(
         tokens,
         tokens.textSubtle,
-        showText ? 'Sign In' : '',
+        showText ? 'Sign in' : '',
         () => _openSettings(tokens),
       );
     }
@@ -419,84 +557,164 @@ class _DashboardScreenState extends State<DashboardScreen> {
     String label,
     VoidCallback? onTap,
   ) {
-    return Tooltip(
-      message: 'Cloud sync & backups',
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: label.isEmpty ? 7 : 10,
-            vertical: 5,
+    final dot = Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(
+        color: dotColor,
+        shape: BoxShape.circle,
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: dotColor.withValues(alpha: 0.35),
+            blurRadius: 6,
           ),
-          decoration: BoxDecoration(
-            color: tokens.surfaceSoft,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: tokens.glassBorder),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+        ],
+      ),
+    );
+    if (label.isEmpty) {
+      return GlassOrb(
+        tokens: tokens,
+        iconBuilder: (_, _) => dot,
+        size: 32,
+        variant: GlassOrbVariant.plain,
+        tooltip: 'Cloud sync & backups',
+        onPressed: onTap,
+      );
+    }
+    return GlassCapsule(
+      tokens: tokens,
+      label: label,
+      leading: dot,
+      variant: GlassCapsuleVariant.ghost,
+      background: tokens.surfaceSoft,
+      foreground: tokens.textMuted,
+      height: 30,
+      fontSize: 12,
+      tooltip: 'Cloud sync & backups',
+      onPressed: onTap,
+    );
+  }
+
+  Widget _buildSearchButton(
+    SlopTokens tokens,
+    OsShortcuts shortcuts, {
+    required String hint,
+    required bool showKbd,
+    required bool standalone,
+  }) {
+    return Semantics(
+      identifier: 'btn-dashboard-search',
+      button: true,
+      child: GlassPressable(
+        onPressed: () => _openPalette(tokens),
+        pressScale: 0.99,
+        builder: (context, state) {
+          final row = Row(
             children: <Widget>[
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
+              Icon(Icons.search_rounded, size: 18, color: tokens.textMuted),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  hint,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: tokens.textMuted, fontSize: 13.5),
                 ),
               ),
-              if (label.isNotEmpty) ...<Widget>[
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: tokens.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+              if (showKbd)
+                Container(
+                  margin: const EdgeInsets.only(left: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.glassStrong,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: tokens.glassBorder),
+                  ),
+                  child: Text(
+                    shortcuts.format('Mod+K'),
+                    style: TextStyle(
+                      color: tokens.textSubtle,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ],
             ],
-          ),
-        ),
+          );
+          if (standalone) {
+            return GlassSurface(
+              tokens: tokens,
+              radius: 999,
+              strong: true,
+              height: _kSearchRowHeight,
+              borderColor: state.focused ? tokens.accent : null,
+              padding: const EdgeInsets.only(left: 16, right: 8),
+              child: row,
+            );
+          }
+          return Container(
+            height: 40,
+            padding: const EdgeInsets.only(left: 14, right: 6),
+            decoration: BoxDecoration(
+              color: state.hovered || state.pressed
+                  ? tokens.surfaceSoftHover
+                  : tokens.surfaceSoft,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: state.focused ? tokens.accent : tokens.glassBorder,
+                width: state.focused ? 2 : 1,
+              ),
+            ),
+            child: row,
+          );
+        },
       ),
     );
   }
 
-  Widget _buildTopPillBar(
+  Widget _buildTopBar(
     SlopTokens tokens,
     OsShortcuts shortcuts,
-    double width,
-  ) {
-    final compact = width < 640;
-    final showKbd = width >= 720;
+    double width, {
+    required bool compact,
+  }) {
+    final orbSize = compact ? 36.0 : 40.0;
+    final orbGap = GlassMetrics.isTouchPlatform(context) ? 2.0 : 6.0;
 
-    final leftCluster = Row(
+    final brand = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: tokens.accentSoft,
-            shape: BoxShape.circle,
-            border: Border.all(color: tokens.glassBorder),
+        if (width >= 420 && (compact || width >= 760)) ...<Widget>[
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: tokens.accentSoft,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.import_contacts_outlined,
+              size: 16,
+              color: tokens.accent,
+            ),
           ),
-          child: Icon(
-            Icons.import_contacts_outlined,
-            size: 14,
-            color: tokens.accent,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          'SlopNotes',
-          style: TextStyle(
-            color: tokens.text,
-            fontSize: 19,
-            fontWeight: FontWeight.w600,
-            fontFamily: tokens.serifFamily,
-            letterSpacing: -0.3,
+          const SizedBox(width: 10),
+        ],
+        Flexible(
+          child: Text(
+            'SlopNotes',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: tokens.text,
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+              fontFamily: tokens.serifFamily,
+              letterSpacing: -0.3,
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -504,358 +722,199 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ],
     );
 
-    final searchCapsule = Semantics(
-      identifier: 'btn-dashboard-search',
-      button: true,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(999),
-          onTap: () => _openPalette(tokens),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 460),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: tokens.surfaceSoft,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: tokens.glassBorder),
-            ),
-            child: Row(
-              children: <Widget>[
-                Icon(Icons.search, size: 15, color: tokens.textSubtle),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    width < 840 && width >= 640
-                        ? 'Search notebooks…'
-                        : 'Search notebooks, pages…',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: tokens.textMuted, fontSize: 13),
-                  ),
-                ),
-                if (showKbd) ...<Widget>[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.glassStrong,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: tokens.glassBorder),
-                    ),
-                    child: Text(
-                      shortcuts.format('Mod+K'),
-                      style: TextStyle(
-                        color: tokens.textMuted,
-                        fontSize: 10.5,
-                        fontFamily: tokens.monoFontFamily,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    final rightOrbs = Row(
+    final orbs = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Semantics(
           identifier: 'btn-open-library',
           button: true,
-          child: SlopOrbButton(
+          child: GlassOrb(
             tokens: tokens,
-            icon: Icons.folder_outlined,
+            icon: Icons.folder_open_outlined,
             tooltip: 'Browse Library',
-            size: 36,
-            onTap: () => widget.onOpenLibrary('all'),
+            size: orbSize,
+            onPressed: () => widget.onOpenLibrary('all'),
           ),
         ),
-        const SizedBox(width: 6),
+        SizedBox(width: orbGap),
         Semantics(
           identifier: 'btn-dashboard-utilities',
           button: true,
-          child: SlopOrbButton(
+          child: GlassOrb(
             tokens: tokens,
-            icon: Icons.more_horiz,
+            icon: Icons.more_horiz_rounded,
             tooltip: 'Utilities menu',
-            size: 36,
+            size: orbSize,
             active: _utilitiesOpen,
-            onTap: () => setState(() => _utilitiesOpen = !_utilitiesOpen),
+            onPressed: () => setState(() => _utilitiesOpen = !_utilitiesOpen),
           ),
         ),
-        const SizedBox(width: 6),
+        SizedBox(width: orbGap),
         NotesThemePicker(
           settings: widget.settingsStore.settings,
           tokens: tokens,
-          orbSize: 36,
+          orbSize: orbSize,
           onChanged: (next) => widget.settingsStore.update(next),
         ),
-        const SizedBox(width: 6),
+        SizedBox(width: orbGap),
         Semantics(
           identifier: 'btn-dashboard-settings',
           button: true,
-          child: SlopOrbButton(
+          child: GlassOrb(
             tokens: tokens,
             icon: Icons.settings_outlined,
             tooltip: 'Settings & Studio',
-            size: 36,
-            onTap: () => _openSettings(tokens),
+            size: orbSize,
+            onPressed: () => _openSettings(tokens),
           ),
         ),
       ],
     );
 
-    return SlopGlassCard(
-      tokens: tokens,
-      strong: true,
-      borderRadius: compact ? 26 : 999,
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 12 : 16,
-        vertical: 8,
-      ),
-      child: compact
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          GlassSurface(
+            tokens: tokens,
+            radius: 999,
+            strong: true,
+            height: _kBarHeight,
+            padding: const EdgeInsets.only(left: 14, right: 6),
+            child: Row(
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Expanded(child: leftCluster),
-                    rightOrbs,
-                  ],
-                ),
-                const SizedBox(height: 8),
-                searchCapsule,
-              ],
-            )
-          : Row(
-              children: <Widget>[
-                leftCluster,
-                const SizedBox(width: 16),
-                Expanded(child: Center(child: searchCapsule)),
-                const SizedBox(width: 16),
-                rightOrbs,
+                Expanded(child: brand),
+                orbs,
               ],
             ),
+          ),
+          const SizedBox(height: 8),
+          _buildSearchButton(
+            tokens,
+            shortcuts,
+            hint: 'Search notebooks, pages…',
+            showKbd: false,
+            standalone: true,
+          ),
+        ],
+      );
+    }
+
+    return GlassSurface(
+      tokens: tokens,
+      radius: 999,
+      strong: true,
+      height: _kBarHeight,
+      padding: const EdgeInsets.only(left: 12, right: 8),
+      child: Row(
+        children: <Widget>[
+          brand,
+          const SizedBox(width: 16),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: _buildSearchButton(
+                  tokens,
+                  shortcuts,
+                  hint: width < 840
+                      ? 'Search notebooks…'
+                      : 'Search notebooks, pages…',
+                  showKbd: width >= 900,
+                  standalone: false,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          orbs,
+        ],
+      ),
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Utilities popover
+  // ---------------------------------------------------------------------------
 
   void _closeUtilities() {
     if (_utilitiesOpen) setState(() => _utilitiesOpen = false);
   }
 
   Widget _buildUtilitiesMenu(SlopTokens tokens, int trashCount) {
-    return SlopGlassCard(
-      tokens: tokens,
-      strong: true,
-      borderRadius: 28,
-      padding: const EdgeInsets.all(10),
-      child: SizedBox(
-        width: 288,
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          _closeUtilities();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GlassPopover(
+        tokens: tokens,
+        width: 300,
+        padding: const EdgeInsets.all(8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: _utilityTile(
-                    tokens,
-                    icon: Icons.upload_outlined,
-                    title: 'Import',
-                    subtitle: 'OneNote, PDF, Office',
-                    accent: true,
-                    onTap: () {
-                      _closeUtilities();
-                      widget.onImportDocument();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _utilityTile(
-                    tokens,
-                    icon: Icons.cloud_outlined,
-                    title: 'Backup',
-                    subtitle: 'Restore or export',
-                    onTap: () {
-                      _closeUtilities();
-                      _openBackupRestore(tokens);
-                    },
-                  ),
-                ),
-              ],
+            _menuRow(
+              tokens,
+              icon: Icons.upload_outlined,
+              label: 'Import',
+              detail: 'OneNote, PDF, Office',
+              accentIcon: true,
+              onTap: () {
+                _closeUtilities();
+                widget.onImportDocument();
+              },
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: _utilityTile(
-                    tokens,
-                    icon: Icons.sell_outlined,
-                    title: 'Find tags',
-                    subtitle: 'Across every page',
-                    onTap: () {
-                      _closeUtilities();
-                      _openFindTags(tokens);
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _utilityTile(
-                    tokens,
-                    icon: Icons.language_outlined,
-                    title: 'Web clipper',
-                    subtitle: 'Save a page as PDF',
-                    onTap: () {
-                      _closeUtilities();
-                      _openWebClipper(tokens);
-                    },
-                  ),
-                ),
-              ],
+            _menuRow(
+              tokens,
+              icon: Icons.cloud_outlined,
+              label: 'Backup',
+              detail: 'Restore or export',
+              onTap: () {
+                _closeUtilities();
+                _openBackupRestore(tokens);
+              },
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Divider(color: tokens.glassBorder, height: 1),
+            _menuRow(
+              tokens,
+              icon: Icons.sell_outlined,
+              label: 'Find tags',
+              detail: 'Across every page',
+              onTap: () {
+                _closeUtilities();
+                _openFindTags(tokens);
+              },
             ),
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(999),
-                onTap: () {
-                  _closeUtilities();
-                  widget.onOpenLibrary('trash');
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: tokens.surfaceSoft,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: tokens.glassBorder),
-                        ),
-                        child: Icon(
-                          Icons.delete_outline,
-                          size: 14,
-                          color: tokens.textMuted,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Recycle Bin',
-                          style: TextStyle(
-                            color: tokens.text,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      if (trashCount > 0)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: tokens.accentSoft,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '$trashCount',
-                            style: TextStyle(
-                              color: tokens.accent,
-                              fontSize: 10.5,
-                              fontFamily: tokens.monoFontFamily,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+            _menuRow(
+              tokens,
+              icon: Icons.language_outlined,
+              label: 'Web clipper',
+              detail: 'Save a page as PDF',
+              onTap: () {
+                _closeUtilities();
+                _openWebClipper(tokens);
+              },
+            ),
+            _hairline(tokens),
+            _menuRow(
+              tokens,
+              icon: Icons.delete_outline,
+              label: 'Recycle Bin',
+              trailing: trashCount > 0
+                  ? _countBadge(tokens, trashCount, accent: true)
+                  : null,
+              onTap: () {
+                _closeUtilities();
+                widget.onOpenLibrary('trash');
+              },
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _utilityTile(
-    SlopTokens tokens, {
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-    bool accent = false,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(11),
-          decoration: BoxDecoration(
-            color: tokens.surfaceSoft,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: tokens.glassBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: tokens.glassOrb,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: tokens.glassBorder),
-                ),
-                child: Icon(
-                  icon,
-                  size: 16,
-                  color: accent ? tokens.accent : tokens.textMuted,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: tokens.text,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: tokens.textSubtle, fontSize: 10.5),
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -877,32 +936,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text(
-              'Backup & Restore',
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: 21,
-                fontWeight: FontWeight.w600,
-                fontFamily: tokens.serifFamily,
-              ),
-            ),
+            _sectionTitle(tokens, 'Backup & restore', size: 22),
             const SizedBox(height: 10),
             Text(
               'Notebooks and ink are saved locally on this device. A backup JSON can be imported from Settings & Studio; cloud backups need an account connection, which is not configured in this build.',
               style: TextStyle(
                 color: tokens.textMuted,
-                fontSize: 13,
-                height: 1.45,
+                fontSize: 13.5,
+                height: 1.5,
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
             Align(
               alignment: Alignment.centerRight,
-              child: SlopGlassButton(
+              child: GlassCapsule(
                 tokens: tokens,
                 label: 'Open Settings & Studio',
-                icon: Icons.tune,
-                primary: true,
+                icon: Icons.tune_rounded,
+                variant: GlassCapsuleVariant.primary,
                 onPressed: () {
                   Navigator.pop(ctx);
                   _openSettings(tokens);
@@ -937,82 +988,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildEmptyStudio(SlopTokens tokens, double width) {
-    // Website: `lg-surface` card, py-16 / sm:py-24, gap-6, lg-orb BookOpen.
-    return SlopGlassCard(
-      tokens: tokens,
-      borderRadius: 32,
-      padding: EdgeInsets.symmetric(
-        horizontal: 24,
-        vertical: width >= 640 ? 96 : 64,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          SlopOrbButton(
-            tokens: tokens,
-            icon: Icons.import_contacts_outlined,
-            size: 56,
-            iconColor: tokens.accent,
-            onTap: null,
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'Your quiet studio awaits',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: tokens.text,
-              fontSize: 30,
-              fontWeight: FontWeight.w500,
-              fontFamily: tokens.serifFamily,
-              letterSpacing: -0.4,
-            ),
-          ),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 448),
-            child: Text(
-              'Start with a structured notebook, sketch an instant quick note, or import your OneNote & PDF decks.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: tokens.textMuted,
-                fontSize: 14,
-                height: 1.625,
-              ),
-            ),
-          ),
-          const SizedBox(height: 28),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 12,
-            runSpacing: 12,
-            children: <Widget>[
-              SlopGlassButton(
-                tokens: tokens,
-                label: 'Create Notebook',
-                icon: Icons.add,
-                primary: true,
-                onPressed: _promptNewNotebook,
-              ),
-              SlopGlassButton(
-                tokens: tokens,
-                label: 'Quick Note',
-                icon: Icons.edit_outlined,
-                iconColor: tokens.accent,
-                onPressed: () => unawaited(_createQuickNote()),
-              ),
-              SlopGlassButton(
-                tokens: tokens,
-                label: 'Import OneNote / PDF',
-                icon: Icons.upload_outlined,
-                onPressed: widget.onImportDocument,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+  // ---------------------------------------------------------------------------
+  // Title area
+  // ---------------------------------------------------------------------------
 
   String _timeGreeting() {
     final hour = DateTime.now().hour;
@@ -1022,7 +1000,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return 'Good evening.';
   }
 
-  Widget _buildHeaderRow(
+  Widget _buildHeader(
     SlopTokens tokens,
     String dateLabel,
     int nbCount,
@@ -1030,120 +1008,335 @@ class _DashboardScreenState extends State<DashboardScreen> {
     int openTodoCount,
     double width,
   ) {
-    final h1Size = width >= 640 ? 50.0 : 40.0;
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.end,
-      spacing: 16,
-      runSpacing: 14,
+    final compact = width < 600;
+    final h1Size = compact ? 44.0 : 58.0;
+    final summaryStyle = TextStyle(
+      color: tokens.textMuted,
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+    );
+
+    final titleBlock = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text.rich(
+        Text.rich(
+          TextSpan(
+            children: <InlineSpan>[
               TextSpan(
-                children: <InlineSpan>[
-                  TextSpan(
-                    text: '${_timeGreeting()} ',
-                    style: TextStyle(
-                      color: tokens.text,
-                      fontSize: 13.5,
+                text: '${_timeGreeting()} ',
+                style: TextStyle(
+                  color: tokens.text,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              TextSpan(
+                text: dateLabel,
+                style: TextStyle(
+                  color: tokens.textMuted,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Notebooks',
+          style: TextStyle(
+            color: tokens.text,
+            fontSize: h1Size,
+            height: 1.02,
+            fontWeight: FontWeight.w500,
+            fontFamily: tokens.serifFamily,
+            letterSpacing: -1.1,
+          ),
+        ),
+        const SizedBox(height: 2),
+        SizedBox(
+          width: h1Size * 3.7,
+          child: InkUnderline(color: tokens.accent, height: 12, animate: false),
+        ),
+        const SizedBox(height: 10),
+        Semantics(
+          identifier: 'dashboard-summary-line',
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              Text(
+                '$nbCount ${nbCount == 1 ? 'notebook' : 'notebooks'}, $pgCount ${pgCount == 1 ? 'page' : 'pages'}',
+                style: summaryStyle,
+              ),
+              if (openTodoCount > 0) ...<Widget>[
+                Text(', ', style: summaryStyle),
+                GlassPressable(
+                  onPressed: () => _openTodos(tokens),
+                  pressScale: 1,
+                  builder: (context, state) => Text(
+                    '$openTodoCount open to-do${openTodoCount == 1 ? '' : 's'}',
+                    style: summaryStyle.copyWith(
+                      color: tokens.accent,
                       fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  TextSpan(
-                    text: dateLabel,
-                    style: TextStyle(
-                      color: tokens.textMuted,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Notebooks',
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: h1Size,
-                height: 1.05,
-                fontWeight: FontWeight.w500,
-                fontFamily: tokens.serifFamily,
-                letterSpacing: -0.9,
-              ),
-            ),
-            const SizedBox(height: 3),
-            SizedBox(
-              width: h1Size * 4.5,
-              child: InkUnderline(color: tokens.accent, height: 13),
-            ),
-            const SizedBox(height: 6),
-            Semantics(
-              identifier: 'dashboard-summary-line',
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  Text(
-                    '$nbCount ${nbCount == 1 ? 'notebook' : 'notebooks'}, $pgCount ${pgCount == 1 ? 'page' : 'pages'}',
-                    style: TextStyle(
-                      color: tokens.textMuted,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  if (openTodoCount > 0) ...<Widget>[
-                    Text(
-                      ', ',
-                      style: TextStyle(color: tokens.textMuted, fontSize: 12),
-                    ),
-                    GestureDetector(
-                      onTap: () => _openTodos(tokens),
-                      child: Text(
-                        '$openTodoCount open to-do${openTodoCount == 1 ? '' : 's'}',
-                        style: TextStyle(
-                          color: tokens.accent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          decoration: TextDecoration.underline,
-                        ),
+                      decoration: TextDecoration.underline,
+                      decorationColor: tokens.accent.withValues(
+                        alpha: state.hovered ? 1 : 0.4,
                       ),
                     ),
-                  ],
-                ],
-              ),
-            ),
-          ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
-        Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          children: <Widget>[
-            Semantics(
-              identifier: 'btn-new-notebook-open',
-              button: true,
-              child: SlopGlassButton(
-                tokens: tokens,
-                label: 'New Notebook',
-                icon: Icons.add,
-                onPressed: _promptNewNotebook,
+      ],
+    );
+
+    final actions = Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: <Widget>[
+        Semantics(
+          identifier: 'btn-new-notebook-open',
+          button: true,
+          child: GlassCapsule(
+            tokens: tokens,
+            label: 'New Notebook',
+            icon: Icons.add_rounded,
+            height: 44,
+            fontSize: 14,
+            onPressed: () => unawaited(_promptNewNotebook()),
+          ),
+        ),
+        Semantics(
+          identifier: 'btn-quick-note',
+          button: true,
+          child: GlassCapsule(
+            tokens: tokens,
+            label: 'Quick Note',
+            icon: Icons.edit_outlined,
+            variant: GlassCapsuleVariant.primary,
+            height: 44,
+            fontSize: 14,
+            onPressed: () => unawaited(_createQuickNote()),
+          ),
+        ),
+      ],
+    );
+
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          titleBlock,
+          const SizedBox(height: 22),
+          actions,
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Expanded(child: titleBlock),
+        const SizedBox(width: 20),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: actions,
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Empty studio
+  // ---------------------------------------------------------------------------
+
+  Widget _buildEmptyStudio(SlopTokens tokens, double width) {
+    final roomy = width >= 600;
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: roomy ? 40 : 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          _buildEmptyEmblem(tokens),
+          const SizedBox(height: 36),
+          Text(
+            'Your quiet studio awaits',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: tokens.text,
+              fontSize: roomy ? 36 : 29,
+              height: 1.1,
+              fontWeight: FontWeight.w500,
+              fontFamily: tokens.serifFamily,
+              letterSpacing: -0.6,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Text(
+              'Start with a structured notebook, sketch an instant quick note, or import your OneNote & PDF decks.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: tokens.textMuted,
+                fontSize: 14.5,
+                height: 1.6,
               ),
             ),
-            Semantics(
-              identifier: 'btn-quick-note',
-              button: true,
-              child: SlopGlassButton(
+          ),
+          const SizedBox(height: 30),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
+            children: <Widget>[
+              GlassCapsule(
+                tokens: tokens,
+                label: 'Create Notebook',
+                icon: Icons.add_rounded,
+                variant: GlassCapsuleVariant.primary,
+                height: 44,
+                fontSize: 14,
+                onPressed: () => unawaited(_promptNewNotebook()),
+              ),
+              GlassCapsule(
                 tokens: tokens,
                 label: 'Quick Note',
-                icon: Icons.add,
-                primary: true,
-                accentIconOrb: true,
+                icon: Icons.edit_outlined,
+                iconColor: tokens.accent,
+                height: 44,
+                fontSize: 14,
                 onPressed: () => unawaited(_createQuickNote()),
               ),
+              GlassCapsule(
+                tokens: tokens,
+                label: 'Import OneNote / PDF',
+                icon: Icons.upload_outlined,
+                height: 44,
+                fontSize: 14,
+                onPressed: widget.onImportDocument,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Two ruled sheets on the desk with an ink-blue pen orb: the empty
+  /// studio's emblem (paper is content, so it stays opaque).
+  Widget _buildEmptyEmblem(SlopTokens tokens) {
+    return SizedBox(
+      width: 230,
+      height: 196,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: <Widget>[
+          Positioned(
+            left: 62,
+            top: 18,
+            child: Transform.rotate(
+              angle: 0.10,
+              child: RuledSheet(
+                tokens: tokens,
+                width: 128,
+                height: 160,
+                showMargin: false,
+              ),
             ),
-          ],
+          ),
+          Positioned(
+            left: 36,
+            top: 10,
+            child: Transform.rotate(
+              angle: -0.06,
+              child: RuledSheet(tokens: tokens, width: 136, height: 170),
+            ),
+          ),
+          Positioned(
+            right: 34,
+            bottom: 6,
+            child: Container(
+              width: 54,
+              height: 54,
+              decoration: BoxDecoration(
+                color: tokens.accent,
+                shape: BoxShape.circle,
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: tokens.accent.withValues(alpha: 0.30),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Icon(Icons.edit_rounded, color: tokens.accentFg, size: 24),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Continue writing + Your fortnight
+  // ---------------------------------------------------------------------------
+
+  Widget _buildDeskRow(
+    SlopTokens tokens,
+    NotePage? resumePage,
+    NoteNotebook? resumeNb,
+    NoteSection? resumeSec,
+    int openTodoCount,
+    int pageCount,
+    int trashCount,
+    double contentWidth,
+  ) {
+    if (contentWidth >= 900) {
+      const gap = 56.0;
+      final heroWidth = (contentWidth - gap) * 7 / 12;
+      final sideWidth = contentWidth - gap - heroWidth;
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: heroWidth,
+            child: _buildContinueWriting(
+              tokens,
+              resumePage,
+              resumeNb,
+              resumeSec,
+              width: heroWidth,
+            ),
+          ),
+          const SizedBox(width: gap),
+          SizedBox(
+            width: sideWidth,
+            child: _buildFortnight(
+              tokens,
+              openTodoCount,
+              pageCount,
+              trashCount,
+            ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _buildContinueWriting(
+          tokens,
+          resumePage,
+          resumeNb,
+          resumeSec,
+          width: contentWidth,
         ),
+        const SizedBox(height: _kSectionGap),
+        _buildFortnight(tokens, openTodoCount, pageCount, trashCount),
       ],
     );
   }
@@ -1153,7 +1346,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final texts = page.textBoxes
         .map((b) => b.text.trim())
         .where((t) => t.isNotEmpty)
-        .join(' · ');
+        .join('  ');
     if (texts.isNotEmpty) {
       return texts.length <= 110 ? texts : '${texts.substring(0, 109)}…';
     }
@@ -1170,59 +1363,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return 'Blank ${page.paperTemplate.name} sheet ready for notes or printouts.';
   }
 
-  Widget _buildResumeCard(
+  /// The last page lying on the desk: a large opaque thumbnail with a sheet
+  /// peeking out underneath and a ribbon bookmark in the notebook colour.
+  Widget _buildHeroStage(
     SlopTokens tokens,
     NotePage? page,
-    NoteNotebook? nb,
-    NoteSection? sec, {
-    required bool isWide,
+    Color nbColor, {
+    required double height,
   }) {
-    final nbColor = hexToColor(nb?.colorHex ?? '#D97757');
-    final previewStage = Container(
-      height: isWide ? 216 : 172,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: tokens.matBg,
-        borderRadius: BorderRadius.circular(22),
-      ),
+    return SizedBox(
+      height: height,
       child: Stack(
         clipBehavior: Clip.none,
         children: <Widget>[
           Positioned(
-            left: 8,
-            right: -2,
-            top: 8,
-            bottom: -4,
+            left: 12,
+            right: -8,
+            top: 10,
+            bottom: -6,
             child: Transform.rotate(
-              angle: -0.06,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: tokens.surfaceSoft,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: tokens.glassBorder),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            left: -4,
-            right: 6,
-            top: 4,
-            bottom: 2,
-            child: Transform.rotate(
-              angle: 0.045,
+              angle: 0.035,
               child: Container(
                 decoration: BoxDecoration(
                   color: tokens.surfaceRaised,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: tokens.glassBorder),
                 ),
               ),
             ),
           ),
           Positioned.fill(
-            child: Transform.rotate(
-              angle: -0.015,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: tokens.glassShadow,
+                    blurRadius: 30,
+                    offset: const Offset(0, 14),
+                  ),
+                  BoxShadow(
+                    color: nbColor.withValues(
+                      alpha: tokens.isDark ? 0.18 : 0.10,
+                    ),
+                    blurRadius: 40,
+                    spreadRadius: -8,
+                    offset: const Offset(0, 18),
+                  ),
+                ],
+              ),
               child: SlopPageThumbnail(
                 tokens: tokens,
                 page: page,
@@ -1230,101 +1419,119 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 previewStore: widget.previewStore,
                 framed: false,
                 showPrintoutBadge: false,
-                borderRadius: 14,
+                borderRadius: 18,
                 onTap: page != null ? () => widget.onOpenPage(page) : null,
+              ),
+            ),
+          ),
+          Positioned(
+            top: -5,
+            right: 26,
+            child: IgnorePointer(
+              child: Container(
+                width: 14,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: nbColor,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(3),
+                    bottom: Radius.circular(7),
+                  ),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.16),
+                      blurRadius: 6,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  Widget _buildContinueWriting(
+    SlopTokens tokens,
+    NotePage? page,
+    NoteNotebook? nb,
+    NoteSection? sec, {
+    required double width,
+  }) {
+    final nbColor = hexToColor(nb?.colorHex ?? '#2747C9');
+    final stacked = width < 480;
+    final stage = _buildHeroStage(
+      tokens,
+      page,
+      nbColor,
+      height: stacked ? 196 : 236,
+    );
 
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Text.rich(
+        Text.rich(
+          TextSpan(
+            children: <InlineSpan>[
+              TextSpan(
+                text: 'On your desk',
+                style: TextStyle(
+                  color: tokens.accent,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (page != null)
                 TextSpan(
-                  children: <InlineSpan>[
-                    TextSpan(
-                      text: 'On your desk',
-                      style: TextStyle(
-                        color: tokens.accent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (page != null)
-                      TextSpan(
-                        text: '  edited ${_relativeTime(page.updatedAtMs).toLowerCase()}',
-                        style: TextStyle(
-                          color: tokens.textSubtle,
-                          fontSize: 12,
-                        ),
-                      ),
-                  ],
+                  text:
+                      ', edited ${_relativeTime(page.updatedAtMs).toLowerCase()}',
+                  style: TextStyle(color: tokens.textSubtle, fontSize: 13),
                 ),
-              ),
-            ),
-            if (page != null && page.hasPrintouts)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceSoft,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: tokens.glassBorder),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      Icons.description_outlined,
-                      size: 11,
-                      color: tokens.accent,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'PDF',
-                      style: TextStyle(
-                        color: tokens.textMuted,
-                        fontSize: 10,
-                        fontFamily: tokens.monoFontFamily,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         if (nb != null) ...<Widget>[
           Row(
             children: <Widget>[
-              Container(
-                width: 9,
-                height: 9,
-                decoration: BoxDecoration(
-                  color: nbColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
+              _dot(nbColor, size: 9),
+              const SizedBox(width: 8),
+              Flexible(
                 child: Text(
-                  '${nb.title}  /  ${sec?.title ?? 'General'}',
+                  '${nb.title} / ${sec?.title ?? 'General'}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: tokens.text,
-                    fontSize: 12,
+                    color: tokens.textMuted,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
+              if (page != null && page.hasPrintouts) ...<Widget>[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.accentSoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'PDF',
+                    style: TextStyle(
+                      color: tokens.accent,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 8),
@@ -1335,39 +1542,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: tokens.text,
-            fontSize: isWide ? 26 : 22,
+            fontSize: stacked ? 26 : 30,
+            height: 1.12,
             fontWeight: FontWeight.w500,
             fontFamily: tokens.serifFamily,
-            letterSpacing: -0.3,
+            letterSpacing: -0.4,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
           _pageExcerpt(page),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: tokens.textMuted,
-            fontSize: 12.5,
-            height: 1.45,
+            fontSize: 13.5,
+            height: 1.5,
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 22),
         Wrap(
           spacing: 10,
-          runSpacing: 8,
+          runSpacing: 10,
           children: <Widget>[
-            SlopGlassButton(
+            GlassCapsule(
               tokens: tokens,
               label: 'Resume Page',
-              icon: Icons.north_east,
-              primary: true,
+              icon: Icons.north_east_rounded,
+              variant: GlassCapsuleVariant.primary,
+              height: 44,
+              fontSize: 14,
               onPressed: page != null ? () => widget.onOpenPage(page) : null,
             ),
-            SlopGlassButton(
+            GlassCapsule(
               tokens: tokens,
               label: 'New Page',
-              icon: Icons.add,
+              icon: Icons.add_rounded,
+              height: 44,
+              fontSize: 14,
               onPressed: () => unawaited(_createPageInContext(page)),
             ),
           ],
@@ -1375,175 +1587,132 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ],
     );
 
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(32),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: nbColor.withValues(alpha: tokens.isDark ? 0.22 : 0.14),
-            blurRadius: 42,
-            spreadRadius: -6,
-            offset: const Offset(0, 10),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _sectionTitle(tokens, 'Continue writing'),
+        const SizedBox(height: 20),
+        if (stacked) ...<Widget>[
+          stage,
+          const SizedBox(height: 26),
+          details,
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              SizedBox(width: math.min(360.0, width * 0.47), child: stage),
+              const SizedBox(width: 32),
+              Expanded(child: details),
+            ],
           ),
-        ],
-      ),
-      child: SlopFolio(
-        tokens: tokens,
-        spineColor: nbColor,
-        spineWidth: 7.5,
-        borderRadius: 32,
-        padding: const EdgeInsets.all(14),
-        child: isWide
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: <Widget>[
-                  Expanded(flex: 6, child: previewStage),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    flex: 6,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: details,
-                    ),
-                  ),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  previewStage,
-                  const SizedBox(height: 16),
-                  details,
-                ],
-              ),
-      ),
+      ],
     );
   }
 
-  Widget _buildStudioRhythmCard(
+  Widget _buildFortnight(
     SlopTokens tokens,
     int openTodoCount,
     int pageCount,
-    int trashCount, {
-    required bool twoColLinks,
-  }) {
+    int trashCount,
+  ) {
     final spark = widget.workspace.sparkline14Days;
     final edits7 = widget.workspace.editsLast7Days;
     final examLabel = _examCountdownLabel();
+    final days = _buildInkTrailDays(spark);
+    final firstDay = DateTime.now().subtract(
+      Duration(days: math.max(0, spark.length - 1)),
+    );
 
-    final links = <Widget>[
-      _rhythmRow(
-        tokens,
-        icon: Icons.check_box_outlined,
-        label: 'Open To-dos',
-        badge: '$openTodoCount',
-        accentIcon: true,
-        onTap: () => _openTodos(tokens),
-      ),
-      _rhythmRow(
-        tokens,
-        icon: Icons.upload_outlined,
-        label: 'Import OneNote / PDF',
-        onTap: widget.onImportDocument,
-      ),
-      _rhythmRow(
-        tokens,
-        icon: Icons.language_outlined,
-        label: 'Web Clipper',
-        onTap: () => _openWebClipper(tokens),
-      ),
-      _rhythmRow(
-        tokens,
-        icon: Icons.folder_outlined,
-        label: 'Browse Full Library',
-        badge: '$pageCount',
-        onTap: () => widget.onOpenLibrary('all'),
-      ),
-      _rhythmRow(
-        tokens,
-        icon: Icons.delete_outline,
-        label: 'Recycle Bin',
-        badge: '$trashCount',
-        onTap: () => widget.onOpenLibrary('trash'),
-      ),
-      if (widget.onOpenMigration != null)
-        _rhythmRow(
-          tokens,
-          icon: Icons.cloud_sync_outlined,
-          label: 'Migrate / Cloud Sync',
-          onTap: widget.onOpenMigration!,
-        ),
-    ];
+    Widget link({
+      required IconData icon,
+      required String label,
+      required VoidCallback onPressed,
+      int? count,
+      bool accent = false,
+    }) {
+      return GlassCapsule(
+        tokens: tokens,
+        label: label,
+        icon: icon,
+        iconColor: accent ? tokens.accent : tokens.textMuted,
+        height: 38,
+        fontSize: 13,
+        trailing: count == null ? null : _countBadge(tokens, count),
+        onPressed: onPressed,
+      );
+    }
 
-    return SlopGlassCard(
-      tokens: tokens,
-      strong: true,
-      borderRadius: 32,
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  'Your fortnight',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: tokens.text,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w500,
-                    fontFamily: tokens.serifFamily,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: tokens.accentSoft,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '$edits7 ${edits7 == 1 ? 'edit' : 'edits'} this week',
-                  style: TextStyle(
-                    color: tokens.accent,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          InkTrail(
-            tokens: tokens,
-            height: 52,
-            days: _buildInkTrailDays(spark),
-          ),
-          const SizedBox(height: 12),
-          if (examLabel != null) ...<Widget>[
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(child: _sectionTitle(tokens, 'Your fortnight')),
+            const SizedBox(width: 10),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
               decoration: BoxDecoration(
                 color: tokens.accentSoft,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '$edits7 ${edits7 == 1 ? 'edit' : 'edits'} this week',
+                style: TextStyle(
+                  color: tokens.accent,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        InkTrail(tokens: tokens, height: 66, days: days),
+        const SizedBox(height: 6),
+        Row(
+          children: <Widget>[
+            Text(
+              DateFormat('d MMM').format(firstDay),
+              style: TextStyle(color: tokens.textSubtle, fontSize: 11.5),
+            ),
+            const Spacer(),
+            Text(
+              'Today',
+              style: TextStyle(
+                color: tokens.textSubtle,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        if (examLabel != null) ...<Widget>[
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: tokens.accentSoft,
+                borderRadius: BorderRadius.circular(999),
               ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   Icon(
                     Icons.event_available_outlined,
-                    size: 15,
+                    size: 16,
                     color: tokens.accent,
                   ),
                   const SizedBox(width: 8),
-                  Expanded(
+                  Flexible(
                     child: Text(
                       examLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: tokens.text,
-                        fontSize: 12,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -1551,27 +1720,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 10),
-          ],
-          Divider(color: tokens.glassBorder, height: 1),
-          const SizedBox(height: 8),
-          if (twoColLinks)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final colW = (constraints.maxWidth - 12) / 2;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  children: <Widget>[
-                    for (final row in links) SizedBox(width: colW, child: row),
-                  ],
-                );
-              },
-            )
-          else
-            Column(children: links),
+          ),
         ],
-      ),
+        const SizedBox(height: 22),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            link(
+              icon: Icons.check_circle_outline_rounded,
+              label: 'Open to-dos',
+              count: openTodoCount,
+              accent: true,
+              onPressed: () => _openTodos(tokens),
+            ),
+            link(
+              icon: Icons.upload_outlined,
+              label: 'Import OneNote / PDF',
+              onPressed: widget.onImportDocument,
+            ),
+            link(
+              icon: Icons.language_outlined,
+              label: 'Clip a web page',
+              onPressed: () => _openWebClipper(tokens),
+            ),
+            link(
+              icon: Icons.folder_open_outlined,
+              label: 'Browse full library',
+              count: pageCount,
+              onPressed: () => widget.onOpenLibrary('all'),
+            ),
+            link(
+              icon: Icons.delete_outline,
+              label: 'Recycle Bin',
+              count: trashCount,
+              onPressed: () => widget.onOpenLibrary('trash'),
+            ),
+            if (widget.onOpenMigration != null)
+              link(
+                icon: Icons.cloud_sync_outlined,
+                label: 'Migrate / cloud sync',
+                onPressed: widget.onOpenMigration!,
+              ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -1610,97 +1803,74 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (bestDays == null || days < bestDays) {
         bestDays = days;
         final name = raw['examName']?.toString();
-        bestLabel = (name != null && name.isNotEmpty)
-            ? '$name · $days day${days == 1 ? '' : 's'} left'
-            : '${nb.title} · $days day${days == 1 ? '' : 's'} left';
+        final subject =
+            (name != null && name.isNotEmpty) ? name : '${nb.title} exam';
+        bestLabel = days == 0
+            ? '$subject is today'
+            : '$subject in $days day${days == 1 ? '' : 's'}';
       }
     }
     return bestLabel;
   }
 
-  Widget _rhythmRow(
-    SlopTokens tokens, {
-    required IconData icon,
-    required String label,
-    String? badge,
-    bool accentIcon = false,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-        child: Row(
-          children: <Widget>[
-            Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                color: accentIcon ? tokens.accentSoft : tokens.surfaceSoft,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                icon,
-                size: 13.5,
-                color: accentIcon ? tokens.accent : tokens.textMuted,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: tokens.text,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-            if (badge != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceSoft,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  badge,
-                  style: TextStyle(
-                    color: tokens.textMuted,
-                    fontSize: 10.5,
-                    fontFamily: tokens.monoFontFamily,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              )
-            else
-              Icon(Icons.north_east, size: 13.5, color: tokens.textSubtle),
-          ],
-        ),
+  // ---------------------------------------------------------------------------
+  // Notebooks: filter, sort, grid/list
+  // ---------------------------------------------------------------------------
+
+  Future<void> _openSortMenu(BuildContext anchorContext) async {
+    final tokens = widget.tokens;
+    final chosen = await GlassPopover.show<String>(
+      context: context,
+      tokens: tokens,
+      anchorRect: GlassPopover.rectOf(anchorContext),
+      width: 236,
+      padding: const EdgeInsets.all(10),
+      title: 'Sort notebooks by',
+      builder: (ctx) => BeadSelector<String>(
+        tokens: tokens,
+        axis: Axis.vertical,
+        thickness: 216,
+        trackStyle: BeadTrackStyle.inset,
+        fontSize: 13.5,
+        options: <BeadOption<String>>[
+          for (final entry in _sortLabels.entries)
+            BeadOption<String>(value: entry.key, label: entry.value),
+        ],
+        selected: _sortBy,
+        onSelected: (v) => Navigator.of(ctx).pop(v),
       ),
     );
+    if (!mounted || chosen == null) return;
+    setState(() => _sortBy = chosen);
   }
 
-  Widget _buildFilterBar(SlopTokens tokens, List<String> folders) {
-    final activeFilterKey = _favouritesOnly
-        ? '__fav__'
-        : (_folderFilter ?? '__all__');
-    final filterOptions = <SlopLiquidOption<String>>[
-      const SlopLiquidOption<String>(value: '__all__', label: 'All'),
-      const SlopLiquidOption<String>(value: '__fav__', label: 'Favourites'),
-      for (final folder in folders)
-        SlopLiquidOption<String>(value: folder, label: folder),
-    ];
+  Widget _buildFilterBar(
+    SlopTokens tokens,
+    List<String> folders, {
+    required bool narrow,
+  }) {
+    final activeFilterKey =
+        _favouritesOnly ? '__fav__' : (_folderFilter ?? '__all__');
 
-    final filterPills = SingleChildScrollView(
+    final filter = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      child: SlopLiquidSegmentedRow<String>(
+      clipBehavior: Clip.none,
+      child: BeadSelector<String>(
         tokens: tokens,
-        options: filterOptions,
-        selectedValue: activeFilterKey,
+        thickness: 42,
+        fontSize: 13.5,
+        options: <BeadOption<String>>[
+          const BeadOption<String>(value: '__all__', label: 'All'),
+          const BeadOption<String>(
+            value: '__fav__',
+            label: 'Favourites',
+            icon: Icons.star_outline_rounded,
+          ),
+          for (final folder in folders)
+            BeadOption<String>(value: folder, label: folder),
+        ],
+        selected: activeFilterKey,
+        iconSize: 16,
         onSelected: (val) => setState(() {
           if (val == '__all__') {
             _favouritesOnly = false;
@@ -1716,117 +1886,100 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
 
-    final sortAndView = Row(
-      mainAxisSize: MainAxisSize.min,
+    const gridKey = ValueKey<String>('dashboard-view-grid');
+    const listKey = ValueKey<String>('dashboard-view-list');
+    final viewRail = GlassRail(
+      tokens: tokens,
+      axis: Axis.horizontal,
+      padding: const EdgeInsets.all(4),
+      spacing: 2,
+      activeKey: _gridView ? gridKey : listKey,
       children: <Widget>[
-        SlopGlassPill(
-          tokens: tokens,
-          strong: false,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-          child: DropdownButton<String>(
-            value: _sortBy,
-            underline: const SizedBox.shrink(),
-            isDense: true,
-            dropdownColor: tokens.glassStrong,
-            style: TextStyle(color: tokens.text, fontSize: 12.5),
-            items: const <DropdownMenuItem<String>>[
-              DropdownMenuItem(value: 'recent', child: Text('Sort: Recent')),
-              DropdownMenuItem(value: 'name', child: Text('Sort: Name')),
-              DropdownMenuItem(
-                value: 'pages',
-                child: Text('Sort: Most Pages'),
-              ),
-            ],
-            onChanged: (v) {
-              if (v != null) setState(() => _sortBy = v);
-            },
+        Semantics(
+          key: gridKey,
+          identifier: 'btn-dashboard-grid-view',
+          button: true,
+          child: GlassOrb(
+            tokens: tokens,
+            icon: Icons.grid_view_rounded,
+            tooltip: 'Grid view',
+            size: 34,
+            variant: GlassOrbVariant.plain,
+            active: _gridView,
+            activeStyle: GlassOrbActiveStyle.tint,
+            onPressed: () => setState(() => _gridView = true),
           ),
         ),
-        const SizedBox(width: 8),
-        SlopGlassPill(
-          tokens: tokens,
-          strong: false,
-          padding: const EdgeInsets.all(3),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Semantics(
-                identifier: 'btn-dashboard-grid-view',
-                button: true,
-                child: SlopOrbButton(
-                  tokens: tokens,
-                  icon: Icons.grid_view,
-                  tooltip: 'Grid view',
-                  size: 28,
-                  active: _gridView,
-                  onTap: () => setState(() => _gridView = true),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Semantics(
-                identifier: 'btn-dashboard-list-view',
-                button: true,
-                child: SlopOrbButton(
-                  tokens: tokens,
-                  icon: Icons.view_list,
-                  tooltip: 'List view',
-                  size: 28,
-                  active: !_gridView,
-                  onTap: () => setState(() => _gridView = false),
-                ),
-              ),
-            ],
+        Semantics(
+          key: listKey,
+          identifier: 'btn-dashboard-list-view',
+          button: true,
+          child: GlassOrb(
+            tokens: tokens,
+            icon: Icons.view_agenda_outlined,
+            tooltip: 'List view',
+            size: 34,
+            variant: GlassOrbVariant.plain,
+            active: !_gridView,
+            activeStyle: GlassOrbActiveStyle.tint,
+            onPressed: () => setState(() => _gridView = false),
           ),
         ),
       ],
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 560) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              filterPills,
-              const SizedBox(height: 10),
-              Align(alignment: Alignment.centerRight, child: sortAndView),
-            ],
-          );
-        }
-        return Row(
-          children: <Widget>[
-            Expanded(child: filterPills),
-            const SizedBox(width: 12),
-            sortAndView,
-          ],
-        );
-      },
+    final sortAndView = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Builder(
+          builder: (anchorContext) => GlassCapsule(
+            tokens: tokens,
+            label: _sortLabels[_sortBy] ?? 'Recent',
+            icon: Icons.swap_vert_rounded,
+            iconColor: tokens.textMuted,
+            trailingIcon: Icons.expand_more_rounded,
+            tooltip: 'Sort notebooks',
+            height: 42,
+            onPressed: () => unawaited(_openSortMenu(anchorContext)),
+          ),
+        ),
+        const SizedBox(width: 8),
+        viewRail,
+      ],
+    );
+
+    if (narrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          filter,
+          const SizedBox(height: 12),
+          Align(alignment: Alignment.centerRight, child: sortAndView),
+        ],
+      );
+    }
+    return Row(
+      children: <Widget>[
+        Expanded(child: filter),
+        const SizedBox(width: 16),
+        sortAndView,
+      ],
     );
   }
 
   Widget _buildNotebooksSection(
     SlopTokens tokens,
     List<NoteNotebook> notebooks,
-    int columns,
+    double contentWidth,
   ) {
     if (notebooks.isEmpty) {
-      return SlopGlassSurface(
-        tokens: tokens,
-        borderRadius: 28,
-        padding: const EdgeInsets.all(28),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 36),
         child: Column(
           children: <Widget>[
-            Text(
-              'No notebooks in this view',
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: 17,
-                fontWeight: FontWeight.w500,
-                fontFamily: tokens.serifFamily,
-              ),
-            ),
-            const SizedBox(height: 10),
-            SlopGlassButton(
+            _sectionTitle(tokens, 'No notebooks in this view', size: 20),
+            const SizedBox(height: 14),
+            GlassCapsule(
               tokens: tokens,
               label: 'Show all notebooks',
               onPressed: () => setState(() {
@@ -1840,199 +1993,149 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     if (!_gridView) {
-      return SlopGlassSurface(
-        tokens: tokens,
-        borderRadius: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Column(
-          children: <Widget>[
-            for (var i = 0; i < notebooks.length; i++) ...<Widget>[
-              if (i > 0) Divider(color: tokens.glassBorder, height: 1),
-              _buildNotebookListRow(tokens, notebooks[i]),
-            ],
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: tokens.glassShadow,
+              blurRadius: 28,
+              offset: const Offset(0, 12),
+            ),
           ],
+        ),
+        child: Material(
+          color: tokens.paper,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+            side: BorderSide(color: tokens.glassBorder),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              children: <Widget>[
+                for (var i = 0; i < notebooks.length; i++) ...<Widget>[
+                  if (i > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 70, right: 20),
+                      child: Container(height: 1, color: tokens.glassBorder),
+                    ),
+                  _buildNotebookListRow(tokens, notebooks[i]),
+                ],
+              ],
+            ),
+          ),
         ),
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const spacing = 18.0;
-        final cardW =
-            (constraints.maxWidth - spacing * (columns - 1)) / columns;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
-          children: <Widget>[
-            for (final nb in notebooks)
-              SizedBox(
-                width: cardW,
-                child: _buildNotebookCard(tokens, nb),
-              ),
-          ],
-        );
-      },
+    const spacing = 22.0;
+    const minCover = 212.0;
+    final columns =
+        ((contentWidth + spacing) / (minCover + spacing)).floor().clamp(1, 5);
+    final coverWidth = (contentWidth - spacing * (columns - 1)) / columns;
+    return Wrap(
+      spacing: spacing,
+      runSpacing: spacing + 6,
+      children: <Widget>[
+        for (final nb in notebooks)
+          SizedBox(
+            width: coverWidth,
+            child: _buildNotebookCover(tokens, nb, coverWidth),
+          ),
+      ],
     );
   }
 
-  Widget _buildNotebookListRow(SlopTokens tokens, NoteNotebook nb) {
-    final nbColor = hexToColor(nb.colorHex);
-    final sections = widget.workspace.sectionsForNotebook(nb.id);
-    final pages = widget.workspace.pagesForNotebook(nb.id);
-    final lastPage = widget.workspace.pageById(nb.lastPageId) ??
-        (pages.isNotEmpty ? pages.first : null);
-    final folder = (nb.folder ?? '').trim();
+  void _openNotebook(NoteNotebook nb, NotePage? lastPage) {
+    if (lastPage != null && !lastPage.isDeleted) {
+      widget.onOpenPage(lastPage);
+    } else {
+      widget.onOpenNotebook(nb);
+    }
+  }
 
-    return Semantics(
-      identifier: 'notebook-card-${nb.id}',
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: () {
-            if (lastPage != null && !lastPage.isDeleted) {
-              widget.onOpenPage(lastPage);
-            } else {
-              widget.onOpenNotebook(nb);
-            }
-          },
+  void _openSection(NoteNotebook nb, NoteSection sec) {
+    final secPages = widget.workspace.pagesForSection(sec.id);
+    if (secPages.isNotEmpty) {
+      widget.onOpenPage(secPages.first);
+    } else {
+      widget.onOpenNotebook(nb);
+    }
+  }
+
+  Future<void> _addPageToNotebook(
+    NoteNotebook nb,
+    List<NoteSection> sections,
+    int pageCount,
+  ) async {
+    final sec = sections.isNotEmpty
+        ? sections.first
+        : await widget.workspace.createSection(nb.id, 'General');
+    final pg = await widget.workspace.createPage(
+      nb.id,
+      sec.id,
+      'Page ${pageCount + 1}',
+    );
+    widget.onOpenPage(pg);
+  }
+
+  Color _onColor(Color c) =>
+      c.computeLuminance() > 0.55 ? const Color(0xFF1B1F27) : Colors.white;
+
+  /// Circular course / initials badge in the cover colour. Tapping it opens
+  /// the cover colour ring.
+  Widget _coverBadge(
+    SlopTokens tokens,
+    NoteNotebook nb,
+    Color color, {
+    double size = 40,
+  }) {
+    return Builder(
+      builder: (anchorContext) => GlassPressable(
+        tooltip: 'Change cover colour',
+        onPressed: () => unawaited(
+          _promptNotebookColor(
+            nb,
+            anchor: GlassPopover.rectOf(anchorContext),
+          ),
+        ),
+        builder: (context, state) => Container(
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: state.focused
+                  ? tokens.accent
+                  : Colors.white.withValues(alpha: 0.35),
+              width: state.focused ? 2 : 1.5,
+            ),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: color.withValues(alpha: state.hovered ? 0.45 : 0.30),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 620;
-                return Row(
-                  children: <Widget>[
-                    Container(
-                      width: 6,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        color: nbColor,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: nbColor,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        nb.badgeText,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Row(
-                        children: <Widget>[
-                          Flexible(
-                            child: Text(
-                              nb.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: tokens.text,
-                                fontSize: 16.5,
-                                fontWeight: FontWeight.w500,
-                                fontFamily: tokens.serifFamily,
-                              ),
-                            ),
-                          ),
-                          if (folder.isNotEmpty && wide) ...<Widget>[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: tokens.surfaceSoft,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                folder,
-                                style: TextStyle(
-                                  color: tokens.textMuted,
-                                  fontSize: 10.5,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (wide) ...<Widget>[
-                      const SizedBox(width: 10),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 180),
-                        child: Text(
-                          lastPage != null
-                              ? 'Latest: ${lastPage.title}'
-                              : 'Empty notebook',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tokens.textSubtle,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(width: 12),
-                    Text(
-                      '${sections.length}s · ${pages.length}p',
-                      style: TextStyle(
-                        color: tokens.textMuted,
-                        fontSize: 11.5,
-                        fontFamily: tokens.monoFontFamily,
-                      ),
-                    ),
-                    if (wide) ...<Widget>[
-                      const SizedBox(width: 10),
-                      Text(
-                        _relativeTime(nb.updatedAtMs),
-                        style: TextStyle(
-                          color: tokens.textSubtle,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(width: 8),
-                    SlopOrbButton(
-                      tokens: tokens,
-                      icon: nb.isFavourite ? Icons.star : Icons.star_border,
-                      tooltip: nb.isFavourite ? 'Unfavourite' : 'Favourite',
-                      size: 30,
-                      active: nb.isFavourite,
-                      onTap: () =>
-                          widget.workspace.toggleFavouriteNotebook(nb.id),
-                    ),
-                    const SizedBox(width: 6),
-                    SlopOrbButton(
-                      tokens: tokens,
-                      icon: Icons.north_east,
-                      tooltip: 'Open notebook',
-                      size: 30,
-                      onTap: () {
-                        if (lastPage != null && !lastPage.isDeleted) {
-                          widget.onOpenPage(lastPage);
-                        } else {
-                          widget.onOpenNotebook(nb);
-                        }
-                      },
-                    ),
-                  ],
-                );
-              },
+            padding: EdgeInsets.all(size * 0.17),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                nb.badgeText,
+                maxLines: 1,
+                style: TextStyle(
+                  color: _onColor(color),
+                  fontSize: size * 0.34,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.2,
+                ),
+              ),
             ),
           ),
         ),
@@ -2040,7 +2143,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildNotebookCard(SlopTokens tokens, NoteNotebook nb) {
+  String _countLabel(int sections, int pages) {
+    final p = '$pages ${pages == 1 ? 'page' : 'pages'}';
+    if (sections <= 1) return p;
+    return '$p in $sections sections';
+  }
+
+  /// A notebook cover on the desk: opaque paper, cover-colour spine down the
+  /// left edge, page edges peeking out to the right (more pages, more edges),
+  /// a circular course badge, the latest page showing through a window.
+  Widget _buildNotebookCover(
+    SlopTokens tokens,
+    NoteNotebook nb,
+    double coverWidth,
+  ) {
     final nbColor = hexToColor(nb.colorHex);
     final sections = widget.workspace.sectionsForNotebook(nb.id);
     final pages = widget.workspace.pagesForNotebook(nb.id);
@@ -2049,242 +2165,378 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ? candidateLast
         : (pages.isNotEmpty ? pages.first : null);
     final folder = (nb.folder ?? '').trim();
-
-    final pageEdgeCount = pages.length <= 1
+    final edges = pages.length <= 1
         ? 0
-        : math.min(5, (math.log(pages.length) / math.ln2).ceil());
+        : math.min(3, (math.log(pages.length) / math.ln2).ceil());
+    const spineWidth = 12.0;
+    const radius = 22.0;
+    const edgeStep = 3.5;
+    final innerWidth = coverWidth - edges * edgeStep - spineWidth - 30;
+    final thumbHeight = (innerWidth * 0.64).clamp(104.0, 176.0);
 
-    final tabs = <SlopFolioSectionTab>[
-      for (final sec in sections.take(6))
-        SlopFolioSectionTab(
-          label: sec.title,
-          color: hexToColor(sec.colorHex.isNotEmpty ? sec.colorHex : nb.colorHex),
-          onTap: () {
-            final secPages = widget.workspace.pagesForSection(sec.id);
-            if (secPages.isNotEmpty) {
-              widget.onOpenPage(secPages.first);
-            } else {
-              widget.onOpenNotebook(nb);
-            }
-          },
+    final cover = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: tokens.glassShadow,
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Material(
+        color: tokens.paper,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: BorderSide(color: tokens.glassBorder),
         ),
-    ];
+        child: InkWell(
+          onTap: () => _openNotebook(nb, lastPage),
+          child: Stack(
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  spineWidth + 14,
+                  14,
+                  14,
+                  14,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        _coverBadge(tokens, nb, nbColor),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: folder.isEmpty
+                              ? const SizedBox.shrink()
+                              : Text(
+                                  folder,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: tokens.textSubtle,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                        ),
+                        GlassOrb(
+                          tokens: tokens,
+                          icon: nb.isFavourite
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          tooltip: nb.isFavourite ? 'Unfavourite' : 'Favourite',
+                          size: 32,
+                          variant: GlassOrbVariant.plain,
+                          active: nb.isFavourite,
+                          activeStyle: GlassOrbActiveStyle.tint,
+                          onPressed: () =>
+                              widget.workspace.toggleFavouriteNotebook(nb.id),
+                        ),
+                        Builder(
+                          builder: (anchorContext) => GlassOrb(
+                            tokens: tokens,
+                            icon: Icons.more_horiz_rounded,
+                            tooltip: 'Notebook options',
+                            size: 32,
+                            variant: GlassOrbVariant.plain,
+                            onPressed: () => unawaited(
+                              _openNotebookMenu(anchorContext, nb),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: thumbHeight,
+                      child: SlopPageThumbnail(
+                        tokens: tokens,
+                        page: lastPage,
+                        workspace: widget.workspace,
+                        previewStore: widget.previewStore,
+                        borderRadius: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      nb.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: tokens.text,
+                        fontSize: 19,
+                        height: 1.2,
+                        fontWeight: FontWeight.w500,
+                        fontFamily: tokens.serifFamily,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            _countLabel(sections.length, pages.length),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: tokens.textMuted,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _relativeTime(
+                            lastPage?.updatedAtMs ?? nb.updatedAtMs,
+                          ),
+                          style: TextStyle(
+                            color: tokens.textSubtle,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        for (final sec in sections.take(3))
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 150),
+                            child: GlassCapsule(
+                              tokens: tokens,
+                              label: sec.title,
+                              leading: _dot(
+                                hexToColor(
+                                  sec.colorHex.isNotEmpty
+                                      ? sec.colorHex
+                                      : nb.colorHex,
+                                ),
+                                size: 7,
+                              ),
+                              variant: GlassCapsuleVariant.ghost,
+                              background: tokens.surfaceSoft,
+                              foreground: tokens.textMuted,
+                              height: 30,
+                              fontSize: 12,
+                              onPressed: () => _openSection(nb, sec),
+                            ),
+                          ),
+                        if (sections.length > 3)
+                          Text(
+                            '+${sections.length - 3}',
+                            style: TextStyle(
+                              color: tokens.textSubtle,
+                              fontSize: 12,
+                            ),
+                          ),
+                        GlassCapsule(
+                          tokens: tokens,
+                          label: '+ Page',
+                          variant: GlassCapsuleVariant.ghost,
+                          background: tokens.accentSoft,
+                          foreground: tokens.accent,
+                          height: 30,
+                          fontSize: 12,
+                          onPressed: () => unawaited(
+                            _addPageToNotebook(nb, sections, pages.length),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: spineWidth,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: <Color>[
+                          Color.alphaBlend(
+                            Colors.black.withValues(alpha: 0.10),
+                            nbColor,
+                          ),
+                          nbColor,
+                          Color.alphaBlend(
+                            Colors.white.withValues(alpha: 0.22),
+                            nbColor,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
 
     return Semantics(
       identifier: 'notebook-card-${nb.id}',
-      child: SlopFolio(
-        tokens: tokens,
-        spineColor: nbColor,
-        spineWidth: 7,
-        borderRadius: 28,
-        padding: const EdgeInsets.all(14),
-        sectionTabs: tabs,
-        onTap: () {
-          if (lastPage != null) {
-            widget.onOpenPage(lastPage);
-          } else {
-            widget.onOpenNotebook(nb);
-          }
-        },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Tooltip(
-                  message: 'Change cover colour',
-                  child: GestureDetector(
-                    onTap: () => _promptNotebookColor(nb),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: nbColor,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        nb.badgeText,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                    ),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: <Widget>[
+          for (var i = edges; i >= 1; i--)
+            Positioned(
+              left: i * edgeStep,
+              right: (edges - i) * edgeStep,
+              top: i * 5.0,
+              bottom: i * 5.0,
+              child: IgnorePointer(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceRaised,
+                    borderRadius: BorderRadius.circular(radius),
+                    border: Border.all(color: tokens.glassBorder),
                   ),
                 ),
-                const SizedBox(width: 6),
-                if (folder.isNotEmpty)
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 2.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceSoft,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        folder,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: tokens.textMuted, fontSize: 10.5),
-                      ),
-                    ),
-                  )
-                else
-                  const Spacer(),
-                if (folder.isNotEmpty) const Spacer(),
-                SlopOrbButton(
-                  tokens: tokens,
-                  icon: Icons.edit_outlined,
-                  tooltip: 'Rename notebook',
-                  size: 28,
-                  onTap: () => _promptRenameNotebook(nb),
-                ),
-                const SizedBox(width: 4),
-                SlopOrbButton(
-                  tokens: tokens,
-                  icon: nb.isFavourite ? Icons.star : Icons.star_border,
-                  tooltip: nb.isFavourite ? 'Unfavourite' : 'Favourite',
-                  size: 28,
-                  active: nb.isFavourite,
-                  onTap: () => widget.workspace.toggleFavouriteNotebook(nb.id),
-                ),
-                const SizedBox(width: 4),
-                SlopOrbButton(
-                  tokens: tokens,
-                  icon: Icons.delete_outline,
-                  tooltip: 'Move to Recycle Bin',
-                  size: 28,
-                  onTap: () => widget.workspace.deleteNotebook(nb.id),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-              decoration: BoxDecoration(
-                color: tokens.matBg,
-                borderRadius: BorderRadius.circular(20),
               ),
-              child: Column(
+            ),
+          Padding(
+            padding: EdgeInsets.only(right: edges * edgeStep),
+            child: cover,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openNotebookMenu(
+    BuildContext anchorContext,
+    NoteNotebook nb,
+  ) async {
+    final tokens = widget.tokens;
+    final anchor = GlassPopover.rectOf(anchorContext);
+    final action = await GlassPopover.show<String>(
+      context: context,
+      tokens: tokens,
+      anchorRect: anchor,
+      width: 248,
+      padding: const EdgeInsets.all(8),
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _menuRow(
+            tokens,
+            icon: Icons.edit_outlined,
+            label: 'Rename notebook',
+            onTap: () => Navigator.of(ctx).pop('rename'),
+          ),
+          _menuRow(
+            tokens,
+            icon: Icons.palette_outlined,
+            label: 'Change cover colour',
+            onTap: () => Navigator.of(ctx).pop('colour'),
+          ),
+          _menuRow(
+            tokens,
+            icon: nb.isFavourite
+                ? Icons.star_rounded
+                : Icons.star_outline_rounded,
+            label: nb.isFavourite ? 'Unfavourite' : 'Favourite',
+            onTap: () => Navigator.of(ctx).pop('favourite'),
+          ),
+          _hairline(tokens, vertical: 4),
+          _menuRow(
+            tokens,
+            icon: Icons.delete_outline,
+            label: 'Move to Recycle Bin',
+            danger: true,
+            onTap: () => Navigator.of(ctx).pop('delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'rename':
+        await _promptRenameNotebook(nb);
+      case 'colour':
+        await _promptNotebookColor(nb, anchor: anchor);
+      case 'favourite':
+        await widget.workspace.toggleFavouriteNotebook(nb.id);
+      case 'delete':
+        await widget.workspace.deleteNotebook(nb.id);
+    }
+  }
+
+  Widget _buildNotebookListRow(SlopTokens tokens, NoteNotebook nb) {
+    final nbColor = hexToColor(nb.colorHex);
+    final pages = widget.workspace.pagesForNotebook(nb.id);
+    final sections = widget.workspace.sectionsForNotebook(nb.id);
+    final lastPage = widget.workspace.pageById(nb.lastPageId) ??
+        (pages.isNotEmpty ? pages.first : null);
+    final folder = (nb.folder ?? '').trim();
+
+    return Semantics(
+      identifier: 'notebook-card-${nb.id}',
+      child: InkWell(
+        onTap: () => _openNotebook(nb, lastPage),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 620;
+              return Row(
                 children: <Widget>[
-                  for (var e = 0; e < pageEdgeCount; e++)
-                    Container(
-                      height: 4,
-                      margin: EdgeInsets.fromLTRB(
-                        (pageEdgeCount - e) * 4.0,
-                        0,
-                        (pageEdgeCount - e) * 4.0,
-                        2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceRaised,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: tokens.glassBorder),
-                      ),
-                    ),
-                  SizedBox(
-                    height: 120,
-                    width: double.infinity,
-                    child: SlopPageThumbnail(
-                      tokens: tokens,
-                      page: lastPage,
-                      workspace: widget.workspace,
-                      previewStore: widget.previewStore,
-                      borderRadius: 14,
+                  Container(
+                    width: 4,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: nbColor,
+                      borderRadius: BorderRadius.circular(999),
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              nb.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: 18.5,
-                fontWeight: FontWeight.w500,
-                fontFamily: tokens.serifFamily,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    '${sections.length} ${sections.length == 1 ? 'section' : 'sections'} · ${pages.length} ${pages.length == 1 ? 'page' : 'pages'}',
-                    style: TextStyle(color: tokens.textSubtle, fontSize: 11.5),
-                  ),
-                ),
-                Text(
-                  _relativeTime(lastPage?.updatedAtMs ?? nb.updatedAtMs),
-                  style: TextStyle(
-                    color: tokens.textSubtle,
-                    fontSize: 11,
-                    fontFamily: tokens.monoFontFamily,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Divider(color: tokens.glassBorder, height: 1),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                for (final sec in sections.take(3))
-                  InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () {
-                      final secPages = widget.workspace.pagesForSection(sec.id);
-                      if (secPages.isNotEmpty) {
-                        widget.onOpenPage(secPages.first);
-                      } else {
-                        widget.onOpenNotebook(nb);
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceRaised,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: tokens.glassBorder),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Container(
-                            width: 6,
-                            height: 6,
-                            margin: const EdgeInsets.only(right: 5),
-                            decoration: BoxDecoration(
-                              color: hexToColor(
-                                sec.colorHex.isNotEmpty
-                                    ? sec.colorHex
-                                    : nb.colorHex,
-                              ),
-                              shape: BoxShape.circle,
+                  const SizedBox(width: 10),
+                  _coverBadge(tokens, nb, nbColor, size: 36),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            nb.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: tokens.text,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w500,
+                              fontFamily: tokens.serifFamily,
                             ),
                           ),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 96),
+                        ),
+                        if (folder.isNotEmpty && wide) ...<Widget>[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.surfaceSoft,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                             child: Text(
-                              sec.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              folder,
                               style: TextStyle(
                                 color: tokens.textMuted,
                                 fontSize: 11,
@@ -2292,186 +2544,236 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                           ),
                         ],
-                      ),
+                      ],
                     ),
                   ),
-                if (sections.length > 3)
+                  if (wide) ...<Widget>[
+                    const SizedBox(width: 12),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 200),
+                      child: Text(
+                        lastPage != null
+                            ? 'Latest: ${lastPage.title}'
+                            : 'Empty notebook',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textSubtle,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 14),
                   Text(
-                    '+${sections.length - 3}',
-                    style: TextStyle(color: tokens.textSubtle, fontSize: 11),
+                    wide
+                        ? _countLabel(sections.length, pages.length)
+                        : '${pages.length} ${pages.length == 1 ? 'page' : 'pages'}',
+                    style: TextStyle(color: tokens.textMuted, fontSize: 12.5),
                   ),
-                InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () async {
-                    final sec = sections.isNotEmpty
-                        ? sections.first
-                        : await widget.workspace.createSection(nb.id, 'General');
-                    final pg = await widget.workspace.createPage(
-                      nb.id,
-                      sec.id,
-                      'Page ${pages.length + 1}',
-                    );
-                    widget.onOpenPage(pg);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.accentSoft,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      '+ Page',
-                      style: TextStyle(
-                        color: tokens.accent,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                  if (wide) ...<Widget>[
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: 64,
+                      child: Text(
+                        _relativeTime(nb.updatedAtMs),
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          color: tokens.textSubtle,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
+                  ],
+                  const SizedBox(width: 8),
+                  GlassOrb(
+                    tokens: tokens,
+                    icon: nb.isFavourite
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    tooltip: nb.isFavourite ? 'Unfavourite' : 'Favourite',
+                    size: 32,
+                    variant: GlassOrbVariant.plain,
+                    active: nb.isFavourite,
+                    activeStyle: GlassOrbActiveStyle.tint,
+                    onPressed: () =>
+                        widget.workspace.toggleFavouriteNotebook(nb.id),
                   ),
-                ),
-              ],
-            ),
-          ],
+                  Builder(
+                    builder: (anchorContext) => GlassOrb(
+                      tokens: tokens,
+                      icon: Icons.more_horiz_rounded,
+                      tooltip: 'Notebook options',
+                      size: 32,
+                      variant: GlassOrbVariant.plain,
+                      onPressed: () =>
+                          unawaited(_openNotebookMenu(anchorContext, nb)),
+                    ),
+                  ),
+                  GlassOrb(
+                    tokens: tokens,
+                    icon: Icons.north_east_rounded,
+                    tooltip: 'Open notebook',
+                    size: 32,
+                    variant: GlassOrbVariant.plain,
+                    onPressed: () => _openNotebook(nb, lastPage),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Recent pages
+  // ---------------------------------------------------------------------------
+
+  Widget _buildRecentHeader(SlopTokens tokens) {
+    return Row(
+      children: <Widget>[
+        Expanded(child: _sectionTitle(tokens, 'Recent pages')),
+        GlassCapsule(
+          tokens: tokens,
+          label: 'All notebooks',
+          variant: GlassCapsuleVariant.ghost,
+          trailingIcon: Icons.north_east_rounded,
+          foreground: tokens.textMuted,
+          height: 34,
+          fontSize: 13,
+          onPressed: () => widget.onOpenLibrary('all'),
+        ),
+      ],
     );
   }
 
   Widget _buildRecentPagesGrid(
     SlopTokens tokens,
     List<NotePage> pages,
-    int columns,
+    double contentWidth,
   ) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const spacing = 14.0;
-        final cardW = (constraints.maxWidth - spacing * (columns - 1)) / columns;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
+    const spacing = 18.0;
+    const minTile = 168.0;
+    final columns =
+        ((contentWidth + spacing) / (minTile + spacing)).floor().clamp(1, 4);
+    final tileWidth = (contentWidth - spacing * (columns - 1)) / columns;
+    final thumbHeight = (tileWidth * 0.66).clamp(104.0, 172.0);
+    return Wrap(
+      spacing: spacing,
+      runSpacing: spacing + 8,
+      children: <Widget>[
+        for (final pg in pages)
+          SizedBox(
+            width: tileWidth,
+            child: _buildRecentPageTile(tokens, pg, thumbHeight),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildRecentPageTile(
+    SlopTokens tokens,
+    NotePage pg,
+    double thumbHeight,
+  ) {
+    final nb = widget.workspace.notebookById(pg.notebookId);
+    final sec = widget.workspace.sectionById(pg.sectionId);
+    final nbColor = hexToColor(nb?.colorHex ?? '#2747C9');
+
+    return GlassPressable(
+      onPressed: () => widget.onOpenPage(pg),
+      pressScale: 0.98,
+      builder: (context, state) {
+        final lifted = state.hovered || state.focused;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            for (final pg in pages)
-              SizedBox(
-                width: cardW,
-                child: _buildRecentPageCard(tokens, pg),
+            SizedBox(
+              height: thumbHeight,
+              width: double.infinity,
+              child: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        border: state.focused
+                            ? Border.all(color: tokens.accent, width: 2)
+                            : null,
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: tokens.glassShadow,
+                            blurRadius: lifted ? 26 : 18,
+                            offset: Offset(0, lifted ? 12 : 8),
+                          ),
+                        ],
+                      ),
+                      child: SlopPageThumbnail(
+                        tokens: tokens,
+                        page: pg,
+                        workspace: widget.workspace,
+                        previewStore: widget.previewStore,
+                        showPrintoutBadge: true,
+                        borderRadius: 18,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: GlassOrb(
+                      tokens: tokens,
+                      icon: Icons.delete_outline,
+                      tooltip: 'Move page to Recycle Bin',
+                      size: 30,
+                      onPressed: () => widget.workspace.deletePage(pg.id),
+                    ),
+                  ),
+                ],
               ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              pg.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: <Widget>[
+                _dot(nbColor, size: 7),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '${nb?.title ?? ''} / ${sec?.title ?? ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: tokens.textSubtle, fontSize: 12),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  _relativeTime(pg.updatedAtMs),
+                  style: TextStyle(color: tokens.textSubtle, fontSize: 11.5),
+                ),
+              ],
+            ),
           ],
         );
       },
     );
   }
 
-  Widget _buildRecentPageCard(SlopTokens tokens, NotePage pg) {
-    final nb = widget.workspace.notebookById(pg.notebookId);
-    final sec = widget.workspace.sectionById(pg.sectionId);
-    final nbColor = hexToColor(nb?.colorHex ?? '#D97757');
-
-    return SlopFolio(
-      tokens: tokens,
-      spineColor: nbColor,
-      spineWidth: 5,
-      borderRadius: 24,
-      padding: const EdgeInsets.all(12),
-      onTap: () => widget.onOpenPage(pg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SizedBox(
-            height: 108,
-            width: double.infinity,
-            child: Stack(
-              children: <Widget>[
-                Positioned.fill(
-                  child: Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: tokens.matBg,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: SlopPageThumbnail(
-                      tokens: tokens,
-                      page: pg,
-                      workspace: widget.workspace,
-                      previewStore: widget.previewStore,
-                      showPrintoutBadge: true,
-                      borderRadius: 12,
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: 6,
-                  top: 6,
-                  child: SlopOrbButton(
-                    tokens: tokens,
-                    icon: Icons.delete_outline,
-                    tooltip: 'Move page to Recycle Bin',
-                    size: 26,
-                    onTap: () => widget.workspace.deletePage(pg.id),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  pg.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: tokens.text,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (!pg.hasPrintouts && pg.strokeCount > 0)
-                Text(
-                  '${pg.strokeCount}s',
-                  style: TextStyle(
-                    color: tokens.textSubtle,
-                    fontSize: 10.5,
-                    fontFamily: tokens.monoFontFamily,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Row(
-            children: <Widget>[
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: nbColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  '${nb?.title ?? ''} · ${sec?.title ?? ''}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: tokens.textSubtle, fontSize: 11),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                _relativeTime(pg.updatedAtMs),
-                style: TextStyle(color: tokens.textSubtle, fontSize: 10.5),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+  // ---------------------------------------------------------------------------
+  // Actions
+  // ---------------------------------------------------------------------------
 
   Future<void> _promptNewNotebook() async {
     final usedColors = widget.workspace.activeNotebooks
@@ -2557,59 +2859,92 @@ class _DashboardScreenState extends State<DashboardScreen> {
     widget.onOpenPage(pg);
   }
 
-  Future<void> _promptNotebookColor(NoteNotebook nb) async {
+  /// Cover colour picker: a ring of colour circles around a preview of the
+  /// badge, anchored to [anchor] when given, otherwise in a glass dialog.
+  Future<void> _promptNotebookColor(NoteNotebook nb, {Rect? anchor}) async {
     final tokens = widget.tokens;
-    final chosen = await showDialog<String>(
-      context: context,
-      barrierColor: tokens.backdrop,
-      builder: (ctx) => SlopGlassModal(
-        tokens: tokens,
-        maxWidth: 340,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              'Cover Colour',
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                fontFamily: tokens.serifFamily,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: <Widget>[
-                for (final c in kNotebookColors)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () => Navigator.pop(ctx, c.hex),
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: hexToColor(c.hex),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: nb.colorHex.toUpperCase() == c.hex.toUpperCase()
-                              ? tokens.text
-                              : Colors.white.withValues(alpha: 0.4),
-                          width: nb.colorHex.toUpperCase() == c.hex.toUpperCase()
-                              ? 2.5
-                              : 1.5,
-                        ),
+    final colors = <Color>[for (final c in kNotebookColors) hexToColor(c.hex)];
+    final labels = <String>[for (final c in kNotebookColors) c.label];
+    final current = hexToColor(nb.colorHex);
+    const ringRadius = 62.0;
+    const swatch = 34.0;
+    final diameter =
+        ColorRing.diameterFor(radius: ringRadius, swatchSize: swatch);
+
+    Widget ring(BuildContext ctx) => Center(
+          child: SizedBox(
+            width: diameter,
+            height: diameter,
+            child: ColorRing(
+              tokens: tokens,
+              colors: colors,
+              labels: labels,
+              selected: current,
+              radius: ringRadius,
+              swatchSize: swatch,
+              onSelected: (picked) {
+                final idx = colors.indexOf(picked);
+                Navigator.of(ctx).pop(
+                  idx >= 0 ? kNotebookColors[idx].hex : null,
+                );
+              },
+              center: Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: current,
+                  shape: BoxShape.circle,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      nb.badgeText,
+                      style: TextStyle(
+                        color: _onColor(current),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-              ],
+                ),
+              ),
             ),
-          ],
+          ),
+        );
+
+    final String? chosen;
+    if (anchor != null && anchor != Rect.zero) {
+      chosen = await GlassPopover.show<String>(
+        context: context,
+        tokens: tokens,
+        anchorRect: anchor,
+        width: diameter + 24,
+        padding: const EdgeInsets.all(12),
+        title: 'Cover colour',
+        builder: ring,
+      );
+    } else {
+      chosen = await showDialog<String>(
+        context: context,
+        barrierColor: tokens.backdrop,
+        builder: (ctx) => SlopGlassModal(
+          tokens: tokens,
+          maxWidth: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              _sectionTitle(tokens, 'Cover colour', size: 20),
+              const SizedBox(height: 12),
+              ring(ctx),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    }
     if (chosen != null) {
       await widget.workspace.updateNotebookColor(nb.id, chosen);
     }
@@ -2709,42 +3044,37 @@ class _DashboardRenameDialogState extends State<_DashboardRenameDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Text(
-            'Rename Notebook',
+            'Rename notebook',
             style: TextStyle(
               color: tokens.text,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
+              fontSize: 21,
+              fontWeight: FontWeight.w500,
+              fontFamily: tokens.serifFamily,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           SlopGlassTextField(
             tokens: tokens,
             controller: _ctrl,
             autofocus: true,
             onSubmitted: (v) => Navigator.pop(context, v),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[
-              TextButton(
+              GlassCapsule(
+                tokens: tokens,
+                label: 'Cancel',
+                variant: GlassCapsuleVariant.ghost,
                 onPressed: () => Navigator.pop(context),
-                child: Text(
-                  'Cancel',
-                  style: TextStyle(color: tokens.textMuted),
-                ),
               ),
               const SizedBox(width: 8),
-              ElevatedButton(
+              GlassCapsule(
+                tokens: tokens,
+                label: 'Save',
+                variant: GlassCapsuleVariant.primary,
                 onPressed: () => Navigator.pop(context, _ctrl.text),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: tokens.accent,
-                  foregroundColor: tokens.accentFg,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-                child: const Text('Save'),
               ),
             ],
           ),
@@ -2811,49 +3141,59 @@ class _FindTagsDialogState extends State<_FindTagsDialog> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Text(
-                'Find Tags',
-                style: TextStyle(
-                  color: tokens.text,
-                  fontSize: 21,
-                  fontWeight: FontWeight.w600,
-                  fontFamily: tokens.serifFamily,
+              Expanded(
+                child: Text(
+                  'Find tags',
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w500,
+                    fontFamily: tokens.serifFamily,
+                  ),
                 ),
               ),
-              const Spacer(),
-              SlopOrbButton(
+              GlassOrb(
                 tokens: tokens,
-                icon: Icons.close,
+                icon: Icons.close_rounded,
                 tooltip: 'Close',
-                size: 30,
-                onTap: () => Navigator.pop(context),
+                size: 34,
+                onPressed: () => Navigator.pop(context),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             'Search notebook titles, page titles, tags, handwriting OCR and printout text on this device.',
-            style: TextStyle(color: tokens.textMuted, fontSize: 12.5),
+            style: TextStyle(
+              color: tokens.textMuted,
+              fontSize: 13,
+              height: 1.45,
+            ),
           ),
-          const SizedBox(height: 12),
-          SlopGlassTextField(
+          const SizedBox(height: 14),
+          GlassSearchCapsule(
             tokens: tokens,
             controller: _queryCtrl,
             autofocus: true,
+            blur: false,
+            height: 44,
             hintText: 'Notebook, page, tag or a word from a PDF...',
             onChanged: (v) => setState(() => _query = v),
+            onClear: () => setState(() {
+              _queryCtrl.clear();
+              _query = '';
+            }),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
-            '${matches.length} ${matches.length == 1 ? 'MATCH' : 'MATCHES'}',
+            '${matches.length} ${matches.length == 1 ? 'match' : 'matches'}',
             style: TextStyle(
-              color: tokens.success,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
+              color: tokens.textMuted,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           SizedBox(
             height: 290,
             child: matches.isEmpty
@@ -2869,31 +3209,41 @@ class _FindTagsDialogState extends State<_FindTagsDialog> {
                       final pg = matches[idx];
                       final nb = widget.workspace.notebookById(pg.notebookId);
                       final sec = widget.workspace.sectionById(pg.sectionId);
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
+                      final nbColor = hexToColor(nb?.colorHex ?? '#2747C9');
+                      return GlassPressable(
+                        onPressed: () {
                           Navigator.pop(context);
                           widget.onOpenPage(pg);
                         },
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 6),
+                        pressScale: 0.98,
+                        builder: (context, state) => Container(
+                          margin: const EdgeInsets.only(bottom: 4),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 9,
+                            horizontal: 8,
+                            vertical: 6,
                           ),
                           decoration: BoxDecoration(
-                            color: tokens.surfaceSoft,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: tokens.glassBorder),
+                            color: state.hovered || state.focused
+                                ? tokens.surfaceSoftHover
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Row(
                             children: <Widget>[
-                              Icon(
-                                Icons.description_outlined,
-                                size: 16,
-                                color: tokens.success,
+                              Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: nbColor.withValues(alpha: 0.14),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Icons.description_outlined,
+                                  size: 16,
+                                  color: nbColor,
+                                ),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2904,25 +3254,25 @@ class _FindTagsDialogState extends State<_FindTagsDialog> {
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         color: tokens.text,
-                                        fontSize: 13,
+                                        fontSize: 13.5,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                     Text(
-                                      '${nb?.title ?? ''} · ${sec?.title ?? ''}',
+                                      '${nb?.title ?? ''} / ${sec?.title ?? ''}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         color: tokens.textSubtle,
-                                        fontSize: 11,
+                                        fontSize: 11.5,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
                               Icon(
-                                Icons.chevron_right,
-                                size: 15,
+                                Icons.chevron_right_rounded,
+                                size: 18,
                                 color: tokens.textSubtle,
                               ),
                             ],

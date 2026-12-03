@@ -67,7 +67,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 5 Quick Action Chips
-    expect(find.text('Quick Note'), findsOneWidget);
+    expect(find.text('Quick note'), findsOneWidget);
     expect(find.text('Import OneNote / PDF'), findsOneWidget);
     expect(find.text('Library'), findsOneWidget);
     expect(find.text('Shortcuts'), findsOneWidget);
@@ -82,10 +82,10 @@ void main() {
     // Toggle Shortcuts sheet and verify 4 groups
     await tester.tap(find.text('Shortcuts'));
     await tester.pump();
-    expect(find.text('NAVIGATE'), findsOneWidget);
-    expect(find.text('EDIT'), findsOneWidget);
-    expect(find.text('PEN AND TOOLS'), findsOneWidget);
-    expect(find.text('IPAD AND PEN'), findsOneWidget);
+    expect(find.text('Navigate'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Pen and tools'), findsOneWidget);
+    expect(find.text('iPad and pen'), findsOneWidget);
 
     // Toggle back & select via Enter
     await tester.tap(find.text('Shortcuts'));

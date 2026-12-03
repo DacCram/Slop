@@ -14,6 +14,7 @@ import '../services/workspace_store.dart';
 import '../sync/migration_service.dart';
 import '../sync/sync_engine.dart';
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 import '../utils/os_shortcuts.dart';
 import 'migration_wizard.dart';
 import 'notes_theme_picker.dart';
@@ -272,45 +273,60 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
 
         return Dialog(
           backgroundColor: Colors.transparent,
+          elevation: 0,
           insetPadding: EdgeInsets.symmetric(
             horizontal: isWide ? 32 : 12,
             vertical: 22,
           ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960, maxHeight: 740),
-            child: SlopGlassCard(
+            constraints: const BoxConstraints(maxWidth: 980, maxHeight: 760),
+            child: GlassSheet(
               tokens: tokens,
-              strong: true,
-              borderRadius: 28,
-              padding: const EdgeInsets.all(22),
+              radius: 32,
+              padding: EdgeInsets.fromLTRB(isWide ? 24 : 16, 20, isWide ? 24 : 16, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Row(
                     children: <Widget>[
+                      Container(
+                        width: GlassMetrics.orbMedium,
+                        height: GlassMetrics.orbMedium,
+                        decoration: BoxDecoration(
+                          color: tokens.accentSoft,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.tune_rounded,
+                          size: 20,
+                          color: tokens.accent,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Settings & Studio',
+                          'Settings & studio',
                           style: TextStyle(
                             color: tokens.text,
-                            fontSize: 24,
+                            fontSize: 26,
                             fontWeight: FontWeight.w500,
                             fontFamily: tokens.serifFamily,
                           ),
                         ),
                       ),
-                      SlopOrbButton(
+                      GlassOrb(
                         tokens: tokens,
-                        icon: Icons.close,
+                        icon: Icons.close_rounded,
                         tooltip: 'Close',
-                        size: 36,
-                        onTap: () => Navigator.of(context).pop(),
+                        size: GlassMetrics.orbMedium,
+                        onPressed: () => Navigator.of(context).pop(),
                       ),
                     ],
                   ),
                   const SizedBox(height: 16),
                   Expanded(
                     child: SingleChildScrollView(
+                      padding: const EdgeInsets.only(bottom: 20),
                       child: isWide
                           ? Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -319,7 +335,7 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                                   flex: 11,
                                   child: _buildLeftColumn(tokens, s, shortcuts),
                                 ),
-                                const SizedBox(width: 20),
+                                const SizedBox(width: 16),
                                 Expanded(
                                   flex: 10,
                                   child: _buildRightColumn(tokens, s),
@@ -330,7 +346,7 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: <Widget>[
                                 _buildRightColumn(tokens, s),
-                                const SizedBox(height: 18),
+                                const SizedBox(height: 14),
                                 _buildLeftColumn(tokens, s, shortcuts),
                               ],
                             ),
@@ -345,6 +361,30 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
     );
   }
 
+  Future<void> _pickGeminiModel(BuildContext anchorContext, SlopTokens tokens) async {
+    final picked = await GlassPopover.show<String>(
+      context: anchorContext,
+      tokens: tokens,
+      anchorRect: GlassPopover.rectOf(anchorContext),
+      width: GlassPopover.rectOf(anchorContext).width.clamp(220.0, 360.0),
+      padding: const EdgeInsets.all(6),
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          for (final m in _geminiModels)
+            _OptionRow(
+              tokens: tokens,
+              label: m.label,
+              selected: m.id == _geminiModel,
+              onPressed: () => Navigator.of(ctx).pop(m.id),
+            ),
+        ],
+      ),
+    );
+    if (picked != null && mounted) setState(() => _geminiModel = picked);
+  }
+
   Widget _buildLeftColumn(
     SlopTokens tokens,
     SlopSettings s,
@@ -352,69 +392,87 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
   ) {
     final isAuthenticated = widget.settingsStore.notesAuthToken.trim().isNotEmpty;
     final syncStateLabel = widget.syncEngine?.status.state.name ?? 'offline';
+    final geminiLabel = _geminiModels
+        .firstWhere(
+          (m) => m.id == _geminiModel,
+          orElse: () => _geminiModels.first,
+        )
+        .label;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _sectionCard(
           tokens,
-          title: 'CLOUD SYNC & GOOGLE DRIVE BACKUPS',
+          icon: Icons.cloud_sync_outlined,
+          title: 'Cloud sync and Google Drive backups',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: isAuthenticated ? tokens.success : tokens.accent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      isAuthenticated
-                          ? 'Connected · Cloud Sync Active'
-                          : 'Local-First Core Active · Auto-saved',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: tokens.text,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+              Container(
+                padding: const EdgeInsets.fromLTRB(10, 6, 14, 6),
+                decoration: BoxDecoration(
+                  color: (isAuthenticated ? tokens.success : tokens.accent)
+                      .withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: isAuthenticated ? tokens.success : tokens.accent,
+                        shape: BoxShape.circle,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        isAuthenticated
+                            ? 'Connected, cloud sync on'
+                            : 'Local-first, auto-saved on this device',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.text,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 10),
               Text(
                 'Syncs notebooks, strokes, and PDFs across PC, iPad, and phone, and supports daily Google Drive backups plus local JSON restore.',
                 style: TextStyle(
                   color: tokens.textMuted,
-                  fontSize: 12,
+                  fontSize: 12.5,
                   height: 1.4,
                 ),
               ),
               const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: tokens.surfaceSoft,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: tokens.glassBorder),
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 child: Column(
                   children: <Widget>[
                     _metaRow(
                       tokens,
-                      'Storage Mode',
-                      'Local-First ($syncStateLabel)',
+                      'Storage mode',
+                      'Local-first ($syncStateLabel)',
                     ),
                     const SizedBox(height: 4),
-                    _metaRow(tokens, 'App Version', 'v$kAppVersion'),
+                    _metaRow(tokens, 'App version', 'v$kAppVersion'),
                     const SizedBox(height: 4),
                     _metaRow(
                       tokens,
@@ -435,19 +493,23 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                   spacing: 8,
                   runSpacing: 8,
                   children: <Widget>[
-                    SlopGlassButton(
+                    GlassCapsule(
                       tokens: tokens,
                       label: isAuthenticated
-                          ? 'Account & Drive Backups'
-                          : 'Migrate / Connect',
-                      icon: Icons.cloud_sync,
-                      primary: true,
+                          ? 'Account and Drive backups'
+                          : 'Migrate or connect',
+                      icon: Icons.cloud_sync_outlined,
+                      variant: GlassCapsuleVariant.primary,
+                      height: 38,
+                      fontSize: 12.5,
                       onPressed: _openMigration,
                     ),
-                    SlopGlassButton(
+                    GlassCapsule(
                       tokens: tokens,
-                      label: 'Sync Now',
-                      icon: Icons.sync,
+                      label: 'Sync now',
+                      icon: Icons.sync_rounded,
+                      height: 38,
+                      fontSize: 12.5,
                       onPressed: () async {
                         final ok =
                             await widget.syncEngine!.syncNow(forcePull: true);
@@ -462,48 +524,45 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                       },
                     ),
                     if (widget.workspace != null)
-                      SlopGlassButton(
+                      GlassCapsule(
                         tokens: tokens,
-                        label: 'Import Web Backup',
+                        label: 'Import web backup',
                         icon: Icons.file_upload_outlined,
+                        height: 38,
+                        fontSize: 12.5,
                         onPressed: _importBackupJson,
                       ),
-                    SlopGlassButton(
+                    GlassCapsule(
                       tokens: tokens,
                       label: 'Fetch missing files',
-                      icon: Icons.cloud_download,
+                      icon: Icons.cloud_download_outlined,
+                      height: 38,
+                      fontSize: 12.5,
                       onPressed: _fetchMissing,
                     ),
-                    SlopGlassButton(
+                    GlassCapsule(
                       tokens: tokens,
                       label: _conversionJobs.isEmpty
                           ? 'Conversion queue (0)'
                           : 'Retry conversions (${_conversionJobs.length})',
-                      icon: Icons.transform,
+                      icon: Icons.transform_rounded,
+                      height: 38,
+                      fontSize: 12.5,
                       onPressed: _retryConversions,
                     ),
                   ],
                 ),
                 if (_conversionNotice != null) ...<Widget>[
-                  const SizedBox(height: 6),
-                  Text(
-                    _conversionNotice!,
-                    style: TextStyle(color: tokens.accent, fontSize: 11.5),
-                  ),
+                  const SizedBox(height: 8),
+                  _notice(tokens, _conversionNotice!, tokens.accent),
                 ],
                 if (_syncNotice != null) ...<Widget>[
-                  const SizedBox(height: 6),
-                  Text(
-                    _syncNotice!,
-                    style: TextStyle(color: tokens.textMuted, fontSize: 11.5),
-                  ),
+                  const SizedBox(height: 8),
+                  _notice(tokens, _syncNotice!, tokens.textMuted),
                 ],
                 if (_migrationSummary != null) ...<Widget>[
-                  const SizedBox(height: 6),
-                  Text(
-                    _migrationSummary!,
-                    style: TextStyle(color: tokens.accent, fontSize: 11.5),
-                  ),
+                  const SizedBox(height: 8),
+                  _notice(tokens, _migrationSummary!, tokens.accent),
                 ],
               ],
             ],
@@ -512,70 +571,63 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
         const SizedBox(height: 14),
         _sectionCard(
           tokens,
-          title: 'AI & SLOPCARDS INTEGRATIONS',
+          icon: Icons.auto_awesome_outlined,
+          title: 'AI and SlopCards integrations',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              DropdownButtonFormField<String>(
-                initialValue: _geminiModel,
-                isExpanded: true,
-                dropdownColor: tokens.glassStrong,
-                style: TextStyle(color: tokens.text, fontSize: 13),
-                decoration: _inputDecoration(tokens, 'Gemini Model'),
-                items: <DropdownMenuItem<String>>[
-                  for (final m in _geminiModels)
-                    DropdownMenuItem<String>(
-                      value: m.id,
-                      child: Text(
-                        m.label,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _geminiModel = val);
-                },
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _geminiKeyCtrl,
-                obscureText: true,
-                style: TextStyle(color: tokens.text, fontSize: 13),
-                decoration: _inputDecoration(
-                  tokens,
-                  'Google Gemini API Key (OCR, Math, Flashcards)',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _slopcardsTokenCtrl,
-                obscureText: true,
-                style: TextStyle(color: tokens.text, fontSize: 13),
-                decoration: _inputDecoration(
-                  tokens,
-                  'SlopCards Tasks Import Token (optional)',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _slopcardsUrlCtrl,
-                style: TextStyle(color: tokens.text, fontSize: 13),
-                decoration: _inputDecoration(
-                  tokens,
-                  'Slopcards Tasks Endpoint (optional)',
+              _fieldLabel(tokens, 'Gemini model'),
+              const SizedBox(height: 6),
+              Builder(
+                builder: (anchorCtx) => GlassCapsule(
+                  tokens: tokens,
+                  label: geminiLabel,
+                  icon: Icons.auto_awesome_rounded,
+                  iconColor: tokens.accent,
+                  trailingIcon: Icons.expand_more_rounded,
+                  expand: true,
+                  height: 44,
+                  tooltip: 'Choose Gemini model',
+                  onPressed: () => _pickGeminiModel(anchorCtx, tokens),
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
+              _fieldLabel(tokens, 'Google Gemini API key (OCR, maths, flashcards)'),
+              const SizedBox(height: 6),
+              SlopGlassTextField(
+                tokens: tokens,
+                controller: _geminiKeyCtrl,
+                obscureText: true,
+                hintText: 'Paste your Gemini API key',
+              ),
+              const SizedBox(height: 12),
+              _fieldLabel(tokens, 'SlopCards tasks import token (optional)'),
+              const SizedBox(height: 6),
+              SlopGlassTextField(
+                tokens: tokens,
+                controller: _slopcardsTokenCtrl,
+                obscureText: true,
+                hintText: 'Token',
+              ),
+              const SizedBox(height: 12),
+              _fieldLabel(tokens, 'SlopCards tasks endpoint (optional)'),
+              const SizedBox(height: 6),
+              SlopGlassTextField(
+                tokens: tokens,
+                controller: _slopcardsUrlCtrl,
+                hintText: 'https://',
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: <Widget>[
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: tokens.activeBg,
-                      foregroundColor: tokens.activeInk,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
+                  GlassCapsule(
+                    tokens: tokens,
+                    label: 'Save settings',
+                    icon: Icons.check_rounded,
+                    variant: GlassCapsuleVariant.primary,
                     onPressed: () async {
                       await widget.settingsStore.update(
                         s.copyWith(
@@ -591,21 +643,27 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                         setState(() => _savedToast = true);
                       }
                     },
-                    child: const Text('Save Settings'),
                   ),
-                  if (_savedToast) ...<Widget>[
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        'Saved locally',
-                        style: TextStyle(
+                  if (_savedToast)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          Icons.check_circle_rounded,
+                          size: 16,
                           color: tokens.success,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
                         ),
-                      ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Saved locally',
+                          style: TextStyle(
+                            color: tokens.success,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
                 ],
               ),
             ],
@@ -614,9 +672,9 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
         const SizedBox(height: 14),
         _sectionCard(
           tokens,
-          title: shortcuts.isApple
-              ? 'KEYBOARD SHORTCUTS (MAC & IPAD)'
-              : 'KEYBOARD SHORTCUTS (WINDOWS & LINUX)',
+          icon: Icons.keyboard_outlined,
+          title: 'Keyboard shortcuts',
+          subtitle: shortcuts.isApple ? 'Mac and iPad' : 'Windows and Linux',
           child: Column(
             children: <Widget>[
               for (final entry in shortcuts.entries)
@@ -627,19 +685,22 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
                       Expanded(
                         child: Text(
                           entry.label,
-                          style: TextStyle(color: tokens.textMuted, fontSize: 12),
+                          style: TextStyle(
+                            color: tokens.textMuted,
+                            fontSize: 12.5,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
+                          horizontal: 9,
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: tokens.surfaceRaised,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: tokens.glassBorder),
+                          color: tokens.paper,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: tokens.glassBorderStrong),
                         ),
                         child: Text(
                           entry.keys,
@@ -661,22 +722,49 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
     );
   }
 
+  Widget _notice(SlopTokens tokens, String text, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Text(text, style: TextStyle(color: color, fontSize: 12)),
+    );
+  }
+
+  Widget _fieldLabel(SlopTokens tokens, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: tokens.textMuted,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
   Widget _metaRow(SlopTokens tokens, String label, String value) {
     return Row(
       children: <Widget>[
         Expanded(
           child: Text(
             label,
-            style: TextStyle(color: tokens.textMuted, fontSize: 11.5),
+            style: TextStyle(color: tokens.textMuted, fontSize: 12),
           ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            color: tokens.text,
-            fontSize: 11.5,
-            fontFamily: tokens.monoFontFamily,
-            fontWeight: FontWeight.w600,
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              color: tokens.text,
+              fontSize: 12,
+              fontFamily: tokens.monoFontFamily,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ],
@@ -684,84 +772,111 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
   }
 
   Widget _buildRightColumn(SlopTokens tokens, SlopSettings s) {
+    void update(SlopSettings next) => widget.settingsStore.update(next);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: tokens.surface.withValues(alpha: 0.72),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: tokens.glassBorder),
-          ),
+        _sectionCard(
+          tokens,
           child: NotesThemePanel(
             settings: s,
             tokens: tokens,
             compact: true,
-            onChanged: (next) => widget.settingsStore.update(next),
+            onChanged: update,
           ),
         ),
         const SizedBox(height: 14),
         _sectionCard(
           tokens,
-          title: 'INK & STUDIO',
+          icon: Icons.draw_outlined,
+          title: 'Ink and studio',
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      'Tool rail side',
+                      style: TextStyle(color: tokens.text, fontSize: 13),
+                    ),
+                  ),
+                  BeadSelector<ToolRailSide>(
+                    tokens: tokens,
+                    trackStyle: BeadTrackStyle.inset,
+                    thickness: 36,
+                    fontSize: 12.5,
+                    selected: s.toolRailSide,
+                    onSelected: (side) =>
+                        update(s.copyWith(toolRailSide: side)),
+                    options: const <BeadOption<ToolRailSide>>[
+                      BeadOption<ToolRailSide>(
+                        value: ToolRailSide.left,
+                        label: 'Left',
+                        tooltip: 'Tool rail on the left',
+                        key: ValueKey<String>('settings-tool-rail-left'),
+                      ),
+                      BeadOption<ToolRailSide>(
+                        value: ToolRailSide.right,
+                        label: 'Right',
+                        tooltip: 'Tool rail on the right',
+                        key: ValueKey<String>('settings-tool-rail-right'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 2, bottom: 6, right: 4),
+                child: Text(
+                  'Put the tools under your non-writing hand.',
+                  style: TextStyle(color: tokens.textSubtle, fontSize: 11.5),
+                ),
+              ),
               _studioSwitch(
                 tokens,
                 label: 'Auto-fade toolbar while writing',
                 value: s.autoFadeChromeEnabled,
-                onChanged: (v) => widget.settingsStore.update(
-                  s.copyWith(autoFadeChromeEnabled: v),
-                ),
+                onChanged: (v) => update(s.copyWith(autoFadeChromeEnabled: v)),
               ),
               _studioSwitch(
                 tokens,
                 label: 'Pencil hover preview',
                 value: s.pencilHoverPreviewEnabled,
-                onChanged: (v) => widget.settingsStore.update(
-                  s.copyWith(pencilHoverPreviewEnabled: v),
-                ),
+                onChanged: (v) =>
+                    update(s.copyWith(pencilHoverPreviewEnabled: v)),
               ),
               _studioSwitch(
                 tokens,
                 label: 'Straighten held highlights',
                 value: s.highlighterStraightenEnabled,
-                onChanged: (v) => widget.settingsStore.update(
-                  s.copyWith(highlighterStraightenEnabled: v),
-                ),
+                onChanged: (v) =>
+                    update(s.copyWith(highlighterStraightenEnabled: v)),
               ),
               _studioSwitch(
                 tokens,
                 label: 'Handwriting cleanup',
                 value: s.handwritingCleanupEnabled,
-                onChanged: (v) => widget.settingsStore.update(
-                  s.copyWith(handwritingCleanupEnabled: v),
-                ),
+                onChanged: (v) =>
+                    update(s.copyWith(handwritingCleanupEnabled: v)),
               ),
               _studioSwitch(
                 tokens,
                 label: 'Snap held shapes',
                 value: s.shapeSnapEnabled,
-                onChanged: (v) => widget.settingsStore.update(
-                  s.copyWith(shapeSnapEnabled: v),
-                ),
+                onChanged: (v) => update(s.copyWith(shapeSnapEnabled: v)),
               ),
               _studioSwitch(
                 tokens,
                 label: 'Scribble to erase',
                 value: s.scribbleEraseEnabled,
-                onChanged: (v) => widget.settingsStore.update(
-                  s.copyWith(scribbleEraseEnabled: v),
-                ),
+                onChanged: (v) => update(s.copyWith(scribbleEraseEnabled: v)),
               ),
               _studioSwitch(
                 tokens,
                 label: 'Allow finger drawing',
                 value: s.fingerDrawingEnabled,
-                onChanged: (v) => widget.settingsStore.update(
-                  s.copyWith(fingerDrawingEnabled: v),
-                ),
+                onChanged: (v) => update(s.copyWith(fingerDrawingEnabled: v)),
               ),
             ],
           ),
@@ -776,72 +891,149 @@ class _SettingsStudioDialogState extends State<_SettingsStudioDialog> {
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: tokens.text, fontSize: 12.5),
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 1),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(color: tokens.text, fontSize: 13),
+              ),
             ),
-          ),
-          Switch.adaptive(
-            value: value,
-            activeTrackColor: tokens.accent,
-            onChanged: onChanged,
-          ),
-        ],
+            Switch.adaptive(
+              value: value,
+              activeTrackColor: tokens.accent,
+              activeThumbColor: tokens.accentFg,
+              inactiveTrackColor: tokens.surfaceSoft,
+              inactiveThumbColor: tokens.paper,
+              trackOutlineColor: WidgetStatePropertyAll<Color>(
+                tokens.glassBorderStrong,
+              ),
+              onChanged: onChanged,
+            ),
+          ],
+        ),
       ),
     );
   }
 
+  /// Inset glass group inside the settings sheet. Optional header: a small
+  /// circular icon, a sentence-case title and a muted subtitle.
   Widget _sectionCard(
     SlopTokens tokens, {
-    required String title,
+    IconData? icon,
+    String? title,
+    String? subtitle,
     required Widget child,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: tokens.surface.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.glassBorder),
-      ),
+    return GlassSurface(
+      tokens: tokens,
+      blur: false,
+      shadow: false,
+      radius: 26,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Text(
-            title,
-            style: TextStyle(
-              color: tokens.textSubtle,
-              fontSize: 10.5,
-              fontFamily: tokens.monoFontFamily,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
+          if (title != null) ...<Widget>[
+            Row(
+              children: <Widget>[
+                if (icon != null) ...<Widget>[
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: tokens.accentSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(icon, size: 16, color: tokens.accent),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: <InlineSpan>[
+                        TextSpan(
+                          text: title,
+                          style: TextStyle(
+                            color: tokens.text,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (subtitle != null)
+                          TextSpan(
+                            text: '  $subtitle',
+                            style: TextStyle(
+                              color: tokens.textSubtle,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 10),
+            const SizedBox(height: 12),
+          ],
           child,
         ],
       ),
     );
   }
+}
 
-  InputDecoration _inputDecoration(SlopTokens tokens, String label) {
-    return InputDecoration(
-      labelText: label,
-      labelStyle: TextStyle(color: tokens.textSubtle, fontSize: 12),
-      filled: true,
-      fillColor: tokens.surfaceRaised,
-      isDense: true,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: tokens.glassBorder),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: tokens.glassBorder),
+/// One option row in a glass popover menu.
+class _OptionRow extends StatelessWidget {
+  const _OptionRow({
+    required this.tokens,
+    required this.label,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final SlopTokens tokens;
+  final String label;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassPressable(
+      selected: selected,
+      onPressed: onPressed,
+      builder: (context, state) => Container(
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? tokens.accentSoft
+              : (state.hovered || state.focused
+                  ? tokens.surfaceSoftHover
+                  : Colors.transparent),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected ? tokens.accent : tokens.text,
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_rounded, size: 16, color: tokens.accent),
+          ],
+        ),
       ),
     );
   }

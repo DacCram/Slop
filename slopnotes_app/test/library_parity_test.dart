@@ -6,6 +6,7 @@ import 'package:slopnotes_spike/screens/library_screen.dart';
 import 'package:slopnotes_spike/services/platform_storage_memory.dart';
 import 'package:slopnotes_spike/services/workspace_store.dart';
 import 'package:slopnotes_spike/theme/slop_theme.dart';
+import 'package:slopnotes_spike/widgets/glass/glass.dart';
 
 void main() {
   late SlopTokens tokens;
@@ -139,7 +140,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Exam Review'), findsOneWidget);
-    expect(find.text('LINED · A4'), findsOneWidget);
+    expect(find.text('Lined'), findsOneWidget);
+    expect(find.text('A4'), findsOneWidget);
     expect(
       find.text(
         'No custom templates saved yet. Use Page Studio > Save Template inside any page.',
@@ -147,7 +149,7 @@ void main() {
       findsNothing,
     );
 
-    await tester.tap(find.widgetWithText(SlopGlassButton, 'Use'));
+    await tester.tap(find.widgetWithText(GlassCapsule, 'Use'));
     await tester.pumpAndSettle();
 
     expect(openedFromTemplate, hasLength(1));
@@ -163,7 +165,7 @@ void main() {
       1,
     );
 
-    await tester.tap(find.widgetWithText(SlopGlassButton, 'Delete'));
+    await tester.tap(find.widgetWithText(GlassCapsule, 'Delete'));
     await tester.pumpAndSettle();
 
     expect(ws.templates.single['deleted'], isTrue);
@@ -231,9 +233,9 @@ void main() {
       lessThan(tester.getCenter(find.text('Alpha Notes')).dy),
     );
 
-    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.tap(find.byKey(const ValueKey('library-sort')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sort: Name').last);
+    await tester.tap(find.byKey(const ValueKey('library-sort-name')));
     await tester.pumpAndSettle();
 
     expect(
@@ -241,22 +243,22 @@ void main() {
       lessThan(tester.getCenter(find.text('Zebra Notes')).dy),
     );
 
-    await tester.tap(find.widgetWithText(SlopGlassButton, 'Science'));
+    await tester.tap(find.widgetWithText(GlassCapsule, 'Science'));
     await tester.pumpAndSettle();
     expect(find.text('Alpha Notes'), findsNothing);
     expect(find.text('Zebra Notes'), findsOneWidget);
 
     await tester.enterText(fieldWithHint('New folder...'), 'Music');
-    await tester.tap(find.widgetWithText(SlopGlassButton, 'Folder'));
+    await tester.tap(find.widgetWithText(GlassCapsule, 'Folder'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(SlopGlassButton, 'Music'), findsOneWidget);
+    expect(find.widgetWithText(GlassCapsule, 'Music'), findsOneWidget);
     expect(
       tester.widget<TextField>(fieldWithHint('Folder (optional)')).controller!.text,
       'Music',
     );
 
     await tester.enterText(fieldWithHint('New notebook name...'), 'Jazz History');
-    await tester.tap(find.widgetWithText(SlopGlassButton, 'Notebook'));
+    await tester.tap(find.widgetWithText(GlassCapsule, 'Notebook'));
     await tester.pumpAndSettle();
 
     final created = ws.activeNotebooks.firstWhere(

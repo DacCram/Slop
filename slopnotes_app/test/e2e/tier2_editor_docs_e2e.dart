@@ -16,6 +16,7 @@ import 'package:slopnotes_spike/theme/slop_theme.dart';
 import 'package:slopnotes_spike/widgets/contents_drawer.dart';
 import 'package:slopnotes_spike/widgets/continuous_canvas.dart';
 import 'package:slopnotes_spike/widgets/editor_search_bar.dart';
+import 'package:slopnotes_spike/widgets/glass/glass.dart';
 
 import 'harness_e2e.dart';
 
@@ -284,10 +285,10 @@ void registerTier2EditorDocsTests() {
 
       await tester.tap(find.byTooltip('Stroke Size'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
-      expect(find.text('ERASER'), findsOneWidget);
+      expect(find.text('Eraser size'), findsOneWidget);
       await tester.tap(find.byTooltip('Stroke Size'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
-      expect(find.text('ERASER'), findsNothing);
+      expect(find.text('Eraser size'), findsNothing);
 
       await tester.tap(find.byTooltip('Pen'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
@@ -303,11 +304,11 @@ void registerTier2EditorDocsTests() {
 
       await tester.tap(find.byTooltip('Shapes & Accounting'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
-      expect(find.text('VECTOR SHAPES'), findsOneWidget);
+      expect(find.text('Vector shapes'), findsOneWidget);
 
       await tester.tapAt(const Offset(500, 300));
       await pumpSafe(tester, const Duration(milliseconds: 60));
-      expect(find.text('VECTOR SHAPES'), findsNothing);
+      expect(find.text('Vector shapes'), findsNothing);
       await flushCanvasTimers(tester);
     });
 
@@ -371,7 +372,7 @@ void registerTier2EditorDocsTests() {
       );
       expect(urlField, findsOneWidget);
       await tester.enterText(urlField, 'javascript:alert(1)');
-      await tester.tap(find.text('Save as Annotatable Page'));
+      await tester.tap(find.text('Save as annotatable page'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
 
       expect(
@@ -429,14 +430,21 @@ void registerTier2EditorDocsTests() {
       await ensureAndTap(tester, find.text('Find Tags'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
 
-      await tester.tap(find.text('Question'));
+      // Filters are capsules; result rows show the sentence-case kind.
+      await tester.tap(find.widgetWithText(GlassCapsule, 'Question'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
       expect(find.text('Midterm prep'), findsOneWidget);
-      expect(find.text('QUESTION'), findsOneWidget);
-      await tester.tap(find.text('Important'));
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('Question'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(GlassCapsule, 'Important'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
       expect(find.text('No matching tags found.'), findsOneWidget);
-      await tester.tap(find.text('All'));
+      await tester.tap(find.widgetWithText(GlassCapsule, 'All'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
 
       await tester.tap(find.text('Midterm prep'));
@@ -496,7 +504,7 @@ void registerTier2EditorDocsTests() {
       await pumpSafe(tester, const Duration(milliseconds: 80));
 
       expect(find.text('Page Studio'), findsOneWidget);
-      expect(find.text('ANNOTATION SPACE'), findsOneWidget);
+      expect(find.text('Annotation space'), findsOneWidget);
       final optL = find.text('L').last;
       expect(optL, findsOneWidget);
       final enabledAncestor = find.ancestor(
@@ -528,7 +536,7 @@ void registerTier2EditorDocsTests() {
 
       await tester.tap(find.byTooltip('Paper & Tools'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
-      await tester.tap(find.text('Reading Mode'));
+      await ensureAndTap(tester, find.text('Reading Mode'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
 
       // Website ImmersiveReaderModal: full-page reader, no editing chrome.

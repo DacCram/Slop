@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/workspace.dart';
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 
 enum AccountingTemplateTileKind { tKeyboard, tStylus, spl, sofp }
 
@@ -76,9 +77,9 @@ class TemplateTray extends StatelessWidget {
         crossAxisCount: 2,
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
-        childAspectRatio: 1.18,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 1.12,
         children: <Widget>[
           for (final item in _items)
             _TemplateTile(
@@ -114,51 +115,71 @@ class _TemplateTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final card = InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: tokens.surfaceSoft,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: tokens.glassBorder),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Expanded(
-              child: CustomPaint(
-                size: const Size(double.infinity, double.infinity),
-                painter: _TemplatePreviewPainter(
-                  tile: tile,
-                  color: tokens.text,
+    // Template previews are content, so they sit on opaque paper inside the
+    // glass tray; the whole tile presses like any other glass control.
+    final card = GlassPressable(
+      onPressed: onTap,
+      builder: (context, state) {
+        final highlighted = state.hovered || state.focused;
+        return AnimatedContainer(
+          duration: GlassMetrics.motion(context, GlassMetrics.press),
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+          decoration: BoxDecoration(
+            color: tokens.paper,
+            borderRadius: BorderRadius.circular(GlassMetrics.thumbRadius),
+            border: Border.all(
+              color: highlighted ? tokens.accent : tokens.glassBorderStrong,
+              width: highlighted ? 1.5 : 1,
+            ),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: tokens.glassShadow,
+                blurRadius: highlighted ? 14 : 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: CustomPaint(
+                  size: const Size(double.infinity, double.infinity),
+                  painter: _TemplatePreviewPainter(
+                    tile: tile,
+                    color: highlighted ? tokens.accent : tokens.text,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+              const SizedBox(height: 6),
+              // Scale down rather than ellipsise: 'Financial position' is
+              // a few pixels wider than the tile.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-            ),
-            Text(
-              hint,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: tokens.textSubtle,
-                fontSize: 9.5,
+              Text(
+                hint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: tokens.textSubtle,
+                  fontSize: 10.5,
+                ),
               ),
-            ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
 
     return Draggable<AccountingTemplateTileKind>(
@@ -168,17 +189,25 @@ class _TemplateTile extends StatelessWidget {
         child: Container(
           width: 110,
           height: 76,
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: tokens.glassStrong,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: tokens.accent, width: 1.5),
+            color: tokens.paper.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(GlassMetrics.thumbRadius),
+            border: Border.all(color: tokens.accent, width: 2),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: tokens.glassShadow,
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
           child: CustomPaint(
             painter: _TemplatePreviewPainter(tile: tile, color: tokens.accent),
           ),
         ),
       ),
+      childWhenDragging: Opacity(opacity: 0.4, child: card),
       onDragEnd: (details) {
         if (details.offset != Offset.zero) {
           onDrop(details.offset + const Offset(55, 38));

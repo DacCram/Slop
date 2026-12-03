@@ -44,7 +44,7 @@ void main() {
 
       expect(find.byType(ContinuousCanvas), findsOneWidget);
       expect(find.text('Fit'), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+      expect(find.byTooltip('Back to Dashboard'), findsOneWidget);
 
       final canvasSize = tester.getSize(find.byType(ContinuousCanvas));
       expect(canvasSize.width, greaterThan(400));
@@ -133,7 +133,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+      expect(find.byTooltip('Back to Dashboard'), findsOneWidget);
       expect(find.text('Fit'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
       expect(find.text('Return Home'), findsOneWidget);

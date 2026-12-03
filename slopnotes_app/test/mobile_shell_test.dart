@@ -84,15 +84,15 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.textContaining('READ-ONLY COMPANION'), findsOneWidget);
-    expect(find.text('CONTINUE'), findsOneWidget);
-    expect(find.textContaining('JUST NOW'), findsOneWidget);
+    expect(find.text('Read-only companion'), findsOneWidget);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(find.text('Just now'), findsWidgets);
     expect(find.text('Year 1'), findsOneWidget);
 
     // Switch to Recent tab
     await tester.tap(find.text('Recent').last);
     await tester.pump();
-    expect(find.text('Recent Pages'), findsOneWidget);
+    expect(find.text('Recent pages'), findsOneWidget);
 
     // Switch to Search tab & search
     await tester.tap(find.text('Search').last);

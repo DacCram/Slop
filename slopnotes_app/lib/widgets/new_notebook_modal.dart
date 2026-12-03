@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/workspace.dart';
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 
 class NewNotebookResult {
   const NewNotebookResult({
@@ -81,7 +82,10 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
     }
     final title = _titleCtrl.text.trim();
     if (title.isEmpty) return 'NO';
-    final words = title.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final words = title
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
     if (words.isEmpty) return 'NO';
     if (RegExp(r'^[A-Za-z]{2,4}\d{2,4}[A-Za-z]?$').hasMatch(words.first)) {
       return words.first.toUpperCase();
@@ -89,7 +93,9 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
     if (words.length >= 2) {
       return '${words[0][0]}${words[1][0]}'.toUpperCase();
     }
-    return words.first.substring(0, math.min(2, words.first.length)).toUpperCase();
+    return words.first
+        .substring(0, math.min(2, words.first.length))
+        .toUpperCase();
   }
 
   void _submit() {
@@ -98,10 +104,12 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
     Navigator.of(context).pop(
       NewNotebookResult(
         title: title,
-        courseCode:
-            _codeCtrl.text.trim().isEmpty ? null : _codeCtrl.text.trim(),
-        folder:
-            _folderCtrl.text.trim().isEmpty ? null : _folderCtrl.text.trim(),
+        courseCode: _codeCtrl.text.trim().isEmpty
+            ? null
+            : _codeCtrl.text.trim(),
+        folder: _folderCtrl.text.trim().isEmpty
+            ? null
+            : _folderCtrl.text.trim(),
         colorHex: _selectedColorHex,
         starterRuling: _starterRuling,
       ),
@@ -111,7 +119,7 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
   @override
   Widget build(BuildContext context) {
     final tokens = widget.tokens;
-    final jewelColor = hexToColor(_selectedColorHex);
+    final coverColor = hexToColor(_selectedColorHex);
     final previewTitle = _titleCtrl.text.trim().isEmpty
         ? 'Untitled Notebook'
         : _titleCtrl.text.trim();
@@ -120,403 +128,389 @@ class _NewNotebookModalState extends State<_NewNotebookModal> {
 
     return SlopGlassModal(
       tokens: tokens,
-      maxWidth: 460,
-      padding: const EdgeInsets.all(24),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            // Header
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    'New Notebook',
-                    style: TextStyle(
-                      color: tokens.text,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w500,
-                      fontFamily: tokens.serifFamily,
-                    ),
+      maxWidth: 480,
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      // Header and actions stay put; only the form scrolls, so the
+      // primary action is always reachable on short phone screens.
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'New notebook',
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w500,
+                    fontFamily: tokens.serifFamily,
                   ),
                 ),
-                const SizedBox(width: 8),
-                SlopOrbButton(
-                  tokens: tokens,
-                  icon: Icons.close,
-                  size: 36,
-                  tooltip: 'Close',
-                  onTap: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
+              ),
+              const SizedBox(width: 8),
+              GlassOrb(
+                tokens: tokens,
+                icon: Icons.close_rounded,
+                size: GlassMetrics.orbMedium,
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  // Live cover preview: paper cover with a colour spine and a
+                  // circular course badge, as it will sit on the desk.
+                  _CoverPreview(
+                    tokens: tokens,
+                    color: coverColor,
+                    badge: _computePreviewBadge(),
+                    title: previewTitle,
+                    folder: previewFolder,
+                  ),
+                  const SizedBox(height: 20),
 
-            // Live Liquid Glass Bound Folio Preview Card
-            SlopGlassSurface(
-              tokens: tokens,
-              borderRadius: 24,
-              padding: const EdgeInsets.all(6),
-              child: IntrinsicHeight(
-                child: Row(
-                  children: <Widget>[
-                    Container(
-                      width: 8,
-                      margin: const EdgeInsets.symmetric(
-                        vertical: 8,
-                        horizontal: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: jewelColor,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 10,
-                        ),
-                        child: Row(
+                  _fieldLabel(tokens, 'Title'),
+                  const SizedBox(height: 6),
+                  SlopGlassTextField(
+                    tokens: tokens,
+                    controller: _titleCtrl,
+                    autofocus: true,
+                    hintText: 'e.g. Architecture Studio, Thermodynamics...',
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: 14),
+
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    children: <Widget>[
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: jewelColor,
-                                          borderRadius:
-                                              BorderRadius.circular(999),
-                                        ),
-                                        child: Text(
-                                          _computePreviewBadge(),
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
-                                            letterSpacing: 0.5,
-                                          ),
-                                        ),
-                                      ),
-                                      if (previewFolder.isNotEmpty)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: tokens.surfaceSoft,
-                                            borderRadius:
-                                                BorderRadius.circular(999),
-                                          ),
-                                          child: Text(
-                                            previewFolder,
-                                            style: TextStyle(
-                                              color: tokens.textMuted,
-                                              fontSize: 10,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    previewTitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: tokens.text,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w500,
-                                      fontFamily: tokens.serifFamily,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '1 sec · 1 page',
-                              style: TextStyle(
-                                color: tokens.textSubtle,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w500,
-                              ),
+                            _fieldLabel(tokens, 'Code (optional)'),
+                            const SizedBox(height: 6),
+                            SlopGlassTextField(
+                              tokens: tokens,
+                              controller: _codeCtrl,
+                              maxLength: 8,
+                              hintText: 'e.g. AC113',
+                              onChanged: (_) => setState(() {}),
+                              onSubmitted: (_) => _submit(),
                             ),
                           ],
                         ),
                       ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            _fieldLabel(tokens, 'Folder (optional)'),
+                            const SizedBox(height: 6),
+                            SlopGlassTextField(
+                              tokens: tokens,
+                              controller: _folderCtrl,
+                              hintText: 'e.g. University',
+                              onChanged: (_) => setState(() {}),
+                              onSubmitted: (_) => _submit(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (widget.existingFolders.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: <Widget>[
+                        for (final f in widget.existingFolders)
+                          GlassCapsule(
+                            tokens: tokens,
+                            label: f,
+                            icon: Icons.folder_outlined,
+                            height: 32,
+                            fontSize: 12,
+                            variant: GlassCapsuleVariant.ghost,
+                            selected: previewFolder == f,
+                            onPressed: () =>
+                                setState(() => _folderCtrl.text = f),
+                          ),
+                      ],
                     ),
                   ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
+                  const SizedBox(height: 18),
 
-            // Title input (input index 0)
-            _fieldLabel(tokens, 'TITLE'),
-            const SizedBox(height: 6),
-            SlopGlassTextField(
-              tokens: tokens,
-              controller: _titleCtrl,
-              autofocus: true,
-              hintText: 'e.g. Architecture Studio, Thermodynamics...',
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _submit(),
-            ),
-            const SizedBox(height: 14),
-
-            // Code (input index 1) & Folder (input index 2)
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  _fieldLabel(tokens, 'Cover colour'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
                     children: <Widget>[
-                      _fieldLabel(tokens, 'CODE (OPTIONAL)'),
-                      const SizedBox(height: 6),
-                      SlopGlassTextField(
-                        tokens: tokens,
-                        controller: _codeCtrl,
-                        maxLength: 8,
-                        hintText: 'e.g. AC113',
-                        onChanged: (_) => setState(() {}),
-                        onSubmitted: (_) => _submit(),
-                      ),
+                      for (final sw in kNotebookColors)
+                        _CoverSwatch(
+                          tokens: tokens,
+                          label: sw.label,
+                          color: hexToColor(sw.hex),
+                          selected:
+                              _selectedColorHex.toLowerCase() ==
+                              sw.hex.toLowerCase(),
+                          onPressed: () =>
+                              setState(() => _selectedColorHex = sw.hex),
+                        ),
                     ],
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      _fieldLabel(tokens, 'FOLDER (OPTIONAL)'),
-                      const SizedBox(height: 6),
-                      SlopGlassTextField(
-                        tokens: tokens,
-                        controller: _folderCtrl,
-                        hintText: 'e.g. University',
-                        onChanged: (_) => setState(() {}),
-                        onSubmitted: (_) => _submit(),
-                      ),
+                  const SizedBox(height: 16),
+
+                  _fieldLabel(tokens, 'Starter paper'),
+                  const SizedBox(height: 8),
+                  BeadSelector<PaperTemplate>(
+                    tokens: tokens,
+                    trackStyle: BeadTrackStyle.inset,
+                    expand: true,
+                    thickness: 40,
+                    fontSize: 12.5,
+                    selected: _starterRuling,
+                    onSelected: (tpl) => setState(() => _starterRuling = tpl),
+                    options: <BeadOption<PaperTemplate>>[
+                      for (final tpl in PaperTemplate.values)
+                        BeadOption<PaperTemplate>(
+                          value: tpl,
+                          label:
+                              tpl.name[0].toUpperCase() + tpl.name.substring(1),
+                        ),
                     ],
                   ),
-                ),
-              ],
-            ),
-            if (widget.existingFolders.isNotEmpty) ...<Widget>[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: <Widget>[
-                  for (final f in widget.existingFolders)
-                    GestureDetector(
-                      onTap: () => setState(() => _folderCtrl.text = f),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: previewFolder == f
-                              ? tokens.accentSoft
-                              : tokens.surfaceSoft,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: previewFolder == f
-                                ? tokens.accent
-                                : tokens.glassBorder,
-                          ),
-                        ),
-                        child: Text(
-                          f,
-                          style: TextStyle(
-                            color: previewFolder == f
-                                ? tokens.accent
-                                : tokens.textMuted,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 10,
+            runSpacing: 8,
+            children: <Widget>[
+              GlassCapsule(
+                tokens: tokens,
+                label: 'Cancel',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              Semantics(
+                identifier: 'btn-create-notebook-submit',
+                button: true,
+                child: GlassCapsule(
+                  tokens: tokens,
+                  label: 'Create notebook',
+                  icon: Icons.add_rounded,
+                  variant: GlassCapsuleVariant.primary,
+                  onPressed: canCreate ? _submit : null,
+                ),
+              ),
             ],
-            const SizedBox(height: 16),
-
-            // Cover Jewel Swatches
-            _fieldLabel(tokens, 'COVER JEWEL'),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: <Widget>[
-                for (final sw in kNotebookColors)
-                  GestureDetector(
-                    onTap: () => setState(() => _selectedColorHex = sw.hex),
-                    child: Tooltip(
-                      message: sw.label,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: hexToColor(sw.hex),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: _selectedColorHex.toLowerCase() ==
-                                    sw.hex.toLowerCase()
-                                ? tokens.text
-                                : Colors.white.withValues(alpha: 0.45),
-                            width: _selectedColorHex.toLowerCase() ==
-                                    sw.hex.toLowerCase()
-                                ? 2.4
-                                : 1.5,
-                          ),
-                          boxShadow: _selectedColorHex.toLowerCase() ==
-                                  sw.hex.toLowerCase()
-                              ? <BoxShadow>[
-                                  BoxShadow(
-                                    color: tokens.accent.withValues(alpha: 0.45),
-                                    blurRadius: 10,
-                                    spreadRadius: 1,
-                                  ),
-                                ]
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // Optional Starter Ruling
-            _fieldLabel(tokens, 'STARTER PAPER'),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: <Widget>[
-                for (final tpl in PaperTemplate.values)
-                  GestureDetector(
-                    onTap: () => setState(() => _starterRuling = tpl),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _starterRuling == tpl
-                            ? tokens.activeBg
-                            : tokens.surfaceSoft,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: _starterRuling == tpl
-                              ? Colors.transparent
-                              : tokens.glassBorder,
-                        ),
-                      ),
-                      child: Text(
-                        tpl.name[0].toUpperCase() + tpl.name.substring(1),
-                        style: TextStyle(
-                          color: _starterRuling == tpl
-                              ? tokens.activeInk
-                              : tokens.textMuted,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 22),
-
-            // Cancel / Create Notebook actions
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 10,
-              runSpacing: 8,
-              children: <Widget>[
-                OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: tokens.textMuted,
-                    backgroundColor: tokens.glass,
-                    side: BorderSide(color: tokens.glassBorder),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 11,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                  child: const Text(
-                    'Cancel',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                Semantics(
-                  identifier: 'btn-create-notebook-submit',
-                  button: true,
-                  child: ElevatedButton(
-                    onPressed: canCreate ? _submit : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: tokens.activeBg,
-                      foregroundColor: tokens.activeInk,
-                      disabledBackgroundColor:
-                          tokens.activeBg.withValues(alpha: 0.38),
-                      disabledForegroundColor:
-                          tokens.activeInk.withValues(alpha: 0.65),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 11,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                    child: const Text(
-                      'Create Notebook',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _fieldLabel(SlopTokens tokens, String text) {
-    return Text(
-      text,
-      style: TextStyle(
-        color: tokens.textSubtle,
-        fontSize: 10,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 1.2,
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: tokens.textMuted,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+/// Paper cover preview with colour spine and circular course badge.
+class _CoverPreview extends StatelessWidget {
+  const _CoverPreview({
+    required this.tokens,
+    required this.color,
+    required this.badge,
+    required this.title,
+    required this.folder,
+  });
+
+  final SlopTokens tokens;
+  final Color color;
+  final String badge;
+  final String title;
+  final String folder;
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeInk = contrastRatio(Colors.white, color) >= 3.0
+        ? Colors.white
+        : tokens.markerInk;
+    return Container(
+      height: 96,
+      decoration: BoxDecoration(
+        color: tokens.paper,
+        borderRadius: BorderRadius.circular(GlassMetrics.thumbRadius + 4),
+        border: Border.all(color: tokens.glassBorderStrong),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: tokens.glassShadow,
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: <Widget>[
+          AnimatedContainer(
+            duration: GlassMetrics.motion(context, GlassMetrics.bead),
+            width: 12,
+            color: color,
+          ),
+          const SizedBox(width: 16),
+          AnimatedContainer(
+            duration: GlassMetrics.motion(context, GlassMetrics.bead),
+            width: 52,
+            height: 52,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(color: tokens.paper, width: 2),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: color.withValues(alpha: 0.35),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                badge,
+                style: TextStyle(
+                  color: badgeInk,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w500,
+                    fontFamily: tokens.serifFamily,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: <Widget>[
+                    if (folder.isNotEmpty) ...<Widget>[
+                      Icon(
+                        Icons.folder_outlined,
+                        size: 13,
+                        color: tokens.textSubtle,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          folder,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: tokens.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    Flexible(
+                      child: Text(
+                        '1 section, 1 page',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textSubtle,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+        ],
+      ),
+    );
+  }
+}
+
+/// Circular cover colour swatch with a 44px touch target.
+class _CoverSwatch extends StatelessWidget {
+  const _CoverSwatch({
+    required this.tokens,
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final SlopTokens tokens;
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassPressable(
+      tooltip: label,
+      semanticLabel: '$label cover',
+      selected: selected,
+      onPressed: onPressed,
+      builder: (context, state) => SizedBox(
+        width: 44,
+        height: 44,
+        child: Center(
+          child: ColorSwatchCircle(
+            tokens: tokens,
+            color: color,
+            size: 36,
+            selected: selected,
+            focused: state.focused,
+          ),
+        ),
       ),
     );
   }

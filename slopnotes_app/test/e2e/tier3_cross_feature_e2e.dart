@@ -18,7 +18,6 @@ import 'package:slopnotes_spike/sync/web_schema_mapper.dart';
 import 'package:slopnotes_spike/theme/slop_theme.dart';
 import 'package:slopnotes_spike/widgets/canvas_ruler.dart';
 import 'package:slopnotes_spike/widgets/continuous_canvas.dart';
-import 'package:slopnotes_spike/widgets/desk_art.dart';
 import 'package:slopnotes_spike/widgets/editor_search_bar.dart';
 
 import 'harness_e2e.dart';
@@ -106,10 +105,7 @@ void registerTier3CrossFeatureTests() {
       await pumpSafe(tester, const Duration(milliseconds: 80));
       await tester.tap(
         find.descendant(
-          of: find.ancestor(
-            of: find.text('Semester 1'),
-            matching: find.byType(SlopFolio),
-          ),
+          of: find.byKey(ValueKey('library-notebook-${nb.id}')),
           matching: find.byTooltip('Move to Recycle Bin'),
         ),
       );
@@ -606,7 +602,7 @@ void registerTier3CrossFeatureTests() {
       );
       expect(urlField, findsOneWidget);
       await tester.enterText(urlField, 'https://ifrs.org/standards');
-      await tester.tap(find.text('Save as Annotatable Page'));
+      await tester.tap(find.text('Save as annotatable page'));
       await pumpSafe(tester, const Duration(milliseconds: 120));
 
       expect(find.byType(ContinuousCanvas), findsOneWidget);
@@ -626,7 +622,13 @@ void registerTier3CrossFeatureTests() {
       await pumpSafe(tester, const Duration(milliseconds: 60));
       await ensureAndTap(tester, find.text('Find Tags'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
-      expect(find.text('DEFINITION'), findsWidgets);
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('Definition'),
+        ),
+        findsWidgets,
+      );
       expect(find.textContaining(clipPage.title), findsWidgets);
       await flushCanvasTimers(tester);
     });
@@ -883,7 +885,7 @@ void registerTier3CrossFeatureTests() {
 
       setE2EViewport(tester, E2EViewport.phone);
       await pumpSafe(tester, const Duration(milliseconds: 100));
-      expect(find.textContaining('READ-ONLY COMPANION'), findsOneWidget);
+      expect(find.text('Read-only companion'), findsOneWidget);
       expect(find.byTooltip('Pen'), findsNothing);
     });
   });

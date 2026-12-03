@@ -5,9 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/settings.dart';
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 
 /// Reusable Theme Mode, Intensity Shade, Theme Colour, and Typography panel
-/// matching `ca6c104:src/notes/components/NotesThemePicker.tsx`.
+/// with the features of `ca6c104:src/notes/components/NotesThemePicker.tsx`,
+/// drawn in the "ink on glass" language: circular surface swatches, capsule
+/// shade stops and capsule preset/font chips raised on a glass bead.
 class NotesThemePanel extends StatelessWidget {
   const NotesThemePanel({
     super.key,
@@ -43,6 +46,55 @@ class NotesThemePanel extends StatelessWidget {
     return null;
   }
 
+  Widget _sectionHeader(
+    SlopTokens t,
+    String title, {
+    IconData? icon,
+    String? trailing,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: Row(
+        children: <Widget>[
+          if (icon != null) ...<Widget>[
+            Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: t.accentSoft,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 13, color: t.accent),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: t.ink,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: trailing == null
+                ? const SizedBox.shrink()
+                : Text(
+                    trailing,
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: t.subtle, fontSize: 11.5),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final brightness =
@@ -71,96 +123,42 @@ class NotesThemePanel extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        // 1. Surface Mode section
-        Row(
-          children: <Widget>[
-            Icon(Icons.palette_outlined, size: 14, color: t.accent),
-            const SizedBox(width: 6),
-            Text(
-              'SURFACE MODE',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: t.ink,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.6,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                modeLabel,
-                textAlign: TextAlign.right,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: t.subtle,
-                  fontSize: 10,
-                  fontFamily: t.monoFontFamily,
-                ),
-              ),
-            ),
-          ],
+        // 1. Surface mode
+        _sectionHeader(
+          t,
+          'Surface mode',
+          icon: Icons.palette_outlined,
+          trailing: modeLabel,
         ),
         const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
             color: t.surfaceSoft,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: t.border),
+            borderRadius: BorderRadius.circular(24),
           ),
           child: _buildSurfaceGrid(t, surfaceColumns),
         ),
 
-        // 2. Intensity Shade Stack (custom modes only)
+        // 2. Intensity shade stack (custom modes only)
         if (modeInfo != null) ...<Widget>[
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           KeyedSubtree(
             key: const ValueKey<String>('notes-surface-shade-palette'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Row(
-                    children: <Widget>[
-                      Text(
-                        'INTENSITY SHADE',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: t.muted,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          modeInfo.shades[activeShadeIdx].label,
-                          textAlign: TextAlign.right,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: t.subtle,
-                            fontSize: 10,
-                            fontFamily: t.monoFontFamily,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                _sectionHeader(
+                  t,
+                  'Intensity shade',
+                  trailing: modeInfo.shades[activeShadeIdx].label,
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
                     color: t.surfaceSoft,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: t.border),
+                    borderRadius: BorderRadius.circular(24),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -184,50 +182,18 @@ class NotesThemePanel extends StatelessWidget {
           ),
         ],
 
-        const SizedBox(height: 10),
-        Divider(height: 1, thickness: 1, color: t.border),
-        const SizedBox(height: 10),
+        const SizedBox(height: 18),
 
-        // 3. Theme Colour section
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: Text(
-            'THEME COLOUR',
-            style: TextStyle(
-              color: t.muted,
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
+        // 3. Theme colour
+        _sectionHeader(t, 'Theme colour', icon: Icons.circle_outlined),
+        const SizedBox(height: 10),
         _buildPresetGrid(t),
 
-        const SizedBox(height: 10),
-        Divider(height: 1, thickness: 1, color: t.border),
-        const SizedBox(height: 10),
+        const SizedBox(height: 18),
 
-        // 4. Typography section
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: Row(
-            children: <Widget>[
-              Icon(Icons.text_fields, size: 12, color: t.accent),
-              const SizedBox(width: 6),
-              Text(
-                'TYPOGRAPHY',
-                style: TextStyle(
-                  color: t.muted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.6,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
+        // 4. Typography
+        _sectionHeader(t, 'Typography', icon: Icons.text_fields_rounded),
+        const SizedBox(height: 10),
         _buildFontGrid(t),
       ],
     );
@@ -241,11 +207,7 @@ class NotesThemePanel extends StatelessWidget {
         label: 'Auto',
         tooltip: 'Follow OS preference',
         active: settings.surfaceMode == SlopSurfaceMode.system,
-        leading: Icon(
-          Icons.wb_sunny_outlined,
-          size: 14,
-          color: settings.surfaceMode == SlopSurfaceMode.system ? t.ink : t.muted,
-        ),
+        swatch: const _AutoSurfaceSwatch(),
         onTap: () {
           final nextShades = Map<String, int>.from(settings.surfaceShades);
           if (settings.surfaceMode != SlopSurfaceMode.system) {
@@ -265,9 +227,9 @@ class NotesThemePanel extends StatelessWidget {
           key: ValueKey<String>('notes-theme-mode-${opt.mode.name}'),
           tokens: t,
           label: opt.label,
-          tooltip: '${opt.label} · ${opt.desc}',
+          tooltip: '${opt.label}: ${opt.desc}',
           active: settings.surfaceMode == opt.mode,
-          leading: _ConicSurfaceSwatch(info: opt),
+          swatch: _ConicSurfaceSwatch(info: opt),
           onTap: () {
             final nextShade = settings.effectiveShadeFor(opt.mode);
             final nextShades = Map<String, int>.from(settings.surfaceShades)
@@ -285,10 +247,10 @@ class NotesThemePanel extends StatelessWidget {
 
     final rows = <Widget>[];
     for (var i = 0; i < tiles.length; i += columns) {
-      if (i > 0) rows.add(const SizedBox(height: 6));
+      if (i > 0) rows.add(const SizedBox(height: 4));
       final rowChildren = <Widget>[];
       for (var c = 0; c < columns; c++) {
-        if (c > 0) rowChildren.add(const SizedBox(width: 6));
+        if (c > 0) rowChildren.add(const SizedBox(width: 4));
         final idx = i + c;
         rowChildren.add(
           Expanded(
@@ -313,90 +275,87 @@ class NotesThemePanel extends StatelessWidget {
         contrastRatio(Colors.white, stopColor) <
         contrastRatio(const Color(0xFF080B0E), stopColor);
     final inkColor = isLightStop ? const Color(0xFF080B0E) : Colors.white;
-    final borderColor = isSelected
-        ? (isLightStop
-            ? Colors.black.withValues(alpha: 0.45)
-            : Colors.white.withValues(alpha: 0.75))
-        : (isLightStop
-            ? Colors.black.withValues(alpha: 0.20)
-            : Colors.white.withValues(alpha: 0.20));
+    final hairline = isLightStop
+        ? Colors.black.withValues(alpha: 0.14)
+        : Colors.white.withValues(alpha: 0.18);
 
-    return Tooltip(
-      message: '${stop.label} (${stop.hex})',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: ValueKey<String>('notes-surface-shade-$idx'),
+    return GlassPressable(
+      key: ValueKey<String>('notes-surface-shade-$idx'),
+      tooltip: '${stop.label} (${stop.hex})',
+      selected: isSelected,
+      onPressed: () {
+        final nextShades = Map<String, int>.from(settings.surfaceShades)
+          ..[modeInfo.mode.name] = idx;
+        onChanged(
+          settings.copyWith(
+            surfaceMode: modeInfo.mode,
+            shadeIndex: idx,
+            surfaceShades: Map<String, int>.unmodifiable(nextShades),
+          ),
+        );
+      },
+      builder: (context, state) => AnimatedContainer(
+        duration: GlassMetrics.motion(context, GlassMetrics.press),
+        height: compact ? 32 : 38,
+        padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
+        decoration: BoxDecoration(
+          color: stopColor,
           borderRadius: BorderRadius.circular(999),
-          onTap: () {
-            final nextShades = Map<String, int>.from(settings.surfaceShades)
-              ..[modeInfo.mode.name] = idx;
-            onChanged(
-              settings.copyWith(
-                surfaceMode: modeInfo.mode,
-                shadeIndex: idx,
-                surfaceShades: Map<String, int>.unmodifiable(nextShades),
+          border: Border.all(
+            color: isSelected || state.focused ? t.accent : hairline,
+            width: isSelected || state.focused ? 2 : 1,
+          ),
+          boxShadow: isSelected
+              ? <BoxShadow>[
+                  BoxShadow(
+                    color: t.beadShadow,
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          children: <Widget>[
+            Text(
+              stop.hex.toUpperCase(),
+              style: TextStyle(
+                color: inkColor,
+                fontFamily: t.monoFontFamily,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
               ),
-            );
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            height: compact ? 28 : 34,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: stopColor,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: borderColor, width: isSelected ? 1.5 : 1),
-              boxShadow: isSelected
-                  ? <BoxShadow>[
-                      BoxShadow(
-                        color: isLightStop
-                            ? Colors.black.withValues(alpha: 0.22)
-                            : Colors.white.withValues(alpha: 0.28),
-                        blurRadius: 0,
-                        spreadRadius: 2,
-                      ),
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.18),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ]
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                stop.label,
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: inkColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              width: compact ? 20 : 24,
+              height: compact ? 20 : 24,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isSelected ? t.accent : Colors.transparent,
+                border: isSelected
+                    ? Border.all(color: t.paper, width: 1.5)
+                    : Border.all(color: hairline),
+              ),
+              child: isSelected
+                  ? Icon(Icons.check_rounded, size: 13, color: t.accentFg)
                   : null,
             ),
-            child: Row(
-              children: <Widget>[
-                Text(
-                  stop.hex.toUpperCase(),
-                  style: TextStyle(
-                    color: inkColor,
-                    fontFamily: t.monoFontFamily,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.6,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    stop.label,
-                    textAlign: TextAlign.right,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: inkColor,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (isSelected) ...<Widget>[
-                  const SizedBox(width: 6),
-                  Icon(Icons.check, size: 14, color: inkColor),
-                ],
-              ],
-            ),
-          ),
+          ],
         ),
       ),
     );
@@ -419,60 +378,53 @@ class NotesThemePanel extends StatelessWidget {
         final isSelected = settings.themePreset == p.preset;
         rowChildren.add(
           Expanded(
-            child: Tooltip(
-              message: '${p.name} · ${p.tagline}',
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  key: ValueKey<String>('notes-theme-preset-${p.preset.name}'),
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () => onChanged(settings.copyWith(themePreset: p.preset)),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 34),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
+            child: _BeadChip(
+              key: ValueKey<String>('notes-theme-preset-${p.preset.name}'),
+              tokens: t,
+              tooltip: '${p.name}: ${p.tagline}',
+              selected: isSelected,
+              minHeight: 38,
+              onPressed: () =>
+                  onChanged(settings.copyWith(themePreset: p.preset)),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 18,
+                    height: 18,
+                    padding: EdgeInsets.all(isSelected ? 2 : 0),
                     decoration: BoxDecoration(
-                      color: isSelected ? t.accentSoft : t.surfaceSoft,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: isSelected ? t.accent : t.border,
+                      shape: BoxShape.circle,
+                      border: isSelected
+                          ? Border.all(color: p.accentColor, width: 1.5)
+                          : null,
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: p.accentColor,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: t.isDark
+                              ? Colors.white.withValues(alpha: 0.30)
+                              : Colors.black.withValues(alpha: 0.14),
+                        ),
                       ),
                     ),
-                    child: Row(
-                      children: <Widget>[
-                        Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: p.accentColor,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: t.isDark
-                                  ? Colors.white.withValues(alpha: 0.30)
-                                  : Colors.black.withValues(alpha: 0.20),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            p.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: isSelected ? t.ink : t.muted,
-                              fontSize: 10,
-                              fontWeight:
-                                  isSelected ? FontWeight.w700 : FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ],
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isSelected ? t.ink : t.muted,
+                        fontSize: 12,
+                        fontWeight:
+                            isSelected ? FontWeight.w700 : FontWeight.w500,
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
@@ -500,65 +452,62 @@ class NotesThemePanel extends StatelessWidget {
         final isSelected = settings.fontMode == f.mode;
         rowChildren.add(
           Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                key: ValueKey<String>('notes-font-mode-${f.mode.name}'),
-                borderRadius: BorderRadius.circular(999),
-                onTap: () => onChanged(settings.copyWith(fontMode: f.mode)),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 40),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isSelected ? t.accentSoft : t.surfaceSoft,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: isSelected ? t.accent : t.border,
+            child: _BeadChip(
+              key: ValueKey<String>('notes-font-mode-${f.mode.name}'),
+              tokens: t,
+              selected: isSelected,
+              minHeight: 46,
+              onPressed: () => onChanged(settings.copyWith(fontMode: f.mode)),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          f.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isSelected ? t.ink : t.muted,
+                            fontFamily: _fontFamilyForMode(f.mode),
+                            fontSize: 12.5,
+                            fontWeight: isSelected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                        Text(
+                          f.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: t.subtle,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  child: Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Text(
-                              f.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: isSelected ? t.ink : t.muted,
-                                fontFamily: _fontFamilyForMode(f.mode),
-                                fontSize: 11,
-                                fontWeight: isSelected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                            Text(
-                              f.subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: t.subtle,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ],
-                        ),
+                  if (isSelected) ...<Widget>[
+                    const SizedBox(width: 4),
+                    Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: t.accent,
+                        shape: BoxShape.circle,
                       ),
-                      if (isSelected) ...<Widget>[
-                        const SizedBox(width: 4),
-                        Icon(Icons.check, size: 14, color: t.accent),
-                      ],
-                    ],
-                  ),
-                ),
+                      child: Icon(
+                        Icons.check_rounded,
+                        size: 12,
+                        color: t.accentFg,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -570,6 +519,65 @@ class NotesThemePanel extends StatelessWidget {
   }
 }
 
+/// Capsule chip that sits on a raised glass bead when [selected].
+class _BeadChip extends StatelessWidget {
+  const _BeadChip({
+    super.key,
+    required this.tokens,
+    required this.selected,
+    required this.onPressed,
+    required this.child,
+    this.tooltip,
+    this.minHeight = 38,
+  });
+
+  final SlopTokens tokens;
+  final bool selected;
+  final VoidCallback onPressed;
+  final Widget child;
+  final String? tooltip;
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tokens;
+    return GlassPressable(
+      tooltip: tooltip,
+      selected: selected,
+      onPressed: onPressed,
+      builder: (context, state) => AnimatedContainer(
+        duration: GlassMetrics.motion(context, GlassMetrics.bead),
+        curve: GlassMetrics.beadCurve,
+        constraints: BoxConstraints(minHeight: minHeight),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected
+              ? t.beadFill
+              : (state.hovered ? t.surfaceSoftHover : t.surfaceSoft),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: state.focused
+                ? t.accent
+                : (selected ? t.beadBorder : Colors.transparent),
+          ),
+          boxShadow: selected
+              ? <BoxShadow>[
+                  BoxShadow(
+                    color: t.beadShadow,
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : null,
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// One surface mode: a circular swatch over a short label. The active mode
+/// sits on a glass bead with an ink-blue ring around its swatch.
 class _SurfaceModeTile extends StatelessWidget {
   const _SurfaceModeTile({
     super.key,
@@ -577,7 +585,7 @@ class _SurfaceModeTile extends StatelessWidget {
     required this.label,
     required this.tooltip,
     required this.active,
-    required this.leading,
+    required this.swatch,
     required this.onTap,
   });
 
@@ -585,57 +593,95 @@ class _SurfaceModeTile extends StatelessWidget {
   final String label;
   final String tooltip;
   final bool active;
-  final Widget leading;
+  final Widget swatch;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 40),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            decoration: BoxDecoration(
-              color: active ? tokens.glassStrong : Colors.transparent,
-              borderRadius: BorderRadius.circular(16),
-              border: active
-                  ? Border.all(color: tokens.accent, width: 1)
-                  : null,
-              boxShadow: active
-                  ? <BoxShadow>[
-                      BoxShadow(
-                        color: tokens.glassShadowColor,
-                        blurRadius: 4,
-                        offset: const Offset(0, 1),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                leading,
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: active ? tokens.ink : tokens.muted,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
+    return GlassPressable(
+      tooltip: tooltip,
+      selected: active,
+      onPressed: onTap,
+      builder: (context, state) => AnimatedContainer(
+        duration: GlassMetrics.motion(context, GlassMetrics.bead),
+        curve: GlassMetrics.beadCurve,
+        constraints: const BoxConstraints(minHeight: 58),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        decoration: BoxDecoration(
+          color: active
+              ? tokens.beadFill
+              : (state.hovered ? tokens.surfaceSoftHover : Colors.transparent),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: state.focused
+                ? tokens.accent
+                : (active ? tokens.beadBorder : Colors.transparent),
           ),
+          boxShadow: active
+              ? <BoxShadow>[
+                  BoxShadow(
+                    color: tokens.beadShadow,
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : null,
         ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Container(
+              width: 26,
+              height: 26,
+              padding: EdgeInsets.all(active ? 2.5 : 0),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: active
+                    ? Border.all(color: tokens.accent, width: 2)
+                    : null,
+              ),
+              child: swatch,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: active ? tokens.ink : tokens.muted,
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Half-light, half-dark circle for the "Auto" (follow OS) surface mode.
+class _AutoSurfaceSwatch extends StatelessWidget {
+  const _AutoSurfaceSwatch();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            Color(0xFFF4F6F9),
+            Color(0xFFF4F6F9),
+            Color(0xFF1B1F27),
+            Color(0xFF1B1F27),
+          ],
+          stops: <double>[0, 0.5, 0.5, 1],
+        ),
+        border: Border.all(color: Colors.black.withValues(alpha: 0.18)),
       ),
     );
   }
@@ -661,8 +707,6 @@ class _ConicSurfaceSwatch extends StatelessWidget {
         : Colors.white.withValues(alpha: 0.35);
 
     return Container(
-      width: 14,
-      height: 14,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: SweepGradient(
@@ -694,6 +738,7 @@ class NotesThemePicker extends StatefulWidget {
     this.orbSize = 38,
     this.compact = true,
     this.tooltip = 'Theme modes, shades & colours',
+    this.orbVariant = GlassOrbVariant.glass,
   });
 
   final SlopSettings settings;
@@ -702,6 +747,10 @@ class NotesThemePicker extends StatefulWidget {
   final double orbSize;
   final bool compact;
   final String tooltip;
+
+  /// [GlassOrbVariant.plain] inside a capsule bar whose sibling orbs are
+  /// plain, so the trigger does not read as the only raised control.
+  final GlassOrbVariant orbVariant;
 
   @override
   State<NotesThemePicker> createState() => _NotesThemePickerState();
@@ -842,27 +891,24 @@ class _NotesThemePickerState extends State<NotesThemePicker>
                   constraints: BoxConstraints(
                     maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
                   ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: t.glassStrong,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(28),
-                      ),
-                      border: Border.all(color: t.borderStrong),
+                  child: GlassSurface(
+                    tokens: t,
+                    strong: true,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(GlassMetrics.sheetRadius),
                     ),
-                    child: ClipRRect(
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(28),
-                      ),
+                    padding: EdgeInsets.zero,
+                    child: Material(
+                      type: MaterialType.transparency,
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
                             Container(
-                              width: 36,
+                              width: 40,
                               height: 5,
-                              margin: const EdgeInsets.only(bottom: 12),
+                              margin: const EdgeInsets.only(bottom: 14),
                               decoration: BoxDecoration(
                                 color: t.borderStrong,
                                 borderRadius: BorderRadius.circular(999),
@@ -1014,10 +1060,10 @@ class _NotesThemePickerState extends State<NotesThemePicker>
                                 'notes-theme-picker-popover',
                               ),
                               width: popoverWidth,
-                              child: SlopGlassSurface(
+                              child: GlassSurface(
                                 tokens: t,
                                 strong: true,
-                                borderRadius: 28,
+                                radius: GlassMetrics.sheetRadius,
                                 padding: const EdgeInsets.all(16),
                                 child: SingleChildScrollView(
                                   child: NotesThemePanel(
@@ -1066,25 +1112,20 @@ class _NotesThemePickerState extends State<NotesThemePicker>
   @override
   Widget build(BuildContext context) {
     final t = widget.tokens ?? _resolveTokens(context, widget.settings);
-    final iconColor = _isOpen
-        ? (contrastRatio(t.accent, t.activeBg) >= 3.0 ? t.accent : t.activeInk)
-        : t.accent;
-
     return CompositedTransformTarget(
       link: _layerLink,
-      child: Semantics(
-        button: true,
-        label: 'Theme & colour settings',
-        child: SlopOrbButton(
-          key: const ValueKey<String>('btn-toggle-appearance'),
-          tokens: t,
-          icon: Icons.palette_outlined,
-          tooltip: widget.tooltip,
-          size: widget.orbSize,
-          active: _isOpen,
-          iconColor: iconColor,
-          onTap: _toggle,
-        ),
+      child: GlassOrb(
+        key: const ValueKey<String>('btn-toggle-appearance'),
+        tokens: t,
+        icon: Icons.palette_outlined,
+        tooltip: widget.tooltip,
+        semanticLabel: 'Theme & colour settings',
+        size: widget.orbSize,
+        variant: widget.orbVariant,
+        active: _isOpen,
+        activeStyle: GlassOrbActiveStyle.ring,
+        iconColor: t.accent,
+        onPressed: _toggle,
       ),
     );
   }

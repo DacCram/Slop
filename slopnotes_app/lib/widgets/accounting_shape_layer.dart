@@ -3,6 +3,23 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/workspace.dart';
+import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
+
+/// Ink-preset tokens used for on-canvas chrome when the host does not pass
+/// its own [SlopTokens] (resolved once per paper brightness).
+SlopTokens _canvasChromeTokens(bool darkPaper) => darkPaper
+    ? (_darkChromeTokens ??= _resolveChromeTokens(Brightness.dark))
+    : (_lightChromeTokens ??= _resolveChromeTokens(Brightness.light));
+SlopTokens? _lightChromeTokens;
+SlopTokens? _darkChromeTokens;
+SlopTokens _resolveChromeTokens(Brightness b) => SlopTokens.resolve(
+      surfaceMode: SlopSurfaceMode.system,
+      shadeIndex: 0,
+      themePreset: SlopThemePreset.ink,
+      fontMode: SlopFontMode.sans,
+      platformBrightness: b,
+    );
 
 /// Renders interactive accounting templates (T-Account, SPL, SOFP).
 ///
@@ -25,6 +42,7 @@ class AccountingShapeLayer extends StatelessWidget {
     this.onDuplicate,
     this.lassoSelectedIds = const <String>{},
     this.accentColor = const Color(0xFFD97757),
+    this.tokens,
   });
 
   final List<AccountingShapeItem> shapes;
@@ -38,8 +56,13 @@ class AccountingShapeLayer extends StatelessWidget {
   final Set<String> lassoSelectedIds;
   final Color accentColor;
 
+  /// Theme tokens for the floating glass toolbar. Falls back to the ink
+  /// preset (light or dark by [darkPaper]) when not provided.
+  final SlopTokens? tokens;
+
   @override
   Widget build(BuildContext context) {
+    final chrome = tokens ?? _canvasChromeTokens(darkPaper);
     AccountingShapeItem? selectedItem;
     if (!inkToolActive && selectedId != null) {
       for (final s in shapes) {
@@ -68,6 +91,8 @@ class AccountingShapeLayer extends StatelessWidget {
                 inkToolActive: inkToolActive,
                 darkPaper: darkPaper,
                 accentColor: accentColor,
+                paperColor: chrome.paper,
+                shadowColor: chrome.glassShadowColor,
                 onTap: () {
                   if (!inkToolActive) onSelect(item.id);
                 },
@@ -78,9 +103,10 @@ class AccountingShapeLayer extends StatelessWidget {
         if (selectedItem != null)
           Positioned(
             left: selectedItem.x + 8 < 4 ? 4.0 : selectedItem.x + 8,
-            top: selectedItem.y - 42 < 4 ? 4.0 : selectedItem.y - 42,
+            top: selectedItem.y - 44 < 4 ? 4.0 : selectedItem.y - 44,
             child: _AccountingFloatingToolbar(
               item: selectedItem,
+              tokens: chrome,
               darkPaper: darkPaper,
               accentColor: accentColor,
               onUpdate: onUpdate,
@@ -98,6 +124,7 @@ class AccountingShapeLayer extends StatelessWidget {
 class _AccountingFloatingToolbar extends StatelessWidget {
   const _AccountingFloatingToolbar({
     required this.item,
+    required this.tokens,
     required this.darkPaper,
     required this.accentColor,
     required this.onUpdate,
@@ -106,6 +133,7 @@ class _AccountingFloatingToolbar extends StatelessWidget {
   });
 
   final AccountingShapeItem item;
+  final SlopTokens tokens;
   final bool darkPaper;
   final Color accentColor;
   final ValueChanged<AccountingShapeItem> onUpdate;
@@ -177,30 +205,15 @@ class _AccountingFloatingToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = darkPaper ? const Color(0xFFF5F3EE) : const Color(0xFF141413);
-    final muted = darkPaper
-        ? const Color.fromRGBO(245, 243, 238, 0.62)
-        : const Color.fromRGBO(20, 20, 19, 0.58);
-    final ruleHairline = darkPaper
-        ? const Color.fromRGBO(245, 243, 238, 0.16)
-        : const Color.fromRGBO(20, 20, 19, 0.14);
-
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: darkPaper ? const Color(0xF523221F) : const Color(0xF8FCFBF8),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: ruleHairline),
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.12),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
+    // Glass capsule toolbar: a circular drag knob, sentence-case option
+    // capsules (active = soft accent tint) and circular duplicate/delete orbs.
+    return GlassSurface(
+      tokens: tokens,
+      strong: true,
+      radius: GlassMetrics.capsuleRadius,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      child: Material(
+        type: MaterialType.transparency,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -209,23 +222,37 @@ class _AccountingFloatingToolbar extends StatelessWidget {
               onPanUpdate: (d) => onUpdate(
                 item.copyWith(x: item.x + d.delta.dx, y: item.y + d.delta.dy),
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Icon(Icons.drag_indicator, size: 16, color: muted),
+              child: Tooltip(
+                message: 'Drag template',
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.grab,
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    margin: const EdgeInsets.only(right: 2),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.drag_indicator,
+                      size: 15,
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                ),
               ),
             ),
             if (item.kind == AccountingShapeKind.tAccount) ...<Widget>[
-              _chip(_titleModeLabel(), item.showTitle, fg, _cycleTitleMode),
+              _chip(_titleModeLabel(), item.showTitle, _cycleTitleMode),
               _chip(
                 'Date',
                 item.showDateCol,
-                fg,
                 () => onUpdate(item.copyWith(showDateCol: !item.showDateCol)),
               ),
               _chip(
                 'Details',
                 item.showDetailsCol,
-                fg,
                 () => onUpdate(
                   item.copyWith(showDetailsCol: !item.showDetailsCol),
                 ),
@@ -233,14 +260,12 @@ class _AccountingFloatingToolbar extends StatelessWidget {
               _chip(
                 item.currencySymbol,
                 item.showAmountCol,
-                fg,
                 () =>
                     onUpdate(item.copyWith(showAmountCol: !item.showAmountCol)),
               ),
               _chip(
                 'Bal & Totals',
                 item.showTotals || item.showBalanceLines,
-                fg,
                 () {
                   final next = !(item.showTotals || item.showBalanceLines);
                   onUpdate(
@@ -248,44 +273,45 @@ class _AccountingFloatingToolbar extends StatelessWidget {
                   );
                 },
               ),
-              _chip('+ Dr Row', false, fg, () => _addRow(debit: true)),
-              _chip('+ Cr Row', false, fg, () => _addRow(debit: false)),
+              _chip('+ Dr Row', false, () => _addRow(debit: true)),
+              _chip('+ Cr Row', false, () => _addRow(debit: false)),
             ] else ...<Widget>[
-              _chip('+ Row', false, fg, _addRow),
+              _chip('+ Row', false, _addRow),
               _chip(
                 'Auto-calc',
                 item.autoComputeTotals,
-                fg,
                 () => onUpdate(
                   item.copyWith(autoComputeTotals: !item.autoComputeTotals),
                 ),
               ),
             ],
+            Container(
+              width: 1,
+              height: 16,
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              color: tokens.glassBorderStrong,
+            ),
             if (onDuplicate != null)
-              Tooltip(
-                message: 'Duplicate template',
-                child: InkWell(
-                  onTap: onDuplicate,
-                  borderRadius: BorderRadius.circular(999),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 3,
-                    ),
-                    child: Icon(Icons.content_copy, size: 14, color: fg),
-                  ),
-                ),
+              GlassOrb(
+                tokens: tokens,
+                tooltip: 'Duplicate template',
+                icon: Icons.content_copy,
+                size: 26,
+                iconSize: 13,
+                minTapTarget: 0,
+                variant: GlassOrbVariant.plain,
+                onPressed: onDuplicate,
               ),
-            Tooltip(
-              message: 'Delete template',
-              child: InkWell(
-                onTap: onDelete,
-                borderRadius: BorderRadius.circular(999),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-                  child: Icon(Icons.close, size: 16, color: Color(0xFFEF4444)),
-                ),
-              ),
+            GlassOrb(
+              tokens: tokens,
+              tooltip: 'Delete template',
+              icon: Icons.close,
+              iconColor: tokens.error,
+              size: 26,
+              iconSize: 15,
+              minTapTarget: 0,
+              variant: GlassOrbVariant.plain,
+              onPressed: onDelete,
             ),
           ],
         ),
@@ -293,23 +319,38 @@ class _AccountingFloatingToolbar extends StatelessWidget {
     );
   }
 
-  Widget _chip(String label, bool active, Color fg, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        decoration: BoxDecoration(
-          color: active ? accentColor.withValues(alpha: 0.16) : Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: active ? accentColor : fg,
-            fontSize: 10.5,
-            fontWeight: FontWeight.w600,
+  /// Compact ghost capsule: the toolbar carries up to 8 options, so it uses
+  /// tighter padding than [GlassCapsule] to stay narrow enough for an iPad
+  /// portrait canvas.
+  Widget _chip(String label, bool active, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 1),
+      child: GlassPressable(
+        onPressed: onTap,
+        selected: active,
+        builder: (context, state) => Container(
+          height: 26,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active
+                ? accentColor.withValues(alpha: 0.14)
+                : (state.hovered || state.pressed
+                    ? tokens.surfaceSoftHover
+                    : Colors.transparent),
+            borderRadius: BorderRadius.circular(GlassMetrics.capsuleRadius),
+            border: state.focused
+                ? Border.all(color: tokens.accent, width: 2)
+                : null,
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              color: active ? accentColor : tokens.textMuted,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),
@@ -326,6 +367,8 @@ class _AccountingTemplateCard extends StatefulWidget {
     required this.inkToolActive,
     required this.darkPaper,
     required this.accentColor,
+    required this.paperColor,
+    required this.shadowColor,
     required this.onTap,
     required this.onUpdate,
   });
@@ -336,6 +379,8 @@ class _AccountingTemplateCard extends StatefulWidget {
   final bool inkToolActive;
   final bool darkPaper;
   final Color accentColor;
+  final Color paperColor;
+  final Color shadowColor;
   final VoidCallback onTap;
   final ValueChanged<AccountingShapeItem> onUpdate;
 
@@ -379,7 +424,7 @@ class _AccountingTemplateCardState extends State<_AccountingTemplateCard> {
     final borderColor = widget.selected
         ? widget.accentColor
         : widget.lassoSelected
-            ? const Color(0xFFD97757)
+            ? widget.accentColor.withValues(alpha: 0.7)
             : ruleHairline;
 
     return Listener(
@@ -407,11 +452,21 @@ class _AccountingTemplateCardState extends State<_AccountingTemplateCard> {
               child: Container(
                 decoration: BoxDecoration(
                   color: surfaceBg,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(GlassMetrics.thumbRadius),
                   border: Border.all(
                     color: borderColor,
                     width: widget.selected ? 1.8 : 1.0,
                   ),
+                  boxShadow: widget.selected
+                      ? <BoxShadow>[
+                          BoxShadow(
+                            color: widget.accentColor.withValues(alpha: 0.14),
+                            blurRadius: 18,
+                            spreadRadius: -2,
+                            offset: const Offset(0, 6),
+                          ),
+                        ]
+                      : null,
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 child: Column(
@@ -474,15 +529,7 @@ class _AccountingTemplateCardState extends State<_AccountingTemplateCard> {
                       item.copyWith(x: item.x + appliedDx, width: nextW),
                     );
                   },
-                  child: Container(
-                    width: 10,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: widget.accentColor,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: Colors.white, width: 1.5),
-                    ),
-                  ),
+                  child: _resizeHandle(),
                 ),
               ),
             ),
@@ -500,20 +547,36 @@ class _AccountingTemplateCardState extends State<_AccountingTemplateCard> {
                     );
                     widget.onUpdate(item.copyWith(width: nextW));
                   },
-                  child: Container(
-                    width: 10,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: widget.accentColor,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: Colors.white, width: 1.5),
-                    ),
-                  ),
+                  child: _resizeHandle(),
                 ),
               ),
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  /// Vertical capsule width-resize handle (website edge pill), glass-styled:
+  /// accent capsule with a paper rim and a soft shadow.
+  Widget _resizeHandle() {
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeLeftRight,
+      child: Container(
+        width: 10,
+        height: 40,
+        decoration: BoxDecoration(
+          color: widget.accentColor,
+          borderRadius: BorderRadius.circular(GlassMetrics.capsuleRadius),
+          border: Border.all(color: widget.paperColor, width: 1.5),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: widget.shadowColor,
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -532,7 +595,7 @@ class _AccountingTemplateCardState extends State<_AccountingTemplateCard> {
         height: 44,
         margin: const EdgeInsets.only(bottom: 6),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: widget.selected ? widget.accentColor : ruleHairline,
             width: 1.0,

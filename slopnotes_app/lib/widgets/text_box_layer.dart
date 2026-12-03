@@ -4,6 +4,22 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/workspace.dart';
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
+
+/// Ink-preset tokens used for on-canvas chrome when the host does not pass
+/// its own [SlopTokens] (resolved once per paper brightness).
+SlopTokens _canvasChromeTokens(bool darkPaper) => darkPaper
+    ? (_darkChromeTokens ??= _resolveChromeTokens(Brightness.dark))
+    : (_lightChromeTokens ??= _resolveChromeTokens(Brightness.light));
+SlopTokens? _lightChromeTokens;
+SlopTokens? _darkChromeTokens;
+SlopTokens _resolveChromeTokens(Brightness b) => SlopTokens.resolve(
+      surfaceMode: SlopSurfaceMode.system,
+      shadeIndex: 0,
+      themePreset: SlopThemePreset.ink,
+      fontMode: SlopFontMode.sans,
+      platformBrightness: b,
+    );
 
 /// Text boxes placed directly at clicked coordinates.
 /// - No "Write a note" placeholder text.
@@ -23,6 +39,7 @@ class TextBoxLayer extends StatelessWidget {
     required this.onSelect,
     required this.onChanged,
     required this.onDelete,
+    this.tokens,
   });
 
   final List<TextBoxItem> textBoxes;
@@ -35,6 +52,10 @@ class TextBoxLayer extends StatelessWidget {
   final ValueChanged<TextBoxItem> onChanged;
   final ValueChanged<String> onDelete;
 
+  /// Theme tokens for the selection accent and the glass format bar. Falls
+  /// back to the ink preset (light or dark by [darkPaper]).
+  final SlopTokens? tokens;
+
   static const Set<PointerDeviceKind> _nonStylus = <PointerDeviceKind>{
     PointerDeviceKind.touch,
     PointerDeviceKind.mouse,
@@ -43,6 +64,7 @@ class TextBoxLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final chrome = tokens ?? _canvasChromeTokens(darkPaper);
     TextBoxItem? activeItem;
     if (!inkToolActive && textModeActive && activeId != null) {
       for (final item in textBoxes) {
@@ -70,6 +92,7 @@ class TextBoxLayer extends StatelessWidget {
                 inkToolActive: inkToolActive,
                 isLassoSelected: selectedIds.contains(item.id),
                 darkPaper: darkPaper,
+                tokens: chrome,
                 onTap: () {
                   if (!inkToolActive) onSelect(item.id);
                 },
@@ -80,10 +103,10 @@ class TextBoxLayer extends StatelessWidget {
           if (activeItem != null)
             Positioned(
               left: activeItem.x < 4 ? 4.0 : activeItem.x,
-              top: activeItem.y - 24 < 4 ? 4.0 : activeItem.y - 24,
+              top: activeItem.y - 34 < 4 ? 4.0 : activeItem.y - 34,
               child: _TextBoxGripBar(
                 item: activeItem,
-                darkPaper: darkPaper,
+                tokens: chrome,
                 nonStylus: _nonStylus,
                 onChanged: onChanged,
               ),
@@ -94,79 +117,117 @@ class TextBoxLayer extends StatelessWidget {
   }
 }
 
+/// Floating glass format capsule above the active text box: a circular drag
+/// knob, a font capsule that cycles sans / serif / mono, and a circular
+/// checklist toggle.
 class _TextBoxGripBar extends StatelessWidget {
   const _TextBoxGripBar({
     required this.item,
-    required this.darkPaper,
+    required this.tokens,
     required this.nonStylus,
     required this.onChanged,
   });
 
   final TextBoxItem item;
-  final bool darkPaper;
+  final SlopTokens tokens;
   final Set<PointerDeviceKind> nonStylus;
   final ValueChanged<TextBoxItem> onChanged;
 
+  static const List<String> _fontOrder = <String>['sans', 'serif', 'mono'];
+
+  String _previewFamily(String key) {
+    switch (key) {
+      case 'serif':
+        return 'Newsreader';
+      case 'mono':
+        return 'JetBrains Mono';
+      default:
+        return 'Plus Jakarta Sans';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final textColor = resolveStrokeRenderColor(
-      hexToColor(item.colorHex),
-      isHighlighter: false,
-      darkPaper: darkPaper,
-    );
     return GestureDetector(
       supportedDevices: nonStylus,
       onPanUpdate: (d) => onChanged(
         item.copyWith(x: item.x + d.delta.dx, y: item.y + d.delta.dy),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: Container(
-          height: 20,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          decoration: BoxDecoration(
-            color: darkPaper ? const Color(0xE623221F) : const Color(0xF5FCFBF8),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: const Color(0xFFD97757).withValues(alpha: 0.45),
-            ),
-          ),
+      child: GlassSurface(
+        tokens: tokens,
+        strong: true,
+        radius: GlassMetrics.capsuleRadius,
+        padding: const EdgeInsets.all(2),
+        child: Material(
+          type: MaterialType.transparency,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(
-                Icons.drag_indicator,
-                size: 13,
-                color: textColor.withValues(alpha: 0.72),
-              ),
-              const SizedBox(width: 4),
-              InkWell(
-                onTap: () {
-                  const order = <String>['sans', 'serif', 'mono'];
-                  final idx = order.indexOf(item.fontFamily);
-                  final next = order[(idx + 1) % order.length];
-                  onChanged(item.copyWith(fontFamily: next));
-                },
-                child: Text(
-                  item.fontFamily.toUpperCase(),
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
+              Tooltip(
+                message: 'Drag text box',
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.grab,
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.drag_indicator,
+                      size: 14,
+                      color: tokens.textMuted,
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
-              InkWell(
-                onTap: () =>
-                    onChanged(item.copyWith(isChecklist: !item.isChecklist)),
-                child: Icon(
-                  Icons.checklist,
-                  size: 13,
-                  color: item.isChecklist
-                      ? const Color(0xFFD97757)
-                      : textColor.withValues(alpha: 0.72),
+              const SizedBox(width: 2),
+              GlassPressable(
+                tooltip: 'Change font',
+                onPressed: () {
+                  final idx = _fontOrder.indexOf(item.fontFamily);
+                  final next = _fontOrder[(idx + 1) % _fontOrder.length];
+                  onChanged(item.copyWith(fontFamily: next));
+                },
+                builder: (context, state) => Container(
+                  height: 24,
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: state.hovered || state.pressed
+                        ? tokens.surfaceSoftHover
+                        : Colors.transparent,
+                    borderRadius:
+                        BorderRadius.circular(GlassMetrics.capsuleRadius),
+                    border: state.focused
+                        ? Border.all(color: tokens.accent, width: 2)
+                        : null,
+                  ),
+                  child: Text(
+                    item.fontFamily.toUpperCase(),
+                    style: TextStyle(
+                      color: tokens.text,
+                      fontFamily: _previewFamily(item.fontFamily),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
                 ),
+              ),
+              GlassOrb(
+                tokens: tokens,
+                tooltip: item.isChecklist ? 'Turn off checklist' : 'Make checklist',
+                icon: Icons.checklist,
+                size: 24,
+                iconSize: 14,
+                minTapTarget: 0,
+                variant: GlassOrbVariant.plain,
+                active: item.isChecklist,
+                activeStyle: GlassOrbActiveStyle.accent,
+                onPressed: () =>
+                    onChanged(item.copyWith(isChecklist: !item.isChecklist)),
               ),
             ],
           ),
@@ -184,6 +245,7 @@ class _EditableTextBox extends StatefulWidget {
     required this.inkToolActive,
     required this.isLassoSelected,
     required this.darkPaper,
+    required this.tokens,
     required this.onTap,
     required this.onChanged,
     required this.onDelete,
@@ -194,6 +256,7 @@ class _EditableTextBox extends StatefulWidget {
   final bool inkToolActive;
   final bool isLassoSelected;
   final bool darkPaper;
+  final SlopTokens tokens;
   final VoidCallback onTap;
   final ValueChanged<TextBoxItem> onChanged;
   final VoidCallback onDelete;
@@ -273,10 +336,11 @@ class _EditableTextBoxState extends State<_EditableTextBox> {
       darkPaper: widget.darkPaper,
     );
 
+    final accent = widget.tokens.accent;
     final borderColor = widget.isLassoSelected
-        ? const Color(0xFFD97757)
+        ? accent
         : (widget.isActive
-            ? const Color(0xFFD97757).withValues(alpha: 0.78)
+            ? accent.withValues(alpha: 0.6)
             : Colors.transparent);
 
     final decoration = TextDecoration.combine(<TextDecoration>[
@@ -293,7 +357,7 @@ class _EditableTextBoxState extends State<_EditableTextBox> {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             decoration: BoxDecoration(
               border: Border.all(color: borderColor, width: 1.2),
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -314,7 +378,7 @@ class _EditableTextBoxState extends State<_EditableTextBox> {
                             : Icons.check_box_outline_blank,
                         size: 16,
                         color: widget.item.checked
-                            ? const Color(0xFFD97757)
+                            ? accent
                             : textColor.withValues(alpha: 0.72),
                       ),
                     ),
@@ -369,13 +433,24 @@ class _EditableTextBoxState extends State<_EditableTextBox> {
                   final nextW = (widget.item.width + d.delta.dx).clamp(140.0, 960.0);
                   widget.onChanged(widget.item.copyWith(width: nextW));
                 },
-                child: Container(
-                  width: 8,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFD97757),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: Colors.white, width: 1),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.resizeLeftRight,
+                  child: Container(
+                    width: 8,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius:
+                          BorderRadius.circular(GlassMetrics.capsuleRadius),
+                      border: Border.all(color: widget.tokens.paper, width: 1),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: widget.tokens.glassShadowColor,
+                          blurRadius: 5,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -218,9 +218,9 @@ void main() {
         ),
       ),
     );
-    expect(find.text('PDF READY'), findsOneWidget);
+    expect(find.text('PDF ready'), findsOneWidget);
     expect(find.text('Lecture 1.pdf'), findsOneWidget);
-    expect(find.text('820 KB · PDF'), findsOneWidget);
+    expect(find.text('PDF, 820 KB'), findsOneWidget);
     await tester.tap(find.text('Share PDF'));
     expect(shared, isTrue);
   });

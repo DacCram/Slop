@@ -5,6 +5,7 @@ import '../services/workspace_store.dart';
 import '../theme/slop_theme.dart';
 import '../utils/os_shortcuts.dart';
 import 'continuous_canvas.dart';
+import 'glass/glass.dart';
 
 enum EditorSearchScope { page, all }
 
@@ -23,7 +24,36 @@ class EditorFindHit {
   final List<SearchHighlightRect> rects;
 }
 
-/// Integrated editor search pill (or overlay sheet on narrow viewports):
+/// Website `EditorSearchCommand`: an editor action offered in the search
+/// dropdown when every word of the query appears in its label or keywords.
+@immutable
+class EditorSearchCommand {
+  const EditorSearchCommand({
+    required this.id,
+    required this.label,
+    required this.run,
+    this.keywords = const <String>[],
+    this.hint,
+    this.icon,
+  });
+
+  final String id;
+  final String label;
+  final List<String> keywords;
+  final String? hint;
+  final IconData? icon;
+  final VoidCallback run;
+
+  bool matches(String foldedQuery) {
+    final hay = <String>[label, hint ?? '', ...keywords].join(' ').toLowerCase();
+    return foldedQuery
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .every(hay.contains);
+  }
+}
+
+/// Integrated editor search capsule (or overlay sheet on narrow viewports):
 /// finds text boxes, outline entries, and OCR/printout matches on the open
 /// page with prev/next navigation, plus cross-note page matches.
 class EditorSearchBar extends StatefulWidget {
@@ -40,6 +70,8 @@ class EditorSearchBar extends StatefulWidget {
     this.autofocus = false,
     this.onClose,
     this.compact = false,
+    this.height = 44,
+    this.commands = const <EditorSearchCommand>[],
   });
 
   final SlopTokens tokens;
@@ -48,12 +80,18 @@ class EditorSearchBar extends StatefulWidget {
   final List<OutlineEntry> outline;
   final WorkspaceStore workspace;
   final void Function(List<SearchHighlightRect> rects, int activeIndex)
-      onHitsChanged;
+  onHitsChanged;
   final ValueChanged<double> onJumpToWorldY;
   final ValueChanged<NotePage> onOpenPage;
   final bool autofocus;
   final VoidCallback? onClose;
   final bool compact;
+
+  /// Capsule height (matches the editor top bar: 52 on touch, 46 desktop).
+  final double height;
+
+  /// Editor actions listed under "Commands" when they match the query.
+  final List<EditorSearchCommand> commands;
 
   @override
   State<EditorSearchBar> createState() => _EditorSearchBarState();
@@ -187,15 +225,28 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
     widget.onJumpToWorldY(_hits[wrapped].worldY);
   }
 
+  /// Website `rankCommands`: matches first by label prefix, at most six.
+  List<EditorSearchCommand> _matchingCommands() {
+    final q = _ctrl.text.trim().toLowerCase();
+    if (q.isEmpty) return const <EditorSearchCommand>[];
+    final matched = widget.commands.where((c) => c.matches(q)).toList();
+    int starts(EditorSearchCommand c) =>
+        c.label.toLowerCase().startsWith(q) ? 0 : 1;
+    matched.sort((a, b) => starts(a) - starts(b));
+    return matched.take(6).toList();
+  }
+
   List<NotePage> _otherPageMatches() {
     final q = _ctrl.text.trim().toLowerCase();
     if (q.isEmpty) return const <NotePage>[];
     return widget.workspace.activePages
-        .where((p) =>
-            p.id != widget.page.id &&
-            (p.title.toLowerCase().contains(q) ||
-                p.ocrText.toLowerCase().contains(q) ||
-                p.snippet.toLowerCase().contains(q)))
+        .where(
+          (p) =>
+              p.id != widget.page.id &&
+              (p.title.toLowerCase().contains(q) ||
+                  p.ocrText.toLowerCase().contains(q) ||
+                  p.snippet.toLowerCase().contains(q)),
+        )
         .take(6)
         .toList();
   }
@@ -203,11 +254,12 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
   @override
   Widget build(BuildContext context) {
     final tokens = widget.tokens;
-    final otherPages =
-        _scope == EditorSearchScope.all ? _otherPageMatches() : const <NotePage>[];
+    final otherPages = _scope == EditorSearchScope.all
+        ? _otherPageMatches()
+        : const <NotePage>[];
 
-    // Website inline field: 44px pill, 240/420px idle (lg/xl), 360/460px
-    // with a query, 520/600px focused; overlay/compact variants fill width.
+    // Website inline field: 240/420px idle (lg/xl), 360/460px with a query,
+    // 520/600px focused; overlay/compact variants fill the width.
     final width = MediaQuery.sizeOf(context).width;
     final xl = width >= 1280;
     final inline = widget.onClose == null && !widget.compact;
@@ -215,32 +267,39 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
     final pillMax = !inline
         ? double.infinity
         : _focusNode.hasFocus
-            ? (xl ? 600.0 : 520.0)
-            : hasQuery
-                ? (xl ? 460.0 : 360.0)
-                : (xl ? 420.0 : 240.0);
+        ? (xl ? 600.0 : 520.0)
+        : hasQuery
+        ? (xl ? 460.0 : 360.0)
+        : (xl ? 420.0 : 240.0);
     final counter = !hasQuery
         ? null
         : (_hits.isEmpty
-            ? '0 of 0'
-            : '${_activeIndex >= 0 ? _activeIndex + 1 : '–'} of ${_hits.length}');
+              ? '0 of 0'
+              : '${_activeIndex >= 0 ? _activeIndex + 1 : '–'} of ${_hits.length}');
+    final focused = _focusNode.hasFocus;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Center(
-          child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-          constraints: BoxConstraints(maxWidth: pillMax, minHeight: 44),
-          child: SlopGlassPill(
-          tokens: tokens,
-          padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-          child: Row(
+    final capsule = GlassSurface(
+      tokens: tokens,
+      radius: 999,
+      height: widget.height,
+      borderColor: focused ? tokens.accent.withValues(alpha: 0.55) : null,
+      padding: const EdgeInsets.only(left: 16, right: 4),
+      // The inline capsule animates its width, so the trailing orbs drop
+      // their enlarged touch target (and then the step orbs) while the
+      // capsule is narrow instead of overflowing.
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final tight = box.maxWidth < 320;
+          final cramped = box.maxWidth < 200;
+          final double? orbTarget = tight ? 0 : null;
+          return Row(
             children: <Widget>[
-              Icon(Icons.search, size: 16, color: tokens.textSubtle),
-              const SizedBox(width: 6),
+              Icon(
+                Icons.search_rounded,
+                size: 18,
+                color: focused ? tokens.accent : tokens.textMuted,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: TextField(
                   controller: _ctrl,
@@ -248,21 +307,24 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
                   autofocus: widget.autofocus,
                   onChanged: _runSearch,
                   onSubmitted: (_) => _stepHit(1),
-                  style: TextStyle(color: tokens.text, fontSize: 14),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    border: InputBorder.none,
+                  cursorColor: tokens.accent,
+                  textInputAction: TextInputAction.search,
+                  style: GlassSearchCapsule.textStyle(tokens),
+                  decoration: GlassSearchCapsule.decoration(
+                    tokens,
                     hintText: _scope == EditorSearchScope.all
                         ? 'Search all notes'
                         : 'Search this document',
-                    hintStyle: TextStyle(color: tokens.textSubtle, fontSize: 14),
                   ),
                 ),
               ),
-              if (inline && xl && !hasQuery)
+              if (inline && xl && !hasQuery && !tight)
                 Container(
-                  margin: const EdgeInsets.only(right: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  margin: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: tokens.surfaceSoft,
                     borderRadius: BorderRadius.circular(999),
@@ -271,196 +333,100 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
                   child: Text(
                     OsShortcuts.detect().format('Mod+F'),
                     style: TextStyle(
-                      color: tokens.textMuted,
-                      fontSize: 10,
-                      fontFamily: tokens.monoFontFamily,
+                      color: tokens.textSubtle,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
               if (counter != null)
-                Text(
-                  counter,
-                  style: TextStyle(
-                    color: tokens.textSubtle,
-                    fontSize: 10.5,
-                    fontFamily: tokens.monoFontFamily,
-                  ),
-                ),
-              if (_hits.isNotEmpty) ...<Widget>[
-                const SizedBox(width: 4),
-                InkWell(
-                  onTap: () => _stepHit(-1),
-                  borderRadius: BorderRadius.circular(999),
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: Icon(
-                      Icons.keyboard_arrow_up,
-                      size: 16,
-                      color: tokens.textMuted,
+                Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: Text(
+                    counter,
+                    style: TextStyle(
+                      color: tokens.textSubtle,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                InkWell(
-                  onTap: () => _stepHit(1),
-                  borderRadius: BorderRadius.circular(999),
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: Icon(
-                      Icons.keyboard_arrow_down,
-                      size: 16,
-                      color: tokens.textMuted,
-                    ),
-                  ),
+              if (_hits.isNotEmpty && !cramped) ...<Widget>[
+                GlassOrb(
+                  tokens: tokens,
+                  icon: Icons.keyboard_arrow_up_rounded,
+                  tooltip: 'Previous match',
+                  size: 32,
+                  minTapTarget: orbTarget,
+                  variant: GlassOrbVariant.plain,
+                  iconColor: tokens.textMuted,
+                  onPressed: () => _stepHit(-1),
+                ),
+                GlassOrb(
+                  tokens: tokens,
+                  icon: Icons.keyboard_arrow_down_rounded,
+                  tooltip: 'Next match',
+                  size: 32,
+                  minTapTarget: orbTarget,
+                  variant: GlassOrbVariant.plain,
+                  iconColor: tokens.textMuted,
+                  onPressed: () => _stepHit(1),
                 ),
               ],
               if (_ctrl.text.isNotEmpty || widget.onClose != null)
-                InkWell(
-                  onTap: () {
+                GlassOrb(
+                  tokens: tokens,
+                  icon: Icons.close_rounded,
+                  tooltip: widget.onClose != null
+                      ? 'Close search'
+                      : 'Clear search',
+                  size: 32,
+                  minTapTarget: orbTarget,
+                  variant: GlassOrbVariant.plain,
+                  iconColor: tokens.textMuted,
+                  onPressed: () {
                     _clear();
                     widget.onClose?.call();
                   },
-                  borderRadius: BorderRadius.circular(999),
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: Icon(Icons.close, size: 15, color: tokens.textMuted),
-                  ),
-                ),
+                )
+              else
+                const SizedBox(width: 10),
             ],
-          ),
-        ),
+          );
+        },
+      ),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Center(
+          child: AnimatedContainer(
+            duration: GlassMetrics.motion(
+              context,
+              const Duration(milliseconds: 200),
+            ),
+            curve: Curves.easeOut,
+            constraints: BoxConstraints(maxWidth: pillMax),
+            child: capsule,
           ),
         ),
         if (_dropdownOpen && _ctrl.text.trim().isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: SlopGlassCard(
-              tokens: tokens,
-              strong: true,
-              borderRadius: 18,
-              padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.only(top: 8),
+            child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 240),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: <Widget>[
-                          _scopeChip(
-                            tokens,
-                            label: 'This page (${_hits.length})',
-                            selected: _scope == EditorSearchScope.page,
-                            onTap: () =>
-                                setState(() => _scope = EditorSearchScope.page),
-                          ),
-                          _scopeChip(
-                            tokens,
-                            label: 'All notes',
-                            selected: _scope == EditorSearchScope.all,
-                            onTap: () =>
-                                setState(() => _scope = EditorSearchScope.all),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (_scope == EditorSearchScope.page && _hits.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            'No matches on this page',
-                            style: TextStyle(
-                              color: tokens.textSubtle,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      if (_scope == EditorSearchScope.page)
-                        for (var i = 0; i < _hits.length; i++)
-                          InkWell(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: () {
-                              setState(() => _activeIndex = i);
-                              _emitHits();
-                              widget.onJumpToWorldY(_hits[i].worldY);
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: i == _activeIndex
-                                    ? tokens.accentSoft
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                _hits[i].label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: tokens.text,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ),
-                      if (_scope == EditorSearchScope.all)
-                        if (otherPages.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
-                              'No matching pages in other notebooks',
-                              style: TextStyle(
-                                color: tokens.textSubtle,
-                                fontSize: 12,
-                              ),
-                            ),
-                          )
-                        else
-                          for (final pg in otherPages)
-                            InkWell(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: () {
-                                setState(() => _dropdownOpen = false);
-                                widget.onOpenPage(pg);
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 6,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Text(
-                                      pg.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: tokens.text,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    Text(
-                                      pg.snippet,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: tokens.textSubtle,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                    ],
-                  ),
+                constraints: BoxConstraints(
+                  maxWidth: pillMax.isFinite ? pillMax : double.infinity,
+                ),
+                child: GlassPopover(
+                  tokens: tokens,
+                  width: null,
+                  maxHeight: 300,
+                  padding: const EdgeInsets.all(10),
+                  scrollable: true,
+                  child: _buildResults(tokens, otherPages),
                 ),
               ),
             ),
@@ -469,32 +435,207 @@ class _EditorSearchBarState extends State<EditorSearchBar> {
     );
   }
 
-  Widget _scopeChip(
-    SlopTokens tokens, {
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: selected ? tokens.accentSoft : tokens.surfaceSoft,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? tokens.accent : tokens.glassBorder,
+  Widget _buildResults(SlopTokens tokens, List<NotePage> otherPages) {
+    Widget empty(String text) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      child: Text(
+        text,
+        style: TextStyle(color: tokens.textSubtle, fontSize: 12.5),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: BeadSelector<EditorSearchScope>(
+            tokens: tokens,
+            trackStyle: BeadTrackStyle.inset,
+            thickness: 36,
+            fontSize: 12,
+            selected: _scope,
+            onSelected: (v) => setState(() => _scope = v),
+            options: <BeadOption<EditorSearchScope>>[
+              BeadOption<EditorSearchScope>(
+                value: EditorSearchScope.page,
+                label: 'This page (${_hits.length})',
+              ),
+              const BeadOption<EditorSearchScope>(
+                value: EditorSearchScope.all,
+                label: 'All notes',
+              ),
+            ],
           ),
         ),
+        const SizedBox(height: 8),
+        if (_scope == EditorSearchScope.page && _hits.isEmpty)
+          empty('No matches on this page'),
+        if (_scope == EditorSearchScope.page)
+          for (var i = 0; i < _hits.length; i++)
+            _resultRow(
+              tokens,
+              active: i == _activeIndex,
+              onTap: () {
+                setState(() => _activeIndex = i);
+                _emitHits();
+                widget.onJumpToWorldY(_hits[i].worldY);
+              },
+              child: Text(
+                _hits[i].label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: i == _activeIndex ? tokens.markerInk : tokens.text,
+                  fontSize: 13,
+                  fontWeight: i == _activeIndex
+                      ? FontWeight.w600
+                      : FontWeight.w500,
+                ),
+              ),
+            ),
+        if (_scope == EditorSearchScope.all)
+          if (otherPages.isEmpty)
+            empty('No matching pages in other notebooks')
+          else
+            for (final pg in otherPages)
+              _resultRow(
+                tokens,
+                active: false,
+                onTap: () {
+                  setState(() => _dropdownOpen = false);
+                  widget.onOpenPage(pg);
+                },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      pg.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: tokens.text,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        fontFamily: tokens.serifFamily,
+                      ),
+                    ),
+                    if (pg.snippet.isNotEmpty)
+                      Text(
+                        pg.snippet,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textSubtle,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+        ..._buildCommandRows(tokens),
+      ],
+    );
+  }
+
+  List<Widget> _buildCommandRows(SlopTokens tokens) {
+    final cmds = _matchingCommands();
+    if (cmds.isEmpty) return const <Widget>[];
+    return <Widget>[
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
         child: Text(
-          label,
+          'Commands',
           style: TextStyle(
-            color: selected ? tokens.accent : tokens.textMuted,
-            fontSize: 11,
+            color: tokens.textSubtle,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
         ),
+      ),
+      for (final c in cmds)
+        _resultRow(
+          tokens,
+          key: ValueKey<String>('editor-search-command-${c.id}'),
+          active: false,
+          onTap: () {
+            _clear();
+            _focusNode.unfocus();
+            widget.onClose?.call();
+            c.run();
+          },
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: tokens.accentSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  c.icon ?? Icons.bolt_rounded,
+                  size: 14,
+                  color: tokens.accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  c.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (c.hint != null)
+                Text(
+                  c.hint!,
+                  style: TextStyle(color: tokens.textSubtle, fontSize: 11.5),
+                ),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  /// Result row: a capsule that fills softly on hover; the active hit is
+  /// marked with the marker yellow (the spec's search-hit cue).
+  Widget _resultRow(
+    SlopTokens tokens, {
+    Key? key,
+    required bool active,
+    required VoidCallback onTap,
+    required Widget child,
+  }) {
+    return GlassPressable(
+      key: key,
+      onPressed: onTap,
+      selected: active,
+      pressScale: 0.98,
+      builder: (context, state) => AnimatedContainer(
+        duration: GlassMetrics.motion(context, GlassMetrics.press),
+        margin: const EdgeInsets.only(bottom: 2),
+        constraints: const BoxConstraints(minHeight: 38),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        alignment: Alignment.centerLeft,
+        decoration: BoxDecoration(
+          color: active
+              ? tokens.marker.withValues(alpha: 0.55)
+              : (state.hovered || state.pressed
+                    ? tokens.surfaceSoftHover
+                    : Colors.transparent),
+          borderRadius: BorderRadius.circular(999),
+          border: state.focused
+              ? Border.all(color: tokens.accent, width: 2)
+              : null,
+        ),
+        child: child,
       ),
     );
   }

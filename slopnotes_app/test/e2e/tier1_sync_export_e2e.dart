@@ -123,7 +123,7 @@ void registerTier1SyncExportTests() {
       await pumpSafe(tester, const Duration(milliseconds: 200));
 
       expect(find.byType(SharePdfPopover), findsOneWidget);
-      expect(find.text('PDF READY'), findsOneWidget);
+      expect(find.text('PDF ready'), findsOneWidget);
 
       await tester.tap(find.text('Share PDF').last);
       await pumpSafe(tester, const Duration(milliseconds: 80));
@@ -361,7 +361,7 @@ void registerTier1SyncExportTests() {
       await pumpSafe(tester, const Duration(milliseconds: 80));
 
       expect(find.byType(Dialog), findsOneWidget);
-      expect(find.text('To-Do List'), findsOneWidget);
+      expect(find.text('To-do list'), findsOneWidget);
 
       await tester.enterText(
         find.descendant(

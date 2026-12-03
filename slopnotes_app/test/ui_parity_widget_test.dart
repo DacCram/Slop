@@ -61,7 +61,7 @@ void main() {
     expect(find.text('Notebooks'), findsOneWidget);
     expect(find.textContaining('On your desk'), findsOneWidget);
     expect(find.text('Your fortnight'), findsOneWidget);
-    expect(find.text('RECENT PAGES'), findsOneWidget);
+    expect(find.text('Recent pages'), findsOneWidget);
   });
 
   testWidgets('AccountingShapeLayer ignores pointer when inkToolActive is true',
@@ -175,13 +175,13 @@ void main() {
 
     expect(find.text('NO'), findsOneWidget);
     expect(find.text('Untitled Notebook'), findsOneWidget);
-    expect(find.text('1 sec · 1 page'), findsOneWidget);
-    expect(find.text('TITLE'), findsOneWidget);
-    expect(find.text('CODE (OPTIONAL)'), findsOneWidget);
-    expect(find.text('FOLDER (OPTIONAL)'), findsOneWidget);
-    expect(find.text('COVER JEWEL'), findsOneWidget);
+    expect(find.text('1 section, 1 page'), findsOneWidget);
+    expect(find.text('Title'), findsOneWidget);
+    expect(find.text('Code (optional)'), findsOneWidget);
+    expect(find.text('Folder (optional)'), findsOneWidget);
+    expect(find.text('Cover colour'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
-    expect(find.text('Create Notebook'), findsOneWidget);
+    expect(find.text('Create notebook'), findsOneWidget);
   });
 
   testWidgets('NewNotebookModal renders without overflow on 390x844 phone width', (
@@ -233,7 +233,7 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Create Notebook'));
+    await tester.tap(find.text('Create notebook'));
     await tester.pumpAndSettle();
     expect(result?.title, 'Corporate Finance');
     expect(result?.folder, 'University');
@@ -384,7 +384,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final exportBtn = find.text('Export .json Backup');
+    final exportBtn = find.text('Export .json backup');
     await tester.ensureVisible(exportBtn);
     await tester.tap(exportBtn);
     await tester.pumpAndSettle();

@@ -49,7 +49,11 @@ void main() {
   });
 
   test('SlopSurfaceMode.system matches ca6c104 light/dark tokens regardless of shadeIndex', () {
-    for (final preset in SlopThemePreset.values) {
+    // The Ink preset deliberately swaps the system palette for the redesign's
+    // desk mist / paper / graphite tokens (see glass_components_test.dart).
+    for (final preset in SlopThemePreset.values.where(
+      (p) => p != SlopThemePreset.ink,
+    )) {
       final light = SlopTokens.resolve(
         surfaceMode: SlopSurfaceMode.system,
         shadeIndex: 3,
@@ -150,7 +154,7 @@ void main() {
     const defaults = SlopSettings();
     expect(defaults.surfaceMode, SlopSurfaceMode.system);
     expect(defaults.shadeIndex, 0);
-    expect(defaults.themePreset, SlopThemePreset.terracotta);
+    expect(defaults.themePreset, SlopThemePreset.ink);
     expect(defaults.fontMode, SlopFontMode.sans);
     expect(defaults.penColorHex, '#000000');
     expect(defaults.penThickness, 3.0);
@@ -274,7 +278,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey<String>('notes-theme-picker-popover')), findsOneWidget);
-    expect(find.text('SURFACE MODE'), findsOneWidget);
+    expect(find.text('Surface mode'), findsOneWidget);
     expect(find.text('Auto OS'), findsOneWidget);
     // Intensity Shade is hidden in Auto/system mode.
     expect(find.byKey(const ValueKey<String>('notes-surface-shade-palette')), findsNothing);
@@ -364,8 +368,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey<String>('btn-toggle-appearance')));
     await tester.pumpAndSettle();
-    expect(find.text('THEME COLOUR'), findsOneWidget);
-    expect(find.text('TYPOGRAPHY'), findsOneWidget);
+    expect(find.text('Theme colour'), findsOneWidget);
+    expect(find.text('Typography'), findsOneWidget);
   });
 
   test('SlopSettings.fromJson defaults missing shadeIndex to mode default and safely handles malformed types', () {

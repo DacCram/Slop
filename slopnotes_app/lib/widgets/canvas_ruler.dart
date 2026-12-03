@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart' show EagerGestureRecognizer;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 
 class RulerState {
   const RulerState({
@@ -237,22 +238,13 @@ class _CanvasRulerOverlayState extends State<CanvasRulerOverlay> {
                       ),
                     );
                   },
-                  child: Container(
+                  child: GlassSurface(
+                    tokens: tokens,
+                    strong: true,
+                    radius: 28,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
+                      horizontal: 12,
                       vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.glassStrong,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: tokens.glassBorderStrong),
-                      boxShadow: <BoxShadow>[
-                        BoxShadow(
-                          color: tokens.glassShadowColor,
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
                     ),
                     child: Column(
                       children: <Widget>[
@@ -285,19 +277,24 @@ class _CanvasRulerOverlayState extends State<CanvasRulerOverlay> {
                               const SizedBox(width: 6),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
+                                  horizontal: 9,
+                                  vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
                                   color: tokens.accentSoft,
-                                  borderRadius: BorderRadius.circular(999),
+                                  borderRadius: BorderRadius.circular(
+                                    GlassMetrics.capsuleRadius,
+                                  ),
                                 ),
                                 child: Text(
                                   '$deg°',
                                   style: TextStyle(
-                                    color: tokens.text,
-                                    fontSize: 11,
+                                    color: tokens.accent,
+                                    fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
+                                    fontFeatures: const <FontFeature>[
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -310,7 +307,9 @@ class _CanvasRulerOverlayState extends State<CanvasRulerOverlay> {
                                   ),
                                   decoration: BoxDecoration(
                                     color: tokens.surfaceSoft,
-                                    borderRadius: BorderRadius.circular(999),
+                                    borderRadius: BorderRadius.circular(
+                                      GlassMetrics.capsuleRadius,
+                                    ),
                                   ),
                                   child: Text(
                                     '${ruler.length.round()}px',
@@ -369,20 +368,24 @@ class _CanvasRulerOverlayState extends State<CanvasRulerOverlay> {
                                 },
                                 child: Tooltip(
                                   message: 'Drag to rotate ruler',
-                                  child: Container(
-                                    width: 28,
-                                    height: 28,
-                                    decoration: BoxDecoration(
-                                      color: tokens.surfaceSoft,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: tokens.glassBorderStrong,
+                                  child: MouseRegion(
+                                    cursor: SystemMouseCursors.grab,
+                                    child: Container(
+                                      width: GlassMetrics.orbSmall,
+                                      height: GlassMetrics.orbSmall,
+                                      decoration: BoxDecoration(
+                                        color: tokens.accentSoft,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: tokens.accent
+                                              .withValues(alpha: 0.35),
+                                        ),
                                       ),
-                                    ),
-                                    child: Icon(
-                                      Icons.sync,
-                                      size: 14,
-                                      color: tokens.text,
+                                      child: Icon(
+                                        Icons.sync,
+                                        size: 15,
+                                        color: tokens.accent,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -443,15 +446,7 @@ class _CanvasRulerOverlayState extends State<CanvasRulerOverlay> {
                       _resizeEnd(isRight: false, deltaLocal: d.delta),
                   child: Tooltip(
                     message: 'Resize ruler',
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: tokens.accent, width: 2),
-                      ),
-                    ),
+                    child: _RulerEndCap(tokens: tokens),
                   ),
                 ),
               ),
@@ -465,20 +460,43 @@ class _CanvasRulerOverlayState extends State<CanvasRulerOverlay> {
                       _resizeEnd(isRight: true, deltaLocal: d.delta),
                   child: Tooltip(
                     message: 'Resize ruler',
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: tokens.accent, width: 2),
-                      ),
-                    ),
+                    child: _RulerEndCap(tokens: tokens),
                   ),
                 ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Circular resize end-cap: paper knob with an ink-blue ring and one soft
+/// shadow.
+class _RulerEndCap extends StatelessWidget {
+  const _RulerEndCap({required this.tokens});
+
+  final SlopTokens tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeLeftRight,
+      child: Container(
+        width: 20,
+        height: 20,
+        decoration: BoxDecoration(
+          color: tokens.paper,
+          shape: BoxShape.circle,
+          border: Border.all(color: tokens.accent, width: 2),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: tokens.glassShadowColor,
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
       ),
     );
@@ -565,12 +583,15 @@ class _RulerStylusBlockedOrbState extends State<_RulerStylusBlockedOrb> {
             (EagerGestureRecognizer instance) {},
           ),
         },
-        child: SlopOrbButton(
+        child: GlassOrb(
           tokens: widget.tokens,
           tooltip: widget.tooltip,
           icon: widget.icon,
-          size: 28,
-          onTap: () {
+          size: GlassMetrics.orbSmall,
+          iconSize: 15,
+          // Fits the 36px control row of the 64px ruler band.
+          minTapTarget: 0,
+          onPressed: () {
             if (_lastDownWasStylus) return;
             widget.onTap();
           },

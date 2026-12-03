@@ -6,13 +6,17 @@ enum EraserMode { stroke, pixel }
 
 enum LassoMode { freeform, rect }
 
+/// Which screen edge the editor's vertical tool rail sits on (redesign).
+/// Serialised by name: 'left' (default) or 'right'.
+enum ToolRailSide { left, right }
+
 @immutable
 class SlopSettings {
   const SlopSettings({
     this.surfaceMode = SlopSurfaceMode.system,
     this.shadeIndex = 0,
     this.surfaceShades = const <String, int>{},
-    this.themePreset = SlopThemePreset.terracotta,
+    this.themePreset = SlopThemePreset.ink,
     this.fontMode = SlopFontMode.sans,
     this.penThickness = 3.0,
     this.penColorHex = '#000000',
@@ -39,6 +43,7 @@ class SlopSettings {
     this.syncUserEmail = '',
     this.lastOpenPageId,
     this.lastOpenNotebookId,
+    this.toolRailSide = ToolRailSide.left,
   });
 
   final SlopSurfaceMode surfaceMode;
@@ -74,6 +79,12 @@ class SlopSettings {
   final String syncUserEmail;
   final String? lastOpenPageId;
   final String? lastOpenNotebookId;
+
+  /// Editor tool rail edge (left default, right for left-handed writers).
+  final ToolRailSide toolRailSide;
+
+  /// Convenience for layout code.
+  bool get toolRailOnRight => toolRailSide == ToolRailSide.right;
 
   /// Website alias for [shapeSnapEnabled].
   bool get holdToSnap => shapeSnapEnabled;
@@ -125,6 +136,7 @@ class SlopSettings {
     bool clearLastOpenPageId = false,
     String? lastOpenNotebookId,
     bool clearLastOpenNotebookId = false,
+    ToolRailSide? toolRailSide,
   }) {
     return SlopSettings(
       surfaceMode: surfaceMode ?? this.surfaceMode,
@@ -165,6 +177,7 @@ class SlopSettings {
       lastOpenNotebookId: clearLastOpenNotebookId
           ? null
           : (lastOpenNotebookId ?? this.lastOpenNotebookId),
+      toolRailSide: toolRailSide ?? this.toolRailSide,
     );
   }
 
@@ -200,6 +213,7 @@ class SlopSettings {
     'syncUserEmail': syncUserEmail,
     'lastOpenPageId': lastOpenPageId,
     'lastOpenNotebookId': lastOpenNotebookId,
+    'toolRailSide': toolRailSide.name,
   };
 
   static SlopSettings fromJson(Map<String, Object?> map) {
@@ -218,7 +232,7 @@ class SlopSettings {
       themePreset: _enumByName(
         SlopThemePreset.values,
         (map['themePreset'] ?? map['preset'])?.toString(),
-        SlopThemePreset.terracotta,
+        SlopThemePreset.ink,
       ),
       fontMode: _parseFontMode(map['fontMode']?.toString()),
       penThickness:
@@ -285,6 +299,11 @@ class SlopSettings {
       syncUserEmail: map['syncUserEmail']?.toString() ?? '',
       lastOpenPageId: map['lastOpenPageId']?.toString(),
       lastOpenNotebookId: map['lastOpenNotebookId']?.toString(),
+      toolRailSide: _enumByName(
+        ToolRailSide.values,
+        map['toolRailSide']?.toString().trim().toLowerCase(),
+        ToolRailSide.left,
+      ),
     );
   }
 }

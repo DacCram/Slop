@@ -83,7 +83,7 @@ void main() {
 
     // Private URL returns 403 error message cleanly
     await tester.enterText(find.byType(TextField).at(1), 'http://127.0.0.1/test');
-    await tester.tap(find.text('Fetch Page'));
+    await tester.tap(find.text('Fetch page'));
     await tester.pumpAndSettle();
     expect(
       find.text('Private or local network URLs are not allowed'),
@@ -95,12 +95,12 @@ void main() {
       find.byType(TextField).at(1),
       'https://example.com/ifrs15',
     );
-    await tester.tap(find.text('Fetch Page'));
+    await tester.tap(find.text('Fetch page'));
     await tester.pumpAndSettle();
     expect(find.text('IFRS 15 Revenue Summary'), findsOneWidget);
 
     // Save as Annotatable Page creates blank page with PDF printout
-    await tester.tap(find.text('Save as Annotatable Page'));
+    await tester.tap(find.text('Save as annotatable page'));
     await tester.pumpAndSettle();
 
     expect(opened, hasLength(1));

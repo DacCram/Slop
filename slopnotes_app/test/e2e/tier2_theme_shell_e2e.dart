@@ -240,7 +240,7 @@ void registerTier2ThemeShellTests() {
       final nb = await h.workspaceStore.createNotebook('Solo Folder NB', folder: 'TempDir');
       await h.mount(tester);
 
-      await tester.tap(find.text('TempDir').first);
+      await ensureAndTap(tester, find.text('TempDir').first);
       await pumpSafe(tester, const Duration(milliseconds: 60));
       await h.workspaceStore.deleteNotebook(nb.id);
       await pumpSafe(tester, const Duration(milliseconds: 80));
@@ -551,7 +551,7 @@ void registerTier2ThemeShellTests() {
       final h = await E2EAppHarness.create();
       await h.mount(tester, viewport: E2EViewport.phoneBoundary480);
       expect(
-        find.textContaining('READ-ONLY COMPANION'),
+        find.text('Read-only companion'),
         findsOneWidget,
         reason: '480px width must activate MobileShell',
       );
@@ -562,7 +562,7 @@ void registerTier2ThemeShellTests() {
         final h2 = await E2EAppHarness.create();
         await h2.mount(tester, viewport: E2EViewport.desktopBoundary481);
         expect(find.text('Notebooks'), findsOneWidget);
-        expect(find.textContaining('READ-ONLY COMPANION'), findsNothing);
+        expect(find.text('Read-only companion'), findsNothing);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -584,7 +584,7 @@ void registerTier2ThemeShellTests() {
       final h = await E2EAppHarness.create(seedStarterWorkspace: false);
       await h.mount(tester, viewport: E2EViewport.phone);
 
-      expect(find.textContaining('READ-ONLY COMPANION'), findsOneWidget);
+      expect(find.text('Read-only companion'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -605,7 +605,7 @@ void registerTier2ThemeShellTests() {
         (tester) async {
       final h = await E2EAppHarness.create();
       await h.mount(tester, viewport: E2EViewport.phone);
-      expect(find.textContaining('READ-ONLY COMPANION'), findsOneWidget);
+      expect(find.text('Read-only companion'), findsOneWidget);
 
       setE2EViewport(tester, E2EViewport.desktop);
       await pumpSafe(tester, const Duration(milliseconds: 100));

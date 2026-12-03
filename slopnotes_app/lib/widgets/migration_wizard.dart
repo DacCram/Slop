@@ -14,6 +14,7 @@ import '../sync/migration_service.dart';
 import '../sync/sync_engine.dart';
 import '../sync/web_schema_mapper.dart';
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 
 /// First-run migration & backup wizard. Three routes, no master-key entry:
 ///  * connect an account (Google sign-in on the website + pairing/device code),
@@ -459,41 +460,57 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
     return SlopGlassModal(
       tokens: t,
       maxWidth: 780,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Row(
             children: <Widget>[
+              Container(
+                width: GlassMetrics.orbMedium,
+                height: GlassMetrics.orbMedium,
+                decoration: BoxDecoration(
+                  color: t.accentSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  widget.firstRun
+                      ? Icons.waving_hand_outlined
+                      : Icons.cloud_sync_outlined,
+                  size: 20,
+                  color: t.accent,
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   widget.firstRun
                       ? 'Welcome to SlopNotes'
-                      : 'Backups, Migration & Restore',
+                      : 'Backups, migration and restore',
                   style: TextStyle(
                     color: t.text,
-                    fontSize: 21,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w500,
                     fontFamily: t.serifFamily,
                   ),
                 ),
               ),
-              SlopOrbButton(
+              GlassOrb(
                 tokens: t,
-                icon: Icons.close,
-                size: 32,
-                onTap: _close,
+                icon: Icons.close_rounded,
+                size: GlassMetrics.orbMedium,
+                onPressed: _close,
                 tooltip: 'Close migration',
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             'Bring your notebooks, ink and printouts across, or export a local .json snapshot. Nothing on the website is deleted.',
-            style: TextStyle(color: t.textMuted, fontSize: 12.5),
+            style: TextStyle(color: t.textMuted, fontSize: 13, height: 1.4),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Flexible(
             child: SingleChildScrollView(
               child: Column(
@@ -501,16 +518,21 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
                 children: <Widget>[
                   _section(
                     t,
-                    icon: Icons.cloud_sync,
-                    title: '1 · Connect account',
+                    step: 1,
+                    icon: Icons.cloud_sync_outlined,
+                    title: 'Connect account',
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         Text(
                           'Sign in with Google on the website, then approve a short-lived pairing code or device code here.',
-                          style: TextStyle(color: t.textMuted, fontSize: 12),
+                          style: TextStyle(
+                            color: t.textMuted,
+                            fontSize: 12.5,
+                            height: 1.4,
+                          ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                         SlopGlassTextField(
                           tokens: t,
                           controller: _pairCtrl,
@@ -518,66 +540,82 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
                           maxLength: 8,
                           onSubmitted: (_) => _connectPairing(),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
                           children: <Widget>[
-                            SlopGlassButton(
+                            GlassCapsule(
                               tokens: t,
                               label: 'Connect with code',
-                              icon: Icons.link,
-                              primary: true,
+                              icon: Icons.link_rounded,
+                              variant: GlassCapsuleVariant.primary,
                               loading: _busy,
                               onPressed: _connectPairing,
                             ),
-                            SlopGlassButton(
+                            GlassCapsule(
                               tokens: t,
                               label: 'Start device sign-in',
-                              icon: Icons.devices,
+                              icon: Icons.devices_outlined,
                               onPressed: _startDeviceAuth,
                             ),
                           ],
                         ),
                         if (_deviceUserCode != null) ...<Widget>[
-                          const SizedBox(height: 8),
-                          SelectableText(
-                            'Code: $_deviceUserCode\n${_deviceUrl ?? ''}',
-                            style: TextStyle(color: t.accent, fontSize: 12),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: t.accentSoft,
+                              borderRadius: BorderRadius.circular(22),
+                            ),
+                            child: SelectableText(
+                              'Code: $_deviceUserCode\n${_deviceUrl ?? ''}',
+                              style: TextStyle(
+                                color: t.accent,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                         ],
                       ],
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   _section(
                     t,
+                    step: 2,
                     icon: Icons.file_upload_outlined,
-                    title: '2 · Local JSON backup & restore',
+                    title: 'Local JSON backup and restore',
                     child: Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: <Widget>[
-                        SlopGlassButton(
+                        GlassCapsule(
                           tokens: t,
                           label: 'Choose website backup JSON',
-                          icon: Icons.folder_open,
+                          icon: Icons.folder_open_outlined,
                           onPressed: _busy ? null : _importFile,
                         ),
-                        SlopGlassButton(
+                        GlassCapsule(
                           tokens: t,
-                          label: 'Export .json Backup',
-                          icon: Icons.download_outlined,
+                          label: 'Export .json backup',
+                          icon: Icons.download_rounded,
                           onPressed: _busy ? null : _exportBackupJson,
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   _section(
                     t,
-                    icon: Icons.drive_folder_upload,
-                    title: '3 · Import latest Drive backup',
+                    step: 3,
+                    icon: Icons.drive_folder_upload_outlined,
+                    title: 'Import latest Drive backup',
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
@@ -585,60 +623,42 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
                           spacing: 8,
                           runSpacing: 8,
                           children: <Widget>[
-                            SlopGlassButton(
+                            GlassCapsule(
                               tokens: t,
                               label: 'List Drive backups',
-                              icon: Icons.refresh,
+                              icon: Icons.refresh_rounded,
                               onPressed: _listDrive,
                             ),
-                            SlopGlassButton(
+                            GlassCapsule(
                               tokens: t,
                               label: 'Import selected backup',
-                              icon: Icons.download,
-                              primary: true,
+                              icon: Icons.download_rounded,
+                              variant: GlassCapsuleVariant.primary,
                               loading: _busy,
-                              onPressed:
-                                  _selectedBackup == null ? null : _importDriveBackup,
+                              onPressed: _selectedBackup == null
+                                  ? null
+                                  : _importDriveBackup,
                             ),
                           ],
                         ),
                         if (_driveBackups.isNotEmpty) ...<Widget>[
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 10),
                           SizedBox(
-                            height: 132,
+                            height: 168,
                             child: ListView.builder(
                               itemCount: _driveBackups.length,
                               itemBuilder: (context, i) {
                                 final b = _driveBackups[i];
-                                final selected = b.id == _selectedBackup?.id;
-                                return InkWell(
-                                  borderRadius: BorderRadius.circular(999),
-                                  onTap: () =>
-                                      setState(() => _selectedBackup = b),
-                                  child: Container(
-                                    margin: const EdgeInsets.only(bottom: 6),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: selected
-                                          ? t.accentSoft
-                                          : t.surfaceSoft,
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(
-                                        color: selected
-                                            ? t.accent
-                                            : t.glassBorder,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '${b.name} · ${b.notebookCount} notebooks · ${b.pageCount} pages · ${b.createdTime}',
-                                      style: TextStyle(
-                                        color: t.text,
-                                        fontSize: 11.5,
-                                      ),
-                                    ),
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: _DriveBackupRow(
+                                    tokens: t,
+                                    name: b.name,
+                                    detail:
+                                        '${b.notebookCount} notebooks, ${b.pageCount} pages, ${b.createdTime}',
+                                    selected: b.id == _selectedBackup?.id,
+                                    onPressed: () =>
+                                        setState(() => _selectedBackup = b),
                                   ),
                                 );
                               },
@@ -649,28 +669,63 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
                     ),
                   ),
                   if (_notice != null) ...<Widget>[
-                    const SizedBox(height: 10),
-                    Text(_notice!, style: TextStyle(color: t.accent, fontSize: 12)),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+                      decoration: BoxDecoration(
+                        color: t.accentSoft,
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: t.paper,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.info_outline_rounded,
+                              size: 16,
+                              color: t.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _notice!,
+                              style: TextStyle(
+                                color: t.accent,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                   if (_report != null) ...<Widget>[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     _reportView(t, _report!),
                   ],
-                  const SizedBox(height: 10),
-                  SlopGlassButton(
+                  const SizedBox(height: 14),
+                  GlassCapsule(
                     tokens: t,
                     label: 'Fetch missing files',
-                    icon: Icons.cloud_download,
+                    icon: Icons.cloud_download_outlined,
                     onPressed: _autoFetchMissing,
                     expand: true,
                   ),
-                  const SizedBox(height: 12),
-                  SlopGlassButton(
+                  const SizedBox(height: 10),
+                  GlassCapsule(
                     tokens: t,
                     label: widget.firstRun ? 'Start with SlopNotes' : 'Done',
                     onPressed: _close,
                     expand: true,
-                    primary: true,
+                    height: 46,
+                    variant: GlassCapsuleVariant.primary,
                   ),
                 ],
               ),
@@ -683,34 +738,54 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
 
   Widget _section(
     SlopTokens t, {
+    required int step,
     required IconData icon,
     required String title,
     required Widget child,
   }) {
-    return SlopGlassSurface(
+    return GlassSurface(
       tokens: t,
-      padding: const EdgeInsets.all(14),
-      borderRadius: 24,
+      blur: false,
+      shadow: false,
+      radius: 26,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Row(
             children: <Widget>[
-              Icon(icon, size: 16, color: t.accent),
-              const SizedBox(width: 8),
+              Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: t.graphite,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  '$step',
+                  style: TextStyle(
+                    color: t.onGraphite,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   title,
                   style: TextStyle(
                     color: t.text,
-                    fontSize: 13,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
+              Icon(icon, size: 18, color: t.textSubtle),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           child,
         ],
       ),
@@ -719,7 +794,6 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
 
   Widget _reportView(SlopTokens t, MigrationReport report) {
     final rows = <List<String>>[
-      const <String>['Entity', 'Source', 'Imported'],
       for (final entry in report.importedCounts.toMap().entries)
         <String>[
           entry.key,
@@ -727,50 +801,215 @@ class _MigrationWizardDialogState extends State<MigrationWizardDialog> {
           '${entry.value}',
         ],
     ];
-    return SlopGlassSurface(
+    final statusColor = report.verified ? t.success : t.error;
+    TextStyle head() => TextStyle(
+          color: t.textSubtle,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+        );
+    return GlassSurface(
       tokens: t,
-      padding: const EdgeInsets.all(12),
-      borderRadius: 20,
+      blur: false,
+      shadow: false,
+      radius: 24,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Text(
-            'Migration report · verified=${report.verified}',
-            style: TextStyle(
-              color: report.verified ? t.success : t.error,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-            ),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'Migration report',
+                  style: TextStyle(
+                    color: t.text,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      report.verified
+                          ? Icons.check_circle_rounded
+                          : Icons.error_outline_rounded,
+                      size: 14,
+                      color: statusColor,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      report.verified ? 'Verified' : 'Has issues',
+                      style: TextStyle(
+                        color: statusColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              Expanded(child: Text('Entity', style: head())),
+              SizedBox(width: 64, child: Text('Source', style: head())),
+              SizedBox(width: 64, child: Text('Imported', style: head())),
+            ],
+          ),
+          const SizedBox(height: 4),
           for (final row in rows)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
                 children: <Widget>[
                   Expanded(
-                    child: Text(row[0], style: TextStyle(color: t.textMuted, fontSize: 11)),
+                    child: Text(
+                      row[0],
+                      style: TextStyle(color: t.textMuted, fontSize: 12),
+                    ),
                   ),
                   SizedBox(
-                    width: 52,
-                    child: Text(row[1], style: TextStyle(color: t.text, fontSize: 11)),
+                    width: 64,
+                    child: Text(
+                      row[1],
+                      style: TextStyle(color: t.text, fontSize: 12),
+                    ),
                   ),
                   SizedBox(
-                    width: 52,
-                    child: Text(row[2], style: TextStyle(color: t.text, fontSize: 11)),
+                    width: 64,
+                    child: Text(
+                      row[2],
+                      style: TextStyle(color: t.text, fontSize: 12),
+                    ),
                   ),
                 ],
               ),
             ),
           for (final warning in report.warnings)
             Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                warning,
-                style: TextStyle(color: t.error, fontSize: 11),
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      Icons.warning_amber_rounded,
+                      size: 14,
+                      color: t.error,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      warning,
+                      style: TextStyle(color: t.error, fontSize: 12),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Selectable Drive backup capsule with a circular radio mark.
+class _DriveBackupRow extends StatelessWidget {
+  const _DriveBackupRow({
+    required this.tokens,
+    required this.name,
+    required this.detail,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final SlopTokens tokens;
+  final String name;
+  final String detail;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tokens;
+    return GlassPressable(
+      selected: selected,
+      onPressed: onPressed,
+      builder: (context, state) => Container(
+        padding: const EdgeInsets.fromLTRB(10, 8, 18, 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? t.accentSoft
+              : (state.hovered ? t.surfaceSoftHover : t.surfaceSoft),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected || state.focused ? t.accent : t.glassBorder,
+          ),
+        ),
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 22,
+              height: 22,
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected ? t.accent : t.glassBorderStrong,
+                  width: 2,
+                ),
+              ),
+              child: selected
+                  ? DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: t.accent,
+                        shape: BoxShape.circle,
+                      ),
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: t.text,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    detail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: t.textMuted, fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

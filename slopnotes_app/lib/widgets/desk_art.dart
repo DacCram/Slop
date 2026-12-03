@@ -5,16 +5,22 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/slop_theme.dart';
 
-/// A hand-drawn ink underline that writes itself once when it mounts.
+/// A hand-drawn ink underline. By default it writes itself once when it
+/// mounts; pass `animate: false` to draw it finished straight away (the
+/// glass redesign keeps motion for answers to the user only).
 class InkUnderline extends StatefulWidget {
   const InkUnderline({
     super.key,
     required this.color,
     this.height = 14,
+    this.animate = true,
   });
 
   final Color color;
   final double height;
+
+  /// When false the stroke is drawn complete with no entrance animation.
+  final bool animate;
 
   @override
   State<InkUnderline> createState() => _InkUnderlineState();
@@ -36,7 +42,12 @@ class _InkUnderlineState extends State<InkUnderline>
     _ctrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: _totalMs),
-    )..forward();
+    );
+    if (widget.animate) {
+      _ctrl.forward();
+    } else {
+      _ctrl.value = 1.0;
+    }
   }
 
   @override
@@ -53,7 +64,7 @@ class _InkUnderlineState extends State<InkUnderline>
       builder: (context, _) {
         final double mainT;
         final double flickT;
-        if (reduceMotion) {
+        if (reduceMotion || !widget.animate) {
           mainT = 1.0;
           flickT = 1.0;
         } else {
@@ -463,4 +474,101 @@ class SlopFolio extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A sheet of ruled paper lying on the desk: opaque paper, faint ruling, a
+/// soft margin line and one ambient shadow. Content, not chrome, so no glass.
+class RuledSheet extends StatelessWidget {
+  const RuledSheet({
+    super.key,
+    required this.tokens,
+    this.width = 140,
+    this.height = 176,
+    this.radius = 16,
+    this.lineGap = 16,
+    this.showMargin = true,
+    this.child,
+  });
+
+  final SlopTokens tokens;
+  final double width;
+  final double height;
+  final double radius;
+  final double lineGap;
+  final bool showMargin;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: tokens.paper,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: tokens.glassBorder),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: tokens.glassShadow,
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: CustomPaint(
+          painter: _RuledSheetPainter(
+            line: tokens.text.withValues(alpha: tokens.isDark ? 0.10 : 0.07),
+            margin: tokens.accent.withValues(alpha: 0.22),
+            gap: lineGap,
+            showMargin: showMargin,
+          ),
+          child: child == null ? null : Center(child: child),
+        ),
+      ),
+    );
+  }
+}
+
+class _RuledSheetPainter extends CustomPainter {
+  _RuledSheetPainter({
+    required this.line,
+    required this.margin,
+    required this.gap,
+    required this.showMargin,
+  });
+
+  final Color line;
+  final Color margin;
+  final double gap;
+  final bool showMargin;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (gap <= 0) return;
+    final rule = Paint()
+      ..color = line
+      ..strokeWidth = 1;
+    for (var y = gap * 1.75; y < size.height - gap * 0.5; y += gap) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), rule);
+    }
+    if (showMargin) {
+      final x = math.min(28.0, size.width * 0.2);
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, size.height),
+        Paint()
+          ..color = margin
+          ..strokeWidth = 1,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RuledSheetPainter oldDelegate) =>
+      oldDelegate.line != line ||
+      oldDelegate.margin != margin ||
+      oldDelegate.gap != gap ||
+      oldDelegate.showMargin != showMargin;
 }

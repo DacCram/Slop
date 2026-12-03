@@ -13,10 +13,14 @@ import '../services/pdf_exporter.dart';
 import '../services/workspace_store.dart';
 import '../theme/slop_theme.dart';
 import 'accounting_shape_layer.dart';
+import 'glass/glass.dart';
 import 'ink_painter.dart';
 
-/// Read-only phone companion page viewer matching `ca6c104:MobileReaderView.tsx`.
-/// Never renders editing dock tools (Pen, Highlighter, Eraser, Lasso).
+/// Read-only phone companion page viewer (feature parity with
+/// `c0ba99e:src/notes/mobile/MobileReaderView.tsx`): back, share as PDF, dark
+/// paper, full reading mode, double-tap / pinch / capsule zoom, and viewport
+/// persistence. Chrome is floating liquid glass; the page itself is opaque
+/// paper. Never renders editing dock tools (Pen, Highlighter, Eraser, Lasso).
 class MobileReaderView extends StatefulWidget {
   const MobileReaderView({
     super.key,
@@ -42,6 +46,9 @@ class _MobileReaderViewState extends State<MobileReaderView> {
   static const double _maxZoom = 2.5;
   static const double _doubleTapZoom = 1.75;
 
+  /// Floating header capsule height (orb hit targets plus capsule padding).
+  static const double _headerHeight = 56;
+
   final ScrollController _scrollCtrl = ScrollController();
   PagePayload? _payload;
   bool _loading = true;
@@ -53,6 +60,7 @@ class _MobileReaderViewState extends State<MobileReaderView> {
   bool _sharing = false;
   String? _shareMessage;
   Timer? _vpSaveTimer;
+  Timer? _shareMsgTimer;
 
   @override
   void initState() {
@@ -113,6 +121,7 @@ class _MobileReaderViewState extends State<MobileReaderView> {
       _flushViewportSave();
     }
     _vpSaveTimer?.cancel();
+    _shareMsgTimer?.cancel();
     _scrollCtrl.removeListener(_scheduleViewportSave);
     _scrollCtrl.dispose();
     super.dispose();
@@ -161,6 +170,7 @@ class _MobileReaderViewState extends State<MobileReaderView> {
     if (_sharing) return;
     final payload = _payload ?? await widget.workspace.loadPagePayload(widget.page.id);
     if (!mounted) return;
+    _shareMsgTimer?.cancel();
     setState(() {
       _sharing = true;
       _shareMessage = 'Preparing PDF…';
@@ -181,8 +191,20 @@ class _MobileReaderViewState extends State<MobileReaderView> {
       if (!mounted) return;
       setState(() => _shareMessage = 'Export failed: $e');
     } finally {
-      if (mounted) setState(() => _sharing = false);
+      if (mounted) {
+        setState(() => _sharing = false);
+        // The status capsule clears itself; a tap also dismisses it.
+        _shareMsgTimer = Timer(
+          const Duration(seconds: 4),
+          _dismissShareMessage,
+        );
+      }
     }
+  }
+
+  void _dismissShareMessage() {
+    _shareMsgTimer?.cancel();
+    if (mounted) setState(() => _shareMessage = null);
   }
 
   @override
@@ -190,6 +212,11 @@ class _MobileReaderViewState extends State<MobileReaderView> {
     final tokens = widget.tokens;
     final page = widget.page;
     final payload = _payload;
+    final notebook = widget.notebook;
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width < 360;
+    final orbSize = compact ? 34.0 : 38.0;
+    final pct = (_zoom * 100).round();
 
     return Scaffold(
       backgroundColor: tokens.bg,
@@ -198,211 +225,296 @@ class _MobileReaderViewState extends State<MobileReaderView> {
         child: SafeArea(
           child: Stack(
             children: <Widget>[
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  if (!_fullReading)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                      child: SlopGlassPill(
-                        tokens: tokens,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          children: <Widget>[
-                            SlopOrbButton(
-                              tokens: tokens,
-                              icon: Icons.arrow_back,
-                              tooltip: 'Back to Notebooks',
-                              size: 36,
-                              onTap: widget.onClose,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Text(
-                                    page.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: tokens.text,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                      fontFamily: tokens.serifFamily,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${widget.notebook?.title ?? 'Notebook'} · Read-only',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: tokens.textSubtle,
-                                      fontSize: 10.5,
-                                    ),
-                                  ),
-                                ],
+              // Page content scrolls beneath the floating glass chrome.
+              Positioned.fill(
+                child: _loading || payload == null
+                    ? Center(
+                        child: CircularProgressIndicator(color: tokens.accent),
+                      )
+                    : GestureDetector(
+                        onDoubleTap: _handleDoubleTap,
+                        onScaleStart: (_) => _pinchBaseZoom = _zoom,
+                        onScaleUpdate: (details) {
+                          if (details.pointerCount >= 2 ||
+                              (details.scale - 1.0).abs() > 0.02) {
+                            _setZoom(_pinchBaseZoom * details.scale);
+                          }
+                        },
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final baseW = math.max(
+                              240.0,
+                              constraints.maxWidth - 24.0,
+                            );
+                            final contentW = baseW * _zoom;
+                            return SingleChildScrollView(
+                              controller: _scrollCtrl,
+                              padding: EdgeInsets.fromLTRB(
+                                12,
+                                _fullReading ? 12 : 8 + _headerHeight + 12,
+                                12,
+                                92,
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            SlopOrbButton(
-                              tokens: tokens,
-                              icon: Icons.ios_share_outlined,
-                              tooltip: 'Share PDF',
-                              size: 36,
-                              onTap: _sharing ? null : () => unawaited(_sharePdf()),
-                            ),
-                            const SizedBox(width: 4),
-                            SlopOrbButton(
-                              tokens: tokens,
-                              icon: _darkPaper
-                                  ? Icons.light_mode_outlined
-                                  : Icons.dark_mode_outlined,
-                              tooltip: _darkPaper ? 'Light paper' : 'Dark paper',
-                              size: 36,
-                              active: _darkPaper,
-                              onTap: () =>
-                                  setState(() => _darkPaper = !_darkPaper),
-                            ),
-                            const SizedBox(width: 4),
-                            SlopOrbButton(
-                              tokens: tokens,
-                              icon: Icons.fullscreen,
-                              tooltip: 'Full reading mode',
-                              size: 36,
-                              onTap: () => setState(() => _fullReading = true),
-                            ),
-                          ],
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                physics: _zoom > 1.02
+                                    ? const ClampingScrollPhysics()
+                                    : const NeverScrollableScrollPhysics(),
+                                child: SizedBox(
+                                  width: contentW,
+                                  child: _buildReaderContent(
+                                    tokens,
+                                    page,
+                                    payload,
+                                    contentW,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
-                    ),
-                  Expanded(
-                    child: _loading || payload == null
-                        ? Center(
-                            child: CircularProgressIndicator(color: tokens.accent),
-                          )
-                        : GestureDetector(
-                            onDoubleTap: _handleDoubleTap,
-                            onScaleStart: (_) => _pinchBaseZoom = _zoom,
-                            onScaleUpdate: (details) {
-                              if (details.pointerCount >= 2 ||
-                                  (details.scale - 1.0).abs() > 0.02) {
-                                _setZoom(_pinchBaseZoom * details.scale);
-                              }
-                            },
-                            child: LayoutBuilder(
-                              builder: (context, constraints) {
-                                final baseW = math.max(
-                                  240.0,
-                                  constraints.maxWidth - 24.0,
-                                );
-                                final contentW = baseW * _zoom;
-                                return SingleChildScrollView(
-                                  controller: _scrollCtrl,
-                                  padding: const EdgeInsets.fromLTRB(
-                                    12,
-                                    8,
-                                    12,
-                                    88,
+              ),
+              if (!_fullReading)
+                Positioned(
+                  left: compact ? 8 : 12,
+                  right: compact ? 8 : 12,
+                  top: 8,
+                  child: GlassSurface(
+                    key: const ValueKey<String>('mobile-reader-header'),
+                    tokens: tokens,
+                    radius: GlassMetrics.capsuleRadius,
+                    padding: const EdgeInsets.fromLTRB(4, 5, 6, 5),
+                    child: SizedBox(
+                      height: _headerHeight - 10,
+                      child: Row(
+                        children: <Widget>[
+                          GlassOrb(
+                            tokens: tokens,
+                            icon: Icons.arrow_back_rounded,
+                            tooltip: 'Back to Notebooks',
+                            size: orbSize,
+                            variant: GlassOrbVariant.plain,
+                            onPressed: widget.onClose,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  page.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: tokens.text,
+                                    fontSize: 16,
+                                    height: 1.2,
+                                    fontWeight: FontWeight.w600,
+                                    fontFamily: tokens.serifFamily,
                                   ),
-                                  child: SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    physics: _zoom > 1.02
-                                        ? const ClampingScrollPhysics()
-                                        : const NeverScrollableScrollPhysics(),
-                                    child: SizedBox(
-                                      width: contentW,
-                                      child: _buildReaderContent(
-                                        tokens,
-                                        page,
-                                        payload,
-                                        contentW,
+                                ),
+                                const SizedBox(height: 2),
+                                Row(
+                                  children: <Widget>[
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        color: hexToColor(
+                                          notebook?.colorHex ?? '#2747C9',
+                                        ),
+                                        shape: BoxShape.circle,
                                       ),
                                     ),
-                                  ),
-                                );
-                              },
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        notebook?.title ?? 'Notebook',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: tokens.textSubtle,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Tooltip(
+                                      message: 'Read-only on phone',
+                                      child: Icon(
+                                        Icons.visibility_outlined,
+                                        size: 13,
+                                        color: tokens.textSubtle,
+                                        semanticLabel: 'Read-only',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
+                          const SizedBox(width: 4),
+                          GlassOrb(
+                            tokens: tokens,
+                            icon: Icons.ios_share_rounded,
+                            tooltip: 'Share PDF',
+                            size: orbSize,
+                            variant: GlassOrbVariant.plain,
+                            onPressed:
+                                _sharing ? null : () => unawaited(_sharePdf()),
+                          ),
+                          GlassOrb(
+                            tokens: tokens,
+                            icon: _darkPaper
+                                ? Icons.light_mode_outlined
+                                : Icons.dark_mode_outlined,
+                            tooltip: _darkPaper ? 'Light paper' : 'Dark paper',
+                            size: orbSize,
+                            variant: GlassOrbVariant.plain,
+                            active: _darkPaper,
+                            activeStyle: GlassOrbActiveStyle.ring,
+                            onPressed: () =>
+                                setState(() => _darkPaper = !_darkPaper),
+                          ),
+                          GlassOrb(
+                            tokens: tokens,
+                            icon: Icons.fullscreen_rounded,
+                            tooltip: 'Full reading mode',
+                            size: orbSize,
+                            variant: GlassOrbVariant.plain,
+                            onPressed: () =>
+                                setState(() => _fullReading = true),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ],
-              ),
+                ),
               if (_fullReading)
                 Positioned(
-                  right: 14,
-                  top: 14,
-                  child: SlopOrbButton(
+                  right: 12,
+                  top: 12,
+                  child: GlassOrb(
                     tokens: tokens,
-                    icon: Icons.fullscreen_exit,
+                    icon: Icons.fullscreen_exit_rounded,
                     tooltip: 'Exit reading mode',
-                    size: 42,
-                    onTap: () => setState(() => _fullReading = false),
+                    size: GlassMetrics.orbLarge - 4,
+                    blur: true,
+                    onPressed: () => setState(() => _fullReading = false),
                   ),
                 ),
               if (_shareMessage != null)
                 Positioned(
                   left: 16,
                   right: 16,
-                  bottom: 70,
+                  bottom: 76,
                   child: Center(
-                    child: SlopGlassPill(
-                      tokens: tokens,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 7,
-                      ),
-                      child: Text(
-                        _shareMessage!,
-                        style: TextStyle(color: tokens.text, fontSize: 12),
+                    child: GestureDetector(
+                      onTap: _sharing ? null : _dismissShareMessage,
+                      child: GlassSurface(
+                        tokens: tokens,
+                        strong: true,
+                        radius: GlassMetrics.capsuleRadius,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 9,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            if (_sharing) ...<Widget>[
+                              SizedBox(
+                                width: 13,
+                                height: 13,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: tokens.accent,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            Flexible(
+                              child: Text(
+                                _shareMessage!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: tokens.text,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               if (!_fullReading)
                 Positioned(
-                  right: 14,
-                  bottom: 14,
-                  child: SlopGlassPill(
+                  right: 12,
+                  bottom: 12,
+                  child: GlassSurface(
+                    key: const ValueKey<String>('mobile-reader-zoom'),
                     tokens: tokens,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
+                    radius: GlassMetrics.capsuleRadius,
+                    padding: const EdgeInsets.all(3),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        SlopOrbButton(
+                        GlassOrb(
                           tokens: tokens,
-                          icon: Icons.remove,
+                          icon: Icons.remove_rounded,
                           tooltip: 'Zoom out',
-                          size: 30,
-                          onTap: () => _setZoom(_zoom - 0.25),
+                          size: 36,
+                          variant: GlassOrbVariant.plain,
+                          onPressed: _zoom > _minZoom + 0.005
+                              ? () => _setZoom(_zoom - 0.25)
+                              : null,
                         ),
-                        GestureDetector(
-                          onTap: () => _setZoom(1.0),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                        GlassPressable(
+                          tooltip: 'Reset zoom to 100%',
+                          onPressed: () => _setZoom(_minZoom),
+                          builder: (context, state) => Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 52,
+                              minHeight: 36,
+                            ),
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            decoration: BoxDecoration(
+                              color: state.hovered
+                                  ? tokens.surfaceSoftHover
+                                  : null,
+                              borderRadius: BorderRadius.circular(
+                                GlassMetrics.capsuleRadius,
+                              ),
+                            ),
                             child: Text(
-                              '${(_zoom * 100).round()}%',
+                              '$pct%',
                               style: TextStyle(
                                 color: tokens.text,
-                                fontSize: 11.5,
-                                fontFamily: tokens.monoFontFamily,
+                                fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
+                                fontFeatures: const <FontFeature>[
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
                           ),
                         ),
-                        SlopOrbButton(
+                        GlassOrb(
                           tokens: tokens,
-                          icon: Icons.add,
+                          icon: Icons.add_rounded,
                           tooltip: 'Zoom in',
-                          size: 30,
-                          onTap: () => _setZoom(_zoom + 0.25),
+                          size: 36,
+                          variant: GlassOrbVariant.plain,
+                          onPressed: _zoom < _maxZoom - 0.005
+                              ? () => _setZoom(_zoom + 0.25)
+                              : null,
                         ),
                       ],
                     ),
@@ -429,14 +541,18 @@ class _MobileReaderViewState extends State<MobileReaderView> {
     final hasPrintouts = page.printouts.isNotEmpty;
 
     if (!hasText && !hasStrokes && !hasShapes && !hasPrintouts) {
-      return SlopGlassSurface(
+      return _ReaderPaperCard(
         tokens: tokens,
-        borderRadius: 24,
+        radius: 24,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 48),
         child: Center(
           child: Text(
             'This page is blank.',
-            style: TextStyle(color: tokens.textMuted, fontSize: 14),
+            style: TextStyle(
+              color: tokens.textMuted,
+              fontSize: 15,
+              fontFamily: tokens.serifFamily,
+            ),
           ),
         ),
       );
@@ -456,9 +572,9 @@ class _MobileReaderViewState extends State<MobileReaderView> {
             if (box.text.trim().isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: SlopGlassSurface(
+                child: _ReaderPaperCard(
                   tokens: tokens,
-                  borderRadius: 20,
+                  radius: 20,
                   padding: const EdgeInsets.all(14),
                   child: Text(
                     box.text,
@@ -504,6 +620,42 @@ class _MobileReaderViewState extends State<MobileReaderView> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Opaque paper card for reader content (typed notes, blank-page message).
+/// Glass is reserved for chrome.
+class _ReaderPaperCard extends StatelessWidget {
+  const _ReaderPaperCard({
+    required this.tokens,
+    required this.child,
+    this.radius = 20,
+    this.padding = const EdgeInsets.all(14),
+  });
+
+  final SlopTokens tokens;
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: tokens.paper,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: tokens.glassBorder),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: tokens.glassShadowColor,
+            blurRadius: 16,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: child,
     );
   }
 }
@@ -562,6 +714,7 @@ class _MobileBlankCanvasCard extends StatelessWidget {
             ),
             if (accountingShapes.isNotEmpty)
               AccountingShapeLayer(
+                tokens: tokens,
                 shapes: accountingShapes,
                 inkToolActive: true,
                 selectedId: null,
@@ -867,6 +1020,7 @@ class _MobilePrintoutCardState extends State<_MobilePrintoutCard> {
             ),
             if (widget.accountingShapes.isNotEmpty)
               AccountingShapeLayer(
+                tokens: widget.tokens,
                 shapes: widget.accountingShapes,
                 inkToolActive: true,
                 selectedId: null,

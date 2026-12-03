@@ -277,7 +277,7 @@ void registerTier1InkShapesTests() {
       await pumpSafe(tester, const Duration(milliseconds: 60));
       await tester.tap(find.byTooltip('Stroke Size'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
-      expect(find.text('PEN'), findsOneWidget);
+      expect(find.text('Pen size'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
       await tester.drag(find.byType(Slider), const Offset(80, 0));
       await pumpSafe(tester, const Duration(milliseconds: 60));
@@ -294,7 +294,7 @@ void registerTier1InkShapesTests() {
       await pumpSafe(tester, const Duration(milliseconds: 60));
       await tester.tap(find.byTooltip('Stroke Size'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
-      expect(find.text('HIGHLIGHT'), findsOneWidget);
+      expect(find.text('Highlighter size'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
       await tester.drag(find.byType(Slider), const Offset(80, 0));
       await pumpSafe(tester, const Duration(milliseconds: 60));
@@ -311,7 +311,7 @@ void registerTier1InkShapesTests() {
       await pumpSafe(tester, const Duration(milliseconds: 60));
       await tester.tap(find.byTooltip('Stroke Size'));
       await pumpSafe(tester, const Duration(milliseconds: 60));
-      expect(find.text('ERASER'), findsOneWidget);
+      expect(find.text('Eraser size'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
       await tester.drag(find.byType(Slider), const Offset(80, 0));
       await pumpSafe(tester, const Duration(milliseconds: 60));
@@ -834,7 +834,10 @@ void registerTier1InkShapesTests() {
         matching: find.byType(CustomPaint),
       );
       expect(shapePaint, findsOneWidget);
-      await tester.tapAt(tester.getCenter(shapePaint));
+      // The selected shape also shows glass chrome (handles / toolbar), so
+      // remember the shape's own centre before selecting it.
+      final shapeCenter = tester.getCenter(shapePaint);
+      await tester.tapAt(shapeCenter);
       await pumpSafe(tester, const Duration(milliseconds: 60));
 
       final deleteBtn = find.byTooltip('Delete shape');
@@ -842,7 +845,7 @@ void registerTier1InkShapesTests() {
 
       final beforeMove =
           (await h.workspaceStore.loadPagePayload(pg.id)).vectorShapes.single;
-      await tester.drag(shapePaint, const Offset(60, 40));
+      await tester.dragFrom(shapeCenter, const Offset(60, 40));
       await pumpSafe(tester, const Duration(milliseconds: 80));
       final afterMove =
           (await h.workspaceStore.loadPagePayload(pg.id)).vectorShapes.single;

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 
 enum SharePdfPhase { idle, preparing, ready, error }
 
@@ -33,7 +34,8 @@ String formatShareFileSize(int bytes) {
       : '${(bytes / 1000000).round()} MB';
 }
 
-/// Status popover for the editor's Share orb: Preparing -> Ready -> Error.
+/// Status sheet for the editor's Share orb: Preparing -> Ready -> Error,
+/// drawn as a glass popover hanging off the orb.
 class SharePdfPopover extends StatelessWidget {
   const SharePdfPopover({
     super.key,
@@ -57,211 +59,230 @@ class SharePdfPopover extends StatelessWidget {
     if (state.phase == SharePdfPhase.idle) {
       return const SizedBox.shrink();
     }
-    return SizedBox(
-      width: 288,
-      child: SlopGlassCard(
-        tokens: tokens,
-        strong: true,
-        borderRadius: 24,
-        padding: const EdgeInsets.all(14),
-        child: switch (state.phase) {
-          SharePdfPhase.idle => const SizedBox.shrink(),
-          SharePdfPhase.preparing => Row(
-              children: <Widget>[
-                SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: tokens.accent,
-                  ),
+    return GlassPopover(
+      tokens: tokens,
+      width: 300,
+      padding: const EdgeInsets.all(14),
+      child: switch (state.phase) {
+        SharePdfPhase.idle => const SizedBox.shrink(),
+        SharePdfPhase.preparing => _preparing(),
+        SharePdfPhase.ready => _ready(),
+        SharePdfPhase.error => _error(),
+      },
+    );
+  }
+
+  Widget _disc(IconData icon, {Color? color, Color? fill}) => Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: fill ?? tokens.accentSoft,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: 19, color: color ?? tokens.accent),
+      );
+
+  Widget _preparing() {
+    return Row(
+      children: <Widget>[
+        Container(
+          width: 40,
+          height: 40,
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+            color: tokens.accentSoft,
+            shape: BoxShape.circle,
+          ),
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: tokens.accent,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                'Preparing PDF…',
+                style: TextStyle(
+                  color: tokens.text,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        'Preparing PDF…',
-                        style: TextStyle(
-                          color: tokens.text,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        'Vector pages, ink and bookmarks',
-                        style: TextStyle(
-                          color: tokens.textMuted,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
+              ),
+              Text(
+                'Vector pages, ink and bookmarks',
+                style: TextStyle(color: tokens.textMuted, fontSize: 11.5),
+              ),
+            ],
+          ),
+        ),
+        GlassCapsule(
+          tokens: tokens,
+          label: 'Cancel',
+          variant: GlassCapsuleVariant.ghost,
+          height: 32,
+          fontSize: 12.5,
+          onPressed: onCancel,
+        ),
+      ],
+    );
+  }
+
+  Widget _ready() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Text(
+                'PDF ready',
+                style: TextStyle(
+                  color: tokens.text,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
                 ),
-                TextButton(
-                  onPressed: onCancel,
-                  child: Text(
-                    'Cancel',
-                    style: TextStyle(color: tokens.textMuted, fontSize: 12),
-                  ),
-                ),
-              ],
+              ),
             ),
-          SharePdfPhase.ready => Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Row(
+            const Spacer(),
+            GlassOrb(
+              tokens: tokens,
+              icon: Icons.close,
+              tooltip: 'Close',
+              size: 32,
+              variant: GlassOrbVariant.plain,
+              iconColor: tokens.textMuted,
+              onPressed: onCancel,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
+          decoration: BoxDecoration(
+            color: tokens.surfaceSoft,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: tokens.glassBorder),
+          ),
+          child: Row(
+            children: <Widget>[
+              _disc(Icons.description_outlined),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      'PDF READY',
+                      state.fileName ?? 'Notes.pdf',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: tokens.text,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        fontFamily: tokens.serifFamily,
+                      ),
+                    ),
+                    Text(
+                      'PDF, ${formatShareFileSize(state.byteCount)}',
                       style: TextStyle(
                         color: tokens.textSubtle,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                    const Spacer(),
-                    InkWell(
-                      onTap: onCancel,
-                      borderRadius: BorderRadius.circular(999),
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Icon(
-                          Icons.close,
-                          size: 15,
-                          color: tokens.textMuted,
-                        ),
+                        fontSize: 11.5,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceSoft,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: tokens.glassBorder),
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: tokens.accentSoft,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          Icons.description_outlined,
-                          size: 18,
-                          color: tokens.accent,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              state.fileName ?? 'Notes.pdf',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: tokens.text,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              '${formatShareFileSize(state.byteCount)} · PDF',
-                              style: TextStyle(
-                                color: tokens.textSubtle,
-                                fontSize: 10.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SlopGlassButton(
-                  tokens: tokens,
-                  label: 'Share PDF',
-                  icon: Icons.ios_share,
-                  primary: true,
-                  onPressed: onShareNow,
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: SlopGlassButton(
-                        tokens: tokens,
-                        label: 'Save',
-                        icon: Icons.download_outlined,
-                        onPressed: onSavePdf,
-                      ),
-                    ),
-                    if (onMoreOptions != null) ...<Widget>[
-                      const SizedBox(width: 6),
-                      SlopOrbButton(
-                        tokens: tokens,
-                        tooltip: 'More export options',
-                        icon: Icons.more_horiz,
-                        size: 34,
-                        onTap: onMoreOptions,
-                      ),
-                    ],
-                  ],
-                ),
-              ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        GlassCapsule(
+          tokens: tokens,
+          label: 'Share PDF',
+          icon: Icons.ios_share,
+          variant: GlassCapsuleVariant.primary,
+          expand: true,
+          height: 44,
+          onPressed: onShareNow,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: GlassCapsule(
+                tokens: tokens,
+                label: 'Save',
+                icon: Icons.download_outlined,
+                expand: true,
+                onPressed: onSavePdf,
+              ),
             ),
-          SharePdfPhase.error => Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Icon(Icons.warning_amber_rounded,
-                        size: 18, color: tokens.error),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        state.errorMessage ?? 'Could not prepare PDF',
-                        style: TextStyle(color: tokens.text, fontSize: 12.5),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: <Widget>[
-                    SlopGlassButton(
-                      tokens: tokens,
-                      label: 'Close',
-                      onPressed: onCancel,
-                    ),
-                    const SizedBox(width: 8),
-                    SlopGlassButton(
-                      tokens: tokens,
-                      label: 'Retry',
-                      primary: true,
-                      onPressed: onShareNow,
-                    ),
-                  ],
-                ),
-              ],
+            if (onMoreOptions != null) ...<Widget>[
+              const SizedBox(width: 8),
+              GlassOrb(
+                tokens: tokens,
+                tooltip: 'More export options',
+                icon: Icons.more_horiz_rounded,
+                size: 40,
+                onPressed: onMoreOptions,
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _error() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            _disc(
+              Icons.warning_amber_rounded,
+              color: tokens.error,
+              fill: tokens.error.withValues(alpha: 0.12),
             ),
-        },
-      ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                state.errorMessage ?? 'Could not prepare PDF',
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: tokens.text, fontSize: 12.5),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: <Widget>[
+            GlassCapsule(
+              tokens: tokens,
+              label: 'Close',
+              variant: GlassCapsuleVariant.ghost,
+              onPressed: onCancel,
+            ),
+            const SizedBox(width: 8),
+            GlassCapsule(
+              tokens: tokens,
+              label: 'Retry',
+              icon: Icons.refresh_rounded,
+              variant: GlassCapsuleVariant.primary,
+              onPressed: onShareNow,
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

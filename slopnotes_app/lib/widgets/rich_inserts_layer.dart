@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 
 /// Website `PageImageItem` / `NoteTableItem` / `PageTagItem` live in
 /// `page.webExtra` (`images`, `tables`, `tags`) so they round-trip through
@@ -223,6 +224,8 @@ class PageTablesTagsLayer extends StatelessWidget {
   }
 }
 
+/// Tag pin: a small glass capsule with a circular status dot (ink-blue dot,
+/// or a check orb once done) and the sentence-case tag kind + label.
 class _TagPin extends StatelessWidget {
   const _TagPin({required this.tag, required this.tokens, required this.onToggle});
 
@@ -230,31 +233,58 @@ class _TagPin extends StatelessWidget {
   final SlopTokens tokens;
   final VoidCallback onToggle;
 
+  static String _sentence(String raw) {
+    final t = raw.trim();
+    if (t.isEmpty) return t;
+    return t[0].toUpperCase() + t.substring(1).toLowerCase();
+  }
+
   @override
   Widget build(BuildContext context) {
     final done = tag['done'] == true;
-    return GestureDetector(
-      onTap: onToggle,
-      child: Opacity(
-        opacity: done ? 0.55 : 1,
-        child: SlopGlassPill(
+    final kind = _sentence('${tag['kind'] ?? 'custom'}');
+    return GlassPressable(
+      tooltip: done ? 'Mark tag as open' : 'Mark tag as done',
+      selected: done,
+      onPressed: onToggle,
+      builder: (context, state) => Opacity(
+        opacity: done ? 0.6 : 1,
+        child: GlassSurface(
           tokens: tokens,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          strong: true,
+          blur: false,
+          radius: GlassMetrics.capsuleRadius,
+          borderColor: state.focused ? tokens.accent : null,
+          padding: const EdgeInsets.fromLTRB(5, 3, 12, 3),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: tokens.accent, shape: BoxShape.circle),
+                width: 16,
+                height: 16,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: done ? tokens.accent : tokens.accentSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: done
+                    ? Icon(Icons.check, size: 11, color: tokens.accentFg)
+                    : Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: tokens.accent,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
               ),
               const SizedBox(width: 6),
               Text(
-                '${tag['kind'] ?? 'custom'}'.toUpperCase(),
+                kind,
                 style: TextStyle(
                   color: tokens.accent,
-                  fontSize: 10,
-                  fontFamily: tokens.monoFontFamily,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
                   decoration: done ? TextDecoration.lineThrough : null,
                 ),
               ),
@@ -263,7 +293,7 @@ class _TagPin extends StatelessWidget {
                 '${tag['label'] ?? ''}',
                 style: TextStyle(
                   color: tokens.text,
-                  fontSize: 11,
+                  fontSize: 11.5,
                   decoration: done ? TextDecoration.lineThrough : null,
                 ),
               ),
@@ -319,14 +349,21 @@ class _NoteTableState extends State<_NoteTable> {
             color: dark
                 ? const Color(0xFF1E1E1C).withValues(alpha: 0.9)
                 : Colors.white.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(GlassMetrics.thumbRadius),
             border: Border.all(
-              color: dark
-                  ? Colors.white.withValues(alpha: 0.15)
-                  : Colors.black.withValues(alpha: 0.10),
+              color: showFooter
+                  ? widget.tokens.accent.withValues(alpha: 0.45)
+                  : dark
+                      ? Colors.white.withValues(alpha: 0.15)
+                      : Colors.black.withValues(alpha: 0.10),
             ),
-            boxShadow: const <BoxShadow>[
-              BoxShadow(color: Color(0x1A000000), blurRadius: 15, offset: Offset(0, 10)),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: widget.tokens.glassShadowColor,
+                blurRadius: 18,
+                spreadRadius: -2,
+                offset: const Offset(0, 8),
+              ),
             ],
           ),
           child: Material(
@@ -374,18 +411,35 @@ class _NoteTableState extends State<_NoteTable> {
                     child: Container(
                       decoration: BoxDecoration(
                         border: Border(
-                          top: BorderSide(color: Colors.black.withValues(alpha: 0.06)),
+                          top: BorderSide(color: cellBorder),
                         ),
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: <Widget>[
-                          _footerButton('+ Row', widget.tokens.text, widget.tokens.surfaceSoft,
-                              widget.onAddRow),
+                          GlassCapsule(
+                            tokens: widget.tokens,
+                            label: 'Add row',
+                            icon: Icons.add,
+                            variant: GlassCapsuleVariant.secondary,
+                            height: 24,
+                            fontSize: 11.5,
+                            minTapTarget: 0,
+                            onPressed: widget.onAddRow,
+                          ),
                           const SizedBox(width: 6),
-                          _footerButton('Remove', const Color(0xFFF43F5E), Colors.transparent,
-                              widget.onRemove),
+                          GlassCapsule(
+                            tokens: widget.tokens,
+                            label: 'Remove',
+                            tooltip: 'Remove table',
+                            icon: Icons.delete_outline,
+                            variant: GlassCapsuleVariant.danger,
+                            height: 24,
+                            fontSize: 11.5,
+                            minTapTarget: 0,
+                            onPressed: widget.onRemove,
+                          ),
                         ],
                       ),
                     ),
@@ -398,19 +452,6 @@ class _NoteTableState extends State<_NoteTable> {
       ),
     );
   }
-
-  Widget _footerButton(String label, Color fg, Color bg, VoidCallback onTap) =>
-      GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
-          child: Text(
-            label,
-            style: TextStyle(color: fg, fontSize: 10, fontWeight: FontWeight.w500),
-          ),
-        ),
-      );
 }
 
 class _TableCellField extends StatefulWidget {

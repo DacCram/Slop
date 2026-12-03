@@ -186,7 +186,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'quantum');
     await tester.pumpAndSettle();
     expect(find.text('Quantum Ledger'), findsWidgets);
-    expect(find.text('1 MATCH'), findsOneWidget);
+    expect(find.text('1 match'), findsOneWidget);
 
     await tester.tap(find.text('Quantum Ledger').last);
     await tester.pumpAndSettle();
@@ -209,7 +209,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(WebClipperModal), findsOneWidget);
-    await tester.tap(find.text('Save as Annotatable Page'));
+    await tester.tap(find.text('Save as annotatable page'));
     await tester.pump();
     expect(
       find.text('Enter a full http:// or https:// URL.'),
@@ -224,7 +224,7 @@ void main() {
       find.byType(TextField).at(2),
       'Readable study notes body paragraph.',
     );
-    await tester.tap(find.text('Save as Annotatable Page'));
+    await tester.tap(find.text('Save as annotatable page'));
     await tester.pumpAndSettle();
 
     expect(opened, hasLength(1));

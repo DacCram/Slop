@@ -29,6 +29,9 @@ enum SlopThemePreset {
   apricot,
   rose,
   monochrome,
+
+  /// "Ink on glass" redesign default: desk mist, paper, graphite, ink blue.
+  ink,
 }
 
 enum SlopFontMode {
@@ -250,6 +253,12 @@ const List<SlopSurfaceModeInfo> kSurfaceModes = <SlopSurfaceModeInfo>[
 ];
 
 const List<SlopThemePresetInfo> kThemePresets = <SlopThemePresetInfo>[
+  SlopThemePresetInfo(
+    preset: SlopThemePreset.ink,
+    name: 'Ink',
+    tagline: 'Ink blue on desk mist glass',
+    accentHex: '#2747C9',
+  ),
   SlopThemePresetInfo(
     preset: SlopThemePreset.terracotta,
     name: 'Coral',
@@ -576,7 +585,23 @@ class SlopTokens {
     Color? accentDeep,
     Color? paperDefault,
     this.monoFontFamily = 'JetBrains Mono',
-  })  : bgCanvas = bgCanvas ?? bg,
+    Color? marker,
+    Color? markerInk,
+    Color? deskTop,
+    Color? deskBottom,
+    Color? beadFill,
+    Color? beadBorder,
+    Color? beadShadow,
+  })  : marker = marker ??
+            (isDark ? const Color(0xFFF2D04A) : const Color(0xFFF6D84A)),
+        markerInk = markerInk ?? const Color(0xFF1B1F27),
+        deskTop = deskTop ?? bg,
+        deskBottom = deskBottom ?? bg,
+        beadFill = beadFill ??
+            (isDark ? const Color(0x29FFFFFF) : const Color(0xF2FFFFFF)),
+        beadBorder = beadBorder ?? glassBorderStrong,
+        beadShadow = beadShadow ?? glassShadowColor,
+        bgCanvas = bgCanvas ?? bg,
         bgBloom = bgBloom ?? glowPrimary,
         bgEdge = bgEdge ?? bg,
         matBg = matBg ?? bgElevated,
@@ -631,6 +656,60 @@ class SlopTokens {
   final Color accentDeep;
   final Color paperDefault;
   final String monoFontFamily;
+
+  // "Ink on glass" redesign tokens (2026-12-03 spec). Every mode has values:
+  // modes without explicit ones derive them from the tokens above.
+
+  /// Marker yellow: only for the current-page marker, search hits and
+  /// highlight cues. Never a general accent.
+  final Color marker;
+
+  /// Text/glyph colour drawn on top of [marker].
+  final Color markerInk;
+
+  /// Top stop of the desk gradient behind glass chrome (equals [bg] for the
+  /// legacy surface modes, so their look is unchanged).
+  final Color deskTop;
+
+  /// Bottom stop of the desk gradient behind glass chrome.
+  final Color deskBottom;
+
+  /// Fill of the sliding glass bead that marks the active option.
+  final Color beadFill;
+
+  /// Hairline border of the glass bead.
+  final Color beadBorder;
+
+  /// Soft shadow under the glass bead.
+  final Color beadShadow;
+
+  /// Opaque page / content surface (alias of [paperDefault]).
+  Color get paper => paperDefault;
+
+  /// Graphite: active fill of non-accent controls (alias of [activeBg]).
+  Color get graphite => activeBg;
+
+  /// Glyph colour on [graphite] (alias of [activeInk]).
+  Color get onGraphite => activeInk;
+
+  /// Translucent glass fill for chrome (alias of [glass]).
+  Color get glassFill => glass;
+
+  /// 1px inner highlight on the top edge of glass (alias of [glassTopHighlight]).
+  Color get glassHighlight => glassTopHighlight;
+
+  /// Hairline outer border of glass (alias of [glassBorder]).
+  Color get glassHairline => glassBorder;
+
+  /// Single soft ambient shadow under glass (alias of [glassShadowColor]).
+  Color get glassShadow => glassShadowColor;
+
+  /// Desk background gradient (top to bottom).
+  LinearGradient get deskGradient => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: <Color>[deskTop, deskBottom],
+      );
 
   // Spec aliases matching `PROJECT.md` & `SCOPE.md`
   Color get surfaceElevated => surfaceRaised;
@@ -766,6 +845,10 @@ class SlopTokens {
         return buildAdaptive(
           isDark ? const Color(0xFFE08262) : const Color(0xFFCC5A36),
         );
+      case SlopThemePreset.ink:
+        return buildAdaptive(
+          isDark ? const Color(0xFF7C93FF) : const Color(0xFF2747C9),
+        );
     }
   }
 
@@ -800,6 +883,18 @@ class SlopTokens {
         fontFamily = 'Space Mono';
         serifFamily = 'Space Mono';
         fontFamilyFallback = const <String>['ui-monospace', 'monospace'];
+    }
+
+    // 0. System (`Auto`) mode with the Ink preset: the redesign's own palette
+    // (desk mist / paper / graphite / ink blue / marker).
+    if (surfaceMode == SlopSurfaceMode.system &&
+        themePreset == SlopThemePreset.ink) {
+      return _resolveInkSystem(
+        isDark: platformBrightness == Brightness.dark,
+        fontFamily: fontFamily,
+        serifFamily: serifFamily,
+        fontFamilyFallback: fontFamilyFallback,
+      );
     }
 
     // 1. System (`Auto`) mode: exact static `:root` light / dark tokens from `notes.css`.
@@ -1155,6 +1250,129 @@ class SlopTokens {
     );
   }
 
+  /// Spec palette for `system` surface + `ink` preset ("ink on glass").
+  static SlopTokens _resolveInkSystem({
+    required bool isDark,
+    required String? fontFamily,
+    required String? serifFamily,
+    required List<String> fontFamilyFallback,
+  }) {
+    if (isDark) {
+      const deskTop = Color(0xFF151A22);
+      const deskBottom = Color(0xFF0F1218);
+      const bg = Color(0xFF12161D);
+      const paper = Color(0xFF1A1F28);
+      const raised = Color(0xFF212733);
+      const text = Color(0xFFE9ECF2);
+      const accent = Color(0xFF7C93FF);
+      return SlopTokens(
+        isDark: true,
+        bg: bg,
+        bgElevated: raised,
+        surface: paper,
+        surfaceRaised: raised,
+        surfaceSoft: const Color.fromRGBO(233, 236, 242, 0.06),
+        sidebar: const Color.fromRGBO(15, 18, 24, 0.92),
+        glass: const Color.fromRGBO(26, 31, 40, 0.52),
+        glassStrong: const Color.fromRGBO(26, 31, 40, 0.86),
+        glassBorder: const Color.fromRGBO(233, 236, 242, 0.10),
+        glassBorderStrong: const Color.fromRGBO(233, 236, 242, 0.18),
+        glassTopHighlight: const Color.fromRGBO(255, 255, 255, 0.16),
+        glassSheenTop: const Color.fromRGBO(255, 255, 255, 0.07),
+        glassSheenMid: const Color.fromRGBO(255, 255, 255, 0.015),
+        glassShadowColor: const Color.fromRGBO(0, 0, 0, 0.45),
+        glowPrimary: const Color.fromRGBO(124, 147, 255, 0.10),
+        glowAccent: const Color.fromRGBO(124, 147, 255, 0.14),
+        backdrop: const Color.fromRGBO(5, 7, 10, 0.55),
+        blurSigma: 20.0,
+        blurSigmaStrong: 24.0,
+        text: text,
+        textMuted: const Color(0xFFA3AAB8),
+        textSubtle: const Color(0xFF7D8494),
+        accent: accent,
+        accentDeep: _mixColor(accent, Colors.white, 0.14),
+        accentSoft: const Color.fromRGBO(124, 147, 255, 0.16),
+        accentFg: const Color(0xFF0D1117),
+        fontFamily: fontFamily,
+        serifFamily: serifFamily,
+        fontFamilyFallback: fontFamilyFallback,
+        bgCanvas: deskBottom,
+        bgBloom: const Color(0xFF1B212B),
+        bgEdge: const Color(0xFF0C0F14),
+        matBg: const Color(0xFF0D1015),
+        glassBgHover: const Color.fromRGBO(33, 39, 51, 0.70),
+        glassOrb: const Color.fromRGBO(33, 39, 51, 0.62),
+        surfaceSoftHover: const Color.fromRGBO(233, 236, 242, 0.11),
+        activeBg: text,
+        activeInk: bg,
+        paperDefault: paper,
+        marker: const Color(0xFFF2D04A),
+        markerInk: const Color(0xFF1B1F27),
+        deskTop: deskTop,
+        deskBottom: deskBottom,
+        beadFill: const Color.fromRGBO(255, 255, 255, 0.14),
+        beadBorder: const Color.fromRGBO(255, 255, 255, 0.20),
+        beadShadow: const Color.fromRGBO(0, 0, 0, 0.40),
+      );
+    }
+
+    const deskTop = Color(0xFFF4F6F9);
+    const deskBottom = Color(0xFFE9EDF2);
+    const bg = Color(0xFFEEF1F5);
+    const paper = Color(0xFFFCFCFA);
+    const graphite = Color(0xFF1B1F27);
+    const accent = Color(0xFF2747C9);
+    return SlopTokens(
+      isDark: false,
+      bg: bg,
+      bgElevated: const Color(0xFFF7F8FA),
+      surface: paper,
+      surfaceRaised: const Color(0xFFF7F8FA),
+      surfaceSoft: const Color.fromRGBO(27, 31, 39, 0.045),
+      sidebar: const Color.fromRGBO(233, 237, 242, 0.92),
+      glass: const Color.fromRGBO(255, 255, 255, 0.64),
+      glassStrong: const Color.fromRGBO(255, 255, 255, 0.84),
+      glassBorder: const Color.fromRGBO(27, 31, 39, 0.08),
+      glassBorderStrong: const Color.fromRGBO(27, 31, 39, 0.14),
+      glassTopHighlight: const Color.fromRGBO(255, 255, 255, 0.95),
+      glassSheenTop: const Color.fromRGBO(255, 255, 255, 0.45),
+      glassSheenMid: const Color.fromRGBO(255, 255, 255, 0.10),
+      glassShadowColor: const Color.fromRGBO(27, 31, 39, 0.10),
+      glowPrimary: const Color.fromRGBO(255, 255, 255, 0.72),
+      glowAccent: const Color.fromRGBO(39, 71, 201, 0.08),
+      backdrop: const Color.fromRGBO(15, 18, 24, 0.26),
+      blurSigma: 20.0,
+      blurSigmaStrong: 24.0,
+      text: graphite,
+      textMuted: const Color(0xFF5D6472),
+      textSubtle: const Color(0xFF8A919E),
+      accent: accent,
+      accentDeep: _mixColor(accent, Colors.black, 0.16),
+      accentSoft: const Color.fromRGBO(39, 71, 201, 0.10),
+      accentFg: Colors.white,
+      fontFamily: fontFamily,
+      serifFamily: serifFamily,
+      fontFamilyFallback: fontFamilyFallback,
+      bgCanvas: deskBottom,
+      bgBloom: const Color(0xFFF9FAFC),
+      bgEdge: const Color(0xFFE3E8EE),
+      matBg: const Color(0xFFE4E8EE),
+      glassBgHover: const Color.fromRGBO(255, 255, 255, 0.82),
+      glassOrb: const Color.fromRGBO(255, 255, 255, 0.72),
+      surfaceSoftHover: const Color.fromRGBO(27, 31, 39, 0.085),
+      activeBg: graphite,
+      activeInk: paper,
+      paperDefault: paper,
+      marker: const Color(0xFFF6D84A),
+      markerInk: graphite,
+      deskTop: deskTop,
+      deskBottom: deskBottom,
+      beadFill: const Color.fromRGBO(255, 255, 255, 0.96),
+      beadBorder: const Color.fromRGBO(27, 31, 39, 0.10),
+      beadShadow: const Color.fromRGBO(27, 31, 39, 0.14),
+    );
+  }
+
   ThemeData toThemeData() {
     return ThemeData(
       useMaterial3: true,
@@ -1162,7 +1380,31 @@ class SlopTokens {
       scaffoldBackgroundColor: bg,
       fontFamily: fontFamily,
       fontFamilyFallback: fontFamilyFallback,
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: activeBg.withValues(alpha: 0.94),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        textStyle: TextStyle(
+          color: activeInk,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        waitDuration: const Duration(milliseconds: 450),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: glassStrong,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: glassBorder),
+        ),
+      ),
       dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+        ),
         backgroundColor: bgElevated,
         titleTextStyle: TextStyle(
           color: text,

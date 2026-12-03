@@ -83,7 +83,7 @@ void registerTier4RealWorldTests() {
       expect(find.text('Your fortnight'), findsOneWidget);
       expect(find.byType(InkTrail), findsOneWidget);
 
-      await tester.tap(find.text('Term 2').first);
+      await ensureAndTap(tester, find.text('Term 2').first);
       await pumpSafe(tester, const Duration(milliseconds: 60));
       expect(find.text('Accounting 116'), findsWidgets);
       expect(find.text('Macro 101'), findsNothing);
@@ -499,7 +499,7 @@ void registerTier4RealWorldTests() {
 
       setE2EViewport(tester, E2EViewport.phone);
       await pumpSafe(tester, const Duration(milliseconds: 100));
-      expect(find.textContaining('READ-ONLY COMPANION'), findsOneWidget);
+      expect(find.text('Read-only companion'), findsOneWidget);
       expect(find.byTooltip('Lasso'), findsNothing);
     });
 

@@ -13,6 +13,7 @@ import '../models/workspace.dart';
 import '../services/settings_store.dart';
 import '../services/workspace_store.dart';
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 
 Future<void> showWebClipperModal({
   required BuildContext context,
@@ -443,6 +444,36 @@ class _WebClipperModalState extends State<WebClipperModal> {
     }
   }
 
+  Future<void> _pickNotebook(BuildContext anchorContext) async {
+    final tokens = widget.tokens;
+    final activeNbs = widget.workspace.activeNotebooks;
+    final picked = await GlassPopover.show<String>(
+      context: anchorContext,
+      tokens: tokens,
+      anchorRect: GlassPopover.rectOf(anchorContext),
+      width: math.min(360, GlassPopover.rectOf(anchorContext).width),
+      maxHeight: 320,
+      padding: const EdgeInsets.all(8),
+      scrollable: true,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          for (final nb in activeNbs)
+            _NotebookOptionRow(
+              tokens: tokens,
+              title: nb.title,
+              color: hexToColor(nb.colorHex),
+              selected: nb.id == _selectedNotebookId,
+              onPressed: () => Navigator.of(ctx).pop(nb.id),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _selectedNotebookId = picked);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = widget.tokens;
@@ -450,11 +481,13 @@ class _WebClipperModalState extends State<WebClipperModal> {
     final effectiveNbId = activeNbs.any((n) => n.id == _selectedNotebookId)
         ? _selectedNotebookId
         : activeNbs.firstOrNull?.id;
+    final effectiveNb =
+        activeNbs.where((n) => n.id == effectiveNbId).firstOrNull;
 
     return SlopGlassModal(
       tokens: tokens,
-      maxWidth: 520,
-      padding: const EdgeInsets.all(24),
+      maxWidth: 540,
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -462,102 +495,85 @@ class _WebClipperModalState extends State<WebClipperModal> {
           children: <Widget>[
             Row(
               children: <Widget>[
+                Container(
+                  width: GlassMetrics.orbMedium,
+                  height: GlassMetrics.orbMedium,
+                  decoration: BoxDecoration(
+                    color: tokens.accentSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.travel_explore_rounded,
+                    size: 20,
+                    color: tokens.accent,
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Web Clipper',
+                    'Web clipper',
                     style: TextStyle(
                       color: tokens.text,
-                      fontSize: 22,
+                      fontSize: 24,
                       fontWeight: FontWeight.w500,
                       fontFamily: tokens.serifFamily,
                     ),
                   ),
                 ),
-                SlopOrbButton(
+                GlassOrb(
                   tokens: tokens,
-                  icon: Icons.close,
+                  icon: Icons.close_rounded,
                   tooltip: 'Close',
-                  size: 34,
-                  onTap: () => Navigator.of(context).pop(),
+                  size: GlassMetrics.orbMedium,
+                  onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               'Fetch a readable article or paste text below to save an annotatable A4 PDF page.',
               style: TextStyle(
                 color: tokens.textMuted,
-                fontSize: 12.5,
+                fontSize: 13,
                 height: 1.4,
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 18),
             if (activeNbs.isNotEmpty) ...<Widget>[
-              Text(
-                'SAVE TO NOTEBOOK',
-                style: TextStyle(
-                  color: tokens.textSubtle,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.1,
-                ),
-              ),
+              _fieldLabel(tokens, 'Save to notebook'),
               const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceSoft,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: tokens.glassBorder),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: effectiveNbId,
-                    isExpanded: true,
-                    dropdownColor: tokens.glassStrong,
-                    style: TextStyle(color: tokens.text, fontSize: 13),
-                    items: <DropdownMenuItem<String>>[
-                      for (final nb in activeNbs)
-                        DropdownMenuItem<String>(
-                          value: nb.id,
-                          child: Text(
-                            nb.title,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (val) =>
-                        setState(() => _selectedNotebookId = val),
+              Builder(
+                builder: (anchorCtx) => GlassCapsule(
+                  tokens: tokens,
+                  label: effectiveNb?.title ?? 'Choose notebook',
+                  leading: Container(
+                    width: 14,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      color: effectiveNb == null
+                          ? tokens.textSubtle
+                          : hexToColor(effectiveNb.colorHex),
+                      shape: BoxShape.circle,
+                    ),
                   ),
+                  trailingIcon: Icons.expand_more_rounded,
+                  expand: true,
+                  height: 44,
+                  tooltip: 'Choose notebook',
+                  onPressed: _saving ? null : () => _pickNotebook(anchorCtx),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
             ],
-            Text(
-              'CLIP TITLE',
-              style: TextStyle(
-                color: tokens.textSubtle,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.1,
-              ),
-            ),
+            _fieldLabel(tokens, 'Clip title'),
             const SizedBox(height: 6),
             SlopGlassTextField(
               tokens: tokens,
               controller: _titleCtrl,
               hintText: 'Clip title',
             ),
-            const SizedBox(height: 12),
-            Text(
-              'URL',
-              style: TextStyle(
-                color: tokens.textSubtle,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.1,
-              ),
-            ),
+            const SizedBox(height: 14),
+            _fieldLabel(tokens, 'Page link'),
             const SizedBox(height: 6),
             Row(
               children: <Widget>[
@@ -573,87 +589,174 @@ class _WebClipperModalState extends State<WebClipperModal> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                SlopGlassButton(
+                GlassCapsule(
                   tokens: tokens,
-                  label: _fetching ? 'Fetching…' : 'Fetch Page',
-                  icon: Icons.download_outlined,
+                  label: _fetching ? 'Fetching…' : 'Fetch page',
+                  icon: Icons.download_rounded,
                   loading: _fetching,
+                  height: 44,
                   onPressed: _fetching || _saving ? null : _onFetchPressed,
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              'CONTENT',
-              style: TextStyle(
-                color: tokens.textSubtle,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.1,
-              ),
-            ),
+            const SizedBox(height: 14),
+            _fieldLabel(tokens, 'Article text'),
             const SizedBox(height: 6),
             TextField(
               controller: _contentCtrl,
               minLines: 4,
               maxLines: 7,
+              cursorColor: tokens.accent,
               onChanged: (_) {
                 if (_error != null) setState(() => _error = null);
               },
-              style: TextStyle(color: tokens.text, fontSize: 13.5, height: 1.4),
+              style: TextStyle(color: tokens.text, fontSize: 14, height: 1.45),
               decoration: InputDecoration(
                 hintText:
-                    'Paste article text or click Fetch Page above to extract readable text...',
-                hintStyle: TextStyle(color: tokens.textSubtle, fontSize: 12.5),
+                    'Paste article text, or fetch the page above to extract readable text...',
+                hintStyle: TextStyle(color: tokens.textSubtle, fontSize: 13),
                 filled: true,
                 fillColor: tokens.surfaceSoft,
-                contentPadding: const EdgeInsets.all(14),
+                contentPadding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(24),
                   borderSide: BorderSide(color: tokens.glassBorder),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(24),
                   borderSide: BorderSide(color: tokens.glassBorder),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  borderSide: BorderSide(color: tokens.accent, width: 1.4),
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(color: tokens.accent, width: 1.5),
                 ),
               ),
             ),
             if (_error != null) ...<Widget>[
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
+                padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
                 decoration: BoxDecoration(
-                  color: tokens.error.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
+                  color: tokens.error.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(22),
                   border: Border.all(
-                    color: tokens.error.withValues(alpha: 0.4),
+                    color: tokens.error.withValues(alpha: 0.28),
                   ),
                 ),
-                child: Text(
-                  _error!,
-                  style: TextStyle(color: tokens.error, fontSize: 12),
+                child: Row(
+                  children: <Widget>[
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: tokens.error.withValues(alpha: 0.16),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.priority_high_rounded,
+                        size: 16,
+                        color: tokens.error,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: TextStyle(color: tokens.error, fontSize: 12.5),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
-            const SizedBox(height: 18),
-            SlopGlassButton(
+            const SizedBox(height: 20),
+            GlassCapsule(
               tokens: tokens,
               label: _saving
-                  ? 'Printing Annotatable Page…'
-                  : 'Save as Annotatable Page',
+                  ? 'Printing annotatable page…'
+                  : 'Save as annotatable page',
               icon: Icons.picture_as_pdf_outlined,
-              primary: true,
+              variant: GlassCapsuleVariant.primary,
               loading: _saving,
               expand: true,
+              height: 46,
               onPressed: _saving ? null : _onSave,
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fieldLabel(SlopTokens tokens, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: tokens.textMuted,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+/// One notebook row in the "Save to notebook" popover.
+class _NotebookOptionRow extends StatelessWidget {
+  const _NotebookOptionRow({
+    required this.tokens,
+    required this.title,
+    required this.color,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final SlopTokens tokens;
+  final String title;
+  final Color color;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassPressable(
+      selected: selected,
+      onPressed: onPressed,
+      builder: (context, state) => Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? tokens.accentSoft
+              : (state.hovered || state.focused
+                  ? tokens.surfaceSoftHover
+                  : Colors.transparent),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: tokens.text,
+                  fontSize: 13.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_rounded, size: 18, color: tokens.accent),
           ],
         ),
       ),

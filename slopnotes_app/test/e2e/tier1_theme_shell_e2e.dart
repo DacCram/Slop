@@ -18,11 +18,13 @@ import 'harness_e2e.dart';
 
 void registerTier1ThemeShellTests() {
   group('Tier 1 — Feature #1: Theme System, Fonts & Quick Picker', () {
-    testWidgets('T1-F1-1 default SlopSettings matches parity defaults (system/terracotta/sans)',
+    testWidgets('T1-F1-1 default SlopSettings matches redesign defaults (system/ink/sans)',
         (tester) async {
+      // Glass redesign: the default accent preset is Ink (#2747C9); the
+      // website's Coral preset is still offered with its exact accent.
       const defaults = SlopSettings();
       expect(defaults.surfaceMode, SlopSurfaceMode.system);
-      expect(defaults.themePreset, SlopThemePreset.terracotta);
+      expect(defaults.themePreset, SlopThemePreset.ink);
       expect(defaults.fontMode, SlopFontMode.sans);
 
       final lightTokens = SlopTokens.resolve(
@@ -94,10 +96,11 @@ void registerTier1ThemeShellTests() {
       }
     });
 
-    testWidgets('T1-F1-4 all 8 accent presets resolve distinct accent tokens',
+    testWidgets('T1-F1-4 all 8 website accent presets plus Ink resolve distinct accent tokens',
         (tester) async {
-      expect(kThemePresets.length, 8);
+      expect(kThemePresets.length, 9);
       final expectedNames = <String>[
+        'Ink',
         'Coral',
         'Glass',
         'Sage',
@@ -165,7 +168,7 @@ void registerTier1ThemeShellTests() {
       expect(find.text('Your fortnight'), findsOneWidget);
       expect(find.byType(InkTrail), findsOneWidget);
       expect(find.text('Resume Page'), findsOneWidget);
-      expect(find.text('RECENT PAGES'), findsOneWidget);
+      expect(find.text('Recent pages'), findsOneWidget);
     });
 
     testWidgets('T1-F2-3 folder filter pills filter displayed notebooks accurately',
@@ -178,7 +181,8 @@ void registerTier1ThemeShellTests() {
       expect(find.text('Calculus I'), findsWidgets);
       expect(find.text('Contract Law'), findsWidgets);
 
-      await tester.tap(find.text('Maths').first);
+      // The filter bead sits below the Continue writing hero.
+      await ensureAndTap(tester, find.text('Maths').first);
       await pumpSafe(tester, const Duration(milliseconds: 80));
       expect(find.text('Calculus I'), findsWidgets);
       expect(find.text('Contract Law'), findsNothing);
@@ -192,11 +196,11 @@ void registerTier1ThemeShellTests() {
       await h.mount(tester);
 
       expect(find.byTooltip('List view'), findsOneWidget);
-      await tester.tap(find.byTooltip('List view'));
+      await ensureAndTap(tester, find.byTooltip('List view'));
       await pumpSafe(tester, const Duration(milliseconds: 80));
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.byTooltip('Grid view'));
+      await ensureAndTap(tester, find.byTooltip('Grid view'));
       await pumpSafe(tester, const Duration(milliseconds: 80));
       expect(find.text('Alpha Notes'), findsWidgets);
       expect(find.text('Zeta Notes'), findsWidgets);
@@ -684,7 +688,7 @@ void registerTier1ThemeShellTests() {
       await h.mount(tester, viewport: E2EViewport.phone);
 
       expect(
-        find.textContaining('READ-ONLY COMPANION'),
+        find.text('Read-only companion'),
         findsOneWidget,
         reason: 'Phone viewport (390x844) must activate MobileShell',
       );

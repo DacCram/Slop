@@ -14,6 +14,11 @@ import '../theme/slop_theme.dart';
 /// renders cached raster PNG previews from [PreviewStore] when available, and
 /// otherwise draws a paper-toned ruled vector preview with strokes, shapes,
 /// printout card cues, and text snippets.
+///
+/// "Ink on glass": thumbnails are opaque content (paper), rounded 18 by
+/// default (the glass thumbnail radius) with a hairline frame; the optional
+/// printout badge is a small capsule. Pass [showTitle] false when a caption
+/// next to the thumbnail already shows the page title.
 class SlopPageThumbnail extends StatefulWidget {
   const SlopPageThumbnail({
     super.key,
@@ -22,10 +27,11 @@ class SlopPageThumbnail extends StatefulWidget {
     this.workspace,
     this.previewStore,
     this.previewBytes,
-    this.borderRadius = 14.0,
+    this.borderRadius = 18.0,
     this.framed = true,
     this.showPrintoutBadge = false,
     this.onTap,
+    this.showTitle = true,
   });
 
   final SlopTokens tokens;
@@ -37,6 +43,10 @@ class SlopPageThumbnail extends StatefulWidget {
   final bool framed;
   final bool showPrintoutBadge;
   final VoidCallback? onTap;
+
+  /// Draw the page title inside the vector preview (off when a caption shows
+  /// it, e.g. the editor's Pages drawer).
+  final bool showTitle;
 
   @override
   State<SlopPageThumbnail> createState() => _SlopPageThumbnailState();
@@ -118,6 +128,7 @@ class _SlopPageThumbnailState extends State<SlopPageThumbnail> {
         page: page,
         payload: payload,
         tone: tone,
+        showTitle: widget.showTitle,
       );
     }
 
@@ -144,25 +155,47 @@ class _SlopPageThumbnailState extends State<SlopPageThumbnail> {
               page != null &&
               page.hasPrintouts)
             Positioned(
-              left: 6,
-              top: 6,
+              left: 7,
+              top: 7,
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 2,
-                ),
+                padding: const EdgeInsets.fromLTRB(5, 3, 7, 3),
                 decoration: BoxDecoration(
-                  color: widget.tokens.accent,
+                  color: widget.tokens.paper.withValues(alpha: 0.94),
                   borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: widget.tokens.glassBorderStrong),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: widget.tokens.glassShadowColor,
+                      blurRadius: 6,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
                 ),
-                child: Text(
-                  page.printouts.first.kind.name.toUpperCase(),
-                  style: TextStyle(
-                    color: widget.tokens.accentFg,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: widget.tokens.accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    // File-type acronym (PDF, PPTX...), not an eyebrow label.
+                    Text(
+                      page.printouts.first.kind == PrintoutKind.image
+                          ? 'Image'
+                          : page.printouts.first.kind.name.toUpperCase(),
+                      style: TextStyle(
+                        color: widget.tokens.text,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        height: 1.1,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -185,12 +218,14 @@ class _VectorPageThumbnail extends StatelessWidget {
     required this.page,
     required this.payload,
     required this.tone,
+    this.showTitle = true,
   });
 
   final SlopTokens tokens;
   final NotePage? page;
   final PagePayload? payload;
   final SlopPaperToneInfo tone;
+  final bool showTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -239,7 +274,7 @@ class _VectorPageThumbnail extends StatelessWidget {
                       color: tone.isDark
                           ? Colors.white.withValues(alpha: 0.08)
                           : const Color(0xFFE7E4DC).withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: tone.isDark
                             ? Colors.white.withValues(alpha: 0.14)
@@ -269,18 +304,19 @@ class _VectorPageThumbnail extends StatelessWidget {
                       ],
                     ),
                   ),
-                Text(
-                  p.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: mutedInk,
-                    fontSize: 10.5,
-                    fontStyle: FontStyle.italic,
-                    fontFamily: tokens.serifFamily,
-                    fontWeight: FontWeight.w500,
+                if (showTitle)
+                  Text(
+                    p.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: mutedInk,
+                      fontSize: 10.5,
+                      fontStyle: FontStyle.italic,
+                      fontFamily: tokens.serifFamily,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
-                ),
                 if (snippetText.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 4),
                   Flexible(

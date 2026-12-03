@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/workspace.dart';
 import '../services/workspace_store.dart';
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 import '../utils/os_shortcuts.dart';
 
 Future<void> showCommandPalette({
@@ -129,6 +130,15 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
     return '$prefix${clean.substring(start, end)}$suffix';
   }
 
+  /// "Notebook › Section" context line for page results.
+  String _contextLine(String? notebook, String? section) {
+    final parts = <String>[
+      if ((notebook ?? '').trim().isNotEmpty) notebook!.trim(),
+      if ((section ?? '').trim().isNotEmpty) section!.trim(),
+    ];
+    return parts.join(' › ');
+  }
+
   List<String> _extractTags(NotePage pg) {
     final raw = pg.webExtra?['tags'];
     if (raw is! List) return const <String>[];
@@ -166,7 +176,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           notebook: nb,
           title: nb.title,
           subtitle:
-              '${folder.isEmpty ? 'Notebook' : folder} · $pgCount ${pgCount == 1 ? 'page' : 'pages'}',
+              '${folder.isEmpty ? 'Notebook' : folder}, $pgCount ${pgCount == 1 ? 'page' : 'pages'}',
           colorHex: nb.colorHex,
         ),
       );
@@ -185,7 +195,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
             source: _PaletteMatchSource.recent,
             page: pg,
             title: pg.title,
-            subtitle: '${nb?.title ?? ''} · ${sec?.title ?? ''}',
+            subtitle: _contextLine(nb?.title, sec?.title),
             snippet: snip,
             colorHex: nb?.colorHex ?? '#D97757',
             printoutLabel:
@@ -258,7 +268,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
             source: matchedSource,
             page: pg,
             title: pg.title,
-            subtitle: '${nb?.title ?? ''} · ${sec?.title ?? ''}',
+            subtitle: _contextLine(nb?.title, sec?.title),
             snippet: snippet,
             colorHex: nb?.colorHex ?? '#D97757',
             printoutLabel:
@@ -350,26 +360,27 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
       child: Focus(
         onKeyEvent: (node, event) => _handleKeyEvent(node, event, entries),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 660, maxHeight: 560),
-          child: SlopGlassSurface(
+          constraints: const BoxConstraints(maxWidth: 680, maxHeight: 580),
+          child: GlassSheet(
             tokens: tokens,
-            strong: true,
-            borderRadius: 30,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            radius: 32,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // Search row
+                // Search capsule + close orb.
                 Row(
                   children: <Widget>[
-                    const SizedBox(width: 4),
-                    Icon(Icons.search, size: 19, color: tokens.textMuted),
-                    const SizedBox(width: 10),
                     Expanded(
-                      child: TextField(
+                      child: GlassSearchCapsule(
+                        tokens: tokens,
                         controller: _queryCtrl,
                         focusNode: _inputFocus,
                         autofocus: true,
+                        blur: false,
+                        height: 48,
+                        hintText: 'Search notebooks, pages, printouts, OCR...',
+                        shortcutHint: shortcuts.format('Mod+K'),
                         onChanged: (v) => setState(() {
                           _query = v;
                           _selectedIndex = 0;
@@ -377,81 +388,55 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                             _showShortcuts = false;
                           }
                         }),
-                        style: TextStyle(color: tokens.text, fontSize: 15),
-                        decoration: InputDecoration(
-                          hintText:
-                              'Search notebooks, pages, printouts, OCR...',
-                          hintStyle: TextStyle(color: tokens.textSubtle),
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding:
-                              const EdgeInsets.symmetric(vertical: 8),
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceSoft,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: tokens.glassBorder),
-                      ),
-                      child: Text(
-                        shortcuts.format('Mod+K'),
-                        style: TextStyle(
-                          color: tokens.textMuted,
-                          fontSize: 10.5,
-                          fontFamily: tokens.monoFontFamily,
-                          fontWeight: FontWeight.w600,
-                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    SlopOrbButton(
+                    GlassOrb(
                       tokens: tokens,
-                      icon: Icons.close,
+                      icon: Icons.close_rounded,
                       tooltip: 'Close',
-                      size: 32,
-                      onTap: () => Navigator.of(context).pop(),
+                      size: GlassMetrics.orbMedium,
+                      onPressed: () => Navigator.of(context).pop(),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Divider(color: tokens.glassBorder, height: 1),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
 
-                // 5 Quick Action Chips
+                // Quick actions.
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: <Widget>[
-                    _ActionChip(
+                    GlassCapsule(
                       tokens: tokens,
-                      label: 'Quick Note',
-                      icon: Icons.note_add_outlined,
-                      primary: true,
-                      onTap: () {
+                      label: 'Quick note',
+                      icon: Icons.edit_note_rounded,
+                      leadingAccentOrb: true,
+                      height: 36,
+                      fontSize: 12.5,
+                      onPressed: () {
                         Navigator.of(context).pop();
                         widget.onQuickNote?.call();
                       },
                     ),
-                    _ActionChip(
+                    GlassCapsule(
                       tokens: tokens,
                       label: 'Import OneNote / PDF',
                       icon: Icons.upload_file_outlined,
-                      onTap: () {
+                      height: 36,
+                      fontSize: 12.5,
+                      onPressed: () {
                         Navigator.of(context).pop();
                         widget.onOpenImport?.call();
                       },
                     ),
-                    _ActionChip(
+                    GlassCapsule(
                       tokens: tokens,
                       label: 'Library',
-                      icon: Icons.folder_outlined,
-                      onTap: () {
+                      icon: Icons.auto_stories_outlined,
+                      height: 36,
+                      fontSize: 12.5,
+                      onPressed: () {
                         Navigator.of(context).pop();
                         widget.onOpenLibrary?.call();
                       },
@@ -459,21 +444,24 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                     Semantics(
                       identifier: 'command-palette-shortcuts-toggle',
                       button: true,
-                      child: _ActionChip(
+                      child: GlassCapsule(
                         tokens: tokens,
                         label: 'Shortcuts',
                         icon: Icons.keyboard_outlined,
+                        height: 36,
+                        fontSize: 12.5,
                         selected: _showShortcuts,
-                        onTap: () =>
+                        onPressed: () =>
                             setState(() => _showShortcuts = !_showShortcuts),
                       ),
                     ),
-                    _ActionChip(
+                    GlassCapsule(
                       tokens: tokens,
                       label: 'Settings',
                       icon: Icons.settings_outlined,
-                      muted: true,
-                      onTap: () {
+                      height: 36,
+                      fontSize: 12.5,
+                      onPressed: () {
                         Navigator.of(context).pop();
                         widget.onOpenSettings?.call();
                       },
@@ -481,39 +469,44 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Divider(color: tokens.glassBorder, height: 1),
 
-                // Body: Shortcuts Grid or Search Results
+                // Body: shortcuts or search results.
                 Expanded(
                   child: _showShortcuts
                       ? _buildShortcutsView(tokens, shortcuts)
                       : _buildResultsList(tokens, entries),
                 ),
 
-                Divider(color: tokens.glassBorder, height: 1),
                 const SizedBox(height: 8),
-                Row(
-                  children: <Widget>[
-                    Text(
-                      '↑ ↓ navigate   ↵ select   esc close',
-                      style: TextStyle(
-                        color: tokens.textSubtle,
-                        fontSize: 10.5,
-                        fontFamily: tokens.monoFontFamily,
+                // Key hints only where there is room for them (wide
+                // layouts with a keyboard); the count always shows.
+                LayoutBuilder(
+                  builder: (context, constraints) => Row(
+                    children: <Widget>[
+                      if (constraints.maxWidth >= 480) ...<Widget>[
+                        _footerHint(tokens, '↑ ↓', 'navigate'),
+                        const SizedBox(width: 12),
+                        _footerHint(tokens, '↵', 'select'),
+                        const SizedBox(width: 12),
+                        _footerHint(tokens, 'esc', 'close'),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: Text(
+                          _showShortcuts
+                              ? 'Keyboard shortcuts'
+                              : '${entries.length} ${entries.length == 1 ? 'item' : 'items'}',
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: tokens.textSubtle,
+                            fontSize: 11.5,
+                          ),
+                        ),
                       ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      _showShortcuts
-                          ? 'Keyboard shortcuts'
-                          : '${entries.length} ${entries.length == 1 ? 'item' : 'items'}',
-                      style: TextStyle(
-                        color: tokens.textSubtle,
-                        fontSize: 10.5,
-                        fontFamily: tokens.monoFontFamily,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -523,131 +516,76 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
     );
   }
 
+  Widget _footerHint(SlopTokens tokens, String keys, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        _KeyCap(tokens: tokens, keys: keys, small: true),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(color: tokens.textSubtle, fontSize: 11.5),
+        ),
+      ],
+    );
+  }
+
   Widget _buildResultsList(SlopTokens tokens, List<_PaletteEntry> entries) {
     if (entries.isEmpty) {
       return Center(
-        child: Text(
-          'No matching notebooks or pages found.',
-          style: TextStyle(color: tokens.textMuted, fontSize: 13),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              width: GlassMetrics.orbLarge,
+              height: GlassMetrics.orbLarge,
+              decoration: BoxDecoration(
+                color: tokens.surfaceSoft,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.search_off_rounded,
+                size: 22,
+                color: tokens.textSubtle,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'No matching notebooks or pages found.',
+              style: TextStyle(color: tokens.textMuted, fontSize: 13.5),
+            ),
+          ],
         ),
       );
     }
 
-    return Material(
-      type: MaterialType.transparency,
-      child: ListView.builder(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        itemCount: entries.length,
-        itemBuilder: (context, idx) {
-          final item = entries[idx];
-          final selected = idx == _selectedIndex;
-          final color = hexToColor(item.colorHex);
-          final sourceTag = item.source.name;
-
-          return ListTile(
-            dense: true,
-            selected: selected,
-            selectedTileColor: tokens.accentSoft,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            leading: Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: color,
-                shape: item.source == _PaletteMatchSource.notebook
-                    ? BoxShape.rectangle
-                    : BoxShape.circle,
-                borderRadius: item.source == _PaletteMatchSource.notebook
-                    ? BorderRadius.circular(3)
-                    : null,
-              ),
-            ),
-            title: Text(
-              item.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  item.subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: tokens.textSubtle, fontSize: 11.5),
-                ),
-                if (item.snippet != null && item.snippet!.isNotEmpty)
-                  Text(
-                    item.snippet!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: tokens.textMuted, fontSize: 11),
-                  ),
-              ],
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (item.printoutLabel != null)
-                  Container(
-                    margin: const EdgeInsets.only(right: 6),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.accentSoft,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      item.printoutLabel!,
-                      style: TextStyle(
-                        color: tokens.accent,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceSoft,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: tokens.glassBorder),
-                  ),
-                  child: Text(
-                    sourceTag,
-                    style: TextStyle(
-                      color: tokens.textSubtle,
-                      fontSize: 9.5,
-                      fontFamily: tokens.monoFontFamily,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            onTap: () => _activateEntry(item),
-          );
-        },
-      ),
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      itemCount: entries.length,
+      itemBuilder: (context, idx) {
+        final item = entries[idx];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: _PaletteResultRow(
+            tokens: tokens,
+            entry: item,
+            selected: idx == _selectedIndex,
+            onPressed: () => _activateEntry(item),
+          ),
+        );
+      },
     );
   }
 
   Widget _buildShortcutsView(SlopTokens tokens, OsShortcuts shortcuts) {
-    final groups = <({String title, List<({String label, String keys})> rows})>[
+    final groups = <({
+      String title,
+      IconData icon,
+      List<({String label, String keys})> rows,
+    })>[
       (
-        title: 'NAVIGATE',
+        title: 'Navigate',
+        icon: Icons.explore_outlined,
         rows: <({String label, String keys})>[
           (label: 'Previous / next page', keys: 'PgUp / PgDn'),
           (label: 'Start / end of document', keys: 'Home / End'),
@@ -659,7 +597,8 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         ],
       ),
       (
-        title: 'EDIT',
+        title: 'Edit',
+        icon: Icons.edit_outlined,
         rows: <({String label, String keys})>[
           (label: 'Undo', keys: shortcuts.format('Mod+Z')),
           (
@@ -675,7 +614,8 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         ],
       ),
       (
-        title: 'PEN AND TOOLS',
+        title: 'Pen and tools',
+        icon: Icons.draw_outlined,
         rows: const <({String label, String keys})>[
           (
             label: 'Pen, highlight, eraser, lasso, text, select',
@@ -686,7 +626,8 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         ],
       ),
       (
-        title: 'IPAD AND PEN',
+        title: 'iPad and pen',
+        icon: Icons.tablet_mac_outlined,
         rows: const <({String label, String keys})>[
           (label: 'Undo', keys: 'Two-finger tap'),
           (label: 'Redo', keys: 'Three-finger tap'),
@@ -702,60 +643,38 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final twoCol = constraints.maxWidth >= 520;
+        Widget card(int i) =>
+            _shortcutGroupCard(tokens, groups[i].title, groups[i].icon, groups[i].rows);
         if (!twoCol) {
           return ListView(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.symmetric(vertical: 6),
             children: <Widget>[
-              for (final g in groups) ...<Widget>[
-                _shortcutGroupCard(tokens, g.title, g.rows),
-                const SizedBox(height: 14),
+              for (var i = 0; i < groups.length; i++) ...<Widget>[
+                card(i),
+                const SizedBox(height: 10),
               ],
             ],
           );
         }
         return SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(
             children: <Widget>[
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Expanded(
-                    child: _shortcutGroupCard(
-                      tokens,
-                      groups[0].title,
-                      groups[0].rows,
-                    ),
-                  ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: _shortcutGroupCard(
-                      tokens,
-                      groups[1].title,
-                      groups[1].rows,
-                    ),
-                  ),
+                  Expanded(child: card(0)),
+                  const SizedBox(width: 10),
+                  Expanded(child: card(1)),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Expanded(
-                    child: _shortcutGroupCard(
-                      tokens,
-                      groups[2].title,
-                      groups[2].rows,
-                    ),
-                  ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: _shortcutGroupCard(
-                      tokens,
-                      groups[3].title,
-                      groups[3].rows,
-                    ),
-                  ),
+                  Expanded(child: card(2)),
+                  const SizedBox(width: 10),
+                  Expanded(child: card(3)),
                 ],
               ),
             ],
@@ -768,121 +687,271 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
   Widget _shortcutGroupCard(
     SlopTokens tokens,
     String title,
+    IconData icon,
     List<({String label, String keys})> rows,
   ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Text(
-          title,
-          style: TextStyle(
-            color: tokens.textSubtle,
-            fontSize: 10,
-            fontFamily: tokens.monoFontFamily,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.2,
-          ),
-        ),
-        const SizedBox(height: 8),
-        for (final row in rows)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    row.label,
-                    style: TextStyle(color: tokens.text, fontSize: 12),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceSoft,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: tokens.glassBorder),
-                  ),
-                  child: Text(
-                    row.keys,
-                    style: TextStyle(
-                      color: tokens.text,
-                      fontSize: 10.5,
-                      fontFamily: tokens.monoFontFamily,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _ActionChip extends StatelessWidget {
-  const _ActionChip({
-    required this.tokens,
-    required this.label,
-    required this.icon,
-    required this.onTap,
-    this.primary = false,
-    this.selected = false,
-    this.muted = false,
-  });
-
-  final SlopTokens tokens;
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-  final bool primary;
-  final bool selected;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = primary
-        ? tokens.activeBg
-        : (selected ? tokens.accentSoft : tokens.surfaceSoft);
-    final fg = primary
-        ? tokens.activeInk
-        : (selected ? tokens.accent : (muted ? tokens.textMuted : tokens.text));
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected ? tokens.accent : tokens.glassBorder,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+    return GlassSurface(
+      tokens: tokens,
+      blur: false,
+      shadow: false,
+      radius: 24,
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
             children: <Widget>[
-              Icon(icon, size: 13.5, color: fg),
-              const SizedBox(width: 5),
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: tokens.accentSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 15, color: tokens.accent),
+              ),
+              const SizedBox(width: 8),
               Text(
-                label,
+                title,
                 style: TextStyle(
-                  color: fg,
-                  fontSize: 11.5,
+                  color: tokens.text,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 10),
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      row.label,
+                      style: TextStyle(color: tokens.textMuted, fontSize: 12.5),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _KeyCap(tokens: tokens, keys: row.keys),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Capsule key cap for a shortcut.
+class _KeyCap extends StatelessWidget {
+  const _KeyCap({required this.tokens, required this.keys, this.small = false});
+
+  final SlopTokens tokens;
+  final String keys;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: small ? 7 : 9, vertical: 2),
+      decoration: BoxDecoration(
+        color: tokens.paper,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: tokens.glassBorderStrong),
+      ),
+      child: Text(
+        keys,
+        style: TextStyle(
+          color: small ? tokens.textMuted : tokens.text,
+          fontSize: small ? 10.5 : 11,
+          fontFamily: tokens.monoFontFamily,
+          fontWeight: FontWeight.w600,
         ),
       ),
+    );
+  }
+}
+
+/// One search result: circular source icon, title, context line, snippet.
+/// The keyboard-selected row sits on a raised glass bead.
+class _PaletteResultRow extends StatelessWidget {
+  const _PaletteResultRow({
+    required this.tokens,
+    required this.entry,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final SlopTokens tokens;
+  final _PaletteEntry entry;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  static IconData _iconFor(_PaletteMatchSource source) {
+    switch (source) {
+      case _PaletteMatchSource.notebook:
+        return Icons.auto_stories_rounded;
+      case _PaletteMatchSource.title:
+        return Icons.description_outlined;
+      case _PaletteMatchSource.text:
+        return Icons.notes_rounded;
+      case _PaletteMatchSource.tag:
+        return Icons.sell_outlined;
+      case _PaletteMatchSource.ocr:
+        return Icons.gesture_rounded;
+      case _PaletteMatchSource.printout:
+        return Icons.picture_as_pdf_outlined;
+      case _PaletteMatchSource.recent:
+        return Icons.history_rounded;
+    }
+  }
+
+  static String _sourceLabel(_PaletteMatchSource source) {
+    switch (source) {
+      case _PaletteMatchSource.notebook:
+        return 'Notebook';
+      case _PaletteMatchSource.title:
+        return 'Title';
+      case _PaletteMatchSource.text:
+        return 'Text';
+      case _PaletteMatchSource.tag:
+        return 'Tag';
+      case _PaletteMatchSource.ocr:
+        return 'Handwriting';
+      case _PaletteMatchSource.printout:
+        return 'Printout';
+      case _PaletteMatchSource.recent:
+        return 'Recent';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = hexToColor(entry.colorHex);
+    final isNotebook = entry.source == _PaletteMatchSource.notebook;
+    final orbFill = isNotebook ? color : color.withValues(alpha: 0.14);
+    final orbInk = isNotebook
+        ? (contrastRatio(Colors.white, color) >= 3.0
+            ? Colors.white
+            : tokens.markerInk)
+        : color;
+
+    return GlassPressable(
+      selected: selected,
+      onPressed: onPressed,
+      builder: (context, state) {
+        final highlighted = selected || state.hovered || state.focused;
+        return AnimatedContainer(
+          duration: GlassMetrics.motion(context, GlassMetrics.press),
+          padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? tokens.beadFill
+                : (highlighted ? tokens.surfaceSoftHover : Colors.transparent),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: selected ? tokens.beadBorder : Colors.transparent,
+            ),
+            boxShadow: selected
+                ? <BoxShadow>[
+                    BoxShadow(
+                      color: tokens.beadShadow,
+                      blurRadius: 10,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: GlassMetrics.orbMedium,
+                height: GlassMetrics.orbMedium,
+                decoration: BoxDecoration(
+                  color: orbFill,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(_iconFor(entry.source), size: 18, color: orbInk),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      entry.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: tokens.text,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        fontFamily: tokens.serifFamily,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      entry.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: tokens.textSubtle, fontSize: 12),
+                    ),
+                    if (entry.snippet != null && entry.snippet!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          entry.snippet!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: tokens.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (entry.printoutLabel != null)
+                Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.accentSoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    entry.printoutLabel!,
+                    style: TextStyle(
+                      color: tokens.accent,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              Text(
+                _sourceLabel(entry.source),
+                style: TextStyle(color: tokens.textSubtle, fontSize: 11),
+              ),
+              if (selected) ...<Widget>[
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.keyboard_return_rounded,
+                  size: 14,
+                  color: tokens.textSubtle,
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }

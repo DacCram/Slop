@@ -14,6 +14,7 @@ import 'package:slopnotes_spike/theme/slop_theme.dart';
 import 'package:slopnotes_spike/widgets/contents_drawer.dart';
 import 'package:slopnotes_spike/widgets/continuous_canvas.dart';
 import 'package:slopnotes_spike/widgets/editor_search_bar.dart';
+import 'package:slopnotes_spike/widgets/rich_inserts_layer.dart';
 import 'package:slopnotes_spike/widgets/template_tray.dart';
 
 import 'harness_e2e.dart';
@@ -357,7 +358,7 @@ void registerTier1EditorDocsTests() {
       await h.mount(tester);
       await h.openEditorFromDashboard(tester);
 
-      expect(find.byTooltip('Offline · 0 queued'), findsOneWidget);
+      expect(find.byTooltip('Offline, 0 queued'), findsOneWidget);
       await flushCanvasTimers(tester);
     });
 
@@ -431,7 +432,7 @@ void registerTier1EditorDocsTests() {
       await tester.tap(find.byTooltip('Stroke Size'));
       await pumpSafe(tester, const Duration(milliseconds: 80));
       // Website thickness pill: tool label + 3 presets + slider + "Npx".
-      expect(find.text('PEN'), findsOneWidget);
+      expect(find.text('Pen size'), findsOneWidget);
       expect(find.text('3px'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
       await tester.tap(find.byTooltip('8px'));
@@ -576,14 +577,27 @@ void registerTier1EditorDocsTests() {
       // Website `PageTagItem` pinned on the canvas.
       final tags = h.workspaceStore.pageById(pg.id)!.webExtra?['tags'] as List;
       expect((tags.single as Map)['kind'], 'important');
-      expect(find.text('IMPORTANT'), findsOneWidget);
+      // Glass redesign: tag pins use sentence-case kind names.
+      expect(
+        find.descendant(
+          of: find.byType(PageTablesTagsLayer),
+          matching: find.text('Important'),
+        ),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byTooltip('Import / Insert'));
       await pumpSafe(tester, const Duration(milliseconds: 80));
       await ensureAndTap(tester, find.text('Find Tags'));
       await pumpSafe(tester, const Duration(milliseconds: 80));
       expect(find.text('Note Tags'), findsWidgets);
-      expect(find.text('IMPORTANT'), findsWidgets);
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('Important'),
+        ),
+        findsWidgets,
+      );
       await flushCanvasTimers(tester);
     });
 
@@ -608,7 +622,7 @@ void registerTier1EditorDocsTests() {
       );
       expect(urlField, findsOneWidget);
       await tester.enterText(urlField, 'https://slopnotes.pages.dev/guide');
-      await tester.tap(find.text('Save as Annotatable Page'));
+      await tester.tap(find.text('Save as annotatable page'));
       await pumpSafe(tester, const Duration(milliseconds: 120));
       await flushCanvasTimers(tester);
 
@@ -665,7 +679,7 @@ void registerTier1EditorDocsTests() {
       await pumpSafe(tester, const Duration(milliseconds: 80));
       // Website labels INF/A4/A5/A6; stored as continuous/a4/a5/a6.
       for (final fmt in const <(String, String)>[
-        ('INF', 'continuous'),
+        ('Infinite', 'continuous'),
         ('A4', 'a4'),
         ('A5', 'a5'),
         ('A6', 'a6'),
@@ -702,7 +716,7 @@ void registerTier1EditorDocsTests() {
 
       await tester.tap(find.byTooltip('Paper & Tools'));
       await pumpSafe(tester, const Duration(milliseconds: 80));
-      expect(find.text('ANNOTATION SPACE'), findsOneWidget);
+      expect(find.text('Annotation space'), findsOneWidget);
       await tester.tap(find.text('M'));
       await pumpSafe(tester, const Duration(milliseconds: 80));
       expect(

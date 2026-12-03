@@ -46,7 +46,7 @@ void main() {
 
     // ca6c104 Insert popover: printout CTA, 2-col grid, Pin Tag row.
     for (final label in <String>[
-      'INSERT ONTO PAGE',
+      'Insert onto page',
       'PDF / Office Printout',
       'Picture',
       'Audio',
@@ -54,7 +54,7 @@ void main() {
       'Checklist',
       'Table',
       'Web Clip',
-      'PIN TAG',
+      'Pin tag',
       'Find Tags',
       'Todo',
       'Important',
@@ -105,10 +105,10 @@ void main() {
     // ca6c104 Page Studio popover sections and actions.
     for (final label in <String>[
       'Page Studio',
-      'PAPER RULING',
-      'PAPER TONE',
-      'PAGE FORMAT',
-      'ANNOTATION SPACE',
+      'Paper ruling',
+      'Paper tone',
+      'Page format',
+      'Annotation space',
       'Relink / Replace Original PDF',
       'Reading Mode',
       'To SlopCards',

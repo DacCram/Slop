@@ -26,12 +26,15 @@ import '../sync/web_schema_mapper.dart';
 import '../theme/slop_theme.dart';
 import '../utils/os_shortcuts.dart';
 import '../widgets/canvas_ruler.dart';
+import '../widgets/command_palette.dart';
 import '../widgets/contents_drawer.dart';
 import '../widgets/continuous_canvas.dart';
 import '../widgets/editor_creative_dock.dart';
 import '../widgets/editor_search_bar.dart';
+import '../widgets/glass/glass.dart';
 import '../widgets/immersive_reader_view.dart';
 import '../widgets/notes_theme_picker.dart';
+import '../widgets/pages_drawer.dart';
 import '../widgets/rich_inserts_layer.dart';
 import '../widgets/web_clipper_modal.dart';
 import '../widgets/settings_studio_dialog.dart';
@@ -115,6 +118,16 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Timer? _previewCaptureTimer;
 
+  // Anchors for the glass popovers (each popover hangs off its trigger).
+  final GlobalKey _stackKey = GlobalKey();
+  final GlobalKey _notebookChipKey = GlobalKey();
+  final GlobalKey _sectionChipKey = GlobalKey();
+  final GlobalKey _pageChipKey = GlobalKey();
+  final GlobalKey _insertOrbKey = GlobalKey();
+  final GlobalKey _studioOrbKey = GlobalKey();
+  final GlobalKey _shareOrbKey = GlobalKey();
+  final GlobalKey _moreOrbKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -126,6 +139,20 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_loading) {
       unawaited(_loadCurrentPage(setLoadingState: false));
     }
+    // The app-wide shortcut Focus (main.dart) autofocuses first, so the
+    // editor's own autofocus never wins: claim focus once mounted so Escape,
+    // V/B/H/E/L/T and the undo keys reach the editor.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _reclaimShortcutFocus();
+    });
+  }
+
+  /// Moves keyboard focus back to the editor's shortcut node unless a text
+  /// field (or something inside the editor) already holds it.
+  void _reclaimShortcutFocus() {
+    if (_shortcutFocus.context == null) return;
+    if (_shortcutFocus.hasFocus || _isTextFieldFocused()) return;
+    _shortcutFocus.requestFocus();
   }
 
   @override
@@ -200,12 +227,34 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _togglePopover(_EditorPopover target) {
+    final opening = _openPopover != target;
     setState(() {
-      _openPopover = _openPopover == target ? _EditorPopover.none : target;
+      _openPopover = opening ? target : _EditorPopover.none;
+      // Strictly one popover at a time: opening a top-bar popover closes
+      // the rail's colour ring / shapes sheet and the go-to form.
+      if (opening) {
+        _goToOpen = false;
+        _dockCloseSignal++;
+      }
     });
+    _reclaimShortcutFocus();
+  }
+
+  /// Closes every editor and rail popover (website `closeAllPopovers`),
+  /// plus the narrow search sheet, which would cover a drawer's header.
+  void _closeAllPopovers() {
+    _narrowSearchOpen = false;
+    if (_openPopover == _EditorPopover.none && !_goToOpen) {
+      _dockCloseSignal++;
+      return;
+    }
+    _openPopover = _EditorPopover.none;
+    _goToOpen = false;
+    _dockCloseSignal++;
   }
 
   void _onCanvasPointerDown() {
+    _reclaimShortcutFocus();
     if (_openPopover != _EditorPopover.none || _goToOpen) {
       setState(() {
         _openPopover = _EditorPopover.none;
@@ -376,25 +425,36 @@ class _EditorScreenState extends State<EditorScreen> {
     VoidCallback onTap, {
     bool plainIcon = false,
   }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(18),
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 44),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    return GlassPressable(
+      onPressed: onTap,
+      pressScale: 0.98,
+      builder: (context, state) => AnimatedContainer(
+        duration: GlassMetrics.motion(context, GlassMetrics.press),
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: state.hovered || state.pressed || state.focused
+              ? tokens.surfaceSoftHover
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
         child: Row(
           children: <Widget>[
             if (plainIcon)
-              Icon(icon, size: 16, color: tokens.textMuted)
+              SizedBox(
+                width: 34,
+                height: 34,
+                child: Icon(icon, size: 17, color: tokens.textMuted),
+              )
             else
               Container(
-                width: 32,
-                height: 32,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
-                  color: tokens.surfaceSoft,
+                  color: tokens.accentSoft,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(icon, size: 14, color: tokens.accent),
+                child: Icon(icon, size: 16, color: tokens.accent),
               ),
             const SizedBox(width: 12),
             Expanded(
@@ -716,70 +776,34 @@ class _EditorScreenState extends State<EditorScreen> {
                         ),
                       ),
                     ),
-                    SlopOrbButton(
-                      tokens: tokens,
-                      icon: Icons.close,
-                      tooltip: 'Close',
-                      size: 36,
-                      iconColor: tokens.textMuted,
-                      onTap: () => Navigator.pop(ctx),
-                    ),
+                    _closeOrb(tokens, () => Navigator.pop(ctx)),
                   ],
                 ),
-                const SizedBox(height: 16),
-                Container(height: 1, color: tokens.glassBorder),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: SlopGlassPill(
+                  child: BeadSelector<String>(
                     tokens: tokens,
-                    padding: const EdgeInsets.all(4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        GestureDetector(
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            showSlopcardsTodoOverlay(
-                              context: context,
-                              tokens: tokens,
-                              todoStore: widget.todoStore,
-                            );
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 4,
-                            ),
-                            child: Text(
-                              'SlopCards To-dos',
-                              style: TextStyle(
-                                color: tokens.textMuted,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: tokens.activeBg,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            'Note Tags',
-                            style: TextStyle(
-                              color: tokens.activeInk,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    trackStyle: BeadTrackStyle.inset,
+                    thickness: 38,
+                    fontSize: 12.5,
+                    selected: 'tags',
+                    options: const <BeadOption<String>>[
+                      BeadOption<String>(
+                        value: 'todos',
+                        label: 'SlopCards To-dos',
+                      ),
+                      BeadOption<String>(value: 'tags', label: 'Note Tags'),
+                    ],
+                    onSelected: (v) {
+                      if (v != 'todos') return;
+                      Navigator.pop(ctx);
+                      showSlopcardsTodoOverlay(
+                        context: context,
+                        tokens: tokens,
+                        todoStore: widget.todoStore,
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -794,29 +818,15 @@ class _EditorScreenState extends State<EditorScreen> {
                       'question',
                       'definition',
                     ])
-                      GestureDetector(
-                        onTap: () => setStateDialog(() => filter = k),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: filter == k
-                                ? tokens.activeBg
-                                : tokens.surfaceSoft,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            k[0].toUpperCase() + k.substring(1),
-                            style: TextStyle(
-                              color: filter == k
-                                  ? tokens.activeInk
-                                  : tokens.textMuted,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
+                      GlassCapsule(
+                        tokens: tokens,
+                        label: _sentence(k),
+                        variant: GlassCapsuleVariant.ghost,
+                        background: filter == k ? null : tokens.surfaceSoft,
+                        selected: filter == k,
+                        height: 32,
+                        fontSize: 12,
+                        onPressed: () => setStateDialog(() => filter = k),
                       ),
                   ],
                 ),
@@ -846,19 +856,19 @@ class _EditorScreenState extends State<EditorScreen> {
                                     ?.title ??
                                 '';
                             return InkWell(
-                              borderRadius: BorderRadius.circular(20),
+                              borderRadius: BorderRadius.circular(24),
                               onTap: () {
                                 Navigator.pop(ctx);
                                 widget.onSelectPage(it.page);
                               },
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
+                                  horizontal: 18,
                                   vertical: 10,
                                 ),
                                 decoration: BoxDecoration(
                                   color: tokens.surfaceSoft,
-                                  borderRadius: BorderRadius.circular(20),
+                                  borderRadius: BorderRadius.circular(24),
                                 ),
                                 child: Row(
                                   children: <Widget>[
@@ -899,11 +909,11 @@ class _EditorScreenState extends State<EditorScreen> {
                                             BorderRadius.circular(999),
                                       ),
                                       child: Text(
-                                        it.kind.toUpperCase(),
+                                        _sentence(it.kind),
                                         style: TextStyle(
                                           color: tokens.accent,
-                                          fontSize: 10,
-                                          fontFamily: tokens.monoFontFamily,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
                                     ),
@@ -1024,8 +1034,12 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              '${page.title} · ${page.printouts.length} printout(s)',
-              style: TextStyle(color: tokens.textMuted, fontSize: 12),
+              page.printouts.isEmpty
+                  ? page.title
+                  : '${page.title}, ${page.printouts.length} printout(s)',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: tokens.textMuted, fontSize: 12.5),
             ),
             const SizedBox(height: 14),
             for (final option in <MapEntry<String, VoidCallback>>[
@@ -1114,23 +1128,21 @@ class _EditorScreenState extends State<EditorScreen> {
                 }()),
               ),
             ])
-              ListTile(
-                dense: true,
-                leading: Icon(Icons.ios_share_outlined, color: tokens.accent),
-                title: Text(
-                  option.key,
-                  style: TextStyle(color: tokens.text, fontSize: 13),
-                ),
-                onTap: () {
+              _moreRow(
+                tokens,
+                Icons.ios_share_outlined,
+                option.key,
+                null,
+                () {
                   Navigator.pop(ctx);
                   option.value();
                 },
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: <Widget>[
-                SlopGlassButton(
+                GlassCapsule(
                   tokens: tokens,
                   label: 'Close',
                   onPressed: () => Navigator.pop(ctx),
@@ -1229,40 +1241,53 @@ class _EditorScreenState extends State<EditorScreen> {
     final title = current == null
         ? 'Section'
         : (widget.workspace.sectionById(current.sectionId)?.title ?? 'Section');
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            SlopOrbButton(
-              tokens: tokens,
-              icon: Icons.lock_outline,
-              size: 56,
-              iconColor: tokens.accent,
-              onTap: null,
+    return DecoratedBox(
+      decoration: BoxDecoration(gradient: tokens.deskGradient),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: GlassSheet(
+            tokens: tokens,
+            width: 360,
+            padding: const EdgeInsets.fromLTRB(28, 30, 28, 26),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _statusOrb(tokens, Icons.lock_outline_rounded),
+                const SizedBox(height: 18),
+                Text(
+                  'Section “$title” is locked',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 22,
+                    height: 1.2,
+                    fontWeight: FontWeight.w500,
+                    fontFamily: tokens.serifFamily,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Enter the section password to keep writing.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: tokens.textMuted, fontSize: 13),
+                ),
+                const SizedBox(height: 20),
+                GlassCapsule(
+                  tokens: tokens,
+                  label: 'Unlock Section',
+                  icon: Icons.lock_open_rounded,
+                  variant: GlassCapsuleVariant.primary,
+                  height: 44,
+                  onPressed: () {
+                    if (current != null) {
+                      unawaited(_showSectionLockDialog(current));
+                    }
+                  },
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            Text(
-              'Section “$title” is locked',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: 20,
-                fontWeight: FontWeight.w500,
-                fontFamily: tokens.serifFamily,
-              ),
-            ),
-            const SizedBox(height: 16),
-            SlopGlassButton(
-              tokens: tokens,
-              label: 'Unlock Section',
-              primary: true,
-              onPressed: () {
-                if (current != null) unawaited(_showSectionLockDialog(current));
-              },
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1373,24 +1398,17 @@ class _EditorScreenState extends State<EditorScreen> {
                         ),
                       ),
                     ),
-                    SlopOrbButton(
-                      tokens: tokens,
-                      icon: Icons.close,
-                      tooltip: 'Close',
-                      size: 36,
-                      iconColor: tokens.textMuted,
-                      onTap: () => Navigator.pop(ctx),
-                    ),
+                    _closeOrb(tokens, () => Navigator.pop(ctx)),
                   ],
                 ),
                 const SizedBox(height: 16),
-                Container(height: 1, color: tokens.glassBorder),
-                const SizedBox(height: 16),
-                SlopGlassButton(
+                GlassCapsule(
                   tokens: tokens,
                   label: 'Save Snapshot Now',
-                  primary: true,
+                  icon: Icons.add_rounded,
+                  variant: GlassCapsuleVariant.primary,
                   expand: true,
+                  height: 44,
                   onPressed: () => unawaited(
                     _addVersion(
                       current,
@@ -1435,13 +1453,27 @@ class _EditorScreenState extends State<EditorScreen> {
                                       ).totalStrokeCount
                                     : 0);
                             return Container(
-                              padding: const EdgeInsets.all(12),
+                              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
                               decoration: BoxDecoration(
                                 color: tokens.surfaceSoft,
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(999),
                               ),
                               child: Row(
                                 children: <Widget>[
+                                  Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: tokens.accentSoft,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.history_rounded,
+                                      size: 16,
+                                      color: tokens.accent,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
@@ -1456,19 +1488,21 @@ class _EditorScreenState extends State<EditorScreen> {
                                           ),
                                         ),
                                         Text(
-                                          '${created == null ? '' : '${created.day}/${created.month}/${created.year}, ${_hhmm(created)}'}'
-                                          ' · $strokeCount strokes',
+                                          '${created == null ? '' : '${created.day}/${created.month}/${created.year}, ${_hhmm(created)}, '}'
+                                          '$strokeCount strokes',
                                           style: TextStyle(
                                             color: tokens.textMuted,
-                                            fontSize: 11,
+                                            fontSize: 11.5,
                                           ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                  SlopGlassButton(
+                                  GlassCapsule(
                                     tokens: tokens,
                                     label: 'Restore',
+                                    height: 34,
+                                    fontSize: 12.5,
                                     onPressed: () {
                                       Navigator.pop(ctx);
                                       unawaited(_restoreVersion(current, v));
@@ -1492,66 +1526,77 @@ class _EditorScreenState extends State<EditorScreen> {
   // Page Studio (port of the website's `studioOpen` popover).
   // ---------------------------------------------------------------------------
 
-  TextStyle _monoLabel(SlopTokens tokens) => TextStyle(
-        color: tokens.textSubtle,
-        fontSize: 10,
-        letterSpacing: 0.8,
-        fontFamily: tokens.monoFontFamily,
+  /// Sentence-case group label inside popovers and sheets (replaces the
+  /// website's tracked ALL-CAPS eyebrows).
+  Widget _groupLabel(SlopTokens tokens, String text, {Widget? trailing}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: tokens.textMuted,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+
+  static String _sentence(String s) =>
+      s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+  /// Circular close control shared by every editor dialog.
+  Widget _closeOrb(SlopTokens tokens, VoidCallback onPressed) => GlassOrb(
+        tokens: tokens,
+        icon: Icons.close,
+        tooltip: 'Close',
+        size: 36,
+        variant: GlassOrbVariant.plain,
+        iconColor: tokens.textMuted,
+        onPressed: onPressed,
       );
 
+  /// Non-interactive circular status glyph (lock, error) for empty states.
+  Widget _statusOrb(SlopTokens tokens, IconData icon, {Color? color}) {
+    final c = color ?? tokens.accent;
+    return Container(
+      width: 56,
+      height: 56,
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        shape: BoxShape.circle,
+        border: Border.all(color: c.withValues(alpha: 0.18)),
+      ),
+      child: Icon(icon, size: 26, color: c),
+    );
+  }
+
+  /// Segmented choice inside a glass sheet: an inset capsule track with a
+  /// sliding glass bead on the selected option.
   Widget _studioSegmented<T>(
     SlopTokens tokens, {
     required List<({T value, String label})> options,
-    required bool Function(T value) isActive,
+    required T? selected,
     required ValueChanged<T>? onSelect,
-    double radius = 999,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: tokens.surfaceSoft,
-        borderRadius: BorderRadius.circular(radius),
-      ),
-      child: Row(
-        children: <Widget>[
-          for (var i = 0; i < options.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(width: 4),
-            Expanded(
-              child: Opacity(
-                opacity: onSelect == null ? 0.4 : 1.0,
-                child: GestureDetector(
-                  onTap: onSelect == null
-                      ? null
-                      : () => onSelect(options[i].value),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: isActive(options[i].value)
-                          ? tokens.activeBg
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(
-                        radius == 999 ? 999 : radius - 2,
-                      ),
-                    ),
-                    child: Text(
-                      options[i].label,
-                      style: TextStyle(
-                        color: isActive(options[i].value)
-                            ? tokens.activeInk
-                            : tokens.textMuted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
+    return BeadSelector<T>(
+      tokens: tokens,
+      trackStyle: BeadTrackStyle.inset,
+      expand: true,
+      thickness: 40,
+      fontSize: 12.5,
+      selected: selected,
+      onSelected: onSelect,
+      options: <BeadOption<T>>[
+        for (final o in options) BeadOption<T>(value: o.value, label: o.label),
+      ],
     );
   }
 
@@ -1561,34 +1606,21 @@ class _EditorScreenState extends State<EditorScreen> {
     bool on,
     VoidCallback onTap, {
     bool accentWhenOn = false,
+    String? tooltip,
   }) {
-    final bg = on
-        ? (accentWhenOn ? tokens.accent : tokens.activeBg)
-        : tokens.surfaceSoft;
-    final fg = on
-        ? (accentWhenOn ? Colors.white : tokens.activeInk)
-        : tokens.textMuted;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: fg,
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
+    return GlassCapsule(
+      tokens: tokens,
+      label: label,
+      tooltip: tooltip,
+      height: 36,
+      fontSize: 12,
+      expand: true,
+      variant: on && accentWhenOn
+          ? GlassCapsuleVariant.primary
+          : GlassCapsuleVariant.ghost,
+      selected: on && !accentWhenOn,
+      background: on ? null : tokens.surfaceSoft,
+      onPressed: onTap,
     );
   }
 
@@ -1599,46 +1631,19 @@ class _EditorScreenState extends State<EditorScreen> {
     VoidCallback? onTap, {
     bool accent = false,
     bool iconAccent = false,
-    bool centered = false,
   }) {
-    final fg = accent ? tokens.accent : tokens.text;
-    return Opacity(
-      opacity: onTap == null ? 0.4 : 1.0,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: accent ? tokens.accentSoft : tokens.surfaceSoft,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Row(
-            mainAxisSize: centered ? MainAxisSize.max : MainAxisSize.min,
-            mainAxisAlignment:
-                centered ? MainAxisAlignment.center : MainAxisAlignment.start,
-            children: <Widget>[
-              Icon(
-                icon,
-                size: 14,
-                color: iconAccent ? tokens.accent : fg,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: fg,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return GlassCapsule(
+      tokens: tokens,
+      label: label,
+      icon: icon,
+      iconColor: iconAccent || accent ? tokens.accent : null,
+      foreground: accent ? tokens.accent : null,
+      background: accent ? tokens.accentSoft : tokens.surfaceSoft,
+      variant: GlassCapsuleVariant.ghost,
+      expand: true,
+      height: 38,
+      fontSize: 12.5,
+      onPressed: onTap,
     );
   }
 
@@ -1687,295 +1692,298 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget _buildPageStudio(SlopTokens tokens, NotePage page, SlopSettings s) {
     final hasPrintouts = page.printouts.isNotEmpty;
     final paperSize = _paperSizeOf(page);
-    final maxH = MediaQuery.sizeOf(context).height * 0.8 - 32;
+    final railChoice = MediaQuery.sizeOf(context).width >= 640;
     void update(SlopSettings next) => widget.settingsStore.update(next);
     void close() => setState(() => _openPopover = _EditorPopover.none);
+    double? annotationSel;
+    if (hasPrintouts) {
+      for (final v in const <double>[0, 120, 240, 360]) {
+        if (page.printouts
+            .every((pr) => (pr.annotationExtensionPt ?? 0) == v)) {
+          annotationSel = v;
+          break;
+        }
+      }
+    }
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: math.max(200.0, maxH)),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    'Page Studio',
-                    style: TextStyle(
-                      color: tokens.text,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                      fontFamily: tokens.serifFamily,
-                    ),
-                  ),
-                ),
-                NotesThemePicker(
-                  tokens: tokens,
-                  settings: s,
-                  onChanged: widget.settingsStore.update,
-                  orbSize: 32,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text('PAPER RULING', style: _monoLabel(tokens)),
-            const SizedBox(height: 6),
-            _studioSegmented<PaperTemplate>(
-              tokens,
-              options: <({PaperTemplate value, String label})>[
-                for (final tpl in const <PaperTemplate>[
-                  PaperTemplate.blank,
-                  PaperTemplate.lined,
-                  PaperTemplate.grid,
-                  PaperTemplate.dotted,
-                ])
-                  (
-                    value: tpl,
-                    label: tpl.name[0].toUpperCase() + tpl.name.substring(1),
-                  ),
-              ],
-              isActive: (v) => page.paperTemplate == v,
-              onSelect: (v) => widget.workspace.updatePageMeta(
-                page.id,
-                (cur) => cur.copyWith(paperTemplate: v),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text('PAPER TONE', style: _monoLabel(tokens)),
-            const SizedBox(height: 6),
-            Row(
-              children: <Widget>[
-                for (final info in kPaperTones) ...<Widget>[
-                  Tooltip(
-                    message: info.label,
-                    child: GestureDetector(
-                      onTap: () => widget.workspace.updatePageMeta(
-                        page.id,
-                        (cur) => cur.copyWith(paperTone: info.tone),
-                      ),
-                      child: AnimatedScale(
-                        scale: page.paperTone == info.tone ? 1.1 : 1.0,
-                        duration: const Duration(milliseconds: 140),
-                        child: Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: hexToColor(info.hex),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: page.paperTone == info.tone
-                                  ? tokens.accent
-                                  : tokens.glassBorderStrong,
-                              width: 2,
-                            ),
-                            boxShadow: page.paperTone == info.tone
-                                ? <BoxShadow>[
-                                    BoxShadow(
-                                      color: tokens.accent.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                      spreadRadius: 2,
-                                    ),
-                                  ]
-                                : null,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                ],
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text('PAGE FORMAT', style: _monoLabel(tokens)),
-            const SizedBox(height: 6),
-            _studioSegmented<String>(
-              tokens,
-              options: const <({String value, String label})>[
-                (value: 'continuous', label: 'INF'),
-                (value: 'a4', label: 'A4'),
-                (value: 'a5', label: 'A5'),
-                (value: 'a6', label: 'A6'),
-              ],
-              isActive: (v) => paperSize == v,
-              onSelect: (v) {
-                unawaited(_updateExtra(page, 'paperSize', v));
-                setState(() {});
-              },
-            ),
-            const SizedBox(height: 12),
-            Text('ANNOTATION SPACE', style: _monoLabel(tokens)),
-            const SizedBox(height: 6),
-            Tooltip(
-              message:
-                  'Extend the printout with matching notebook paper and ruling',
-              child: _studioSegmented<double>(
-                tokens,
-                radius: 6,
-                options: const <({double value, String label})>[
-                  (value: 0, label: 'None'),
-                  (value: 120, label: 'S'),
-                  (value: 240, label: 'M'),
-                  (value: 360, label: 'L'),
-                ],
-                isActive: (v) =>
-                    hasPrintouts &&
-                    page.printouts
-                        .every((pr) => (pr.annotationExtensionPt ?? 0) == v),
-                onSelect: hasPrintouts
-                    ? (v) => unawaited(_setAnnotationExtension(page, v))
-                    : null,
-              ),
-            ),
-            const SizedBox(height: 12),
-            _grid2(<Widget>[
-              _studioToggle(
-                tokens,
-                'Shape Snap: ${s.shapeSnapEnabled ? 'On' : 'Off'}',
-                s.shapeSnapEnabled,
-                () => update(s.copyWith(shapeSnapEnabled: !s.shapeSnapEnabled)),
-              ),
-              Tooltip(
-                message: 'Hold the highlighter still to straighten it into a line',
-                child: _studioToggle(
-                  tokens,
-                  'Straight Highlight: '
-                  '${s.highlighterStraightenEnabled ? 'On' : 'Off'}',
-                  s.highlighterStraightenEnabled,
-                  () => update(
-                    s.copyWith(
-                      highlighterStraightenEnabled:
-                          !s.highlighterStraightenEnabled,
-                    ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 0, 14),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'Page Studio',
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w500,
+                    fontFamily: tokens.serifFamily,
                   ),
                 ),
               ),
-              Tooltip(
-                message: 'Fade the toolbars while you write',
-                child: _studioToggle(
-                  tokens,
-                  'Fade Toolbars: ${s.autoFadeChromeEnabled ? 'On' : 'Off'}',
-                  s.autoFadeChromeEnabled,
-                  () => update(
-                    s.copyWith(autoFadeChromeEnabled: !s.autoFadeChromeEnabled),
-                  ),
-                ),
+              NotesThemePicker(
+                tokens: tokens,
+                settings: s,
+                onChanged: widget.settingsStore.update,
+                orbSize: 32,
               ),
-              _studioToggle(
-                tokens,
-                'Scribble Erase: ${s.scribbleEraseEnabled ? 'On' : 'Off'}',
-                s.scribbleEraseEnabled,
-                () => update(
-                  s.copyWith(scribbleEraseEnabled: !s.scribbleEraseEnabled),
-                ),
-              ),
-              _studioToggle(
-                tokens,
-                'Cleanup: ${s.handwritingCleanupEnabled ? 'On' : 'Off'}',
-                s.handwritingCleanupEnabled,
-                () => update(
-                  s.copyWith(
-                    handwritingCleanupEnabled: !s.handwritingCleanupEnabled,
-                  ),
-                ),
-              ),
-              _studioToggle(
-                tokens,
-                s.fingerDrawingEnabled ? 'Finger Draw' : 'Palm Reject',
-                s.fingerDrawingEnabled,
-                () => update(
-                  s.copyWith(fingerDrawingEnabled: !s.fingerDrawingEnabled),
-                ),
-                accentWhenOn: true,
-              ),
-              _studioToggle(
-                tokens,
-                'Ruler',
-                _ruler.visible,
-                () => setState(
-                  () => _ruler = _ruler.copyWith(visible: !_ruler.visible),
-                ),
-                accentWhenOn: true,
-              ),
-              _studioToggle(tokens, 'To-Do List', false, () {
-                close();
-                showSlopcardsTodoOverlay(
-                  context: context,
-                  tokens: tokens,
-                  todoStore: widget.todoStore,
-                );
-              }),
-            ]),
-            const SizedBox(height: 10),
-            Container(height: 1, color: tokens.glassBorder),
-            const SizedBox(height: 10),
-            _studioAction(
-              tokens,
-              Icons.link,
-              'Relink / Replace Original PDF',
-              hasPrintouts
-                  ? () {
-                      close();
-                      unawaited(_relinkPdf(page));
-                    }
-                  : null,
-              iconAccent: true,
-              centered: true,
-            ),
-            const SizedBox(height: 6),
-            _grid2(<Widget>[
-              _studioAction(
-                tokens,
-                Icons.menu_book_outlined,
-                'Reading Mode',
-                () => setState(() {
-                  _openPopover = _EditorPopover.none;
-                  _readingMode = true;
-                }),
-                iconAccent: true,
-              ),
-              _studioAction(
-                tokens,
-                Icons.auto_awesome,
-                'To SlopCards',
-                () => unawaited(_showExportSheet(page)),
-                accent: true,
-              ),
-              _studioAction(
-                tokens,
-                Icons.check_box_outlined,
-                'To Tasks',
-                () => unawaited(_showExportSheet(page)),
-              ),
-              _studioAction(tokens, Icons.history, 'Versions', () {
-                close();
-                unawaited(_showVersionsDialog(page));
-              }),
-              _studioAction(tokens, Icons.lock_outline, 'Lock Section', () {
-                close();
-                unawaited(_showSectionLockDialog(page));
-              }),
-              _studioAction(tokens, Icons.add, 'Save Template', () {
-                close();
-                unawaited(_saveTemplateNow(page));
-              }),
-            ]),
-            const SizedBox(height: 12),
-            Text(
-              'SlopNotes v$kAppVersion',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: tokens.textSubtle,
-                fontSize: 10,
-                fontFamily: tokens.monoFontFamily,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+        _groupLabel(tokens, 'Paper ruling'),
+        _studioSegmented<PaperTemplate>(
+          tokens,
+          options: <({PaperTemplate value, String label})>[
+            for (final tpl in const <PaperTemplate>[
+              PaperTemplate.blank,
+              PaperTemplate.lined,
+              PaperTemplate.grid,
+              PaperTemplate.dotted,
+            ])
+              (value: tpl, label: _sentence(tpl.name)),
+          ],
+          selected: page.paperTemplate,
+          onSelect: (v) => widget.workspace.updatePageMeta(
+            page.id,
+            (cur) => cur.copyWith(paperTemplate: v),
+          ),
+        ),
+        const SizedBox(height: 16),
+        _groupLabel(tokens, 'Paper tone'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: <Widget>[
+              for (final info in kPaperTones)
+                GlassPressable(
+                  tooltip: info.label,
+                  selected: page.paperTone == info.tone,
+                  onPressed: () => widget.workspace.updatePageMeta(
+                    page.id,
+                    (cur) => cur.copyWith(paperTone: info.tone),
+                  ),
+                  builder: (context, state) => ColorSwatchCircle(
+                    tokens: tokens,
+                    color: hexToColor(info.hex),
+                    size: 36,
+                    selected: page.paperTone == info.tone,
+                    focused: state.focused,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        _groupLabel(tokens, 'Page format'),
+        _studioSegmented<String>(
+          tokens,
+          options: const <({String value, String label})>[
+            (value: 'continuous', label: 'Infinite'),
+            (value: 'a4', label: 'A4'),
+            (value: 'a5', label: 'A5'),
+            (value: 'a6', label: 'A6'),
+          ],
+          selected: paperSize,
+          onSelect: (v) {
+            unawaited(_updateExtra(page, 'paperSize', v));
+            setState(() {});
+          },
+        ),
+        const SizedBox(height: 16),
+        _groupLabel(tokens, 'Annotation space'),
+        Tooltip(
+          message: 'Extend the printout with matching notebook paper and ruling',
+          child: _studioSegmented<double>(
+            tokens,
+            options: const <({double value, String label})>[
+              (value: 0, label: 'None'),
+              (value: 120, label: 'S'),
+              (value: 240, label: 'M'),
+              (value: 360, label: 'L'),
+            ],
+            selected: annotationSel,
+            onSelect: hasPrintouts
+                ? (v) => unawaited(_setAnnotationExtension(page, v))
+                : null,
+          ),
+        ),
+        if (!hasPrintouts)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+            child: Text(
+              'Import a printout to add writing space around it.',
+              style: TextStyle(color: tokens.textSubtle, fontSize: 11.5),
+            ),
+          ),
+        const SizedBox(height: 16),
+        _groupLabel(tokens, 'Writing'),
+        _grid2(<Widget>[
+          _studioToggle(
+            tokens,
+            'Shape Snap: ${s.shapeSnapEnabled ? 'On' : 'Off'}',
+            s.shapeSnapEnabled,
+            () => update(s.copyWith(shapeSnapEnabled: !s.shapeSnapEnabled)),
+          ),
+          _studioToggle(
+            tokens,
+            'Straight Highlight: '
+            '${s.highlighterStraightenEnabled ? 'On' : 'Off'}',
+            s.highlighterStraightenEnabled,
+            () => update(
+              s.copyWith(
+                highlighterStraightenEnabled: !s.highlighterStraightenEnabled,
+              ),
+            ),
+            tooltip: 'Hold the highlighter still to straighten it into a line',
+          ),
+          _studioToggle(
+            tokens,
+            'Fade Toolbars: ${s.autoFadeChromeEnabled ? 'On' : 'Off'}',
+            s.autoFadeChromeEnabled,
+            () => update(
+              s.copyWith(autoFadeChromeEnabled: !s.autoFadeChromeEnabled),
+            ),
+            tooltip: 'Fade the toolbars while you write',
+          ),
+          _studioToggle(
+            tokens,
+            'Scribble Erase: ${s.scribbleEraseEnabled ? 'On' : 'Off'}',
+            s.scribbleEraseEnabled,
+            () => update(
+              s.copyWith(scribbleEraseEnabled: !s.scribbleEraseEnabled),
+            ),
+          ),
+          _studioToggle(
+            tokens,
+            'Cleanup: ${s.handwritingCleanupEnabled ? 'On' : 'Off'}',
+            s.handwritingCleanupEnabled,
+            () => update(
+              s.copyWith(
+                handwritingCleanupEnabled: !s.handwritingCleanupEnabled,
+              ),
+            ),
+          ),
+          _studioToggle(
+            tokens,
+            s.fingerDrawingEnabled ? 'Finger Draw' : 'Palm Reject',
+            s.fingerDrawingEnabled,
+            () => update(
+              s.copyWith(fingerDrawingEnabled: !s.fingerDrawingEnabled),
+            ),
+            accentWhenOn: true,
+          ),
+          _studioToggle(
+            tokens,
+            'Ruler',
+            _ruler.visible,
+            () => setState(
+              () => _ruler = _ruler.copyWith(visible: !_ruler.visible),
+            ),
+            accentWhenOn: true,
+          ),
+          _studioToggle(tokens, 'To-Do List', false, () {
+            close();
+            showSlopcardsTodoOverlay(
+              context: context,
+              tokens: tokens,
+              todoStore: widget.todoStore,
+            );
+          }),
+        ]),
+        if (railChoice) ...<Widget>[
+          const SizedBox(height: 16),
+          _groupLabel(tokens, 'Tool rail side'),
+          BeadSelector<ToolRailSide>(
+            tokens: tokens,
+            trackStyle: BeadTrackStyle.inset,
+            expand: true,
+            thickness: 40,
+            iconSize: 16,
+            fontSize: 12.5,
+            selected: s.toolRailSide,
+            onSelected: (v) => update(s.copyWith(toolRailSide: v)),
+            options: const <BeadOption<ToolRailSide>>[
+              BeadOption<ToolRailSide>(
+                value: ToolRailSide.left,
+                label: 'Left',
+                icon: Icons.align_horizontal_left_rounded,
+                semanticLabel: 'Tool rail on the left',
+              ),
+              BeadOption<ToolRailSide>(
+                value: ToolRailSide.right,
+                label: 'Right',
+                icon: Icons.align_horizontal_right_rounded,
+                semanticLabel: 'Tool rail on the right',
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 16),
+        Container(height: 1, color: tokens.glassBorder),
+        const SizedBox(height: 14),
+        _studioAction(
+          tokens,
+          Icons.link,
+          'Relink / Replace Original PDF',
+          hasPrintouts
+              ? () {
+                  close();
+                  unawaited(_relinkPdf(page));
+                }
+              : null,
+          iconAccent: true,
+        ),
+        const SizedBox(height: 6),
+        _grid2(<Widget>[
+          _studioAction(
+            tokens,
+            Icons.menu_book_outlined,
+            'Reading Mode',
+            () => setState(() {
+              _openPopover = _EditorPopover.none;
+              _readingMode = true;
+            }),
+            iconAccent: true,
+          ),
+          _studioAction(
+            tokens,
+            Icons.auto_awesome,
+            'To SlopCards',
+            () => unawaited(_showExportSheet(page)),
+            accent: true,
+          ),
+          _studioAction(
+            tokens,
+            Icons.check_box_outlined,
+            'To Tasks',
+            () => unawaited(_showExportSheet(page)),
+          ),
+          _studioAction(tokens, Icons.history, 'Versions', () {
+            close();
+            unawaited(_showVersionsDialog(page));
+          }),
+          _studioAction(tokens, Icons.lock_outline, 'Lock Section', () {
+            close();
+            unawaited(_showSectionLockDialog(page));
+          }),
+          _studioAction(tokens, Icons.add, 'Save Template', () {
+            close();
+            unawaited(_saveTemplateNow(page));
+          }),
+        ]),
+        const SizedBox(height: 14),
+        Text(
+          'SlopNotes v$kAppVersion',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: tokens.textSubtle, fontSize: 11),
+        ),
+      ],
     );
   }
 
@@ -2064,6 +2072,9 @@ class _EditorScreenState extends State<EditorScreen> {
       mod(LogicalKeyboardKey.backslash): () =>
           setState(() => _sidebarOpen = !_sidebarOpen),
       const SingleActivator(LogicalKeyboardKey.escape): () {
+        // The rail's colour ring / shapes sheet close too (their state lives
+        // in the dock, so always send the close signal).
+        setState(() => _dockCloseSignal++);
         if (_openPopover != _EditorPopover.none || _goToOpen) {
           setState(() {
             _openPopover = _EditorPopover.none;
@@ -2072,6 +2083,9 @@ class _EditorScreenState extends State<EditorScreen> {
           });
         } else if (_readingMode) {
           setState(() => _readingMode = false);
+        } else if (_canvasCtrl.hasLassoSelection) {
+          // Website: Esc deselects before it leaves fullscreen.
+          _canvasCtrl.clearLassoSelection();
         } else if (_fullscreen) {
           setState(() => _fullscreen = false);
         }
@@ -2116,6 +2130,192 @@ class _EditorScreenState extends State<EditorScreen> {
     };
   }
 
+  /// Website `searchCommands`: editor actions offered by the search field.
+  List<EditorSearchCommand> _searchCommands(SlopTokens tokens, NotePage page) {
+    final shortcuts = OsShortcuts.detect();
+    void popoversClosed(VoidCallback change) => setState(() {
+          _openPopover = _EditorPopover.none;
+          _dockCloseSignal++;
+          change();
+        });
+    return <EditorSearchCommand>[
+      EditorSearchCommand(
+        id: 'export-pdf',
+        label: 'Download page as PDF',
+        icon: Icons.download_outlined,
+        keywords: const <String>['export', 'pdf', 'download', 'save'],
+        run: () => unawaited(_exportPdf(page)),
+      ),
+      EditorSearchCommand(
+        id: 'share-pdf',
+        label: 'Share page as PDF',
+        icon: Icons.ios_share_rounded,
+        keywords: const <String>['share', 'send', 'airdrop', 'mail'],
+        run: () => unawaited(_startSharePdf(page)),
+      ),
+      EditorSearchCommand(
+        id: 'export-notebook',
+        label: 'Download whole notebook as PDF',
+        icon: Icons.library_books_outlined,
+        keywords: const <String>['export', 'notebook', 'pdf'],
+        run: () => unawaited(_exportNotebookPdf(page)),
+      ),
+      EditorSearchCommand(
+        id: 'export-png',
+        label: 'Export page as PNG (300 DPI)',
+        icon: Icons.image_outlined,
+        keywords: const <String>['png', 'image', 'picture'],
+        run: () => unawaited(_exportPng(page)),
+      ),
+      EditorSearchCommand(
+        id: 'export-svg',
+        label: 'Export page as SVG',
+        icon: Icons.code,
+        keywords: const <String>['svg', 'vector'],
+        run: () => unawaited(_exportSvg(page)),
+      ),
+      EditorSearchCommand(
+        id: 'slopcards-csv',
+        label: 'SlopCards CSV',
+        icon: Icons.table_chart_outlined,
+        keywords: const <String>['csv', 'anki', 'flashcards', 'slopcards'],
+        run: () => unawaited(_exportSlopcardsCsv(page)),
+      ),
+      EditorSearchCommand(
+        id: 'flashcards',
+        label: 'Make flashcards…',
+        icon: Icons.auto_awesome,
+        keywords: const <String>['flashcards', 'slopcards', 'gemini', 'study'],
+        run: () => unawaited(_showExportSheet(page)),
+      ),
+      EditorSearchCommand(
+        id: 'tasks',
+        label: 'Send to-dos to Tasks…',
+        icon: Icons.check_box_outlined,
+        keywords: const <String>['tasks', 'todo', 'to-do'],
+        run: () => unawaited(_showExportSheet(page)),
+      ),
+      EditorSearchCommand(
+        id: 'go-to-page',
+        label: 'Go to page…',
+        hint: shortcuts.format('Mod+G'),
+        icon: Icons.tag,
+        keywords: const <String>['page', 'jump', 'goto'],
+        run: () => popoversClosed(() => _goToOpen = true),
+      ),
+      EditorSearchCommand(
+        id: 'contents',
+        label: 'Show Contents',
+        icon: Icons.toc_rounded,
+        keywords: const <String>['contents', 'outline', 'chapters', 'toc'],
+        run: () => popoversClosed(() => _contentsOpen = true),
+      ),
+      EditorSearchCommand(
+        id: 'fullscreen',
+        label: 'Zen fullscreen',
+        icon: Icons.open_in_full_rounded,
+        keywords: const <String>['fullscreen', 'zen', 'focus'],
+        run: () => popoversClosed(() => _fullscreen = true),
+      ),
+      EditorSearchCommand(
+        id: 'shortcuts',
+        label: 'Keyboard shortcuts',
+        hint: '?',
+        icon: Icons.keyboard_outlined,
+        keywords: const <String>['keys', 'help', 'shortcuts'],
+        run: () => unawaited(
+          showCommandPalette(
+            context: context,
+            tokens: tokens,
+            workspace: widget.workspace,
+            onOpenPage: widget.onSelectPage,
+            initialShowShortcuts: true,
+          ),
+        ),
+      ),
+      EditorSearchCommand(
+        id: 'settings',
+        label: 'Settings',
+        icon: Icons.settings_outlined,
+        keywords: const <String>['settings', 'preferences', 'theme'],
+        run: () => showSettingsStudioDialog(
+          context: context,
+          tokens: tokens,
+          settingsStore: widget.settingsStore,
+          workspace: widget.workspace,
+          previewStore: widget.previewStore,
+          todoStore: widget.todoStore,
+          syncEngine: widget.syncEngine,
+        ),
+      ),
+    ];
+  }
+
+  /// Website selection keys and the `?` shortcut sheet. Runs before the
+  /// [CallbackShortcuts] bindings and lets every key through while a text
+  /// field has focus, so typing (Backspace, arrows, Mod+C/V) is untouched.
+  KeyEventResult _onSelectionKey(SlopTokens tokens, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (_isTextFieldFocused()) return KeyEventResult.ignored;
+    final kb = HardwareKeyboard.instance;
+    final isApple = defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS;
+    final mod = isApple ? kb.isMetaPressed : kb.isControlPressed;
+    final key = event.logicalKey;
+    final hasSelection = _canvasCtrl.hasLassoSelection;
+
+    if (!mod && event is KeyDownEvent && event.character == '?') {
+      unawaited(
+        showCommandPalette(
+          context: context,
+          tokens: tokens,
+          workspace: widget.workspace,
+          onOpenPage: widget.onSelectPage,
+          initialShowShortcuts: true,
+        ),
+      );
+      return KeyEventResult.handled;
+    }
+    if (mod && !kb.isAltPressed && !kb.isShiftPressed) {
+      if (key == LogicalKeyboardKey.keyA) {
+        _canvasCtrl.selectAllOnVisiblePage();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyD && hasSelection) {
+        _canvasCtrl.duplicateLassoSelection();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyC && hasSelection) {
+        _canvasCtrl.copyLassoSelection();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyV && _canvasCtrl.hasLassoClipboard) {
+        _canvasCtrl.pasteLassoClipboard();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (mod || !hasSelection) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.delete ||
+        key == LogicalKeyboardKey.backspace) {
+      _canvasCtrl.deleteLassoSelection();
+      return KeyEventResult.handled;
+    }
+    final step = kb.isShiftPressed ? 20.0 : 4.0;
+    final delta = switch (key) {
+      LogicalKeyboardKey.arrowLeft => Offset(-step, 0),
+      LogicalKeyboardKey.arrowRight => Offset(step, 0),
+      LogicalKeyboardKey.arrowUp => Offset(0, -step),
+      LogicalKeyboardKey.arrowDown => Offset(0, step),
+      _ => null,
+    };
+    if (delta == null) return KeyEventResult.ignored;
+    _canvasCtrl.nudgeLassoSelection(delta);
+    return KeyEventResult.handled;
+  }
+
   /// Website PageUp/PageDown/Home/End: jump between printout pages.
   void _stepPage(int delta) {
     if (_isTextFieldFocused()) return;
@@ -2126,71 +2326,127 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Widget _buildErrorRecoveryCard(SlopTokens tokens, String message) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SlopGlassCard(
-          tokens: tokens,
-          strong: true,
-          borderRadius: 24,
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(Icons.error_outline, size: 34, color: tokens.accent),
-              const SizedBox(height: 12),
-              Text(
-                'Could not load page',
-                style: TextStyle(
-                  color: tokens.text,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
+    return DecoratedBox(
+      decoration: BoxDecoration(gradient: tokens.deskGradient),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: GlassSheet(
+            tokens: tokens,
+            width: 420,
+            padding: const EdgeInsets.fromLTRB(26, 28, 26, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _statusOrb(tokens, Icons.error_outline_rounded),
+                const SizedBox(height: 14),
+                Text(
+                  'Could not load page',
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w500,
+                    fontFamily: tokens.serifFamily,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
+                const SizedBox(height: 6),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: tokens.textMuted,
+                    fontSize: 12.5,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    GlassCapsule(
+                      tokens: tokens,
+                      label: 'Retry',
+                      icon: Icons.refresh_rounded,
+                      variant: GlassCapsuleVariant.primary,
+                      onPressed: () => _loadCurrentPage(setLoadingState: true),
+                    ),
+                    GlassCapsule(
+                      tokens: tokens,
+                      label: 'Return Home',
+                      icon: Icons.home_outlined,
+                      onPressed: widget.onBackDashboard,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Height of the floating top bar: 52 on touch (44px targets plus the
+  /// capsule's 4px inset), 46 with a mouse.
+  double _topBarHeight(BuildContext context) =>
+      GlassMetrics.minTapTargetFor(context) > 0 ? 52 : 46;
+
+  /// Fades editor chrome while the Pencil is down ("Fade toolbars").
+  Widget _fadeWhileInking(Widget child) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: _canvasCtrl.inkingFadeNotifier,
+      builder: (context, faded, child) => AnimatedOpacity(
+        opacity: faded ? 0.16 : 1.0,
+        duration: const Duration(milliseconds: 180),
+        child: child,
+      ),
+      child: child,
+    );
+  }
+
+  /// Website "Back to Notebooks" state for a page that no longer exists.
+  Widget _buildMissingPage(SlopTokens tokens) {
+    return Scaffold(
+      backgroundColor: tokens.matBg,
+      body: DecoratedBox(
+        decoration: BoxDecoration(gradient: tokens.deskGradient),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _statusOrb(
+                  tokens,
+                  Icons.description_outlined,
                   color: tokens.textMuted,
-                  fontSize: 12.5,
-                  height: 1.4,
                 ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  ElevatedButton.icon(
-                    onPressed: () => _loadCurrentPage(setLoadingState: true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: tokens.accent,
-                      foregroundColor: tokens.accentFg,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                    icon: const Icon(Icons.refresh, size: 16),
-                    label: const Text('Retry'),
+                const SizedBox(height: 16),
+                Text(
+                  'This page is no longer here',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w500,
+                    fontFamily: tokens.serifFamily,
                   ),
-                  const SizedBox(width: 10),
-                  OutlinedButton.icon(
-                    onPressed: widget.onBackDashboard,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: tokens.text,
-                      side: BorderSide(color: tokens.glassBorder),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                    icon: const Icon(Icons.home_outlined, size: 16),
-                    label: const Text('Return Home'),
-                  ),
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(height: 18),
+                GlassCapsule(
+                  tokens: tokens,
+                  label: 'Back to Notebooks',
+                  icon: Icons.arrow_back_rounded,
+                  variant: GlassCapsuleVariant.primary,
+                  height: 44,
+                  onPressed: widget.onBackDashboard,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2210,34 +2466,7 @@ class _EditorScreenState extends State<EditorScreen> {
       builder: (context, _) {
         final page = widget.workspace.pageById(widget.pageId);
         if (page == null || page.isDeleted) {
-          // Website: desk background with a single "Back to Notebooks" pill.
-          return Scaffold(
-            backgroundColor: tokens.matBg,
-            body: Center(
-              child: Material(
-                color: tokens.activeBg,
-                shape: const StadiumBorder(),
-                child: InkWell(
-                  customBorder: const StadiumBorder(),
-                  onTap: widget.onBackDashboard,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 10,
-                    ),
-                    child: Text(
-                      'Back to Notebooks',
-                      style: TextStyle(
-                        color: tokens.activeInk,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
+          return _buildMissingPage(tokens);
         }
         final nb = widget.workspace.notebookById(page.notebookId);
         final sec = widget.workspace.sectionById(page.sectionId);
@@ -2256,19 +2485,55 @@ class _EditorScreenState extends State<EditorScreen> {
           );
         }
 
+        final mq = MediaQuery.of(context);
+        final screen = mq.size;
+        final topInset = mq.padding.top;
+        final bottomInset = mq.padding.bottom;
+        final barH = _topBarHeight(context);
+        final barTop = topInset + 10;
+        // Everything that hangs below the top bar starts here.
+        final chromeTop = barTop + barH + 10;
+        // iPad / desktop: vertical tool rail on the side; phone: bottom bar.
+        final verticalRail = screen.width >= 640;
+        final railOnRight = verticalRail && s.toolRailOnRight;
+        final railOnLeft = verticalRail && !s.toolRailOnRight;
+        final chrome = !_fullscreen && !_readingMode;
+        final drawerBottom = bottomInset + (verticalRail ? 12 : 86);
+        // A pinned drawer stays open while writing, so the rail moves beside
+        // it instead of being hidden underneath (an unpinned drawer simply
+        // slides over the rail and closes on the next canvas touch).
+        final pagesPinnedOpen =
+            _sidebarOpen && _sidebarPinned && chrome && railOnLeft;
+        final contentsPinnedOpen = _contentsOpen &&
+            _contentsPinned &&
+            chrome &&
+            railOnRight &&
+            _payload != null;
+        final railInset = 12.0 +
+            (pagesPinnedOpen ? 312 + 10 : 0) +
+            (contentsPinnedOpen ? 300 + 10 : 0);
+        final searchLeft = _sidebarOpen && _sidebarPinned ? 312.0 + 10 : 0.0;
+        final searchRight =
+            _contentsOpen && _contentsPinned ? 300.0 + 10 : 0.0;
+        final narrowSearchInsets =
+            screen.width - 28 - searchLeft - searchRight >= 300
+                ? (searchLeft, searchRight)
+                : (0.0, 0.0);
+
         return CallbackShortcuts(
           bindings: _buildShortcuts(tokens),
           child: Focus(
             focusNode: _shortcutFocus,
             autofocus: true,
+            onKeyEvent: (node, event) => _onSelectionKey(tokens, event),
             child: Scaffold(
               backgroundColor: paperBg,
               body: Stack(
+                key: _stackKey,
                 children: <Widget>[
-                  // Always render paper surface immediately so editor is never blank
+                  // Paper renders immediately so the editor is never blank.
                   Positioned.fill(child: ColoredBox(color: paperBg)),
 
-                  // Continuous Page Canvas (or immediate paper + non-blocking loading/error state)
                   if (_loadError != null)
                     Positioned.fill(
                       child: _buildErrorRecoveryCard(tokens, _loadError!),
@@ -2337,17 +2602,16 @@ class _EditorScreenState extends State<EditorScreen> {
                     )
                   else if (_loading)
                     Positioned(
-                      top: MediaQuery.of(context).padding.top + 68,
+                      top: chromeTop,
                       left: 0,
                       right: 0,
                       child: Center(
-                        child: SlopGlassCard(
+                        child: GlassSurface(
                           tokens: tokens,
-                          strong: true,
-                          borderRadius: 999,
+                          radius: 999,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
+                            horizontal: 16,
+                            vertical: 10,
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -2360,12 +2624,12 @@ class _EditorScreenState extends State<EditorScreen> {
                                   color: tokens.accent,
                                 ),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 10),
                               Text(
                                 'Loading ink & printouts...',
                                 style: TextStyle(
                                   color: tokens.text,
-                                  fontSize: 12,
+                                  fontSize: 12.5,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -2375,7 +2639,7 @@ class _EditorScreenState extends State<EditorScreen> {
                       ),
                     ),
 
-                  // Straightedge Ruler Overlay
+                  // Straightedge ruler overlay.
                   if (_ruler.visible)
                     Positioned(
                       left: _ruler.center.dx - _ruler.length / 2,
@@ -2387,339 +2651,369 @@ class _EditorScreenState extends State<EditorScreen> {
                       ),
                     ),
 
-              // Top-left Breadcrumb Pill + Inline Search + Top-right Circular Controls
-              if (!_fullscreen && !_readingMode)
-                Positioned(
-                  top: MediaQuery.of(context).padding.top + 10,
-                  left: 14,
-                  right: 14,
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: _canvasCtrl.inkingFadeNotifier,
-                    builder: (context, faded, child) => AnimatedOpacity(
-                      opacity: faded ? 0.16 : 1.0,
-                      duration: const Duration(milliseconds: 180),
-                      child: child,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        // Website header: capsule (max 68/62/38/34vw) |
-                        // centred flex-1 search (lg+) | utility cluster.
-                        Flexible(
-                          // Website capsule is `min-w-0 shrink`.
-                          child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.sizeOf(context).width *
-                                (MediaQuery.sizeOf(context).width >= 1280
-                                    ? 0.34
-                                    : MediaQuery.sizeOf(context).width >= 1024
-                                        ? 0.38
-                                        : MediaQuery.sizeOf(context).width >= 640
-                                            ? 0.62
-                                            : 0.68),
+                  // Tool rail: vertically centred on the non-writing side on
+                  // iPad/desktop (setting `toolRailSide`), a bottom bar on
+                  // phones. Drawers below are painted over it.
+                  if (chrome && verticalRail)
+                    Positioned(
+                      top: chromeTop,
+                      // With the rail on the left, keep the bottom-left
+                      // corner free for the pages edge tab (64 px + gaps).
+                      bottom: bottomInset + (railOnLeft ? 90 : 12),
+                      left: railOnRight ? null : railInset,
+                      right: railOnRight ? railInset : null,
+                      child: _fadeWhileInking(
+                        Align(
+                          alignment: railOnRight
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
+                          child: _buildBottomDock(
+                            tokens,
+                            s,
+                            openTodoCount,
+                            axis: Axis.vertical,
+                            railOnRight: railOnRight,
                           ),
-                          child: _buildBreadcrumbPill(tokens, page, nb, sec),
                         ),
-                        ),
-                        if (MediaQuery.sizeOf(context).width < 1024)
-                          const Spacer(),
-                        if (MediaQuery.sizeOf(context).width >= 1024) ...<Widget>[
-                          Expanded(
-                            child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: EditorSearchBar(
-                              tokens: tokens,
-                              page: page,
-                              textBoxes:
-                                  _payload?.textBoxes ?? const <TextBoxItem>[],
-                              outline:
-                                  _payload?.outline ?? const <OutlineEntry>[],
-                              workspace: widget.workspace,
-                              onHitsChanged: (rects, activeIdx) {
-                                setState(() {
-                                  _searchHighlights = rects;
-                                  _activeSearchHighlightIndex = activeIdx;
-                                });
-                              },
-                              onJumpToWorldY: _jumpToWorldY,
-                              onOpenPage: widget.onSelectPage,
-                            ),
-                            ),
-                          ),
-                        ],
-                        _buildTopRightControls(tokens, page),
-                      ],
-                    ),
-                  ),
-                )
-              else
-                Positioned(
-                  top: MediaQuery.of(context).padding.top + 10,
-                  right: 14,
-                  child: SlopOrbButton(
-                    tokens: tokens,
-                    icon: Icons.fullscreen_exit,
-                    tooltip: 'Exit Fullscreen',
-                    onTap: () => setState(() => _fullscreen = false),
-                  ),
-                ),
-
-              // Website `sidebar-edge-tab`: subtle middle-left pull tab
-              // (click only, so Pencil hover never pops the drawer).
-              if (!_sidebarOpen && !_fullscreen && !_readingMode)
-                Positioned(
-                  left: 6,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: Tooltip(
-                      message: 'Page overview',
-                      child: GestureDetector(
-                        onTap: () => setState(() => _sidebarOpen = true),
-                        child: Opacity(
-                          opacity: 0.6,
-                          child: SlopGlassPill(
-                            tokens: tokens,
-                            padding: EdgeInsets.zero,
-                            child: SizedBox(
-                              width: 18,
-                              height: 56,
-                              child: Icon(
-                                Icons.chevron_right,
-                                size: 14,
-                                color: tokens.textMuted,
-                              ),
-                            ),
+                      ),
+                    )
+                  else if (chrome)
+                    Positioned(
+                      bottom: bottomInset + 12,
+                      left: 12,
+                      right: 12,
+                      child: _fadeWhileInking(
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: _buildBottomDock(
+                            tokens,
+                            s,
+                            openTodoCount,
+                            axis: Axis.horizontal,
+                            railOnRight: false,
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ),
 
-              // Left Auto-hiding & Pinnable Sidebar
-              if (_sidebarOpen && !_fullscreen && !_readingMode)
-                Positioned(
-                  top: MediaQuery.of(context).padding.top + 64,
-                  left: 14,
-                  bottom: 86,
-                  child: _buildLeftSidebar(tokens, page, nb, sec),
-                ),
-
-              // Right Auto-hiding & Pinnable Contents Drawer
-              if (_contentsOpen &&
-                  !_fullscreen &&
-                  !_readingMode &&
-                  _payload != null)
-                Positioned(
-                  top: MediaQuery.of(context).padding.top + 64,
-                  right: 14,
-                  bottom: 86,
-                  child: ContentsDrawer(
-                    tokens: tokens,
-                    outline: _payload!.outline,
-                    currentPage: _canvasCtrl.currentVisiblePage,
-                    pageCount: _canvasCtrl.slices.isEmpty
-                        ? 1
-                        : _canvasCtrl.slices.length,
-                    onJumpToPage: _canvasCtrl.scrollToPage,
-                    pinned: _contentsPinned,
-                    onTogglePin: () =>
-                        setState(() => _contentsPinned = !_contentsPinned),
-                    onClose: () => setState(() => _contentsOpen = false),
-                    onSelectEntry: (entry) {
-                      _jumpToPage(entry.pageNumber);
-                      if (!_contentsPinned) {
-                        setState(() => _contentsOpen = false);
-                      }
-                    },
-                    onAddChapter: () {
-                      final pgNum = _canvasCtrl.currentVisiblePage;
-                      final entry = OutlineEntry(
-                        id: 'man_${DateTime.now().microsecondsSinceEpoch}',
-                        title: 'Chapter (p.$pgNum)',
-                        pageNumber: pgNum,
-                        level: 1,
-                        source: OutlineSource.manual,
-                      );
-                      _payload!.outline = <OutlineEntry>[
-                        ..._payload!.outline,
-                        entry,
-                      ];
-                      widget.workspace.savePagePayload(page.id);
-                      setState(() {});
-                    },
-                    onRenameEntry: (entry, nextTitle) {
-                      _payload!.outline = <OutlineEntry>[
-                        for (final e in _payload!.outline)
-                          if (e.id == entry.id)
-                            e.copyWith(title: nextTitle)
-                          else
-                            e,
-                      ];
-                      widget.workspace.savePagePayload(page.id);
-                      setState(() {});
-                    },
-                    onDeleteEntry: (id) {
-                      _payload!.outline = _payload!.outline
-                          .where((e) => e.id != id)
-                          .toList();
-                      widget.workspace.savePagePayload(page.id);
-                      setState(() {});
-                    },
-                    onSetStartHere: (entry) {
-                      final pgNum = _canvasCtrl.currentVisiblePage;
-                      _payload!.outline = <OutlineEntry>[
-                        for (final e in _payload!.outline)
-                          if (e.id == entry.id)
-                            e.copyWith(pageNumber: pgNum)
-                          else
-                            e,
-                      ];
-                      widget.workspace.savePagePayload(page.id);
-                      setState(() {});
-                    },
-                  ),
-                ),
-
-              // Text Formatting Bar (ONLY visible in text mode!)
-              if (_activeTool == InkTool.text &&
-                  _activeTextBoxId != null &&
-                  _payload != null &&
-                  !_readingMode)
-                Positioned(
-                  bottom: 84,
-                  left: 0,
-                  right: 0,
-                  child: Center(child: _buildTextFormatBar(tokens)),
-                ),
-
-              // Narrow-screen Search Overlay Sheet
-              if (_narrowSearchOpen && !_fullscreen && !_readingMode)
-                Positioned(
-                  top: MediaQuery.of(context).padding.top + 60,
-                  left: 14,
-                  right: 14,
-                  child: EditorSearchBar(
-                    tokens: tokens,
-                    page: page,
-                    textBoxes: _payload?.textBoxes ?? const <TextBoxItem>[],
-                    outline: _payload?.outline ?? const <OutlineEntry>[],
-                    workspace: widget.workspace,
-                    autofocus: true,
-                    onHitsChanged: (rects, activeIdx) {
-                      setState(() {
-                        _searchHighlights = rects;
-                        _activeSearchHighlightIndex = activeIdx;
-                      });
-                    },
-                    onJumpToWorldY: _jumpToWorldY,
-                    onOpenPage: widget.onSelectPage,
-                    onClose: () => setState(() => _narrowSearchOpen = false),
-                  ),
-                ),
-
-              // Share PDF Popover
-              if (_sharePdfState.phase != SharePdfPhase.idle &&
-                  !_fullscreen &&
-                  !_readingMode)
-                Positioned(
-                  top: MediaQuery.of(context).padding.top + 60,
-                  right: 18,
-                  child: SharePdfPopover(
-                    tokens: tokens,
-                    state: _sharePdfState,
-                    onShareNow: () {
-                      final bytes = _preparedPdfBytes;
-                      if (bytes != null) {
-                        unawaited(_exportBytes(
-                          bytes,
-                          _sharePdfState.fileName ?? '${page.title}.pdf',
-                          'application/pdf',
-                        ));
-                        setState(() => _sharePdfState = SharePdfState.idle);
-                      } else {
-                        unawaited(_startSharePdf(page));
-                      }
-                    },
-                    onSavePdf: () {
-                      final bytes = _preparedPdfBytes;
-                      if (bytes != null) {
-                        unawaited(_exportBytes(
-                          bytes,
-                          _sharePdfState.fileName ?? '${page.title}.pdf',
-                          'application/pdf',
-                        ));
-                      }
-                      setState(() => _sharePdfState = SharePdfState.idle);
-                    },
-                    onCancel: () =>
-                        setState(() => _sharePdfState = SharePdfState.idle),
-                    onMoreOptions: () {
-                      setState(() => _sharePdfState = SharePdfState.idle);
-                      unawaited(_showExportSheet(page));
-                    },
-                  ),
-                ),
-
-              // Active Popover (strictly ONE open at a time!)
-              if (_openPopover != _EditorPopover.none &&
-                  !_fullscreen &&
-                  !_readingMode)
-                _buildActivePopover(tokens, page, nb, sec, s),
-
-              // Bottom-centre creative dock (website `editor-creative-dock`)
-              if (!_fullscreen && !_readingMode)
-                Positioned(
-                  bottom: MediaQuery.of(context).padding.bottom + 12,
-                  left: 12,
-                  right: 12,
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: _canvasCtrl.inkingFadeNotifier,
-                    builder: (context, faded, child) => AnimatedOpacity(
-                      opacity: faded ? 0.16 : 1.0,
-                      duration: const Duration(milliseconds: 180),
-                      child: child,
+                  // Top bar: breadcrumb capsule | centred search | orbs.
+                  if (chrome)
+                    Positioned(
+                      top: barTop,
+                      left: 14,
+                      right: 14,
+                      child: _fadeWhileInking(
+                        _buildTopBar(tokens, page, nb, sec, barH),
+                      ),
+                    )
+                  else
+                    Positioned(
+                      top: barTop,
+                      right: 14,
+                      child: GlassOrb(
+                        tokens: tokens,
+                        icon: Icons.fullscreen_exit,
+                        tooltip: 'Exit Fullscreen',
+                        size: GlassMetrics.orbLarge,
+                        blur: true,
+                        onPressed: () => setState(() => _fullscreen = false),
+                      ),
                     ),
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: _buildBottomDock(tokens, s, openTodoCount),
-                    ),
-                  ),
-                ),
 
-              // Bottom-right stack (website `sn-editor-br-stack`): jump-back
-              // chip, clickable page pill, scroll-to-top orb and zoom pill.
-              if (!_fullscreen && !_readingMode)
-                Positioned(
-                  bottom: MediaQuery.of(context).padding.bottom +
-                      (MediaQuery.sizeOf(context).width >= 1280 ? 20 : 80),
-                  right: 22 + (_contentsOpen ? 316 : 0),
-                  child: _buildBottomRightStack(tokens),
-                ),
-            ],
+                  // Website `sidebar-edge-tab`: click-only pull tab (Pencil
+                  // hover never pops the drawer). With the rail on the left
+                  // it moves to the bottom-left corner, clear of the rail.
+                  if (!_sidebarOpen && chrome)
+                    Positioned(
+                      left: 2,
+                      top: railOnLeft ? null : chromeTop,
+                      bottom: railOnLeft ? bottomInset + 18 : drawerBottom,
+                      child: railOnLeft
+                          ? _buildEdgeTab(tokens)
+                          : Center(child: _buildEdgeTab(tokens)),
+                    ),
+
+                  // Left pages drawer (slides over the rail).
+                  if (_sidebarOpen && chrome)
+                    Positioned(
+                      top: chromeTop,
+                      left: 12,
+                      bottom: drawerBottom,
+                      child: _buildLeftSidebar(tokens, page, nb, sec),
+                    ),
+
+                  // Right contents drawer.
+                  if (_contentsOpen && chrome && _payload != null)
+                    Positioned(
+                      top: chromeTop,
+                      right: 12,
+                      bottom: drawerBottom,
+                      child: _buildContentsDrawer(tokens, page),
+                    ),
+
+                  // Text formatting capsule (text tool with a box selected).
+                  if (_activeTool == InkTool.text &&
+                      _activeTextBoxId != null &&
+                      _payload != null &&
+                      !_readingMode)
+                    Positioned(
+                      bottom: bottomInset + (verticalRail ? 18 : 84),
+                      left: 0,
+                      right: 0,
+                      child: Center(child: _buildTextFormatBar(tokens)),
+                    ),
+
+                  // Narrow-screen search sheet.
+                  if (_narrowSearchOpen && chrome)
+                    Positioned(
+                      top: chromeTop,
+                      // Beside (not over) a pinned drawer when there is room.
+                      left: 14 + (narrowSearchInsets.$1),
+                      right: 14 + (narrowSearchInsets.$2),
+                      child: EditorSearchBar(
+                        tokens: tokens,
+                        page: page,
+                        textBoxes: _payload?.textBoxes ?? const <TextBoxItem>[],
+                        outline: _payload?.outline ?? const <OutlineEntry>[],
+                        workspace: widget.workspace,
+                        autofocus: true,
+                        height: barH,
+                        onHitsChanged: (rects, activeIdx) {
+                          setState(() {
+                            _searchHighlights = rects;
+                            _activeSearchHighlightIndex = activeIdx;
+                          });
+                        },
+                        onJumpToWorldY: _jumpToWorldY,
+                        onOpenPage: widget.onSelectPage,
+                        commands: _searchCommands(tokens, page),
+                        onClose: () =>
+                            setState(() => _narrowSearchOpen = false),
+                      ),
+                    ),
+
+                  // Share PDF sheet, hanging off the share orb.
+                  if (_sharePdfState.phase != SharePdfPhase.idle && chrome)
+                    _anchoredSheet(
+                      anchorKey: _shareOrbKey,
+                      alignRight: true,
+                      chromeTop: chromeTop,
+                      child: _buildSharePopover(tokens, page),
+                    ),
+
+                  // Bottom-right stack (website `sn-editor-br-stack`):
+                  // jump-back chip, page capsule, scroll-to-top, zoom.
+                  if (chrome)
+                    Positioned(
+                      bottom: bottomInset + (verticalRail ? 16 : 80),
+                      right: 16 +
+                          (railOnRight ? 72 : 0) +
+                          (_contentsOpen ? 316 : 0),
+                      child: _buildBottomRightStack(tokens),
+                    ),
+
+                  // Active popover (strictly one open at a time), above the
+                  // bottom-right capsules so a tall Page Studio is never covered.
+                  if (_openPopover != _EditorPopover.none && chrome)
+                    _buildActivePopover(tokens, page, nb, sec, s, chromeTop),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        );
       },
     );
   }
 
-  /// Live sync state replaces the old static green dot. Tap to force a sync
-  /// when reconnect is needed or the last attempt failed.
+  /// Positions [child] below the widget owning [anchorKey] (flipping and
+  /// clamping on screen). Falls back to the top-left / top-right corner
+  /// when the anchor is not on screen (e.g. orbs hidden on phones).
+  Widget _anchoredSheet({
+    required GlobalKey? anchorKey,
+    required bool alignRight,
+    required double chromeTop,
+    required Widget child,
+  }) {
+    final screen = MediaQuery.sizeOf(context);
+    final anchor = _anchorRect(anchorKey) ??
+        Rect.fromLTWH(
+          alignRight ? screen.width - 30 : 18,
+          chromeTop - 12,
+          12,
+          2,
+        );
+    return Positioned.fill(
+      child: CustomSingleChildLayout(
+        delegate: GlassPopoverLayout(
+          anchor: anchor,
+          placement: GlassPopoverPlacement.below,
+          gap: 10,
+          margin: 12,
+        ),
+        child: child,
+      ),
+    );
+  }
+
+  Rect? _anchorRect(GlobalKey? key) {
+    final box = key?.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    final stack = _stackKey.currentContext?.findRenderObject();
+    final origin = stack is RenderBox && stack.attached
+        ? box.localToGlobal(Offset.zero, ancestor: stack)
+        : box.localToGlobal(Offset.zero);
+    return origin & box.size;
+  }
+
+  Widget _buildEdgeTab(SlopTokens tokens) {
+    return GlassPressable(
+      tooltip: 'Page overview',
+      onPressed: () => setState(() => _sidebarOpen = true),
+      // Quiet at rest (subtle glyph), full contrast on hover/focus. The
+      // glyph colour changes rather than the opacity so the tab never
+      // reads as faded chrome.
+      builder: (context, state) => GlassSurface(
+        tokens: tokens,
+        radius: 999,
+        padding: EdgeInsets.zero,
+        width: 22,
+        height: 64,
+        child: Icon(
+          Icons.chevron_right_rounded,
+          size: 18,
+          color: state.hovered || state.focused
+              ? tokens.text
+              : tokens.textSubtle,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSharePopover(SlopTokens tokens, NotePage page) {
+    return SharePdfPopover(
+      tokens: tokens,
+      state: _sharePdfState,
+      onShareNow: () {
+        final bytes = _preparedPdfBytes;
+        if (bytes != null) {
+          unawaited(_exportBytes(
+            bytes,
+            _sharePdfState.fileName ?? '${page.title}.pdf',
+            'application/pdf',
+          ));
+          setState(() => _sharePdfState = SharePdfState.idle);
+        } else {
+          unawaited(_startSharePdf(page));
+        }
+      },
+      onSavePdf: () {
+        final bytes = _preparedPdfBytes;
+        if (bytes != null) {
+          unawaited(_exportBytes(
+            bytes,
+            _sharePdfState.fileName ?? '${page.title}.pdf',
+            'application/pdf',
+          ));
+        }
+        setState(() => _sharePdfState = SharePdfState.idle);
+      },
+      onCancel: () => setState(() => _sharePdfState = SharePdfState.idle),
+      onMoreOptions: () {
+        setState(() => _sharePdfState = SharePdfState.idle);
+        unawaited(_showExportSheet(page));
+      },
+    );
+  }
+
+  Widget _buildTopBar(
+    SlopTokens tokens,
+    NotePage page,
+    NoteNotebook? nb,
+    NoteSection? sec,
+    double barH,
+  ) {
+    final width = MediaQuery.sizeOf(context).width;
+    // Capsule max widths (40/50/62/68 vw): it shrinks, never scrolls. Wider
+    // than the website's 34/38 vw so a typical notebook / section / page
+    // trio is not ellipsised beside the (narrower) centred search capsule.
+    final capsuleMax = width *
+        (width >= 1280
+            ? 0.40
+            : width >= 1024
+                ? 0.50
+                : width >= 640
+                    ? 0.62
+                    : 0.68);
+    final breadcrumb = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: capsuleMax),
+      child: _buildBreadcrumbPill(tokens, page, nb, sec, barH),
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        // Without the inline search the breadcrumb may use all the room up
+        // to the orb cluster (a Flexible + Spacer pair would halve it and
+        // squeeze the page title on iPad portrait). With the search it is a
+        // plain child capped by capsuleMax: as a Flexible it would reserve
+        // half the free space and leave a gap after the orb cluster.
+        if (width >= 1024)
+          breadcrumb
+        else
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: breadcrumb,
+            ),
+          ),
+        if (width >= 1024)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: EditorSearchBar(
+                tokens: tokens,
+                page: page,
+                textBoxes: _payload?.textBoxes ?? const <TextBoxItem>[],
+                outline: _payload?.outline ?? const <OutlineEntry>[],
+                workspace: widget.workspace,
+                height: barH,
+                onHitsChanged: (rects, activeIdx) {
+                  setState(() {
+                    _searchHighlights = rects;
+                    _activeSearchHighlightIndex = activeIdx;
+                  });
+                },
+                onJumpToWorldY: _jumpToWorldY,
+                onOpenPage: widget.onSelectPage,
+                commands: _searchCommands(tokens, page),
+              ),
+            ),
+          )
+        else
+          const SizedBox(width: 10),
+        _buildTopRightControls(tokens, page),
+      ],
+    );
+  }
+
+  /// Live sync state as a small dot. Tap to force a sync when reconnect is
+  /// needed or the last attempt failed.
   Widget _syncStatusDot(SlopTokens tokens) {
+    Widget dot(Color color) => Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            boxShadow: <BoxShadow>[
+              BoxShadow(color: color.withValues(alpha: 0.45), blurRadius: 6),
+            ],
+          ),
+        );
     final engine = widget.syncEngine;
     if (engine == null) {
-      return const SizedBox(
-        width: 7,
-        height: 7,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Color(0xFF10B981),
-            shape: BoxShape.circle,
-          ),
-        ),
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: dot(const Color(0xFF10B981)),
       );
     }
     return AnimatedBuilder(
@@ -2746,30 +3040,23 @@ class _EditorScreenState extends State<EditorScreen> {
           SyncConnectionState.syncing =>
             'Syncing ${status.pendingCount} change(s)',
           SyncConnectionState.reconnectNeeded =>
-            'Reconnect needed · tap to retry',
-          SyncConnectionState.error => 'Sync failed · tap to retry',
-          SyncConnectionState.offline => 'Offline · ${status.pendingCount} queued',
+            'Reconnect needed, tap to retry',
+          SyncConnectionState.error => 'Sync failed, tap to retry',
+          SyncConnectionState.offline =>
+            'Offline, ${status.pendingCount} queued',
         };
+        final retry = status.state == SyncConnectionState.reconnectNeeded ||
+            status.state == SyncConnectionState.error;
         return Tooltip(
           message: label,
           child: GestureDetector(
-            onTap: status.state == SyncConnectionState.reconnectNeeded ||
-                    status.state == SyncConnectionState.error
+            behavior: HitTestBehavior.opaque,
+            onTap: retry
                 ? () => unawaited(engine.syncNow(forcePull: true))
                 : null,
-            child: Container(
-              width: 9,
-              height: 9,
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: color.withValues(alpha: 0.5),
-                    blurRadius: 6,
-                  ),
-                ],
-              ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: dot(color),
             ),
           ),
         );
@@ -2782,226 +3069,424 @@ class _EditorScreenState extends State<EditorScreen> {
     NotePage page,
     NoteNotebook? nb,
     NoteSection? sec,
+    double barH,
   ) {
-    final nbColor = hexToColor(nb?.colorHex ?? '#D97757');
-    return SlopGlassCard(
+    final nbColor = hexToColor(nb?.colorHex ?? '#2747C9');
+    final phone = MediaQuery.sizeOf(context).width < 640;
+    // Each chip's flex is its natural width, so when the capsule has room
+    // every name shows in full, and when it is tight they shrink in
+    // proportion (equal flex would truncate the notebook while the page
+    // chip still had spare room).
+    final scaler = MediaQuery.textScalerOf(context);
+    final baseStyle = DefaultTextStyle.of(context).style;
+    int chipFlex(String label, {bool serif = false, bool dot = false}) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: baseStyle.merge(
+            serif
+                ? TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w500,
+                    fontFamily: tokens.serifFamily,
+                  )
+                : const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        ),
+        maxLines: 1,
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout();
+      final textW = math.min(tp.width, 170.0);
+      tp.dispose();
+      // 18 padding + 18 chevron (+ 17 colour dot).
+      return math.max(1, (textW + 36 + (dot ? 17 : 0)).round());
+    }
+
+    Widget sep() => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 1),
+          child: Text(
+            '/',
+            style: TextStyle(color: tokens.textSubtle, fontSize: 13),
+          ),
+        );
+    return GlassSurface(
       tokens: tokens,
-      strong: true,
-      borderRadius: 999,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      // Website capsule truncates each switcher instead of scrolling.
+      radius: 999,
+      height: barH,
+      padding: const EdgeInsets.fromLTRB(4, 0, 6, 0),
       child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            SlopOrbButton(
-              tokens: tokens,
-              icon: Icons.arrow_back,
-              tooltip: 'Back to Dashboard',
-              size: 30,
-              onTap: widget.onBackDashboard,
-            ),
-            const SizedBox(width: 4),
-            SlopOrbButton(
-              tokens: tokens,
-              icon: Icons.view_sidebar_outlined,
-              tooltip: 'Toggle Sidebar',
-              size: 30,
-              active: _sidebarOpen,
-              onTap: () => setState(() => _sidebarOpen = !_sidebarOpen),
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: _breadcrumbDropdownChip(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          GlassOrb(
+            tokens: tokens,
+            icon: Icons.arrow_back_rounded,
+            tooltip: 'Back to Dashboard',
+            size: 38,
+            variant: GlassOrbVariant.plain,
+            onPressed: widget.onBackDashboard,
+          ),
+          GlassOrb(
+            tokens: tokens,
+            icon: Icons.view_sidebar_outlined,
+            tooltip: 'Toggle Sidebar',
+            size: 38,
+            variant: GlassOrbVariant.plain,
+            active: _sidebarOpen,
+            activeStyle: GlassOrbActiveStyle.graphite,
+            onPressed: () => setState(() {
+              _closeAllPopovers();
+              _sidebarOpen = !_sidebarOpen;
+            }),
+          ),
+          GlassRailDivider(
+            tokens: tokens,
+            axis: Axis.horizontal,
+            length: 18,
+            margin: 4,
+          ),
+          Flexible(
+            flex: chipFlex(nb?.title ?? 'Notebook', dot: true),
+            child: _breadcrumbDropdownChip(
               tokens,
+              key: _notebookChipKey,
               dotColor: nbColor,
               label: nb?.title ?? 'Notebook',
               tooltip: 'Switch notebook',
+              open: _openPopover == _EditorPopover.notebook,
               onTap: () => _togglePopover(_EditorPopover.notebook),
             ),
-            ),
-            Text(' / ', style: TextStyle(color: tokens.textSubtle)),
+          ),
+          if (!phone) ...<Widget>[
+            sep(),
             Flexible(
+              flex: chipFlex(sec?.title ?? 'Section'),
               child: _breadcrumbDropdownChip(
-              tokens,
-              label: sec?.title ?? 'Section',
-              tooltip: 'Switch section',
-              onTap: () => _togglePopover(_EditorPopover.section),
+                tokens,
+                key: _sectionChipKey,
+                label: sec?.title ?? 'Section',
+                tooltip: 'Switch section',
+                open: _openPopover == _EditorPopover.section,
+                onTap: () => _togglePopover(_EditorPopover.section),
+              ),
             ),
-            ),
-            Text(' / ', style: TextStyle(color: tokens.textSubtle)),
-            Flexible(
-              child: _breadcrumbDropdownChip(
+          ],
+          sep(),
+          Flexible(
+            flex: chipFlex(page.title, serif: true),
+            child: _breadcrumbDropdownChip(
               tokens,
+              key: _pageChipKey,
               label: page.title,
               tooltip: 'Switch page (double-click to rename)',
+              serif: true,
+              open: _openPopover == _EditorPopover.page,
               onTap: () => _togglePopover(_EditorPopover.page),
             ),
-            ),
-            const SizedBox(width: 6),
-            _syncStatusDot(tokens),
-            const SizedBox(width: 4),
-          ],
+          ),
+          _syncStatusDot(tokens),
+        ],
       ),
     );
   }
 
+  /// Breadcrumb switcher: a ghost capsule that fills on hover and while its
+  /// popover is open. Squeezed chips keep only the ellipsised label.
   Widget _breadcrumbDropdownChip(
     SlopTokens tokens, {
+    required Key key,
     Color? dotColor,
     required String label,
     required VoidCallback onTap,
+    required bool open,
     String? tooltip,
+    bool serif = false,
   }) {
-    final chip = InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        // Squeezed chips keep only the (ellipsised) label so the capsule
-        // never overflows.
+    return GlassPressable(
+      key: key,
+      tooltip: tooltip,
+      selected: open,
+      onPressed: onTap,
+      builder: (context, state) => AnimatedContainer(
+        duration: GlassMetrics.motion(context, GlassMetrics.press),
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        decoration: BoxDecoration(
+          color: open
+              ? tokens.accentSoft
+              : (state.hovered || state.pressed
+                  ? tokens.surfaceSoftHover
+                  : Colors.transparent),
+          borderRadius: BorderRadius.circular(999),
+          border: state.focused
+              ? Border.all(color: tokens.accent, width: 2)
+              : null,
+        ),
         child: LayoutBuilder(
           builder: (context, box) {
             final roomy = box.maxWidth >= 72;
             return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            if (dotColor != null && roomy) ...<Widget>[
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (dotColor != null && roomy) ...<Widget>[
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: dotColor,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: tokens.glassBorderStrong),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                ],
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 170),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: serif
+                          ? TextStyle(
+                              color: open ? tokens.accent : tokens.text,
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w500,
+                              fontFamily: tokens.serifFamily,
+                            )
+                          : TextStyle(
+                              color: open ? tokens.accent : tokens.textMuted,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 6),
-            ],
-            Flexible(
-              child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 130),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: tokens.text,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            ),
-            if (roomy) ...<Widget>[
-              const SizedBox(width: 2),
-              Icon(
-                Icons.keyboard_arrow_down,
-                size: 15,
-                color: tokens.textMuted,
-              ),
-            ],
-          ],
-        );
+                if (roomy) ...<Widget>[
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.expand_more_rounded,
+                    size: 16,
+                    color: open ? tokens.accent : tokens.textSubtle,
+                  ),
+                ],
+              ],
+            );
           },
         ),
       ),
     );
-    return tooltip == null ? chip : Tooltip(message: tooltip, child: chip);
   }
 
   Widget _buildTopRightControls(SlopTokens tokens, NotePage page) {
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= 1024; // website `lg`
     final isXl = width >= 1280; // website `xl`
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    final phone = width < 640; // Page Studio and Share move into More.
+    const searchKey = ValueKey<String>('editor-orb-search');
+    const contentsKey = ValueKey<String>('editor-orb-contents');
+    final Key? activeKey = switch (_openPopover) {
+      _EditorPopover.addMenu => _insertOrbKey,
+      _EditorPopover.viewMenu => _studioOrbKey,
+      _EditorPopover.moreMenu => _moreOrbKey,
+      _ => _sharePdfState.phase != SharePdfPhase.idle
+          ? _shareOrbKey
+          : (_contentsOpen
+              ? contentsKey
+              : (_narrowSearchOpen ? searchKey : null)),
+    };
+    GlassOrb orb({
+      required Key key,
+      required IconData icon,
+      required String tooltip,
+      required VoidCallback onPressed,
+      bool active = false,
+      GlassOrbVariant variant = GlassOrbVariant.plain,
+      Color? iconColor,
+    }) =>
+        GlassOrb(
+          key: key,
+          tokens: tokens,
+          icon: icon,
+          tooltip: tooltip,
+          size: 38,
+          variant: variant,
+          active: active,
+          activeStyle: GlassOrbActiveStyle.tint,
+          iconColor: iconColor,
+          onPressed: onPressed,
+        );
+    return GlassRail(
+      tokens: tokens,
+      axis: Axis.horizontal,
+      padding: const EdgeInsets.all(4),
+      spacing: 2,
+      activeKey: activeKey,
       children: <Widget>[
-        if (!isWide) ...<Widget>[
-          SlopOrbButton(
-            tokens: tokens,
-            icon: Icons.search,
+        if (!isWide)
+          orb(
+            key: searchKey,
+            icon: Icons.search_rounded,
             tooltip: 'Find on page',
-            size: 36,
             active: _narrowSearchOpen,
-            onTap: () => setState(() => _narrowSearchOpen = !_narrowSearchOpen),
+            onPressed: () => setState(() {
+              final opening = !_narrowSearchOpen;
+              if (opening) {
+                // The sheet spans the top of the screen: close unpinned
+                // drawers and popovers it would otherwise cover.
+                _closeAllPopovers();
+                if (!_sidebarPinned) _sidebarOpen = false;
+                if (!_contentsPinned) _contentsOpen = false;
+              }
+              _narrowSearchOpen = opening;
+            }),
           ),
-          const SizedBox(width: 6),
-        ],
-        SlopOrbButton(
-          tokens: tokens,
-          icon: Icons.toc,
+        orb(
+          key: contentsKey,
+          icon: Icons.toc_rounded,
           tooltip: 'Contents',
-          size: 36,
           active: _contentsOpen,
-          onTap: () => setState(() => _contentsOpen = !_contentsOpen),
-        ),
-        const SizedBox(width: 6),
-        SlopOrbButton(
-          tokens: tokens,
-          icon: Icons.add,
-          tooltip: 'Import / Insert',
-          size: 36,
-          active: _openPopover == _EditorPopover.addMenu,
-          onTap: () => _togglePopover(_EditorPopover.addMenu),
-        ),
-        const SizedBox(width: 6),
-        SlopOrbButton(
-          tokens: tokens,
-          icon: Icons.tune,
-          tooltip: 'Paper & Tools',
-          size: 36,
-          active: _openPopover == _EditorPopover.viewMenu,
-          onTap: () => _togglePopover(_EditorPopover.viewMenu),
-        ),
-        const SizedBox(width: 6),
-        SlopOrbButton(
-          tokens: tokens,
-          icon: Icons.ios_share,
-          tooltip: 'Share PDF',
-          size: 36,
-          active: _sharePdfState.phase != SharePdfPhase.idle,
-          onTap: () => unawaited(_startSharePdf(page)),
-        ),
-        const SizedBox(width: 6),
-        SlopOrbButton(
-          tokens: tokens,
-          icon: Icons.more_horiz,
-          tooltip: 'More actions',
-          size: 36,
-          active: _openPopover == _EditorPopover.moreMenu,
-          onTap: () => _togglePopover(_EditorPopover.moreMenu),
-        ),
-        if (isXl) ...<Widget>[
-        const SizedBox(width: 6),
-        SlopOrbButton(
-          tokens: tokens,
-          icon: Icons.settings_outlined,
-          tooltip: 'Settings & Shortcuts',
-          iconColor: tokens.textMuted,
-          size: 36,
-          onTap: () => showSettingsStudioDialog(
-            context: context,
-            tokens: tokens,
-            settingsStore: widget.settingsStore,
-            workspace: widget.workspace,
-            previewStore: widget.previewStore,
-            todoStore: widget.todoStore,
-            syncEngine: widget.syncEngine,
-          ),
-        ),
-        const SizedBox(width: 6),
-        SlopOrbButton(
-          tokens: tokens,
-          icon: Icons.open_in_full,
-          tooltip: 'Fullscreen',
-          size: 36,
-          iconColor: tokens.textMuted,
-          onTap: () => setState(() {
-            _openPopover = _EditorPopover.none;
-            _fullscreen = true;
+          onPressed: () => setState(() {
+            _closeAllPopovers();
+            _contentsOpen = !_contentsOpen;
           }),
         ),
+        orb(
+          key: _insertOrbKey,
+          icon: Icons.add_rounded,
+          tooltip: 'Import / Insert',
+          variant: GlassOrbVariant.accent,
+          onPressed: () => _togglePopover(_EditorPopover.addMenu),
+        ),
+        if (!phone)
+          orb(
+            key: _studioOrbKey,
+            icon: Icons.tune_rounded,
+            tooltip: 'Paper & Tools',
+            active: _openPopover == _EditorPopover.viewMenu,
+            onPressed: () => _togglePopover(_EditorPopover.viewMenu),
+          ),
+        if (!phone)
+          orb(
+            key: _shareOrbKey,
+            icon: Icons.ios_share_rounded,
+            tooltip: 'Share PDF',
+            active: _sharePdfState.phase != SharePdfPhase.idle,
+            onPressed: () => unawaited(_startSharePdf(page)),
+          ),
+        orb(
+          key: _moreOrbKey,
+          icon: Icons.more_horiz_rounded,
+          tooltip: 'More actions',
+          active: _openPopover == _EditorPopover.moreMenu,
+          onPressed: () => _togglePopover(_EditorPopover.moreMenu),
+        ),
+        if (isXl) ...<Widget>[
+          const GlassRailDivider(length: 18, margin: 4),
+          orb(
+            key: const ValueKey<String>('editor-orb-settings'),
+            icon: Icons.settings_outlined,
+            tooltip: 'Settings & Shortcuts',
+            iconColor: tokens.textMuted,
+            onPressed: () => showSettingsStudioDialog(
+              context: context,
+              tokens: tokens,
+              settingsStore: widget.settingsStore,
+              workspace: widget.workspace,
+              previewStore: widget.previewStore,
+              todoStore: widget.todoStore,
+              syncEngine: widget.syncEngine,
+            ),
+          ),
+          orb(
+            key: const ValueKey<String>('editor-orb-fullscreen'),
+            icon: Icons.open_in_full_rounded,
+            tooltip: 'Fullscreen',
+            iconColor: tokens.textMuted,
+            onPressed: () => setState(() {
+              _openPopover = _EditorPopover.none;
+              _fullscreen = true;
+            }),
+          ),
         ],
       ],
+    );
+  }
+
+  /// Contents / Overview for the current page: the right-hand drawer, or
+  /// [embedded] in the Pages drawer's Contents tab (same actions).
+  Widget _buildContentsDrawer(
+    SlopTokens tokens,
+    NotePage page, {
+    bool embedded = false,
+  }) {
+    return ContentsDrawer(
+      tokens: tokens,
+      outline: _payload!.outline,
+      currentPage: _canvasCtrl.currentVisiblePage,
+      pageCount: _canvasCtrl.slices.isEmpty
+          ? 1
+          : _canvasCtrl.slices.length,
+      onJumpToPage: _canvasCtrl.scrollToPage,
+      pinned: _contentsPinned,
+      onTogglePin: () =>
+          setState(() => _contentsPinned = !_contentsPinned),
+      onClose: () => setState(() => _contentsOpen = false),
+      embedded: embedded,
+      onSelectEntry: (entry) {
+        _jumpToPage(entry.pageNumber);
+        if (embedded) {
+          if (!_sidebarPinned) setState(() => _sidebarOpen = false);
+        } else if (!_contentsPinned) {
+          setState(() => _contentsOpen = false);
+        }
+      },
+      onAddChapter: () {
+        final pgNum = _canvasCtrl.currentVisiblePage;
+        final entry = OutlineEntry(
+          id: 'man_${DateTime.now().microsecondsSinceEpoch}',
+          title: 'Chapter (p.$pgNum)',
+          pageNumber: pgNum,
+          level: 1,
+          source: OutlineSource.manual,
+        );
+        _payload!.outline = <OutlineEntry>[
+          ..._payload!.outline,
+          entry,
+        ];
+        widget.workspace.savePagePayload(page.id);
+        setState(() {});
+      },
+      onRenameEntry: (entry, nextTitle) {
+        _payload!.outline = <OutlineEntry>[
+          for (final e in _payload!.outline)
+            if (e.id == entry.id)
+              e.copyWith(title: nextTitle)
+            else
+              e,
+        ];
+        widget.workspace.savePagePayload(page.id);
+        setState(() {});
+      },
+      onDeleteEntry: (id) {
+        _payload!.outline = _payload!.outline
+            .where((e) => e.id != id)
+            .toList();
+        widget.workspace.savePagePayload(page.id);
+        setState(() {});
+      },
+      onSetStartHere: (entry) {
+        final pgNum = _canvasCtrl.currentVisiblePage;
+        _payload!.outline = <OutlineEntry>[
+          for (final e in _payload!.outline)
+            if (e.id == entry.id)
+              e.copyWith(pageNumber: pgNum)
+            else
+              e,
+        ];
+        widget.workspace.savePagePayload(page.id);
+        setState(() {});
+      },
     );
   }
 
@@ -3011,190 +3496,46 @@ class _EditorScreenState extends State<EditorScreen> {
     NoteNotebook? nb,
     NoteSection? sec,
   ) {
-    final pages = sec != null
-        ? widget.workspace.pagesForSection(sec.id)
-        : <NotePage>[];
-    return SlopGlassCard(
+    return PagesDrawer(
       tokens: tokens,
-      strong: true,
-      borderRadius: 20,
-      padding: const EdgeInsets.all(12),
-      child: SizedBox(
-        width: 240,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    sec?.title ?? 'Section',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: tokens.text,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                SlopOrbButton(
-                  tokens: tokens,
-                  tooltip: _sidebarPinned ? 'Unpin Sidebar' : 'Pin Sidebar',
-                  icon: _sidebarPinned ? Icons.push_pin : Icons.push_pin_outlined,
-                  size: 28,
-                  active: _sidebarPinned,
-                  onTap: () =>
-                      setState(() {
-                        _sidebarPinned = !_sidebarPinned;
-                        widget.settingsStore.update(
-                          widget.settingsStore.settings
-                              .copyWith(overviewPinned: _sidebarPinned),
-                        );
-                      }),
-                ),
-              ],
-            ),
-            Text(
-              'Pages (${pages.length})',
-              style: TextStyle(color: tokens.textSubtle, fontSize: 11),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: ListView.builder(
-                itemCount: pages.length,
-                itemBuilder: (context, idx) {
-                  final pg = pages[idx];
-                  final isCurrent = pg.id == currentPage.id;
-                  final isSubpage = pg.parentPageId != null;
-                  return Container(
-                    margin: EdgeInsets.only(
-                      bottom: 5,
-                      left: isSubpage ? 16 : 0,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isCurrent ? tokens.accentSoft : tokens.surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isCurrent ? tokens.accent : tokens.glassBorder,
-                      ),
-                    ),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 2,
-                      ),
-                      onTap: () => widget.onSelectPage(pg),
-                      title: Text(
-                        pg.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: isCurrent ? tokens.accent : tokens.text,
-                          fontSize: 12.5,
-                          fontWeight:
-                              isCurrent ? FontWeight.w700 : FontWeight.w500,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '${pg.strokeCount} strokes · ${pg.printouts.length} docs',
-                        style: TextStyle(
-                          color: tokens.textSubtle,
-                          fontSize: 10.5,
-                        ),
-                      ),
-                      trailing: PopupMenuButton<String>(
-                        icon: Icon(
-                          Icons.more_horiz,
-                          size: 15,
-                          color: tokens.textSubtle,
-                        ),
-                        color: tokens.glassStrong,
-                        onSelected: (action) async {
-                          if (action == 'rename') {
-                            _promptRenamePage(pg);
-                          } else if (action == 'subpage' && nb != null && sec != null) {
-                            final sub = await widget.workspace.createPage(
-                              nb.id,
-                              sec.id,
-                              'Subpage',
-                              parentPageId: pg.id,
-                            );
-                            widget.onSelectPage(sub);
-                          } else if (action == 'delete') {
-                            await widget.workspace.deletePage(pg.id);
-                          }
-                        },
-                        itemBuilder: (_) => <PopupMenuEntry<String>>[
-                          PopupMenuItem<String>(
-                            value: 'rename',
-                            child: Text(
-                              'Rename',
-                              style: TextStyle(color: tokens.text),
-                            ),
-                          ),
-                          PopupMenuItem<String>(
-                            value: 'subpage',
-                            child: Text(
-                              'Add Subpage',
-                              style: TextStyle(color: tokens.text),
-                            ),
-                          ),
-                          PopupMenuItem<String>(
-                            value: 'delete',
-                            child: Text(
-                              'Move to Recycle Bin',
-                              style: TextStyle(color: tokens.error),
-                            ),
-                          ),
-                        ],
-                      ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton.icon(
-              onPressed: nb != null && sec != null
-                  ? () async {
-                      final pg = await widget.workspace.createPage(
-                        nb.id,
-                        sec.id,
-                        'Page ${pages.length + 1}',
-                      );
-                      widget.onSelectPage(pg);
-                    }
-                  : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: tokens.accent,
-                foregroundColor: tokens.accentFg,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-              icon: const Icon(Icons.add, size: 16),
-              label: const Text('New Page', style: TextStyle(fontSize: 12.5)),
-            ),
-          ],
-        ),
-      ),
+      workspace: widget.workspace,
+      previewStore: widget.previewStore,
+      currentPage: currentPage,
+      notebook: nb,
+      section: sec,
+      onSelectPage: widget.onSelectPage,
+      pinned: _sidebarPinned,
+      onTogglePin: () => setState(() {
+        _sidebarPinned = !_sidebarPinned;
+        widget.settingsStore.update(
+          widget.settingsStore.settings.copyWith(overviewPinned: _sidebarPinned),
+        );
+      }),
+      onClose: () => setState(() => _sidebarOpen = false),
+      onRenamePage: _promptRenamePage,
+      contentsBuilder: _payload == null
+          ? null
+          : (_) => _buildContentsDrawer(tokens, currentPage, embedded: true),
+      onOpenContents: () => setState(() {
+        if (!_sidebarPinned) _sidebarOpen = false;
+        _contentsOpen = true;
+      }),
     );
   }
 
   Widget _buildBottomDock(
     SlopTokens tokens,
     SlopSettings s,
-    int openTodoCount,
-  ) {
+    int openTodoCount, {
+    required Axis axis,
+    required bool railOnRight,
+  }) {
     final inkDoc = _payload?.inkDoc;
     return EditorCreativeDock(
       tokens: tokens,
       settings: s,
+      axis: axis,
+      railOnRight: railOnRight,
       activeTool: _activeTool,
       canUndo: inkDoc?.canUndo ?? false,
       canRedo: inkDoc?.canRedo ?? false,
@@ -3243,6 +3584,14 @@ class _EditorScreenState extends State<EditorScreen> {
           setState(() => _ruler = _ruler.copyWith(visible: !_ruler.visible)),
       openTodoCount: openTodoCount,
       closeSignal: _dockCloseSignal,
+      onPopoverOpened: () {
+        if (_openPopover != _EditorPopover.none || _goToOpen) {
+          setState(() {
+            _openPopover = _EditorPopover.none;
+            _goToOpen = false;
+          });
+        }
+      },
       onOpenTodos: () => showSlopcardsTodoOverlay(
         context: context,
         tokens: tokens,
@@ -3319,33 +3668,14 @@ class _EditorScreenState extends State<EditorScreen> {
         final jump = _jumpBack;
         final items = <Widget>[
           if (jump != null)
-            Tooltip(
-              message: 'Go back to where you were',
-              child: GestureDetector(
-                onTap: () => _jumpToWorldY(jump.y),
-                child: SlopGlassPill(
-                  tokens: tokens,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 11,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(Icons.reply, size: 14, color: tokens.accent),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Back to ${jump.label}',
-                        style: TextStyle(
-                          color: tokens.text,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            GlassCapsule(
+              tokens: tokens,
+              label: 'Back to ${jump.label}',
+              tooltip: 'Go back to where you were',
+              icon: Icons.reply_rounded,
+              iconColor: tokens.accent,
+              fontSize: 12.5,
+              onPressed: () => _jumpToWorldY(jump.y),
             ),
           if (total > 1 && _goToOpen)
             _GoToPageForm(
@@ -3357,49 +3687,68 @@ class _EditorScreenState extends State<EditorScreen> {
               },
             ),
           if (total > 1)
-            Tooltip(
-              message: 'Go to page',
-              child: GestureDetector(
-                onTap: () => setState(() {
-                  final next = !_goToOpen;
-                  _openPopover = _EditorPopover.none;
-                  _goToOpen = next;
-                }),
-                child: SlopGlassPill(
-                  tokens: tokens,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 11,
-                  ),
-                  child: Text.rich(
-                    TextSpan(
-                      style: TextStyle(
-                        color: tokens.textMuted,
-                        fontSize: 11,
-                        fontFamily: tokens.monoFontFamily,
-                      ),
-                      children: <InlineSpan>[
-                        TextSpan(
-                          text: 'p. $cur',
-                          style: TextStyle(
-                            color: tokens.text,
-                            fontWeight: FontWeight.w600,
-                          ),
+            GlassPressable(
+              tooltip: 'Go to page',
+              selected: _goToOpen,
+              onPressed: () => setState(() {
+                final next = !_goToOpen;
+                _openPopover = _EditorPopover.none;
+                _goToOpen = next;
+              }),
+              builder: (context, state) => GlassSurface(
+                tokens: tokens,
+                radius: 999,
+                height: 40,
+                strong: true,
+                borderColor: state.focused ? tokens.accent : null,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    // Marker dot: the current-page cue.
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: tokens.marker,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: tokens.markerInk.withValues(alpha: 0.18),
                         ),
-                        TextSpan(text: ' / $total'),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Text.rich(
+                      TextSpan(
+                        style: TextStyle(
+                          color: tokens.textMuted,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        children: <InlineSpan>[
+                          TextSpan(
+                            text: 'p. $cur',
+                            style: TextStyle(
+                              color: tokens.text,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          TextSpan(text: ' / $total'),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           if (_scrolledDown)
-            SlopOrbButton(
+            GlassOrb(
               tokens: tokens,
-              icon: Icons.arrow_upward,
+              icon: Icons.arrow_upward_rounded,
               tooltip: 'Scroll to top',
-              size: 40,
-              onTap: _canvasCtrl.scrollToTop,
+              size: GlassMetrics.orbMedium,
+              blur: true,
+              onPressed: _canvasCtrl.scrollToTop,
             ),
           if (showZoom) _buildZoomPill(tokens),
         ];
@@ -3418,72 +3767,89 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Widget _buildZoomPill(SlopTokens tokens) {
-    final mono = TextStyle(
-      color: tokens.text,
-      fontSize: 11,
-      fontWeight: FontWeight.w500,
-      fontFamily: tokens.monoFontFamily,
-    );
-    Widget roundBtn(IconData icon, String tip, VoidCallback onTap) => Tooltip(
-          message: tip,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onTap,
-            child: SizedBox(
-              width: 28,
-              height: 28,
-              child: Icon(icon, size: 14, color: tokens.textMuted),
+    Widget textButton({
+      required String tooltip,
+      required VoidCallback onPressed,
+      required Widget Function(bool hovered) child,
+    }) =>
+        GlassPressable(
+          tooltip: tooltip,
+          onPressed: onPressed,
+          builder: (context, state) => AnimatedContainer(
+            duration: GlassMetrics.motion(context, GlassMetrics.press),
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: state.hovered || state.pressed
+                  ? tokens.surfaceSoftHover
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              border: state.focused
+                  ? Border.all(color: tokens.accent, width: 2)
+                  : null,
             ),
+            child: child(state.hovered),
           ),
         );
-    return SlopGlassPill(
+    // Strong glass: the capsule floats over the page itself, and the light
+    // glass over white paper left its labels grey-on-grey in dark mode.
+    return GlassSurface(
       tokens: tokens,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      child: Material(
-        type: MaterialType.transparency,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            roundBtn(Icons.remove, 'Zoom out', _canvasCtrl.zoomOut),
-            ValueListenableBuilder<double>(
-              valueListenable: _canvasCtrl.scaleNotifier,
-              builder: (context, scale, _) => Tooltip(
-                message: 'Zoom to 100% (keeps your place)',
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: _canvasCtrl.resetZoom100,
-                  child: Container(
-                    constraints: const BoxConstraints(minWidth: 52),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text('${(scale * 100).round()}%', style: mono),
+      radius: 999,
+      strong: true,
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          GlassOrb(
+            tokens: tokens,
+            icon: Icons.remove_rounded,
+            tooltip: 'Zoom out',
+            size: GlassMetrics.orbSmall,
+            variant: GlassOrbVariant.plain,
+            onPressed: _canvasCtrl.zoomOut,
+          ),
+          ValueListenableBuilder<double>(
+            valueListenable: _canvasCtrl.scaleNotifier,
+            builder: (context, scale, _) => textButton(
+              tooltip: 'Zoom to 100% (keeps your place)',
+              onPressed: _canvasCtrl.resetZoom100,
+              child: (_) => ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 40),
+                child: Text(
+                  '${(scale * 100).round()}%',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
             ),
-            roundBtn(Icons.add, 'Zoom in', _canvasCtrl.zoomIn),
-            Tooltip(
-              message: 'Fit content width',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(999),
-                onTap: _canvasCtrl.fitWidthPreservingContext,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: Text(
-                    'Fit',
-                    style: mono.copyWith(color: tokens.accent),
-                  ),
-                ),
+          ),
+          GlassOrb(
+            tokens: tokens,
+            icon: Icons.add_rounded,
+            tooltip: 'Zoom in',
+            size: GlassMetrics.orbSmall,
+            variant: GlassOrbVariant.plain,
+            onPressed: _canvasCtrl.zoomIn,
+          ),
+          textButton(
+            tooltip: 'Fit content width',
+            onPressed: _canvasCtrl.fitWidthPreservingContext,
+            child: (_) => Text(
+              'Fit',
+              style: TextStyle(
+                color: tokens.accent,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -3502,56 +3868,63 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() {});
     }
 
-    return SlopGlassPill(
+    Widget orb(
+      IconData icon,
+      String tooltip,
+      VoidCallback onPressed, {
+      bool active = false,
+    }) =>
+        GlassOrb(
+          tokens: tokens,
+          icon: icon,
+          tooltip: tooltip,
+          size: 36,
+          variant: GlassOrbVariant.plain,
+          active: active,
+          activeStyle: GlassOrbActiveStyle.graphite,
+          onPressed: onPressed,
+        );
+
+    return GlassRail(
       tokens: tokens,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          SlopOrbButton(
-            tokens: tokens,
-            icon: Icons.format_bold,
-            tooltip: 'Bold',
-            size: 28,
-            active: tb.bold,
-            onTap: () => updateTb(tb.copyWith(bold: !tb.bold)),
+      axis: Axis.horizontal,
+      padding: const EdgeInsets.all(4),
+      spacing: 2,
+      children: <Widget>[
+        orb(
+          Icons.format_bold,
+          'Bold',
+          () => updateTb(tb.copyWith(bold: !tb.bold)),
+          active: tb.bold,
+        ),
+        orb(
+          Icons.format_italic,
+          'Italic',
+          () => updateTb(tb.copyWith(italic: !tb.italic)),
+          active: tb.italic,
+        ),
+        orb(
+          Icons.format_underline,
+          'Underline',
+          () => updateTb(tb.copyWith(underline: !tb.underline)),
+          active: tb.underline,
+        ),
+        const GlassRailDivider(length: 18, margin: 4),
+        orb(
+          Icons.text_decrease,
+          'Smaller text',
+          () => updateTb(
+            tb.copyWith(fontSize: (tb.fontSize - 2).clamp(10.0, 36.0)),
           ),
-          SlopOrbButton(
-            tokens: tokens,
-            icon: Icons.format_italic,
-            tooltip: 'Italic',
-            size: 28,
-            active: tb.italic,
-            onTap: () => updateTb(tb.copyWith(italic: !tb.italic)),
+        ),
+        orb(
+          Icons.text_increase,
+          'Larger text',
+          () => updateTb(
+            tb.copyWith(fontSize: (tb.fontSize + 2).clamp(10.0, 36.0)),
           ),
-          SlopOrbButton(
-            tokens: tokens,
-            icon: Icons.format_underline,
-            tooltip: 'Underline',
-            size: 28,
-            active: tb.underline,
-            onTap: () => updateTb(tb.copyWith(underline: !tb.underline)),
-          ),
-          SlopOrbButton(
-            tokens: tokens,
-            icon: Icons.text_decrease,
-            tooltip: 'Smaller text',
-            size: 28,
-            onTap: () => updateTb(
-              tb.copyWith(fontSize: (tb.fontSize - 2).clamp(10.0, 36.0)),
-            ),
-          ),
-          SlopOrbButton(
-            tokens: tokens,
-            icon: Icons.text_increase,
-            tooltip: 'Larger text',
-            size: 28,
-            onTap: () => updateTb(
-              tb.copyWith(fontSize: (tb.fontSize + 2).clamp(10.0, 36.0)),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -3561,53 +3934,150 @@ class _EditorScreenState extends State<EditorScreen> {
     NoteNotebook? nb,
     NoteSection? sec,
     SlopSettings s,
+    double chromeTop,
   ) {
-    final isTop = _openPopover == _EditorPopover.notebook ||
+    final screen = MediaQuery.sizeOf(context);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final anchorKey = switch (_openPopover) {
+      _EditorPopover.notebook => _notebookChipKey,
+      _EditorPopover.section => _sectionChipKey,
+      _EditorPopover.page => _pageChipKey,
+      _EditorPopover.addMenu => _insertOrbKey,
+      _EditorPopover.viewMenu => _studioOrbKey,
+      _EditorPopover.moreMenu => _moreOrbKey,
+      _EditorPopover.none => null,
+    };
+    final fromBreadcrumb = _openPopover == _EditorPopover.notebook ||
         _openPopover == _EditorPopover.section ||
-        _openPopover == _EditorPopover.page ||
-        _openPopover == _EditorPopover.addMenu ||
-        _openPopover == _EditorPopover.viewMenu ||
-        _openPopover == _EditorPopover.moreMenu;
-
-    return Positioned(
-      top: isTop ? MediaQuery.of(context).padding.top + 64 : null,
-      bottom: isTop ? null : MediaQuery.of(context).padding.bottom + 76,
-      left: (_openPopover == _EditorPopover.notebook ||
-              _openPopover == _EditorPopover.section ||
-              _openPopover == _EditorPopover.page)
-          ? 18
-          : null,
-      right: (_openPopover == _EditorPopover.addMenu ||
-              _openPopover == _EditorPopover.viewMenu ||
-              _openPopover == _EditorPopover.moreMenu)
-          ? 18
-          : ((!isTop) ? 140 : null),
-      child: SlopGlassCard(
+        _openPopover == _EditorPopover.page;
+    final top = (_anchorRect(anchorKey)?.bottom ?? chromeTop - 10) + 10;
+    final maxH = math.max(220.0, screen.height - top - 12 - bottomInset);
+    final width = switch (_openPopover) {
+      _EditorPopover.notebook => 320.0,
+      _EditorPopover.section => 280.0,
+      _EditorPopover.page => 300.0,
+      _EditorPopover.addMenu => 316.0,
+      _EditorPopover.viewMenu => 372.0,
+      _EditorPopover.moreMenu => screen.width >= 1280 ? 584.0 : 340.0,
+      _EditorPopover.none => 300.0,
+    };
+    final title = switch (_openPopover) {
+      _EditorPopover.notebook => 'Notebooks',
+      _EditorPopover.section => 'Sections',
+      _EditorPopover.page => 'Pages',
+      _EditorPopover.addMenu => 'Insert onto page',
+      _ => null,
+    };
+    return _anchoredSheet(
+      anchorKey: anchorKey,
+      alignRight: !fromBreadcrumb,
+      chromeTop: chromeTop,
+      child: GlassPopover(
         tokens: tokens,
-        strong: true,
-        borderRadius: switch (_openPopover) {
-          _EditorPopover.viewMenu || _EditorPopover.addMenu => 28,
-          _EditorPopover.moreMenu => 26,
-          _ => 18,
-        },
+        width: math.min(width, screen.width - 24),
+        maxHeight: maxH,
         padding: EdgeInsets.all(
-          _openPopover == _EditorPopover.viewMenu
-              ? 16
-              : (_openPopover == _EditorPopover.moreMenu ? 8 : 12),
+          _openPopover == _EditorPopover.viewMenu ? 16 : 10,
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: SizedBox(
-            width: switch (_openPopover) {
-              _EditorPopover.viewMenu => 288,
-              _EditorPopover.addMenu => 264,
-              _EditorPopover.moreMenu =>
-                MediaQuery.sizeOf(context).width >= 1280 ? 528 : 288,
-              _ => 260,
-            },
-            child: _popoverContent(tokens, page, nb, sec, s),
+        title: title,
+        scrollable: true,
+        child: _popoverContent(tokens, page, nb, sec, s),
+      ),
+    );
+  }
+
+  /// Capsule row used by every list inside the editor popovers. The
+  /// current item is a graphite capsule; others fill softly on hover.
+  Widget _menuRow(
+    SlopTokens tokens, {
+    required String label,
+    required VoidCallback onTap,
+    bool selected = false,
+    Widget? leading,
+    Widget? trailing,
+    String? hint,
+    bool serif = false,
+    String? tooltip,
+  }) {
+    return GlassPressable(
+      onPressed: onTap,
+      selected: selected,
+      tooltip: tooltip,
+      pressScale: 0.98,
+      builder: (context, state) {
+        final fg = selected ? tokens.onGraphite : tokens.text;
+        return AnimatedContainer(
+          duration: GlassMetrics.motion(context, GlassMetrics.press),
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? tokens.graphite
+                : (state.hovered || state.pressed
+                    ? tokens.surfaceSoftHover
+                    : Colors.transparent),
+            borderRadius: BorderRadius.circular(999),
+            border: state.focused
+                ? Border.all(color: tokens.accent, width: 2)
+                : null,
           ),
-        ),
+          child: Row(
+            children: <Widget>[
+              if (leading != null) ...<Widget>[
+                leading,
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: serif
+                      ? TextStyle(
+                          color: fg,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w500,
+                          fontFamily: tokens.serifFamily,
+                        )
+                      : TextStyle(
+                          color: fg,
+                          fontSize: 13.5,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w500,
+                        ),
+                ),
+              ),
+              if (hint != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Text(
+                    hint,
+                    style: TextStyle(
+                      color: fg.withValues(alpha: 0.65),
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ),
+              ?trailing,
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _iconDisc(SlopTokens tokens, IconData icon, {bool accent = false}) {
+    return Container(
+      width: 30,
+      height: 30,
+      decoration: BoxDecoration(
+        color: accent ? tokens.accentSoft : tokens.surfaceSoft,
+        shape: BoxShape.circle,
+      ),
+      child: Icon(
+        icon,
+        size: 15,
+        color: accent ? tokens.accent : tokens.textMuted,
       ),
     );
   }
@@ -3619,6 +4089,7 @@ class _EditorScreenState extends State<EditorScreen> {
     NoteSection? sec,
     SlopSettings s,
   ) {
+    void closePopover() => setState(() => _openPopover = _EditorPopover.none);
     switch (_openPopover) {
       case _EditorPopover.notebook:
         final nbs = widget.workspace.activeNotebooks;
@@ -3626,127 +4097,67 @@ class _EditorScreenState extends State<EditorScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Text('NOTEBOOKS', style: _monoLabel(tokens)),
-            ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 256),
-              child: ListView(
-                shrinkWrap: true,
-                children: <Widget>[
-                  for (final item in nbs)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(14),
-                              onTap: () {
-                                setState(
-                                  () => _openPopover = _EditorPopover.none,
-                                );
-                                final pages =
-                                    widget.workspace.pagesForNotebook(item.id);
-                                final target =
-                                    widget.workspace.pageById(item.lastPageId) ??
-                                        (pages.isNotEmpty ? pages.first : null);
-                                if (target != null) widget.onSelectPage(target);
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: item.id == page.notebookId
-                                      ? tokens.activeBg
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Row(
-                                  children: <Widget>[
-                                    Container(
-                                      width: 10,
-                                      height: 10,
-                                      decoration: BoxDecoration(
-                                        color: hexToColor(item.colorHex),
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        item.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: item.id == page.notebookId
-                                              ? tokens.activeInk
-                                              : tokens.text,
-                                          fontSize: 13,
-                                          fontWeight: item.id == page.notebookId
-                                              ? FontWeight.w600
-                                              : FontWeight.w400,
-                                        ),
-                                      ),
-                                    ),
-                                    if ((item.folder ?? '').isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(left: 8),
-                                        child: Text(
-                                          item.folder!,
-                                          style: TextStyle(
-                                            color: (item.id == page.notebookId
-                                                    ? tokens.activeInk
-                                                    : tokens.text)
-                                                .withValues(alpha: 0.7),
-                                            fontSize: 10,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
+            for (final item in nbs)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: _menuRow(
+                        tokens,
+                        label: item.title,
+                        selected: item.id == page.notebookId,
+                        hint: (item.folder ?? '').isNotEmpty
+                            ? item.folder
+                            : null,
+                        leading: Container(
+                          width: 12,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: hexToColor(item.colorHex),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: tokens.glassBorderStrong,
                             ),
                           ),
-                          if (item.id != page.notebookId)
-                            Tooltip(
-                              message: 'Move this page to ${item.title}',
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: () =>
-                                    unawaited(_movePageToNotebook(page, item)),
-                                child: SizedBox(
-                                  width: 32,
-                                  height: 32,
-                                  child: Icon(
-                                    Icons.drive_file_move_outlined,
-                                    size: 15,
-                                    color: tokens.textMuted,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
+                        ),
+                        onTap: () {
+                          closePopover();
+                          final pages =
+                              widget.workspace.pagesForNotebook(item.id);
+                          final target =
+                              widget.workspace.pageById(item.lastPageId) ??
+                                  (pages.isNotEmpty ? pages.first : null);
+                          if (target != null) widget.onSelectPage(target);
+                        },
                       ),
                     ),
-                ],
+                    if (item.id != page.notebookId)
+                      GlassOrb(
+                        tokens: tokens,
+                        icon: Icons.drive_file_move_outlined,
+                        tooltip: 'Move this page to ${item.title}',
+                        size: GlassMetrics.orbSmall,
+                        variant: GlassOrbVariant.plain,
+                        iconColor: tokens.textMuted,
+                        onPressed: () =>
+                            unawaited(_movePageToNotebook(page, item)),
+                      ),
+                  ],
+                ),
               ),
-            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
               child: Text.rich(
                 TextSpan(
-                  style: TextStyle(color: tokens.textSubtle, fontSize: 10),
+                  style: TextStyle(color: tokens.textSubtle, fontSize: 11.5),
                   children: <InlineSpan>[
                     const TextSpan(text: 'Tap a notebook to open it, or '),
                     WidgetSpan(
                       alignment: PlaceholderAlignment.middle,
                       child: Icon(
                         Icons.drive_file_move_outlined,
-                        size: 12,
+                        size: 13,
                         color: tokens.textSubtle,
                       ),
                     ),
@@ -3764,50 +4175,60 @@ class _EditorScreenState extends State<EditorScreen> {
             : <NoteSection>[];
         return Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             for (final item in secs)
-              ListTile(
-                dense: true,
-                title: Text(
-                  item.title,
-                  style: TextStyle(color: tokens.text, fontSize: 13),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: _menuRow(
+                  tokens,
+                  label: item.title,
+                  selected: item.id == sec?.id,
+                  onTap: () async {
+                    closePopover();
+                    final pages = widget.workspace.pagesForSection(item.id);
+                    if (pages.isNotEmpty) {
+                      widget.onSelectPage(pages.first);
+                    } else if (nb != null) {
+                      final created = await widget.workspace.createPage(
+                        nb.id,
+                        item.id,
+                        'Page 1',
+                      );
+                      widget.onSelectPage(created);
+                    }
+                  },
                 ),
-                onTap: () async {
-                  setState(() => _openPopover = _EditorPopover.none);
-                  final pages = widget.workspace.pagesForSection(item.id);
-                  if (pages.isNotEmpty) {
-                    widget.onSelectPage(pages.first);
-                  } else if (nb != null) {
-                    final created = await widget.workspace.createPage(
-                      nb.id,
-                      item.id,
-                      'Page 1',
-                    );
-                    widget.onSelectPage(created);
-                  }
-                },
               ),
             if (nb != null)
-              TextButton.icon(
-                onPressed: () async {
-                  final newSec = await widget.workspace.createSection(
-                    nb.id,
-                    'Section ${secs.length + 1}',
-                  );
-                  final newPg = await widget.workspace.createPage(
-                    nb.id,
-                    newSec.id,
-                    'Page 1',
-                  );
-                  if (mounted) {
-                    setState(() => _openPopover = _EditorPopover.none);
-                    widget.onSelectPage(newPg);
-                  }
-                },
-                icon: Icon(Icons.add, size: 16, color: tokens.accent),
-                label: Text(
-                  'New Section',
-                  style: TextStyle(color: tokens.accent),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: GlassCapsule(
+                    tokens: tokens,
+                    label: 'New Section',
+                    icon: Icons.add_rounded,
+                    variant: GlassCapsuleVariant.ghost,
+                    foreground: tokens.accent,
+                    height: 36,
+                    fontSize: 13,
+                    onPressed: () async {
+                      final newSec = await widget.workspace.createSection(
+                        nb.id,
+                        'Section ${secs.length + 1}',
+                      );
+                      final newPg = await widget.workspace.createPage(
+                        nb.id,
+                        newSec.id,
+                        'Page 1',
+                      );
+                      if (mounted) {
+                        closePopover();
+                        widget.onSelectPage(newPg);
+                      }
+                    },
+                  ),
                 ),
               ),
           ],
@@ -3819,121 +4240,113 @@ class _EditorScreenState extends State<EditorScreen> {
             : <NotePage>[];
         return Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             for (final item in pages)
-              ListTile(
-                dense: true,
-                title: Text(
-                  item.title,
-                  style: TextStyle(color: tokens.text, fontSize: 13),
+              Padding(
+                padding: EdgeInsets.only(
+                  bottom: 2,
+                  left: item.parentPageId != null ? 16 : 0,
                 ),
-                onTap: () {
-                  setState(() => _openPopover = _EditorPopover.none);
-                  widget.onSelectPage(item);
-                },
+                child: _menuRow(
+                  tokens,
+                  label: item.title,
+                  serif: true,
+                  selected: item.id == page.id,
+                  onTap: () {
+                    closePopover();
+                    widget.onSelectPage(item);
+                  },
+                ),
               ),
-            TextButton.icon(
-              onPressed: () {
-                setState(() => _openPopover = _EditorPopover.none);
-                _promptRenamePage(page);
-              },
-              icon: Icon(Icons.edit_outlined, size: 16, color: tokens.accent),
-              label: Text(
-                'Rename Current Page',
-                style: TextStyle(color: tokens.accent),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: <Widget>[
+                  // Website page switcher: "New Page" ('Page N+1').
+                  if (sec != null)
+                    GlassCapsule(
+                      key: const ValueKey<String>('page-switcher-new-page'),
+                      tokens: tokens,
+                      label: 'New Page',
+                      icon: Icons.add_rounded,
+                      variant: GlassCapsuleVariant.ghost,
+                      foreground: tokens.accent,
+                      height: 36,
+                      fontSize: 13,
+                      onPressed: () async {
+                        closePopover();
+                        final created = await widget.workspace.createPage(
+                          page.notebookId,
+                          sec.id,
+                          'Page ${pages.length + 1}',
+                        );
+                        if (mounted) widget.onSelectPage(created);
+                      },
+                    ),
+                  GlassCapsule(
+                    tokens: tokens,
+                    label: 'Rename Current Page',
+                    icon: Icons.edit_outlined,
+                    variant: GlassCapsuleVariant.ghost,
+                    foreground: tokens.accent,
+                    height: 36,
+                    fontSize: 13,
+                    onPressed: () {
+                      closePopover();
+                      _promptRenamePage(page);
+                    },
+                  ),
+                ],
               ),
             ),
           ],
         );
 
       case _EditorPopover.addMenu:
-        Widget plain(IconData icon, String label, VoidCallback onTap) =>
-            InkWell(
-              borderRadius: BorderRadius.circular(999),
+        Widget tile(IconData icon, String label, VoidCallback onTap) =>
+            _menuRow(
+              tokens,
+              label: label,
+              leading: _iconDisc(tokens, icon),
               onTap: () {
-                setState(() => _openPopover = _EditorPopover.none);
+                closePopover();
                 onTap();
               },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                child: Row(
-                  children: <Widget>[
-                    Icon(icon, size: 14, color: tokens.textMuted),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        label,
-                        style: TextStyle(color: tokens.text, fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             );
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-              child: Text('INSERT ONTO PAGE', style: _monoLabel(tokens)),
-            ),
-            InkWell(
-              borderRadius: BorderRadius.circular(999),
-              onTap: () {
-                setState(() => _openPopover = _EditorPopover.none);
+            GlassCapsule(
+              tokens: tokens,
+              label: 'PDF / Office Printout',
+              icon: Icons.upload_file,
+              leadingAccentOrb: true,
+              variant: GlassCapsuleVariant.ghost,
+              background: tokens.accentSoft,
+              foreground: tokens.accent,
+              expand: true,
+              height: 46,
+              onPressed: () {
+                closePopover();
                 _importIntoPage(page);
               },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: tokens.accentSoft,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: tokens.accent,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.upload_file,
-                        size: 14,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        'PDF / Office Printout',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: tokens.accent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             _grid2(<Widget>[
-              plain(Icons.image_outlined, 'Picture',
+              tile(Icons.image_outlined, 'Picture',
                   () => unawaited(_insertPicture(page))),
-              plain(Icons.mic_none, 'Audio',
+              tile(Icons.mic_none, 'Audio',
                   () => unawaited(_insertAudioClip(page))),
-              plain(Icons.title, 'Text Box', () => _insertTextBox(page)),
-              plain(Icons.check_box_outlined, 'Checklist',
+              tile(Icons.title, 'Text Box', () => _insertTextBox(page)),
+              tile(Icons.check_box_outlined, 'Checklist',
                   () => _insertTextBox(page, checklist: true)),
-              plain(Icons.table_chart_outlined, 'Table',
+              tile(Icons.table_chart_outlined, 'Table',
                   () => unawaited(_insertTable(page))),
-              plain(Icons.public, 'Web Clip', () {
+              tile(Icons.public, 'Web Clip', () {
                 showWebClipperModal(
                   context: context,
                   tokens: tokens,
@@ -3944,38 +4357,29 @@ class _EditorScreenState extends State<EditorScreen> {
                 );
               }),
             ]),
-            const SizedBox(height: 10),
-            Container(height: 1, color: tokens.glassBorder),
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: <Widget>[
-                  Text('PIN TAG', style: _monoLabel(tokens)),
-                  const Spacer(),
-                  GestureDetector(
-                    onTap: () {
-                      setState(() => _openPopover = _EditorPopover.none);
-                      unawaited(_showTagDialog(page));
-                    },
-                    child: Text(
-                      'Find Tags',
-                      style: TextStyle(
-                        color: tokens.accent,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
+            const SizedBox(height: 14),
+            _groupLabel(
+              tokens,
+              'Pin tag',
+              trailing: GlassCapsule(
+                tokens: tokens,
+                label: 'Find Tags',
+                icon: Icons.search_rounded,
+                variant: GlassCapsuleVariant.ghost,
+                foreground: tokens.accent,
+                height: 30,
+                fontSize: 12,
+                onPressed: () {
+                  closePopover();
+                  unawaited(_showTagDialog(page));
+                },
               ),
             ),
-            const SizedBox(height: 6),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 2),
               child: Wrap(
-                spacing: 4,
-                runSpacing: 4,
+                spacing: 6,
+                runSpacing: 6,
                 children: <Widget>[
                   for (final kind in const <String>[
                     'todo',
@@ -3983,36 +4387,19 @@ class _EditorScreenState extends State<EditorScreen> {
                     'question',
                     'definition',
                   ])
-                    GestureDetector(
-                      onTap: () {
-                        setState(() => _openPopover = _EditorPopover.none);
+                    GlassCapsule(
+                      tokens: tokens,
+                      label: _sentence(kind),
+                      icon: Icons.sell_outlined,
+                      iconColor: tokens.accent,
+                      variant: GlassCapsuleVariant.ghost,
+                      background: tokens.surfaceSoft,
+                      height: 32,
+                      fontSize: 12,
+                      onPressed: () {
+                        closePopover();
                         unawaited(_pinTag(page, kind));
                       },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens.surfaceSoft,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Icon(
-                              Icons.sell_outlined,
-                              size: 12,
-                              color: tokens.accent,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              kind[0].toUpperCase() + kind.substring(1),
-                              style: TextStyle(color: tokens.text, fontSize: 11),
-                            ),
-                          ],
-                        ),
-                      ),
                     ),
                 ],
               ),
@@ -4027,14 +4414,17 @@ class _EditorScreenState extends State<EditorScreen> {
         final nbTitle =
             widget.workspace.notebookById(page.notebookId)?.title ??
                 'All pages in this notebook';
-        final isXl = MediaQuery.sizeOf(context).width >= 1280;
+        final width = MediaQuery.sizeOf(context).width;
+        final isXl = width >= 1280;
+        final phone = width < 640;
         void run(Future<void> Function() action) {
-          setState(() => _openPopover = _EditorPopover.none);
+          closePopover();
           unawaited(action());
         }
         final exportRows = <Widget>[
           _moreRow(tokens, Icons.download_outlined, 'Download PDF',
-              'This page · vector, with bookmarks', () => run(() => _exportPdf(page))),
+              'This page, vector, with bookmarks',
+              () => run(() => _exportPdf(page))),
           _moreRow(tokens, Icons.library_books_outlined, 'Whole notebook PDF',
               nbTitle, () => run(() => _exportNotebookPdf(page))),
           _moreRow(tokens, Icons.image_outlined, 'PNG image',
@@ -4044,7 +4434,7 @@ class _EditorScreenState extends State<EditorScreen> {
         ];
         final studyRows = <Widget>[
           _moreRow(tokens, Icons.auto_awesome, 'Make flashcards…',
-              'SlopCards · Gemini or CSV', () => run(() => _showExportSheet(page))),
+              'SlopCards, Gemini or CSV', () => run(() => _showExportSheet(page))),
           _moreRow(tokens, Icons.table_chart_outlined, 'SlopCards CSV',
               'Download a deck file', () => run(() => _exportSlopcardsCsv(page))),
           _moreRow(tokens, Icons.check_box_outlined, 'Send to-dos to Tasks…',
@@ -4062,8 +4452,8 @@ class _EditorScreenState extends State<EditorScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-                  child: Text(label, style: _monoLabel(tokens)),
+                  padding: const EdgeInsets.only(left: 6, top: 6),
+                  child: _groupLabel(tokens, label),
                 ),
                 ...rows,
               ],
@@ -4071,11 +4461,19 @@ class _EditorScreenState extends State<EditorScreen> {
         final narrowExtras = <Widget>[
           Container(
             height: 1,
-            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             color: tokens.glassBorder,
           ),
+          if (phone) ...<Widget>[
+            _moreRow(tokens, Icons.tune_rounded, 'Page Studio', null, () {
+              setState(() => _openPopover = _EditorPopover.viewMenu);
+            }, plainIcon: true),
+            _moreRow(tokens, Icons.ios_share_rounded, 'Share PDF', null, () {
+              unawaited(_startSharePdf(page));
+            }, plainIcon: true),
+          ],
           _moreRow(tokens, Icons.settings_outlined, 'Settings', null, () {
-            setState(() => _openPopover = _EditorPopover.none);
+            closePopover();
             showSettingsStudioDialog(
               context: context,
               tokens: tokens,
@@ -4093,31 +4491,24 @@ class _EditorScreenState extends State<EditorScreen> {
             });
           }, plainIcon: true),
         ];
-        return ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.78 - 16,
-          ),
-          child: SingleChildScrollView(
-            child: isXl
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Expanded(child: section('EXPORT', exportRows)),
-                      const SizedBox(width: 8),
-                      Expanded(child: section('STUDY', studyRows)),
-                    ],
-                  )
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      section('EXPORT', exportRows),
-                      section('STUDY', studyRows),
-                      ...narrowExtras,
-                    ],
-                  ),
-          ),
-        );
+        return isXl
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(child: section('Export', exportRows)),
+                  const SizedBox(width: 8),
+                  Expanded(child: section('Study', studyRows)),
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  section('Export', exportRows),
+                  section('Study', studyRows),
+                  ...narrowExtras,
+                ],
+              );
 
       case _EditorPopover.none:
         return const SizedBox.shrink();
@@ -4141,39 +4532,34 @@ class _EditorScreenState extends State<EditorScreen> {
               'Rename Page',
               style: TextStyle(
                 color: tokens.text,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
+                fontSize: 22,
+                fontWeight: FontWeight.w500,
+                fontFamily: tokens.serifFamily,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             SlopGlassTextField(
               tokens: tokens,
               controller: ctrl,
               autofocus: true,
               onSubmitted: (v) => Navigator.pop(ctx, v),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: <Widget>[
-                TextButton(
+                GlassCapsule(
+                  tokens: tokens,
+                  label: 'Cancel',
+                  variant: GlassCapsuleVariant.ghost,
                   onPressed: () => Navigator.pop(ctx),
-                  child: Text(
-                    'Cancel',
-                    style: TextStyle(color: tokens.textMuted),
-                  ),
                 ),
                 const SizedBox(width: 8),
-                ElevatedButton(
+                GlassCapsule(
+                  tokens: tokens,
+                  label: 'Save',
+                  variant: GlassCapsuleVariant.primary,
                   onPressed: () => Navigator.pop(ctx, ctrl.text),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: tokens.accent,
-                    foregroundColor: tokens.accentFg,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                  child: const Text('Save'),
                 ),
               ],
             ),
@@ -4187,7 +4573,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 }
 
-/// Website go-to-page form (`Page 1–N` + Go) shown above the page pill.
+/// Website go-to-page form (`Page 1–N` + Go) shown above the page capsule.
 class _GoToPageForm extends StatefulWidget {
   const _GoToPageForm({
     required this.tokens,
@@ -4221,33 +4607,40 @@ class _GoToPageFormState extends State<_GoToPageForm> {
   @override
   Widget build(BuildContext context) {
     final t = widget.tokens;
-    return SizedBox(
-      width: 224,
-      child: SlopGlassCard(
-        tokens: t,
-        strong: true,
-        borderRadius: 22,
-        padding: const EdgeInsets.all(8),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: SlopGlassTextField(
-                tokens: t,
-                controller: _ctrl,
-                autofocus: true,
+    return GlassSurface(
+      tokens: t,
+      strong: true,
+      radius: 999,
+      width: 232,
+      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.tag_rounded, size: 16, color: t.textMuted),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextField(
+              controller: _ctrl,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.go,
+              cursorColor: t.accent,
+              style: GlassSearchCapsule.textStyle(t),
+              decoration: GlassSearchCapsule.decoration(
+                t,
                 hintText: 'Page 1–${widget.total}',
-                onSubmitted: (_) => _submit(),
               ),
+              onSubmitted: (_) => _submit(),
             ),
-            const SizedBox(width: 8),
-            SlopGlassButton(
-              tokens: t,
-              label: 'Go',
-              primary: true,
-              onPressed: _submit,
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 6),
+          GlassCapsule(
+            tokens: t,
+            label: 'Go',
+            variant: GlassCapsuleVariant.primary,
+            height: 36,
+            onPressed: _submit,
+          ),
+        ],
       ),
     );
   }
@@ -4297,6 +4690,12 @@ class _PasswordLockDialogState extends State<_PasswordLockDialog> {
   }
 
   @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = widget.tokens;
     return SlopGlassModal(
@@ -4308,14 +4707,16 @@ class _PasswordLockDialogState extends State<_PasswordLockDialog> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              SlopOrbButton(
-                tokens: t,
-                icon: Icons.lock_outline,
-                size: 32,
-                iconColor: t.accent,
-                onTap: null,
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: t.accentSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.lock_outline, size: 17, color: t.accent),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   widget.title,
@@ -4323,25 +4724,24 @@ class _PasswordLockDialogState extends State<_PasswordLockDialog> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: t.text,
-                    fontSize: 20,
+                    fontSize: 21,
                     fontWeight: FontWeight.w500,
                     fontFamily: t.serifFamily,
                   ),
                 ),
               ),
-              SlopOrbButton(
+              GlassOrb(
                 tokens: t,
                 icon: Icons.close,
                 tooltip: 'Close',
-                size: 32,
+                size: 36,
+                variant: GlassOrbVariant.plain,
                 iconColor: t.textMuted,
-                onTap: () => Navigator.pop(context),
+                onPressed: () => Navigator.pop(context),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          Container(height: 1, color: t.glassBorder),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           SlopGlassTextField(
             tokens: t,
             controller: _ctrl,
@@ -4354,17 +4754,21 @@ class _PasswordLockDialogState extends State<_PasswordLockDialog> {
           ),
           if (_error != null) ...<Widget>[
             const SizedBox(height: 8),
-            Text(
-              _error!,
-              style: const TextStyle(color: Color(0xFFF43F5E), fontSize: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Text(
+                _error!,
+                style: TextStyle(color: t.error, fontSize: 12.5),
+              ),
             ),
           ],
-          const SizedBox(height: 12),
-          SlopGlassButton(
+          const SizedBox(height: 14),
+          GlassCapsule(
             tokens: t,
             label: widget.isLocked ? 'Unlock' : 'Save Password',
-            primary: true,
+            variant: GlassCapsuleVariant.primary,
             expand: true,
+            height: 44,
             loading: _busy,
             onPressed: () => unawaited(_submit()),
           ),

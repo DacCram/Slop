@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/workspace.dart';
 import '../theme/slop_theme.dart';
+import 'glass/glass.dart';
 
 /// Interactive vector shape layer supporting tap-to-select, move, 4-corner
 /// resize, rotation handle, and floating stroke/fill/width/delete toolbar.
@@ -74,7 +75,7 @@ class VectorShapeLayer extends StatelessWidget {
       builder: (context, constraints) {
         final maxW = constraints.hasBoundedWidth ? constraints.maxWidth : null;
         final clampToolbarRight =
-            maxW != null && selectedBounds != null && selectedBounds.left + 290.0 > maxW;
+            maxW != null && selectedBounds != null && selectedBounds.left + 300.0 > maxW;
 
         return Stack(
           clipBehavior: Clip.none,
@@ -189,18 +190,12 @@ class _VectorRotateHandle extends StatelessWidget {
       },
       child: Tooltip(
         message: 'Rotate shape',
-        child: Container(
-          width: 24,
-          height: 24,
-          decoration: BoxDecoration(
-            color: tokens.accent,
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 1.5),
-          ),
-          child: const Icon(
-            Icons.rotate_right,
-            size: 14,
-            color: Colors.white,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.grab,
+          child: _GlassKnob(
+            tokens: tokens,
+            size: 24,
+            icon: Icons.rotate_right,
           ),
         ),
       ),
@@ -221,146 +216,161 @@ class _VectorMiniToolbar extends StatelessWidget {
   final ValueChanged<VectorShapeItem> onUpdate;
   final VoidCallback onDelete;
 
+  static const double _orb = 26.0;
+
+  bool _isStroke(String hex) =>
+      shape.strokeColorHex.toUpperCase() == hex.toUpperCase();
+
+  void _setStroke(String hex) {
+    final nextFill =
+        shape.fillColorHex != null ? '#24${hex.replaceAll('#', '')}' : null;
+    onUpdate(
+      shape.copyWith(
+        strokeColorHex: hex,
+        fillColorHex: nextFill,
+        clearFillColor: nextFill == null,
+      ),
+    );
+  }
+
+  void _toggleFill() {
+    if (shape.fillColorHex != null) {
+      onUpdate(shape.copyWith(clearFillColor: true));
+    } else {
+      final clean = shape.strokeColorHex.replaceAll('#', '');
+      onUpdate(shape.copyWith(fillColorHex: '#24$clean'));
+    }
+  }
+
+  Widget _divider() => Container(
+        width: 1,
+        height: 16,
+        margin: const EdgeInsets.symmetric(horizontal: 4),
+        color: tokens.glassBorderStrong,
+      );
+
   @override
   Widget build(BuildContext context) {
     final canFill =
         shape.kind != VectorShapeKind.line && shape.kind != VectorShapeKind.arrow;
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: tokens.glassStrong,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: tokens.glassBorderStrong),
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: tokens.glassShadowColor,
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
+    final filled = shape.fillColorHex != null;
+    // Glass capsule toolbar. The top highlight is left off on purpose: this
+    // bar sits inside the shape layer and must not add CustomPaint widgets
+    // next to the shape geometry painters.
+    return GlassSurface(
+      tokens: tokens,
+      strong: true,
+      radius: GlassMetrics.capsuleRadius,
+      highlight: false,
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      child: Material(
+        type: MaterialType.transparency,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             for (final hex in kCuratedInkSwatches)
-              GestureDetector(
-                onTap: () {
-                  final nextFill = shape.fillColorHex != null
-                      ? '#24${hex.replaceAll('#', '')}'
-                      : null;
-                  onUpdate(
-                    shape.copyWith(
-                      strokeColorHex: hex,
-                      fillColorHex: nextFill,
-                      clearFillColor: nextFill == null,
-                    ),
-                  );
-                },
-                child: Container(
-                  width: 15,
-                  height: 15,
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  decoration: BoxDecoration(
+              GlassPressable(
+                tooltip: 'Stroke colour $hex',
+                selected: _isStroke(hex),
+                onPressed: () => _setStroke(hex),
+                builder: (context, state) => Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                  child: ColorSwatchCircle(
+                    tokens: tokens,
                     color: hexToColor(hex),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: shape.strokeColorHex.toUpperCase() ==
-                              hex.toUpperCase()
-                          ? tokens.accent
-                          : tokens.glassBorderStrong,
-                      width: shape.strokeColorHex.toUpperCase() ==
-                              hex.toUpperCase()
-                          ? 2
-                          : 1,
-                    ),
+                    size: 22,
+                    selected: _isStroke(hex),
+                    focused: state.focused,
                   ),
                 ),
               ),
-            const SizedBox(width: 6),
-            for (final w in const <double>[1.5, 2.5, 4.0])
-              InkWell(
-                onTap: () => onUpdate(shape.copyWith(strokeWidth: w)),
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: (shape.strokeWidth - w).abs() < 0.3
-                        ? tokens.accentSoft
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    w == 1.5 ? 'S' : (w == 2.5 ? 'M' : 'L'),
-                    style: TextStyle(
-                      color: tokens.text,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+            _divider(),
+            for (final entry in const <(double, String)>[
+              (1.5, 'Thin stroke'),
+              (2.5, 'Medium stroke'),
+              (4.0, 'Thick stroke'),
+            ])
+              GlassOrb(
+                tokens: tokens,
+                tooltip: entry.$2,
+                size: _orb,
+                minTapTarget: 0,
+                variant: GlassOrbVariant.plain,
+                active: (shape.strokeWidth - entry.$1).abs() < 0.3,
+                activeStyle: GlassOrbActiveStyle.ring,
+                onPressed: () => onUpdate(shape.copyWith(strokeWidth: entry.$1)),
+                iconBuilder: (color, _) => Container(
+                  width: 3.0 + entry.$1 * 2.0,
+                  height: 3.0 + entry.$1 * 2.0,
+                  decoration:
+                      BoxDecoration(color: color, shape: BoxShape.circle),
                 ),
               ),
             if (canFill) ...<Widget>[
-              const SizedBox(width: 4),
-              InkWell(
-                onTap: () {
-                  if (shape.fillColorHex != null) {
-                    onUpdate(shape.copyWith(clearFillColor: true));
-                  } else {
-                    final clean = shape.strokeColorHex.replaceAll('#', '');
-                    onUpdate(
-                      shape.copyWith(fillColorHex: '#24$clean'),
-                    );
-                  }
-                },
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: shape.fillColorHex != null
-                        ? tokens.accentSoft
-                        : tokens.surfaceSoft,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    'Fill',
-                    style: TextStyle(
-                      color: shape.fillColorHex != null
-                          ? tokens.accent
-                          : tokens.text,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+              _divider(),
+              GlassCapsule(
+                tokens: tokens,
+                label: 'Fill',
+                tooltip: filled ? 'Remove fill' : 'Fill shape',
+                variant: GlassCapsuleVariant.ghost,
+                height: _orb,
+                fontSize: 12,
+                minTapTarget: 0,
+                selected: false,
+                background: filled ? tokens.accentSoft : null,
+                foreground: filled ? tokens.accent : null,
+                onPressed: _toggleFill,
               ),
             ],
-            const SizedBox(width: 4),
-            Tooltip(
-              message: 'Delete shape',
-              child: InkWell(
-                onTap: onDelete,
-                borderRadius: BorderRadius.circular(999),
-                child: Padding(
-                  padding: const EdgeInsets.all(3),
-                  child: Icon(
-                    Icons.delete_outline,
-                    size: 16,
-                    color: tokens.error,
-                  ),
-                ),
-              ),
+            _divider(),
+            GlassOrb(
+              tokens: tokens,
+              tooltip: 'Delete shape',
+              icon: Icons.delete_outline,
+              iconColor: tokens.error,
+              size: _orb,
+              iconSize: 16,
+              minTapTarget: 0,
+              variant: GlassOrbVariant.plain,
+              onPressed: onDelete,
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Circular, non-button drag knob (rotation handle): ink-blue orb with a
+/// paper rim and one soft shadow.
+class _GlassKnob extends StatelessWidget {
+  const _GlassKnob({required this.tokens, required this.size, this.icon});
+
+  final SlopTokens tokens;
+  final double size;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: tokens.accent,
+        shape: BoxShape.circle,
+        border: Border.all(color: tokens.paper, width: 2),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: tokens.glassShadowColor,
+            blurRadius: 10,
+            spreadRadius: -1,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: icon == null
+          ? null
+          : Icon(icon, size: size * 0.56, color: tokens.accentFg),
     );
   }
 }
@@ -516,6 +526,7 @@ class _InteractiveVectorShapeState extends State<_InteractiveVectorShape> {
                   : null,
               child: Container(
                 decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
                   border: widget.selected
                       ? Border.all(
                           color: widget.tokens.accent.withValues(alpha: 0.78),
@@ -523,7 +534,7 @@ class _InteractiveVectorShapeState extends State<_InteractiveVectorShape> {
                         )
                       : widget.lassoSelected
                           ? Border.all(
-                              color: const Color(0xFFD97757),
+                              color: widget.tokens.accent,
                               width: 1.4,
                             )
                           : null,
@@ -559,13 +570,23 @@ class _InteractiveVectorShapeState extends State<_InteractiveVectorShape> {
       child: GestureDetector(
         supportedDevices: _nonStylus,
         onPanUpdate: (d) => _resizeCorner(corner, d.delta),
-        child: Container(
-          width: 12,
-          height: 12,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            border: Border.all(color: widget.tokens.accent, width: 2),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.precise,
+          child: Container(
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(
+              color: widget.tokens.paper,
+              shape: BoxShape.circle,
+              border: Border.all(color: widget.tokens.accent, width: 2),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: widget.tokens.glassShadowColor,
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
           ),
         ),
       ),
