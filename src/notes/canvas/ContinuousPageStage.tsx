@@ -1,6 +1,7 @@
+import { adjustRecognizedShape, type RecognizedShape } from '../ink/shapeRecognizer';
 import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { AccountingShapeLayer } from '../components/AccountingShapeLayer';
-import { VectorShapeLayer } from '../components/VectorShapeLayer';
+import { duplicateVectorShape, VectorShapeLayer } from '../components/VectorShapeLayer';
 import { loadBlobRecord, readPageViewport, writePageViewport } from '../data/idbStore';
 import type {
   NotePage,
@@ -44,6 +45,7 @@ import {
 import { drawStroke } from '../ink/renderer';
 import {
   detectAndSnapShape,
+  recognizedShapeToInk,
   detectScribbleToErase,
   snapPointToRuler,
 } from '../ink/shapes';
@@ -3081,7 +3083,14 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
   const lassoPtsRef = useRef<Point2D[]>([]);
   const activeModeRef = useRef<'none' | 'ink' | 'eraser' | 'lasso' | 'pan'>('none');
   const holdTimerRef = useRef<number | null>(null);
-  const snappedShapeRef = useRef<{ shapeKind: InkStroke['shapeKind']; points: InkPoint[] } | null>(null);
+  // The held stroke's snapped shape. `base`/`grab` let the pen keep holding and drag to resize
+  // or rotate it (adjustRecognizedShape) until it lifts.
+  const snappedShapeRef = useRef<{
+    shapeKind: InkStroke['shapeKind'];
+    points: InkPoint[];
+    base?: RecognizedShape;
+    grab?: { x: number; y: number };
+  } | null>(null);
   const lastSigPosRef = useRef<{ x: number; y: number } | null>(null);
   const rulerEdgeRef = useRef<-1 | 1 | undefined>(undefined);
 
@@ -3648,6 +3657,17 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
       });
       if (pt) {
         livePtsRef.current.push(pt);
+        const held = snappedShapeRef.current;
+        if (held?.base && held.grab) {
+          // Snapped: the pen now shapes the snapped geometry instead of drawing more ink.
+          const adjusted = adjustRecognizedShape(held.base, held.grab, pt);
+          snappedShapeRef.current = {
+            ...held,
+            points: recognizedShapeToInk(adjusted, livePtsRef.current[0] ?? pt),
+          };
+          scheduleLiveOverlayDraw();
+          return;
+        }
         const lastSig = lastSigPosRef.current;
         const movedDist = lastSig ? Math.hypot(pt.x - lastSig.x, pt.y - lastSig.y) : 999;
         if (movedDist > 5) {
@@ -3662,11 +3682,18 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
                 isHighlighter ? { lineOnly: true, horizontalSnapDeg: 10 } : undefined,
               );
               if (recognized) {
-                snappedShapeRef.current = recognized;
+                const pts = livePtsRef.current;
+                const tip = pts[pts.length - 1];
+                snappedShapeRef.current = {
+                  shapeKind: recognized.shapeKind,
+                  points: recognized.points,
+                  base: recognized.recognized,
+                  grab: tip ? { x: tip.x, y: tip.y } : undefined,
+                };
                 // A straightened highlight is not a 'shape': no banner, no shape callback.
                 if (recognized.shapeKind && !isHighlighter) {
                   setLastShapeLabel(recognized.shapeKind);
-                  onShapeSnapped?.(recognized.shapeKind);
+                  onShapeSnapped?.(recognized.recognized.label);
                 }
                 drawLiveOverlay();
               }
@@ -3756,7 +3783,12 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
     // A finger on an accounting template drags the template (its own pointer handlers); the
     // Pencil still writes over it, so only direct touches are handed off.
     const isTemplateFingerTouch = (target: EventTarget | null, touches: TouchList): boolean => {
-      if (!(target instanceof Element) || !target.closest('[data-accounting-shape="true"]')) return false;
+      if (
+        !(target instanceof Element) ||
+        !target.closest('[data-accounting-shape="true"], [data-vector-hit="true"]')
+      ) {
+        return false;
+      }
       for (let i = 0; i < touches.length; i++) {
         if (getTouchType(touches[i]) === 'stylus') return false;
       }
@@ -4629,6 +4661,33 @@ export const ContinuousPageStage = React.memo(React.forwardRef<
             );
             if (selectedVectorShapeId === id) onSelectVectorShape?.(null);
           }}
+          onDuplicateShape={(id) => {
+            const source = (pageRef.current.shapes ?? []).find((sh) => sh.id === id);
+            if (!source) return;
+            const copy = duplicateVectorShape(source);
+            commitPageMutation((cur) => ({ ...cur, shapes: [...(cur.shapes ?? []), copy] }), {
+              undoable: true,
+            });
+            onSelectVectorShape?.(copy.id);
+          }}
+          onReorderShape={(id, where) => {
+            commitPageMutation(
+              (cur) => {
+                const list = cur.shapes ?? [];
+                const target = list.find((sh) => sh.id === id);
+                if (!target) return cur;
+                const rest = list.filter((sh) => sh.id !== id);
+                return { ...cur, shapes: where === 'front' ? [...rest, target] : [target, ...rest] };
+              },
+              { undoable: true },
+            );
+          }}
+          penPassThrough={
+            activeTool === 'pen' ||
+            activeTool === 'highlighter' ||
+            activeTool === 'eraser-stroke' ||
+            activeTool === 'eraser-pixel'
+          }
         />
 
         {/* Vector Accounting Shapes Layer (T-Account, SPL, SOFP) */}

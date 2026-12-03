@@ -1,3 +1,4 @@
+import { shapeDashArray, shapeGeometry, shapeHeadsSvgPath, shapeOutlineSvgPath } from './vectorShapeGeometry';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import {
@@ -355,16 +356,7 @@ export const PageThumbnail = React.memo(function PageThumbnail({
         lineStroke: ruleColor,
         marginStroke: marginColor,
         strokesSvg: [] as Array<{ id: string; pointsAttr: string; color: string; width: number; opacity: number }>,
-        shapesSvg: [] as Array<{
-          id: string;
-          kind: string;
-          x: number;
-          y: number;
-          w: number;
-          h: number;
-          color: string;
-          fill?: string;
-        }>,
+        shapesSvg: [] as Array<{ id: string; d: string; color: string; fill?: string; dash?: string }>,
         tablesSvg: [] as Array<{ id: string; x: number; y: number; w: number; h: number; rows: number; cols: number }>,
         textLines: [] as string[],
         hasPrintout: false,
@@ -471,16 +463,18 @@ export const PageThumbnail = React.memo(function PageThumbnail({
       };
     });
 
-    const mappedShapes = pageShapes.slice(0, 12).map((sh) => ({
-      id: sh.id,
-      kind: sh.kind,
-      x: ox + (sh.x - minX) * scale,
-      y: oy + (sh.y - minY) * scale,
-      w: Math.max(6, sh.width * scale),
-      h: Math.max(6, sh.height * scale),
-      color: resolveStrokeRenderColor(sh.strokeColor, 'pen', adaptForDark),
-      fill: sh.fillColor,
-    }));
+    const mappedShapes = pageShapes.slice(0, 12).map((sh) => {
+      const g = shapeGeometry(sh);
+      const map = (p: { x: number; y: number }) => ({ x: ox + (p.x - minX) * scale, y: oy + (p.y - minY) * scale });
+      const dash = shapeDashArray(sh, scale);
+      return {
+        id: sh.id,
+        d: `${shapeOutlineSvgPath(g, map)} ${shapeHeadsSvgPath(g, map)}`.trim(),
+        color: resolveStrokeRenderColor(sh.strokeColor, 'pen', adaptForDark),
+        fill: g.fillable ? sh.fillColor : undefined,
+        dash: dash ? dash.map((v) => Math.max(1, v)).join(' ') : undefined,
+      };
+    });
 
     const mappedTables = pageTables.slice(0, 4).map((tb) => ({
       id: tb.id,
@@ -615,71 +609,18 @@ export const PageThumbnail = React.memo(function PageThumbnail({
             </g>
           ))}
 
-          {shapesSvg.map((sh) => {
-            const fill = sh.fill ?? 'none';
-            if (sh.kind === 'ellipse') {
-              return (
-                <ellipse
-                  key={sh.id}
-                  cx={sh.x + sh.w / 2}
-                  cy={sh.y + sh.h / 2}
-                  rx={sh.w / 2}
-                  ry={sh.h / 2}
-                  stroke={sh.color}
-                  strokeWidth="1.4"
-                  fill={fill}
-                />
-              );
-            }
-            if (sh.kind === 'triangle') {
-              return (
-                <polygon
-                  key={sh.id}
-                  points={`${sh.x + sh.w / 2},${sh.y} ${sh.x + sh.w},${sh.y + sh.h} ${sh.x},${sh.y + sh.h}`}
-                  stroke={sh.color}
-                  strokeWidth="1.4"
-                  fill={fill}
-                />
-              );
-            }
-            if (sh.kind === 'diamond') {
-              return (
-                <polygon
-                  key={sh.id}
-                  points={`${sh.x + sh.w / 2},${sh.y} ${sh.x + sh.w},${sh.y + sh.h / 2} ${sh.x + sh.w / 2},${sh.y + sh.h} ${sh.x},${sh.y + sh.h / 2}`}
-                  stroke={sh.color}
-                  strokeWidth="1.4"
-                  fill={fill}
-                />
-              );
-            }
-            if (sh.kind === 'line' || sh.kind === 'arrow') {
-              return (
-                <line
-                  key={sh.id}
-                  x1={sh.x}
-                  y1={sh.y + sh.h / 2}
-                  x2={sh.x + sh.w}
-                  y2={sh.y + sh.h / 2}
-                  stroke={sh.color}
-                  strokeWidth="1.5"
-                />
-              );
-            }
-            return (
-              <rect
-                key={sh.id}
-                x={sh.x}
-                y={sh.y}
-                width={sh.w}
-                height={sh.h}
-                rx={sh.kind === 'rounded-rect' ? 4 : 1}
-                stroke={sh.color}
-                strokeWidth="1.4"
-                fill={fill}
-              />
-            );
-          })}
+          {shapesSvg.map((sh) => (
+            <path
+              key={sh.id}
+              d={sh.d}
+              stroke={sh.color}
+              strokeWidth="1.4"
+              strokeDasharray={sh.dash}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill={sh.fill ?? 'none'}
+            />
+          ))}
 
           {textLines.length > 0 && (
             <g

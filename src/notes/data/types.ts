@@ -8,6 +8,10 @@ export type VectorShapeKind =
   | 'ellipse'
   | 'triangle'
   | 'diamond'
+  | 'hexagon'
+  | 'parallelogram'
+  | 'star'
+  | 'speech'
   | 'line'
   | 'arrow';
 
@@ -22,6 +26,18 @@ export interface PageShapeItem {
   fillColor?: string;
   strokeWidth: number;
   rotationDeg?: number;
+  /** Outline style (default solid). */
+  dash?: 'solid' | 'dashed' | 'dotted';
+  /** Lines and arrows: world endpoints (older ones use the box + rotation instead). */
+  from?: { x: number; y: number };
+  to?: { x: number; y: number };
+  /** Arrowheads (default: an arrow has one at its end, a line none). */
+  arrowStart?: boolean;
+  arrowEnd?: boolean;
+  /** Text centred inside a closed shape. */
+  label?: string;
+  labelColor?: string;
+  labelSize?: number;
 }
 
 export interface TAccountRow {

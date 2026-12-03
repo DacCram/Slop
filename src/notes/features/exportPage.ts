@@ -30,6 +30,14 @@ import {
   computeTAccountTotals,
   formatAccountingAmount,
 } from '../accounting/accountingShapes';
+import {
+  drawShapeOnCanvas,
+  shapeDashArray,
+  shapeGeometry,
+  shapeHeadsSvgPath,
+  shapeOutlineSvgPath,
+  wrapLabel,
+} from '../components/vectorShapeGeometry';
 import { loadBlobRecord } from '../data/idbStore';
 import type {
   AccountingShapeItem,
@@ -44,7 +52,8 @@ import { loadPptxFromBuffer } from '../docs/pptxDocument';
 import {
   attachNormalizedCoordinates,
   computeExpandedCanvasMetrics,
-  getContentRect,
+  getContentRect,
+
   resolveStrokeToPageRect,
   type PlacedPageRect,
 } from '../ink/coordinates';
@@ -82,6 +91,15 @@ function parseHexColor(hex: string | undefined, fallback = { r: 0.08, g: 0.08, b
   );
 }
 
+/** #rrggbb or #rrggbbaa (shape fills carry alpha) to a pdf-lib colour and opacity. */
+function parseHexColorWithAlpha(hex: string): { color: ReturnType<typeof rgb>; opacity: number } {
+  const clean = hex.replace('#', '').trim();
+  if (/^[0-9a-fA-F]{8}$/.test(clean)) {
+    return { color: parseHexColor(`#${clean.slice(0, 6)}`), opacity: parseInt(clean.slice(6, 8), 16) / 255 };
+  }
+  return { color: parseHexColor(hex), opacity: 1 };
+}
+
 function escapeXml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -117,59 +135,7 @@ function computePageBounds(page: NotePage): { width: number; height: number } {
 }
 
 function drawVectorShapeToCanvas(ctx: CanvasRenderingContext2D, sh: PageShapeItem): void {
-  ctx.save();
-  const cx = sh.x + sh.width / 2;
-  const cy = sh.y + sh.height / 2;
-  if (sh.rotationDeg) {
-    ctx.translate(cx, cy);
-    ctx.rotate((sh.rotationDeg * Math.PI) / 180);
-    ctx.translate(-cx, -cy);
-  }
-  ctx.strokeStyle = sh.strokeColor || '#141413';
-  ctx.lineWidth = Math.max(1, sh.strokeWidth || 2);
-  if (sh.fillColor) ctx.fillStyle = sh.fillColor;
-
-  ctx.beginPath();
-  if (sh.kind === 'ellipse') {
-    ctx.ellipse(cx, cy, Math.max(1, sh.width / 2), Math.max(1, sh.height / 2), 0, 0, Math.PI * 2);
-  } else if (sh.kind === 'triangle') {
-    ctx.moveTo(sh.x + sh.width / 2, sh.y);
-    ctx.lineTo(sh.x + sh.width, sh.y + sh.height);
-    ctx.lineTo(sh.x, sh.y + sh.height);
-    ctx.closePath();
-  } else if (sh.kind === 'diamond') {
-    ctx.moveTo(cx, sh.y);
-    ctx.lineTo(sh.x + sh.width, cy);
-    ctx.lineTo(cx, sh.y + sh.height);
-    ctx.lineTo(sh.x, cy);
-    ctx.closePath();
-  } else if (sh.kind === 'line' || sh.kind === 'arrow') {
-    const x1 = sh.x;
-    const y1 = sh.y + sh.height;
-    const x2 = sh.x + sh.width;
-    const y2 = sh.y;
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    if (sh.kind === 'arrow') {
-      const angle = Math.atan2(y2 - y1, x2 - x1);
-      const head = Math.max(8, (sh.strokeWidth || 2) * 3.5);
-      ctx.moveTo(x2, y2);
-      ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 6), y2 - head * Math.sin(angle - Math.PI / 6));
-      ctx.moveTo(x2, y2);
-      ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
-    }
-  } else if (sh.kind === 'rounded-rect') {
-    const r = Math.min(12, sh.width * 0.15, sh.height * 0.15);
-    ctx.roundRect(sh.x, sh.y, sh.width, sh.height, r);
-  } else {
-    ctx.rect(sh.x, sh.y, sh.width, sh.height);
-  }
-
-  if (sh.fillColor && sh.kind !== 'line' && sh.kind !== 'arrow') {
-    ctx.fill();
-  }
-  ctx.stroke();
-  ctx.restore();
+  drawShapeOnCanvas(ctx, sh);
 }
 
 function drawAccountingShapeToCanvas(ctx: CanvasRenderingContext2D, item: AccountingShapeItem): void {
@@ -661,79 +627,55 @@ function drawPdfVectorShape(
   mapX: (wx: number) => number,
   mapY: (wy: number) => number,
   scaleX: number,
-  scaleY: number,
+  _scaleY: number,
+  fontRegular?: PDFFont,
 ): void {
-  const x = mapX(sh.x);
-  const w = sh.width * scaleX;
-  const h = sh.height * scaleY;
-  const yBottom = mapY(sh.y + sh.height);
+  // Same outline as the editor (vectorShapeGeometry), placed with drawSvgPath: its origin is
+  // the world origin mapped to the page, and it flips y the way mapY does.
+  const g = shapeGeometry(sh);
   const strokeColor = parseHexColor(sh.strokeColor || '#141413');
-  const fillColor = sh.fillColor ? parseHexColor(sh.fillColor) : undefined;
-  const borderWidth = Math.max(0.6, (sh.strokeWidth || 2) * scaleX);
-
-  if (sh.kind === 'ellipse') {
-    pdfPage.drawEllipse({
-      x: x + w / 2,
-      y: yBottom + h / 2,
-      xScale: Math.max(0.5, w / 2),
-      yScale: Math.max(0.5, h / 2),
-      color: fillColor,
+  const fill = sh.fillColor ? parseHexColorWithAlpha(sh.fillColor) : undefined;
+  // drawSvgPath scales the line width and dashes with the path: give them in world units.
+  const borderWidth = Math.max(0.6 / Math.max(0.01, scaleX), sh.strokeWidth || 2);
+  const dash = shapeDashArray(sh);
+  const origin = { x: mapX(0), y: mapY(0) };
+  const outline = shapeOutlineSvgPath(g);
+  if (outline) {
+    pdfPage.drawSvgPath(outline, {
+      x: origin.x,
+      y: origin.y,
+      scale: scaleX,
+      color: fill?.color,
+      opacity: fill?.opacity,
       borderColor: strokeColor,
       borderWidth,
+      borderDashArray: dash ?? undefined,
+      borderLineCap: LineCapStyle.Round,
     });
-  } else if (sh.kind === 'line' || sh.kind === 'arrow') {
-    const x1 = mapX(sh.x);
-    const y1 = mapY(sh.y + sh.height);
-    const x2 = mapX(sh.x + sh.width);
-    const y2 = mapY(sh.y);
-    pdfPage.drawLine({
-      start: { x: x1, y: y1 },
-      end: { x: x2, y: y2 },
-      thickness: borderWidth,
-      color: strokeColor,
-    });
-    if (sh.kind === 'arrow') {
-      const angle = Math.atan2(y2 - y1, x2 - x1);
-      const head = Math.max(6, borderWidth * 3.5);
-      pdfPage.drawLine({
-        start: { x: x2, y: y2 },
-        end: { x: x2 - head * Math.cos(angle - Math.PI / 6), y: y2 - head * Math.sin(angle - Math.PI / 6) },
-        thickness: borderWidth,
-        color: strokeColor,
-      });
-      pdfPage.drawLine({
-        start: { x: x2, y: y2 },
-        end: { x: x2 - head * Math.cos(angle + Math.PI / 6), y: y2 - head * Math.sin(angle + Math.PI / 6) },
-        thickness: borderWidth,
-        color: strokeColor,
-      });
-    }
-  } else if (sh.kind === 'triangle' || sh.kind === 'diamond') {
-    const pts =
-      sh.kind === 'triangle'
-        ? [
-            { x: x + w / 2, y: yBottom + h },
-            { x: x + w, y: yBottom },
-            { x, y: yBottom },
-            { x: x + w / 2, y: yBottom + h },
-          ]
-        : [
-            { x: x + w / 2, y: yBottom + h },
-            { x: x + w, y: yBottom + h / 2 },
-            { x: x + w / 2, y: yBottom },
-            { x, y: yBottom + h / 2 },
-            { x: x + w / 2, y: yBottom + h },
-          ];
-    drawPdfStrokeVector(pdfPage, pts, sh.strokeColor || '#141413', borderWidth, 1);
-  } else {
-    pdfPage.drawRectangle({
-      x,
-      y: yBottom,
-      width: Math.max(1, w),
-      height: Math.max(1, h),
-      color: fillColor,
+  }
+  const heads = shapeHeadsSvgPath(g);
+  if (heads) {
+    pdfPage.drawSvgPath(heads, {
+      x: origin.x,
+      y: origin.y,
+      scale: scaleX,
       borderColor: strokeColor,
       borderWidth,
+      borderLineCap: LineCapStyle.Round,
+    });
+  }
+  if (sh.label && fontRegular && g.fillable) {
+    const size = (sh.labelSize ?? 15) * scaleX;
+    const color = parseHexColor(sh.labelColor ?? sh.strokeColor ?? '#141413');
+    const text = sanitizePdfText(sh.label);
+    const lines = wrapLabel(text, (sh.width - 16) * scaleX, (t) => fontRegular.widthOfTextAtSize(t, size));
+    const cx = mapX(sh.x + sh.width / 2);
+    const cyWorld = sh.y + (sh.kind === 'speech' ? sh.height * 0.4 : sh.height / 2);
+    const lh = size * 1.25;
+    lines.forEach((line, i) => {
+      const w = fontRegular.widthOfTextAtSize(line, size);
+      const y = mapY(cyWorld) - (i - (lines.length - 1) / 2) * lh - size * 0.35;
+      pdfPage.drawText(line, { x: cx - w / 2, y, size, font: fontRegular, color });
     });
   }
 }
@@ -1587,7 +1529,7 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
       for (const sh of page.shapes ?? []) {
         if (pointInRect(sh.x + sh.width / 2, sh.y + sh.height / 2, rect)) {
           mappedShapeIds.add(sh.id);
-          drawPdfVectorShape(pdfPage, sh, mapX, mapY, scaleX, scaleY);
+          drawPdfVectorShape(pdfPage, sh, mapX, mapY, scaleX, scaleY, fontRegular);
         }
       }
 
@@ -1680,7 +1622,7 @@ export async function exportPagesToPdfBytes(pages: readonly NotePage[]): Promise
       }
 
       for (const sh of unmappedShapes) {
-        drawPdfVectorShape(vecPage, sh, mapX, mapY, PT_SCALE, PT_SCALE);
+        drawPdfVectorShape(vecPage, sh, mapX, mapY, PT_SCALE, PT_SCALE, fontRegular);
       }
       for (const acc of unmappedAccs) {
         drawPdfAccountingShape(vecPage, acc, fontRegular, fontBold, fontMono, mapX, mapY, PT_SCALE, PT_SCALE);
@@ -1912,28 +1854,37 @@ export function exportPageToSvgString(page: NotePage): string {
   });
 
   const shapeSvg = (page.shapes ?? []).map((sh) => {
+    const g = shapeGeometry(sh);
     const stroke = escapeXml(sh.strokeColor || '#141413');
-    const fill = sh.fillColor ? escapeXml(sh.fillColor) : 'none';
+    const fill = sh.fillColor && g.fillable ? escapeXml(sh.fillColor) : 'none';
     const sw = Math.max(1, sh.strokeWidth || 2);
-    const rot = sh.rotationDeg
+    const dash = shapeDashArray(sh);
+    const dashAttr = dash ? ` stroke-dasharray="${dash.join(' ')}"` : '';
+    // Ellipses stay true curves in SVG; everything else is the shared outline.
+    const rotAttr = sh.rotationDeg
       ? ` transform="rotate(${sh.rotationDeg} ${sh.x + sh.width / 2} ${sh.y + sh.height / 2})"`
       : '';
-    if (sh.kind === 'ellipse') {
-      return `<ellipse cx="${sh.x + sh.width / 2}" cy="${sh.y + sh.height / 2}" rx="${sh.width / 2}" ry="${sh.height / 2}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${rot} />`;
+    const parts = [
+      sh.kind === 'ellipse'
+        ? `<ellipse cx="${sh.x + sh.width / 2}" cy="${sh.y + sh.height / 2}" rx="${sh.width / 2}" ry="${sh.height / 2}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dashAttr}${rotAttr} />`
+        : `<path d="${shapeOutlineSvgPath(g)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dashAttr} />`,
+    ];
+    const heads = shapeHeadsSvgPath(g);
+    if (heads) {
+      parts.push(`<path d="${heads}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />`);
     }
-    if (sh.kind === 'triangle') {
-      const pts = `${sh.x + sh.width / 2},${sh.y} ${sh.x + sh.width},${sh.y + sh.height} ${sh.x},${sh.y + sh.height}`;
-      return `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${rot} />`;
+    if (sh.label && g.fillable) {
+      const cx = sh.x + sh.width / 2;
+      const cy = sh.y + (sh.kind === 'speech' ? sh.height * 0.4 : sh.height / 2);
+      const size = sh.labelSize ?? 15;
+      const lines = sh.label.split('\n');
+      const rot = sh.rotationDeg ? ` transform="rotate(${sh.rotationDeg} ${sh.x + sh.width / 2} ${sh.y + sh.height / 2})"` : '';
+      const tspans = lines
+        .map((line, i) => `<tspan x="${cx}" y="${cy + (i - (lines.length - 1) / 2) * size * 1.25}">${escapeXml(line)}</tspan>`)
+        .join('');
+      parts.push(`<text text-anchor="middle" dominant-baseline="middle" font-size="${size}" font-weight="500" fill="${escapeXml(sh.labelColor ?? sh.strokeColor ?? '#141413')}"${rot}>${tspans}</text>`);
     }
-    if (sh.kind === 'diamond') {
-      const pts = `${sh.x + sh.width / 2},${sh.y} ${sh.x + sh.width},${sh.y + sh.height / 2} ${sh.x + sh.width / 2},${sh.y + sh.height} ${sh.x},${sh.y + sh.height / 2}`;
-      return `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${rot} />`;
-    }
-    if (sh.kind === 'line' || sh.kind === 'arrow') {
-      return `<line x1="${sh.x}" y1="${sh.y + sh.height}" x2="${sh.x + sh.width}" y2="${sh.y}" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"${rot} />`;
-    }
-    const rx = sh.kind === 'rounded-rect' ? 10 : 0;
-    return `<rect x="${sh.x}" y="${sh.y}" width="${sh.width}" height="${sh.height}" rx="${rx}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${rot} />`;
+    return parts.join('');
   });
 
   const accSvg = (page.accountingShapes ?? []).map((item) => {

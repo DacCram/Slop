@@ -93,7 +93,7 @@ describe('ContinuousPageStage extras', () => {
     vi.unstubAllGlobals();
   });
 
-  function render(tool: ToolKind, extra: { autoFadeChrome?: boolean; highlighterStraighten?: boolean } = {}) {
+  function render(tool: ToolKind, extra: { autoFadeChrome?: boolean; highlighterStraighten?: boolean; shapeSnapEnabled?: boolean } = {}) {
     act(() => {
       root.render(
         <ContinuousPageStage
@@ -148,6 +148,35 @@ describe('ContinuousPageStage extras', () => {
     const ys = current.strokes[0].points.map((p) => p.y);
     expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.01);
     expect(stage.getAttribute('data-last-shape')).not.toBe('line');
+  });
+
+  it('hold-to-snap: a held square snaps, then dragging the pen out grows it before lift', async () => {
+    const stage = render('pen', { shapeSnapEnabled: true });
+    await wait(320);
+    const corners = [
+      [300, 300], [400, 302], [401, 400], [299, 399], [300, 304],
+    ];
+    act(() => {
+      pen(stage, 'pointerdown', 300, 300);
+      for (let c = 0; c < corners.length - 1; c++) {
+        const [ax, ay] = corners[c];
+        const [bx, by] = corners[c + 1];
+        for (let k = 1; k <= 10; k++) pen(stage, 'pointermove', ax + ((bx - ax) * k) / 10, ay + ((by - ay) * k) / 10);
+      }
+    });
+    await act(async () => {
+      await wait(480);
+    });
+    expect(stage.getAttribute('data-last-shape')).toBe('rect');
+    // Keep holding and drag away from the centre: the square doubles.
+    act(() => {
+      for (let k = 1; k <= 10; k++) pen(stage, 'pointermove', 300 - 5 * k, 304 - 5 * k);
+    });
+    act(() => pen(stage, 'pointerup', 250, 254, 0));
+    expect(current.strokes).toHaveLength(1);
+    expect(current.strokes[0].shapeKind).toBe('rect');
+    const xs = current.strokes[0].points.map((p) => p.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(160);
   });
 
   it('leaves a held highlighter alone when straightening is off', async () => {

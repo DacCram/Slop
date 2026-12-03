@@ -35,7 +35,7 @@ export type ToolKind =
   | 'pan'
   | 'shape';
 
-export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle' | 'diamond';
+export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'polygon';
 
 export interface BBox {
   minX: number;

@@ -10,15 +10,12 @@ import React, {
 } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
   ArrowUp,
   BookOpen,
   CheckSquare,
   ChevronDown,
   ChevronRight,
-  Circle,
   Copy,
-  Diamond,
   Eraser,
   FileUp,
   Globe,
@@ -52,7 +49,6 @@ import {
   Table2,
   Tag,
   Trash2,
-  Triangle,
   Type,
   Undo2,
   Wand2,
@@ -122,9 +118,14 @@ const PasswordLockModal = lazy(() =>
 const VersionHistoryModal = lazy(() =>
   import('../components/SecondaryModals').then((m) => ({ default: m.VersionHistoryModal })),
 );
-import { createVectorShapeItem } from '../components/VectorShapeLayer';
+import {
+  createVectorShapeItem,
+  duplicateVectorShape,
+  translateVectorShape,
+} from '../components/VectorShapeLayer';
 import { loadBlobRecord, readNotesSetting, savePagePreview, writeNotesSetting } from '../data/idbStore';
 import { applyStoredNotesTheme, setDocumentTopBarColor } from '../hooks/notesTheme';
+import { localOutline, pointsToSvgPath } from '../components/vectorShapeGeometry';
 import { visitFromOtherDevice } from '../data/notebookVisit';
 import { isTouchLogEnabled, TouchLogPanel } from '../canvas/TouchLogPanel';
 import { useNotes } from '../data/NotesContext';
@@ -252,19 +253,44 @@ const PAPER_TONES: readonly { label: string; color: string | undefined; dark: bo
   { label: 'Obsidian', color: undefined, dark: true },
 ];
 
-const VECTOR_SHAPE_OPTIONS: readonly {
-  kind: VectorShapeKind;
-  label: string;
-  Icon: typeof Square;
-}[] = [
-  { kind: 'rect', label: 'Rectangle', Icon: Square },
-  { kind: 'rounded-rect', label: 'Rounded', Icon: Square },
-  { kind: 'ellipse', label: 'Circle / Oval', Icon: Circle },
-  { kind: 'triangle', label: 'Triangle', Icon: Triangle },
-  { kind: 'diamond', label: 'Diamond', Icon: Diamond },
-  { kind: 'line', label: 'Line', Icon: Minus },
-  { kind: 'arrow', label: 'Arrow', Icon: ArrowRight },
+const VECTOR_SHAPE_OPTIONS: readonly { kind: VectorShapeKind; label: string }[] = [
+  { kind: 'rect', label: 'Rectangle' },
+  { kind: 'rounded-rect', label: 'Rounded' },
+  { kind: 'ellipse', label: 'Circle' },
+  { kind: 'triangle', label: 'Triangle' },
+  { kind: 'diamond', label: 'Diamond' },
+  { kind: 'hexagon', label: 'Hexagon' },
+  { kind: 'parallelogram', label: 'Slant' },
+  { kind: 'star', label: 'Star' },
+  { kind: 'speech', label: 'Bubble' },
+  { kind: 'line', label: 'Line' },
+  { kind: 'arrow', label: 'Arrow' },
 ];
+
+/** A small drawing of a shape kind, from the same geometry the page uses. */
+function ShapeKindPreview({ kind }: { kind: VectorShapeKind }) {
+  if (kind === 'line' || kind === 'arrow') {
+    return (
+      <svg width="26" height="20" viewBox="0 0 26 20" aria-hidden>
+        <path d="M3 17 L23 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        {kind === 'arrow' && (
+          <path d="M15 3.4 L23 3 L20.6 10.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        )}
+      </svg>
+    );
+  }
+  const w = kind === 'ellipse' || kind === 'diamond' || kind === 'star' || kind === 'hexagon' ? 18 : 22;
+  const h = kind === 'speech' ? 18 : 16;
+  const d = pointsToSvgPath(
+    localOutline(kind, w, h).map((p) => ({ x: p.x + (26 - w) / 2, y: p.y + (20 - h) / 2 })),
+    true,
+  );
+  return (
+    <svg width="26" height="20" viewBox="0 0 26 20" aria-hidden>
+      <path d={d} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" fill="none" />
+    </svg>
+  );
+}
 
 export function EditorView({
   pageId,
@@ -1285,7 +1311,7 @@ export function EditorView({
   }, [lastEraserMode]);
 
   const handleShapeSnapped = useCallback((shape: string) => {
-    setStatusBanner(`Snapped ${shape} shape.`);
+    setStatusBanner(`${shape} · keep holding and drag to resize`);
     setTimeout(() => setStatusBanner(null), 1800);
   }, []);
 
@@ -1465,6 +1491,34 @@ export function EditorView({
         setSelectedStrokeIds(curPage.strokes.map((s) => s.id));
         setSelectedTextBoxIds(curPage.textBoxes.map((tb) => tb.id));
         return;
+      }
+      if (mod && key === 'd' && selectedVectorShapeId) {
+        e.preventDefault();
+        const source = (curPage.shapes ?? []).find((sh) => sh.id === selectedVectorShapeId);
+        if (!source) return;
+        const copy = duplicateVectorShape(source);
+        mutatePage({ ...curPage, shapes: [...(curPage.shapes ?? []), copy] }, { undoable: true });
+        setSelectedVectorShapeId(copy.id);
+        return;
+      }
+      if (
+        selectedVectorShapeId &&
+        !mod &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      ) {
+        const source = (curPage.shapes ?? []).find((sh) => sh.id === selectedVectorShapeId);
+        if (source) {
+          e.preventDefault();
+          const step = e.shiftKey ? 20 : 2;
+          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+          const moved = translateVectorShape(source, dx, dy);
+          mutatePage(
+            { ...curPage, shapes: (curPage.shapes ?? []).map((sh) => (sh.id === moved.id ? moved : sh)) },
+            { undoable: true },
+          );
+          return;
+        }
       }
       if (mod && key === 'd') {
         e.preventDefault();
@@ -3826,16 +3880,20 @@ export function EditorView({
                   Hold-to-Snap: {shapeSnapEnabled ? 'On' : 'Off'}
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {VECTOR_SHAPE_OPTIONS.map(({ kind, label, Icon }) => (
+              <div className="grid grid-cols-4 gap-1">
+                {VECTOR_SHAPE_OPTIONS.map(({ kind, label }) => (
                   <button
                     key={kind}
                     type="button"
                     data-testid={`insert-shape-${kind}`}
                     onClick={() => handleInsertVectorShape(kind)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--sn-surface-soft)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--sn-ink)] transition hover:bg-[var(--sn-accent-soft)] hover:text-[var(--sn-accent)]"
+                    title={`Add ${label.toLowerCase()}`}
+                    className="flex flex-col items-center gap-0.5 rounded-2xl px-1 py-1.5 text-[10.5px] font-medium text-[var(--sn-muted)] transition hover:bg-[var(--sn-accent-soft)] hover:text-[var(--sn-accent)] active:scale-95"
                   >
-                    <Icon className="h-3.5 w-3.5" /> {label}
+                    <span className="text-[var(--sn-ink)]">
+                      <ShapeKindPreview kind={kind} />
+                    </span>
+                    {label}
                   </button>
                 ))}
               </div>
