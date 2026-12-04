@@ -7,6 +7,7 @@ import {
   Key,
   Loader2,
   RefreshCw,
+  Send,
   Sparkles,
 } from 'lucide-react';
 import type { Deck, SRSCard } from '../types';
@@ -16,6 +17,9 @@ import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GEMINI_PROMPT_TEMPLATE,
   fetchGeminiExplanation,
+  GEMINI_FOLLOW_UP_INSTRUCTION,
+  GEMINI_FOLLOW_UP_SUGGESTIONS,
+  type GeminiTurn,
   formatModelLabel,
   GEMINI_API_KEY_STORAGE,
   GEMINI_MODEL_STORAGE,
@@ -62,6 +66,9 @@ export function GeminiExplainModal({
   const [explanation, setExplanation] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [followUps, setFollowUps] = useState<{ q: string; a?: string; error?: string }[]>([]);
+  const [followUpDraft, setFollowUpDraft] = useState('');
+  const [followUpLoading, setFollowUpLoading] = useState(false);
 
   const prompt = card ? buildGeminiPrompt(card, deck, folderName, promptTemplate) : '';
   const draftFullPrompt = card ? buildGeminiPrompt(card, deck, folderName, draftPromptTemplate) : '';
@@ -79,6 +86,7 @@ export function GeminiExplainModal({
     let isMounted = true;
     setLoading(true);
     setError(null);
+    setFollowUps([]);
     setActiveModelUsed(selectedModel);
 
     fetchGeminiExplanation(prompt, apiKey, selectedModel)
@@ -102,6 +110,32 @@ export function GeminiExplainModal({
   }, [open, card?.id, apiKey, selectedModel, prompt]);
 
   if (!card) return null;
+
+  const askFollowUp = async (question: string) => {
+    const q = question.trim();
+    if (!q || followUpLoading || !explanation) return;
+    const history: GeminiTurn[] = [
+      { role: 'user', text: prompt },
+      { role: 'model', text: explanation },
+      ...followUps.flatMap((f): GeminiTurn[] => (f.a ? [{ role: 'user', text: f.q }, { role: 'model', text: f.a }] : [])),
+    ];
+    const index = followUps.length;
+    setFollowUps((prev) => [...prev, { q }]);
+    setFollowUpDraft('');
+    setFollowUpLoading(true);
+    try {
+      const res = await fetchGeminiExplanation(q, apiKey, selectedModel, {
+        history,
+        systemInstruction: GEMINI_FOLLOW_UP_INSTRUCTION,
+        maxOutputTokens: 700,
+      });
+      setFollowUps((prev) => prev.map((f, i) => (i === index ? { ...f, a: res.text } : f)));
+    } catch (err: any) {
+      setFollowUps((prev) => prev.map((f, i) => (i === index ? { ...f, error: err?.message || 'Follow-up failed.' } : f)));
+    } finally {
+      setFollowUpLoading(false);
+    }
+  };
 
   const handleSaveKey = () => {
     const trimmed = inputKey.trim();
@@ -167,6 +201,7 @@ export function GeminiExplainModal({
                   onClick={() => {
                     setLoading(true);
                     setError(null);
+                    setFollowUps([]);
                     setActiveModelUsed(selectedModel);
                     fetchGeminiExplanation(prompt, apiKey, selectedModel)
                       .then((res) => {
@@ -266,11 +301,73 @@ export function GeminiExplainModal({
                   </p>
                 </div>
               ) : explanation ? (
-                <div className="prose prose-sm dark:prose-invert max-w-none text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words text-[var(--text-primary)] font-sans">
-                  {explanation}
+                <div className="space-y-3">
+                  <div className="prose prose-sm dark:prose-invert max-w-none text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words text-[var(--text-primary)] font-sans">
+                    {explanation}
+                  </div>
+                  {followUps.map((f, i) => (
+                    <div key={i} data-testid="gemini-follow-up" className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
+                      <p className="text-xs font-semibold text-sky-500 break-words">{f.q}</p>
+                      {f.a ? (
+                        <div className="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words text-[var(--text-primary)] font-sans">{f.a}</div>
+                      ) : f.error ? (
+                        <p className="text-xs text-rose-500 break-words">{f.error}</p>
+                      ) : (
+                        <div className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
+                          <span>Thinking...</span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               ) : null}
             </div>
+
+            {explanation && !loading && !error && (
+              <div className="space-y-2">
+                {followUps.length === 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {GEMINI_FOLLOW_UP_SUGGESTIONS.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => askFollowUp(s)}
+                        disabled={followUpLoading}
+                        className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] transition-colors duration-150 hover:border-sky-500/40 hover:text-[var(--text-primary)] disabled:opacity-50 cursor-pointer"
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void askFollowUp(followUpDraft);
+                  }}
+                  className="flex items-center gap-2"
+                >
+                  <input
+                    value={followUpDraft}
+                    onChange={(e) => setFollowUpDraft(e.target.value)}
+                    placeholder="Ask a follow-up..."
+                    aria-label="Ask a follow-up question"
+                    maxLength={500}
+                    className="input !py-2 !text-xs flex-1 min-w-0"
+                  />
+                  <button
+                    type="submit"
+                    disabled={followUpLoading || !followUpDraft.trim()}
+                    aria-label="Send follow-up"
+                    className="btn-primary !py-2 !px-3 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {followUpLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                    <span className="hidden sm:inline">Ask</span>
+                  </button>
+                </form>
+              </div>
+            )}
           </div>
         ) : (
           /* If No API Key is Configured Yet */

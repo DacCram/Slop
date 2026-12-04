@@ -91,8 +91,34 @@ interface ForecastData {
     newCount?: number;
     learningCount?: number;
     reviewCount?: number;
+    predictedExtra?: number;
+    predictedLapses?: number;
+    effortSecs?: number;
+    effortLevel?: 'rest' | 'light' | 'moderate' | 'heavy' | 'intense';
   }[];
   totalScheduled: number;
+}
+
+const EFFORT_TONE: Record<string, string> = {
+  rest: 'bg-slate-400/40',
+  light: 'bg-emerald-500',
+  moderate: 'bg-sky-500',
+  heavy: 'bg-amber-500',
+  intense: 'bg-rose-500',
+};
+
+function formatEffort(secs: number): string {
+  const m = Math.round(secs / 60);
+  if (m < 1) return '<1m';
+  return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`;
+}
+
+function predictionNote(d: ForecastData['days'][number]): string {
+  if (!d.effortSecs) return '';
+  const parts = [`~${formatEffort(d.effortSecs)} ${d.effortLevel ?? ''} effort`.trim()];
+  if (!d.isToday && (d.predictedExtra ?? 0) > 0) parts.push(`~${d.predictedExtra} expected from lapses and new-card follow-ups`);
+  if ((d.predictedLapses ?? 0) >= 0.5) parts.push(`~${Math.round(d.predictedLapses ?? 0)} likely lapses`);
+  return parts.join(' · ');
 }
 
 function ForecastBarChart({
@@ -123,7 +149,10 @@ function ForecastBarChart({
         const tooltipText = d.isToday
           ? `${rCount} due reviews · ${lCount} learning · ${nCount} new`
           : `${d.label} · ${d.count} scheduled`;
-        const titleText = `${ariaLabelText}${isOverCap ? ` (capped scale: >${forecastCap})` : ''} · Click to highlight`;
+        const note = predictionNote(d);
+        const extra = d.isToday ? 0 : d.predictedExtra ?? 0;
+        const ghostPct = extra > 0 ? Math.min(100 - heightPct, Math.max(6, Math.round((extra / forecastCap) * 100))) : 0;
+        const titleText = `${ariaLabelText}${note ? ` · ${note}` : ''}${isOverCap ? ` (capped scale: >${forecastCap})` : ''} · Click to highlight`;
 
         return (
           <div
@@ -214,6 +243,18 @@ function ForecastBarChart({
               ) : (
                 <div className="w-full h-1.5 bg-black/[0.06] dark:bg-white/10 rounded-full" />
               )}
+              {ghostPct > 0 && (
+                <div
+                  aria-hidden="true"
+                  data-forecast-predicted
+                  style={{
+                    height: `${ghostPct}%`,
+                    bottom: `${d.count > 0 ? heightPct : 6}%`,
+                    backgroundImage: 'repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 5px)',
+                  }}
+                  className="absolute inset-x-0 text-[var(--accent)] opacity-35 border-t border-dashed border-[var(--accent)]/60 pointer-events-none"
+                />
+              )}
             </div>
 
             {/* Day Label with Full Clearance */}
@@ -229,6 +270,13 @@ function ForecastBarChart({
             >
               {d.label}
             </span>
+            {d.effortLevel && d.effortLevel !== 'rest' && (
+              <span
+                data-forecast-effort={d.effortLevel}
+                className={cx('h-1 w-5 rounded-full', EFFORT_TONE[d.effortLevel])}
+                aria-hidden="true"
+              />
+            )}
           </div>
         );
       })}
@@ -1729,7 +1777,7 @@ export function DashboardHome({
                     {selectedForecastDay.label} · {selectedForecastDay.count} scheduled
                   </span>
                 ) : (
-                  <span className="text-xs font-mono text-[var(--text-secondary)]" title="Bar heights are normalized to a maximum cap to prevent outliers from compressing the chart">
+                  <span className="text-xs font-mono text-[var(--text-secondary)]" title="Bar heights are normalized to a maximum cap to prevent outliers from compressing the chart. Hatched areas are cards predicted to return from lapses and new-card follow-ups; the coloured dash is expected effort.">
                     {`Capped scale · ${forecast.totalScheduled} scheduled`}
                   </span>
                 )}
@@ -1759,6 +1807,11 @@ export function DashboardHome({
                     <div className="text-[11px] font-mono text-[var(--text-tertiary)]">
                       {selectedForecastDay.count} scheduled
                     </div>
+                    {predictionNote(selectedForecastDay) && (
+                      <div data-testid="forecast-prediction" className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                        {predictionNote(selectedForecastDay)}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -1847,7 +1900,7 @@ export function DashboardHome({
                     <X className="h-3 w-3 ml-0.5" />
                   </button>
                 ) : (
-                  <span className="text-xs font-mono text-[var(--text-secondary)]" title="Bar heights are normalized to a maximum cap to prevent outliers from compressing the chart">
+                  <span className="text-xs font-mono text-[var(--text-secondary)]" title="Bar heights are normalized to a maximum cap to prevent outliers from compressing the chart. Hatched areas are cards predicted to return from lapses and new-card follow-ups; the coloured dash is expected effort.">
                     {`Capped scale · ${forecast.totalScheduled} scheduled`}
                   </span>
                 )}

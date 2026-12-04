@@ -11,6 +11,7 @@ import {
   pickNextDeckCard,
   calculateReviewDurationEstimate,
   calculateReviewForecast,
+  cardLapseProbability,
 } from './counts';
 
 const NOW = new Date(2026, 9, 11, 12, 0, 0).getTime();
@@ -583,5 +584,48 @@ describe('Item 13: Optional linkGameResults scheduling priority in findNextQueue
     } finally {
       setFeatureEnabled('linkGameResults', false);
     }
+  });
+});
+
+describe('skip: avoided card alone in a higher-priority bucket', () => {
+  it('falls through to review/new cards instead of returning the avoided card', () => {
+    const learning = makeCard({ state: 'learning', dueAt: NOW - 1000 });
+    const review = makeCard({ state: 'review', dueDate: TODAY });
+    const fresh = makeCard({ state: 'new' });
+    const deck = makeDeck([learning, review, fresh]);
+    const next = pickNextDeckCard(deck, { now: NOW, avoidCardId: learning.id });
+    expect(next?.id).toBe(review.id);
+  });
+  it('still returns the only card when nothing else exists', () => {
+    const learning = makeCard({ state: 'learning', dueAt: NOW - 1000 });
+    const deck = makeDeck([learning]);
+    expect(pickNextDeckCard(deck, { now: NOW, avoidCardId: learning.id })?.id).toBe(learning.id);
+  });
+});
+
+describe('calculateReviewForecast predictive model', () => {
+  it('keeps scheduled counts but adds predicted lapses, follow-ups and effort', () => {
+    const folder = makeFolder({ id: 'c1', settings: { newPerDay: 10 } });
+    const deck = makeDeck(
+      [
+        ...Array.from({ length: 30 }, () => makeCard({ state: 'new' })),
+        ...Array.from({ length: 20 }, () => makeCard({ state: 'review', dueDate: TODAY, reps: 5 })),
+      ],
+      { folderId: 'c1' },
+    );
+    const f = calculateReviewForecast([deck], [folder], TODAY, NOW);
+    expect(f.days[0].count).toBe(getQueueCounts([deck], [folder], NOW).totalDue);
+    expect(f.days[0].predictedLapses).toBeGreaterThan(0);
+    // Today's new cards and lapses come back tomorrow even with nothing scheduled
+    expect(f.days[1].predictedExtra).toBeGreaterThan(0);
+    expect(f.days[1].predictedCount).toBeGreaterThan(f.days[1].count);
+    expect(f.days[0].effortSecs).toBeGreaterThan(0);
+    expect(f.days[0].effortLevel).toBeDefined();
+  });
+
+  it('predicts more lapses for a leech-like card than a steady one', () => {
+    const steady = makeCard({ state: 'review', reps: 20, lapses: 0 });
+    const leech = makeCard({ state: 'review', reps: 20, lapses: 8 });
+    expect(cardLapseProbability(leech, 0.1)).toBeGreaterThan(cardLapseProbability(steady, 0.1) * 2);
   });
 });
