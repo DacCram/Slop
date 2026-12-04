@@ -621,15 +621,19 @@ export function scheduleFsrs(
 export const MIN_GRADE = 1;
 export const MAX_GRADE = 4;
 
-/** Clamp a slider grade to [1, 4] at one-decimal resolution. */
+/**
+ * Clamp a slider grade to [1, 4] at two-decimal resolution. One decimal was too coarse: between
+ * Again (minutes) and Hard (days) each 0.1 step multiplied the interval by ~2x, so the preview
+ * jumped (e.g. 1.6d -> 3d -> 6d) over a few pixels.
+ */
 export function clampGrade(grade: number): number {
   if (!Number.isFinite(grade)) return 3;
-  return Math.min(MAX_GRADE, Math.max(MIN_GRADE, Math.round(grade * 10) / 10));
+  return Math.min(MAX_GRADE, Math.max(MIN_GRADE, Math.round(grade * 100) / 100));
 }
 
-/** True when a slider grade sits on (or within 0.05 of) one of the four standard ratings. */
+/** True when a slider grade sits on one of the four standard ratings (after two-decimal rounding). */
 export function isWholeGrade(grade: number): boolean {
-  return Math.abs(grade - Math.round(grade)) < 0.05;
+  return Math.abs(grade - Math.round(grade)) < 0.005;
 }
 
 /** Nearest standard rating for a fractional grade (what gets logged as r). */

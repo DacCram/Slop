@@ -32,9 +32,44 @@ const TAP_PX = 6;
 const CONFIRM_RADIUS = 0.35;
 /** Taps this close to a whole grade (roughly its label) count as that preset and rate at once. */
 const SNAP = 0.3;
+/**
+ * Half-width (in grade units of track) of the flat "detent" around each whole grade while
+ * hovering or dragging. Between detents the remaining track is stretched linearly so the grade,
+ * and with it the time, changes continuously: no jump where a detent starts.
+ */
+const DETENT = 0.06;
+/**
+ * Fine scrubbing (touch/pen): sliding the finger up away from the track slows the pick down,
+ * like scrubbing a video on iOS. Distance in px above the track -> speed.
+ */
+export function scrubSpeed(dyAbove: number): number {
+  if (dyAbove > 110) return 0.25;
+  if (dyAbove > 45) return 0.5;
+  return 1;
+}
 
-function gradeToPct(g: number): number {
-  return EDGE + ((g - 1) / 3) * SPAN;
+/** Raw linear grade under a position (percent of track width), before any detent. */
+function rawGradeAt(pct: number): number {
+  return Math.min(4, Math.max(1, 1 + ((pct - EDGE) / SPAN) * 3));
+}
+
+/** Position on the track -> grade, with continuous detents at the four whole grades. */
+export function pctToGrade(pct: number): number {
+  const raw = rawGradeAt(pct);
+  const lo = Math.floor(raw);
+  if (lo >= 4) return 4;
+  const d = raw - lo;
+  if (d <= DETENT) return lo;
+  if (d >= 1 - DETENT) return lo + 1;
+  return clampGrade(lo + (d - DETENT) / (1 - 2 * DETENT));
+}
+
+/** Inverse of pctToGrade: where a grade sits on the track (whole grades sit on their label). */
+export function gradeToPct(g: number): number {
+  const lo = Math.floor(g);
+  const d = g - lo;
+  const raw = d < 0.005 ? lo : lo + DETENT + d * (1 - 2 * DETENT);
+  return EDGE + ((raw - 1) / 3) * SPAN;
 }
 
 function colorFor(g: number, alpha = 1): string {
@@ -45,6 +80,21 @@ function colorFor(g: number, alpha = 1): string {
   const b = STOP_RGB[hi];
   const mix = a.map((v, i) => Math.round(v + (b[i] - v) * w));
   return `rgba(${mix[0]}, ${mix[1]}, ${mix[2]}, ${alpha})`;
+}
+
+/** Calendar hint for a due moment: weekday within a week ("Mon"), otherwise a date ("12 Jan"). */
+export function dueDayHint(due: number | null | undefined, now: number = Date.now()): string {
+  if (!due || due - now < 20 * 3_600_000) return '';
+  const d = new Date(due);
+  const startOf = (t: number) => {
+    const x = new Date(t);
+    x.setHours(0, 0, 0, 0);
+    return x.getTime();
+  };
+  const days = Math.round((startOf(due) - startOf(now)) / 86_400_000);
+  if (days === 1) return 'Tmrw';
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: 'short' });
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
 export function describeGrade(g: number): string {
@@ -60,6 +110,8 @@ export interface GradeScaleProps {
   labels: Record<Rating, string> | null;
   /** Interval preview for any grade on the scale. */
   previewFor: (grade: number) => string;
+  /** Optional exact due moment for a grade, shown as a weekday/date next to the time. */
+  dueFor?: (grade: number) => number | null;
   /** Rate with a whole rating; grade is passed for an in-between pick. */
   onRate: (rating: Rating, grade?: number) => void;
   /** Grade to suggest (e.g. from a typed answer); shown as the starting pick. */
@@ -75,9 +127,19 @@ export interface GradeScaleProps {
  *     tap or slide to pick a point (its time shows), then tap the same spot again or the Rate bubble.
  *   - Keys 1 to 4 rate instantly; arrows adjust a pick and Enter rates it.
  */
-export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit }: GradeScaleProps) {
+export function GradeScale({ labels, previewFor, dueFor, onRate, initial, registerSubmit }: GradeScaleProps) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const press = useRef<{ x: number; id: number; moved: boolean } | null>(null);
+  const press = useRef<{
+    x: number;
+    id: number;
+    moved: boolean;
+    /** Fine-scrub state: position (pct) and pointer x where the current speed took over. */
+    anchorX: number;
+    anchorPct: number;
+    speed: number;
+    pct: number;
+  } | null>(null);
+  const [scrub, setScrub] = useState(1);
   const lastStop = useRef<number>(0);
   const [live, setLive] = useState<number | null>(null);
   const [pending, setPending] = useState<number | null>(initial ?? null);
@@ -93,6 +155,29 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
 
   const shown = live ?? hover ?? pending;
   const preview = useMemo(() => (shown !== null ? previewFor(shown) : ''), [previewFor, shown]);
+  const dueHint = useMemo(() => (shown !== null && dueFor ? dueDayHint(dueFor(shown)) : ''), [dueFor, shown]);
+
+  // Light "ratchet" while dragging: one tick each time the preview crosses into a new whole day
+  const lastDayTick = useRef<number | null>(null);
+  useEffect(() => {
+    if (live === null || !dueFor) {
+      lastDayTick.current = null;
+      return;
+    }
+    const due = dueFor(live);
+    const day = due ? Math.floor((due - Date.now()) / 86_400_000) : 0;
+    if (lastDayTick.current !== null && day !== lastDayTick.current && day >= 1) haptic('selection');
+    lastDayTick.current = day;
+  }, [live, dueFor]);
+
+  // The Rate bubble overlaps the card's memory line on phones; fade that line while a pick is open
+  const picking = live !== null || pending !== null;
+  useEffect(() => {
+    if (!picking) return;
+    const root = document.documentElement;
+    root.setAttribute('data-grade-picking', '');
+    return () => root.removeAttribute('data-grade-picking');
+  }, [picking]);
 
   const commit = useCallback(
     (g: number) => {
@@ -126,15 +211,24 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
     return () => window.removeEventListener('keydown', onKey, true);
   }, [hover, pending, live]);
 
-  const gradeAt = useCallback((clientX: number, snap: boolean): number => {
+  const pctAt = useCallback((clientX: number): number => {
     const el = trackRef.current;
-    if (!el) return 3;
+    if (!el) return 50;
     const rect = el.getBoundingClientRect();
-    const pct = ((clientX - rect.left) / rect.width) * 100;
-    const g = clampGrade(1 + ((pct - EDGE) / SPAN) * 3);
-    const whole = Math.round(g);
-    return Math.abs(g - whole) <= (snap ? SNAP : 0.06) ? whole : g;
+    return ((clientX - rect.left) / rect.width) * 100;
   }, []);
+
+  const gradeAt = useCallback((clientX: number, snap: boolean): number => {
+    if (!trackRef.current) return 3;
+    const pct = pctAt(clientX);
+    if (snap) {
+      // Taps: generous target around each label so a preset is easy to hit
+      const raw = rawGradeAt(pct);
+      const whole = Math.round(raw);
+      if (Math.abs(raw - whole) <= SNAP) return whole;
+    }
+    return pctToGrade(pct);
+  }, [pctAt]);
 
   const track = (g: number) => {
     const whole = isWholeGrade(g) ? Math.round(g) : -1;
@@ -151,7 +245,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
-    const g = clampGrade(1 + (((x / rect.width) * 100 - EDGE) / SPAN) * 3);
+    const g = rawGradeAt((x / rect.width) * 100);
     el.style.setProperty('--glow-x', `${x.toFixed(1)}px`);
     el.style.setProperty('--glow-c', colorFor(g, 0.42));
     el.style.setProperty('--glow-o', '1');
@@ -185,7 +279,13 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           style={{ background: colorFor(shown ?? 3, 0.92) }}
         >
           <span>{shown !== null ? describeGrade(shown) : ''}</span>
-          <span className="font-mono opacity-85">{preview}</span>
+          {live !== null && scrub < 1 && (
+            <span className="rounded-full bg-black/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide">
+              {scrub === 0.5 ? 'Fine' : 'Finer'}
+            </span>
+          )}
+          <span className="font-mono tabular-nums opacity-85">{preview}</span>
+          {dueHint && <span className="opacity-70 font-medium">· {dueHint}</span>}
           <span
             className={cx(
               'inline-flex h-6 items-center gap-1 rounded-full bg-black/25 px-2 text-[10px] font-bold uppercase tracking-wide transition-opacity',
@@ -202,11 +302,11 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         ref={trackRef}
         role="slider"
         tabIndex={0}
-        aria-label="Grade this card. Click anywhere to rate with the time shown, or on touch tap a grade, or tap between grades and tap again to rate."
+        aria-label="Grade this card. Click anywhere to rate with the time shown, or on touch tap a grade, or tap between grades and tap again to rate. While dragging, slide your finger up for finer control."
         aria-valuemin={1}
         aria-valuemax={4}
         aria-valuenow={shown ?? 3}
-        aria-valuetext={shown !== null ? `${describeGrade(shown)}, next review ${preview}` : 'No grade picked'}
+        aria-valuetext={shown !== null ? `${describeGrade(shown)}, next review ${preview}${dueHint ? ` (${dueHint})` : ''}` : 'No grade picked'}
         className="relative h-[60px] sm:h-16 w-full overflow-hidden rounded-full border border-white/10 bg-[var(--surface-card)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_30px_rgba(0,0,0,0.28)] backdrop-blur-xl touch-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         onPointerDown={(e) => {
           if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -216,7 +316,9 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
             /* synthetic or already-released pointer */
           }
           hoverMuted.current = false;
-          press.current = { x: e.clientX, id: e.pointerId, moved: false };
+          const startPct = pctAt(e.clientX);
+          press.current = { x: e.clientX, id: e.pointerId, moved: false, anchorX: e.clientX, anchorPct: startPct, speed: 1, pct: startPct };
+          setScrub(1);
           lastStop.current = 0;
           glowAt(e.clientX);
         }}
@@ -230,9 +332,21 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
             return;
           }
           if (!p || p.id !== e.pointerId) return;
+          // How far the finger has slid up off the track decides the scrub speed (mouse stays 1:1)
+          const top = trackRef.current?.getBoundingClientRect().top ?? e.clientY;
+          const speed = e.pointerType === 'mouse' ? 1 : scrubSpeed(top - e.clientY);
+          if (speed !== p.speed) {
+            p.anchorX = e.clientX;
+            p.anchorPct = p.pct;
+            p.speed = speed;
+            setScrub(speed);
+            haptic('light');
+          }
           if (!p.moved && Math.abs(e.clientX - p.x) <= TAP_PX) return;
           p.moved = true;
-          track(gradeAt(e.clientX, false));
+          const w = trackRef.current?.getBoundingClientRect().width || 1;
+          p.pct = Math.max(0, Math.min(100, p.anchorPct + ((e.clientX - p.anchorX) / w) * 100 * p.speed));
+          track(pctToGrade(p.pct));
         }}
         onPointerUp={(e) => {
           const p = press.current;
@@ -240,13 +354,14 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           if (e.pointerType === 'touch') glowOff();
           if (!p) return;
           setLive(null);
+          setScrub(1);
           if (e.pointerType === 'mouse') {
             // The time is already showing under the pointer, so one click rates exactly that point
             commit(gradeAt(e.clientX, false));
             return;
           }
           if (p.moved) {
-            pick(gradeAt(e.clientX, false));
+            pick(pctToGrade(p.pct));
             return;
           }
           const g = gradeAt(e.clientX, true);
@@ -261,6 +376,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
         }}
         onPointerCancel={() => {
           press.current = null;
+          setScrub(1);
           setLive(null);
           glowOff();
         }}
@@ -270,7 +386,7 @@ export function GradeScale({ labels, previewFor, onRate, initial, registerSubmit
           hoverMuted.current = false;
         }}
         onKeyDown={(e) => {
-          const step = e.shiftKey ? 0.5 : 0.1;
+          const step = e.shiftKey ? 0.5 : e.altKey ? 0.02 : 0.1;
           const base = pending ?? 3;
           if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
             e.preventDefault();

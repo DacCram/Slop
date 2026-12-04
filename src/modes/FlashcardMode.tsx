@@ -1350,7 +1350,7 @@ export function FlashcardMode({
                 </div>
 
                 {/* Single Unified Interactive Wheel Progress Scrubber with numeric position */}
-                <div className="w-full max-w-[440px] max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar py-1 px-2 flex items-center justify-center gap-2.5 mx-auto">
+                <div className="w-full max-w-[440px] max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar py-1 px-2 flex items-center [justify-content:safe_center] gap-2.5 mx-auto">
                   <div
                     role="slider"
                     aria-label="Jump to card"

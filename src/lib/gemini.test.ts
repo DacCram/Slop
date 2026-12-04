@@ -99,6 +99,27 @@ describe('gemini.ts', () => {
       );
     });
 
+    it('sends prior turns and the follow-up as a multi-turn conversation', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ candidates: [{ content: { parts: [{ text: 'Simpler answer' }] } }] }),
+      } as any);
+
+      await fetchGeminiExplanation('Explain it more simply', 'test-key', DEFAULT_GEMINI_MODEL, {
+        history: [
+          { role: 'user', text: 'first prompt' },
+          { role: 'model', text: 'first answer' },
+        ],
+        systemInstruction: 'follow-up system',
+        maxOutputTokens: 700,
+      });
+      const body = JSON.parse((globalThis.fetch as any).mock.calls[0][1].body);
+      expect(body.contents.map((c: any) => c.role)).toEqual(['user', 'model', 'user']);
+      expect(body.contents[2].parts[0].text).toBe('Explain it more simply');
+      expect(body.systemInstruction.parts[0].text).toBe('follow-up system');
+      expect(body.generationConfig.maxOutputTokens).toBe(700);
+    });
+
     it('automatically falls back to next candidate model if first returns 404/unavailable', async () => {
       let callCount = 0;
       globalThis.fetch = vi.fn().mockImplementation((url: string) => {

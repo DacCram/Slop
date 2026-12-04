@@ -1386,7 +1386,7 @@ export function TestMode({
         </div>
 
         {onSwitchMode && (
-          <div className="flex items-center justify-center min-w-0 overflow-x-auto no-scrollbar">
+          <div className="flex items-center [justify-content:safe_center] min-w-0 overflow-x-auto no-scrollbar">
             <StudyModeSwitcher
               currentMode="test"
               onSelectMode={onSwitchMode}

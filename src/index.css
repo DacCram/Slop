@@ -4939,3 +4939,9 @@ svg.menu-icon {
     border-radius: 9999px;
   }
 }
+
+/* While a grade is being picked on touch, the Rate bubble sits over the card's memory line: fade it out */
+html[data-grade-picking] [data-memory-info] {
+  opacity: 0;
+  pointer-events: none;
+}

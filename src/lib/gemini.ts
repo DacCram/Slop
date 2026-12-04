@@ -127,10 +127,41 @@ export interface GeminiExplanationResult {
  * Directly calls Google Gemini REST API with candidate models (default: gemini-flash-lite-latest).
  * Automatically falls back to newer compatible models if the requested alias is unavailable.
  */
+export interface GeminiTurn {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export interface GeminiFetchOptions {
+  /** Earlier turns of the conversation; `prompt` is appended as the final user turn */
+  history?: GeminiTurn[];
+  systemInstruction?: string;
+  maxOutputTokens?: number;
+}
+
+export const GEMINI_FOLLOW_UP_INSTRUCTION =
+  'You are an authoritative ICAEW technical accounting tutor continuing a conversation about one flashcard. Answer the learner\'s follow-up question directly and accurately, staying concise. Examples, analogies and simpler wording are welcome when asked for. Never include greetings or filler.';
+
+export const GEMINI_FOLLOW_UP_SUGGESTIONS = [
+  'Explain it more simply',
+  'Give a worked example',
+  'Why does this matter?',
+  'What is commonly confused with this?',
+];
+
+/** Builds the Gemini `contents` array for a multi-turn follow-up. */
+export function buildGeminiContents(prompt: string, history: GeminiTurn[] = []) {
+  return [...history, { role: 'user' as const, text: prompt }].map((t) => ({
+    role: t.role,
+    parts: [{ text: t.text }],
+  }));
+}
+
 export async function fetchGeminiExplanation(
   prompt: string,
   apiKey: string,
   preferredModel?: string,
+  options: GeminiFetchOptions = {},
 ): Promise<GeminiExplanationResult> {
   const cleanKey = apiKey.trim();
   if (!cleanKey) {
@@ -164,21 +195,17 @@ export async function fetchGeminiExplanation(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          contents: [
-            {
-              parts: [{ text: prompt }],
-            },
-          ],
+          contents: buildGeminiContents(prompt, options.history),
           systemInstruction: {
             parts: [
               {
-                text: 'You are an authoritative ICAEW technical accounting tutor. Provide concise, rigorous, professional explanations strictly covering the specific card. Never include introductory filler, conversational greetings, exam tips, scenarios, analogies, or mnemonics.',
+                text: options.systemInstruction ?? 'You are an authoritative ICAEW technical accounting tutor. Provide concise, rigorous, professional explanations strictly covering the specific card. Never include introductory filler, conversational greetings, exam tips, scenarios, analogies, or mnemonics.',
               },
             ],
           },
           generationConfig: {
             temperature: 0.2,
-            maxOutputTokens: 450,
+            maxOutputTokens: options.maxOutputTokens ?? 450,
           },
         }),
       });
